@@ -1,4 +1,8 @@
-import { type ClassFile, type MethodInfo } from "./ClassFile.ts";
+import {
+  type ClassFile,
+  type ExceptionHandler,
+  type MethodInfo,
+} from "./ClassFile.ts";
 import type { HeapArray, Runtime } from "./Runtime.ts";
 
 /**
@@ -17,6 +21,8 @@ interface Frame {
   readonly view: DataView;
   readonly locals: number[];
   readonly stack: number[];
+  /** 调用方 invoke 指令的 pc；异常向上传播时用来在调用方查异常表。 */
+  readonly callerPc: number | undefined;
   pc: number;
 }
 
@@ -93,6 +99,7 @@ export class Interpreter {
     classFile: ClassFile,
     method: MethodInfo,
     args: readonly number[],
+    callerPc?: number,
   ): void {
     const codeInfo = method.code;
     if (!codeInfo) {
@@ -115,6 +122,7 @@ export class Interpreter {
       ),
       locals,
       stack: [],
+      callerPc,
       pc: 0,
     });
   }
@@ -470,7 +478,7 @@ export class Interpreter {
         args.reverse();
 
         frame.pc = pc + 3;
-        this.pushFrame(classFile, method, args);
+        this.pushFrame(classFile, method, args, pc);
         return;
       }
 
@@ -496,7 +504,7 @@ export class Interpreter {
         const classFile = this.runtime.requireClass(className);
         this.ensureInitialized(classFile);
         const method = findMethod(classFile, name, descriptor);
-        this.pushFrame(classFile, method, args);
+        this.pushFrame(classFile, method, args, pc);
         return;
       }
 
@@ -516,7 +524,7 @@ export class Interpreter {
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
         const target = this.findVirtual(receiverClass, name, descriptor);
-        this.pushFrame(target.classFile, target.method, args);
+        this.pushFrame(target.classFile, target.method, args, pc);
         return;
       }
 
@@ -536,7 +544,7 @@ export class Interpreter {
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
         const target = this.findVirtual(receiverClass, name, descriptor);
-        this.pushFrame(target.classFile, target.method, args);
+        this.pushFrame(target.classFile, target.method, args, pc);
         return;
       }
 
@@ -633,6 +641,15 @@ export class Interpreter {
         return;
       }
 
+      case 0xbf: { // athrow
+        const reference = stack.pop() ?? 0;
+        if (reference === 0) {
+          throw new Error(this.context(frame, "空指针：athrow"));
+        }
+        this.throwException(reference, frame.pc);
+        return;
+      }
+
       case 0xac: // ireturn
       case 0xb0: { // areturn
         this.finishFrame(stack.pop() ?? 0);
@@ -713,6 +730,46 @@ export class Interpreter {
     const name = pool.utf8(nameAndType.nameIndex ?? 0);
     const descriptor = pool.utf8(nameAndType.nameAndTypeIndex ?? 0);
     return { className, name, descriptor };
+  }
+
+  private throwException(reference: number, pc: number): void {
+    const exceptionClass = this.runtime.classNameOf(reference);
+
+    let searchFrame: Frame | undefined = this.frames.at(-1);
+    let searchPc = pc;
+
+    while (searchFrame) {
+      const handler = this.findHandler(searchFrame, searchPc, exceptionClass);
+      if (handler) {
+        searchFrame.stack.length = 0;
+        searchFrame.stack.push(reference);
+        searchFrame.pc = handler.handlerPc;
+        return;
+      }
+
+      const callerPc = searchFrame.callerPc;
+      this.frames.pop();
+      searchFrame = this.frames.at(-1);
+      if (searchFrame) {
+        searchPc = callerPc ?? searchFrame.pc;
+      }
+    }
+
+    throw new Error(`未捕获异常：${exceptionClass}`);
+  }
+
+  private findHandler(
+    frame: Frame,
+    pc: number,
+    exceptionClass: string,
+  ): ExceptionHandler | undefined {
+    const exceptionTable = frame.method.code?.exceptionTable ?? [];
+    return exceptionTable.find((handler) => {
+      if (pc < handler.startPc || pc >= handler.endPc) return false;
+      if (handler.catchType === 0) return true;
+      const catchClass = frame.classFile.constantPool.className(handler.catchType);
+      return this.isAssignable(exceptionClass, catchClass);
+    });
   }
 
   private findVirtual(

@@ -87,12 +87,12 @@ describe("Interpreter（整数子集）", () => {
         {
           name: "run",
           descriptor: "()V",
-          code: () => [0xbf, 0xb1], // athrow（M1 尚未实现）
+          code: () => [0xba, 0x00, 0x00, 0x00, 0x00, 0xb1], // invokedynamic
         },
       ],
     });
     expect(() => load(built).invokeStatic("TestClass", "run", "()V")).toThrow(
-      /不支持的操作码 0xbf.*TestClass\.run/,
+      /不支持的操作码 0xba.*TestClass\.run/,
     );
   });
 });
@@ -204,5 +204,111 @@ describe("Interpreter（对象与数组）", () => {
     expect(() => load(built).invokeStatic("TestClass", "run", "()I")).toThrow(
       /数组越界/,
     );
+  });
+});
+
+
+describe("Interpreter（异常）", () => {
+  function interpreterFor(built: BuiltClass): Interpreter {
+    const runtime = new Runtime();
+    runtime.defineClass(ClassFile.parse(built.bytes));
+    return new Interpreter(runtime);
+  }
+
+  it("athrow 命中当前帧的 catch-all 处理器", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "(Ljava/lang/Object;)I",
+          maxStack: 1,
+          maxLocals: 1,
+          code: () => [0x2a, 0xbf, 0x10, 0x09, 0xac],
+          exceptions: [{ startPc: 0, endPc: 2, handlerPc: 2 }],
+        },
+      ],
+    });
+
+    const interpreter = interpreterFor(built);
+    const exception = interpreter.runtime.allocateObject("java/lang/Object");
+    expect(
+      interpreter.invokeStatic("TestClass", "run", "(Ljava/lang/Object;)I", [exception]),
+    ).toBe(9);
+  });
+
+  it("异常跨帧传播到调用方的异常表", () => {
+    const built = buildClassWithMethods({
+      methodRefs: [{ name: "fail", descriptor: "(Ljava/lang/Object;)V" }],
+      methods: [
+        {
+          name: "fail",
+          descriptor: "(Ljava/lang/Object;)V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: () => [0x2a, 0xbf],
+        },
+        {
+          name: "run",
+          descriptor: "(Ljava/lang/Object;)I",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ methodRef }) => [
+            0x2a, // aload_0
+            0xb8, 0x00, methodRef("fail", "(Ljava/lang/Object;)V"),
+            0x03, 0xac, // iconst_0; ireturn（正常路径）
+            0x10, 0x08, 0xac, // handler：bipush 8; ireturn
+          ],
+          exceptions: [{ startPc: 0, endPc: 4, handlerPc: 6 }],
+        },
+      ],
+    });
+
+    const interpreter = interpreterFor(built);
+    const exception = interpreter.runtime.allocateObject("java/lang/Object");
+    expect(
+      interpreter.invokeStatic("TestClass", "run", "(Ljava/lang/Object;)I", [exception]),
+    ).toBe(8);
+  });
+
+  it("带 catchType 的处理器只在类型匹配时生效", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "(Ljava/lang/Object;)I",
+          maxStack: 1,
+          maxLocals: 1,
+          code: () => [0x2a, 0xbf, 0x10, 0x07, 0xac],
+          exceptions: [
+            { startPc: 0, endPc: 2, handlerPc: 2, catchType: "java/lang/Object" },
+          ],
+        },
+      ],
+    });
+
+    const interpreter = interpreterFor(built);
+    const exception = interpreter.runtime.allocateObject("java/lang/Object");
+    expect(
+      interpreter.invokeStatic("TestClass", "run", "(Ljava/lang/Object;)I", [exception]),
+    ).toBe(7);
+  });
+
+  it("没有处理器时抛出未捕获异常", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "(Ljava/lang/Object;)V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: () => [0x2a, 0xbf],
+        },
+      ],
+    });
+    const interpreter = interpreterFor(built);
+    const exception = interpreter.runtime.allocateObject("java/lang/Object");
+    expect(() =>
+      interpreter.invokeStatic("TestClass", "run", "(Ljava/lang/Object;)V", [exception]),
+    ).toThrow(/未捕获异常：java\/lang\/Object/);
   });
 });

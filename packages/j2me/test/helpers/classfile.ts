@@ -149,6 +149,13 @@ export interface BuiltMethodSpec {
   readonly maxStack?: number;
   readonly maxLocals?: number;
   readonly withStackMap?: boolean;
+  readonly exceptions?: readonly {
+    readonly startPc: number;
+    readonly endPc: number;
+    readonly handlerPc: number;
+    /** 缺省表示 catch (Throwable)，即 catch_type = 0 */
+    readonly catchType?: string;
+  }[];
 }
 
 export interface BuildClassWithMethodsOptions {
@@ -279,6 +286,12 @@ export function buildClassWithMethods(
 
   // 先把所有方法体生成出来（它们可能新增常量池条目），再序列化。
   const codes = options.methods.map((method) => method.code(context));
+  const exceptionTables = options.methods.map((method) =>
+    (method.exceptions ?? []).map((handler) => ({
+      ...handler,
+      catchTypeIndex: handler.catchType ? classIndex(handler.catchType) : 0,
+    })),
+  );
   const stackMapUtf8 = options.methods.some((method) => method.withStackMap)
     ? addUtf8("StackMap")
     : 0;
@@ -355,7 +368,15 @@ export function buildClassWithMethods(
     codeWriter.u2(method.maxLocals ?? 8);
     codeWriter.u4(code.length);
     for (const byte of code) codeWriter.u1(byte);
-    codeWriter.u2(0); // exception table
+    const handlers = exceptionTables[index] ?? [];
+    codeWriter.u2(handlers.length);
+    for (const handler of handlers) {
+      codeWriter.u2(handler.startPc);
+      codeWriter.u2(handler.endPc);
+      codeWriter.u2(handler.handlerPc);
+      codeWriter.u2(handler.catchTypeIndex);
+    }
+
     codeWriter.u2(method.withStackMap ? 1 : 0);
     if (method.withStackMap) {
       codeWriter.u2(stackMapUtf8);
