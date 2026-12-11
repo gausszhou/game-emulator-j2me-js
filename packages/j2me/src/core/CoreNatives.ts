@@ -193,6 +193,16 @@ export function registerStringNatives(runtime: Runtime): void {
     (runtime_, args) => runtime_.allocateString(String(args[1] | 0)),
   );
 
+  const getBytes = (runtime_: Runtime, handle: number): number => {
+    const bytes = new TextEncoder().encode(stringAt(handle));
+    const arrayHandle = runtime_.allocateArray("B", bytes.length);
+    const array = runtime_.arrayAt(arrayHandle);
+    for (let i = 0; i < bytes.length; i += 1) array.values[i] = bytes[i];
+    return arrayHandle;
+  };
+  runtime.registerNative("java/lang/String", "getBytes", "()[B", getBytes);
+  runtime.registerNative("java/lang/String", "getBytes", "(Ljava/lang/String;)[B", getBytes);
+
   runtime.registerNative("java/lang/StringBuffer", "<init>", "()V", (runtime_, args) => {
     runtime_.setField(args[0], "__value", runtime_.internString(""));
     return undefined;

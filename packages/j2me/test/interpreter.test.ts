@@ -481,3 +481,47 @@ describe("字符串与 Integer（M1.4）", () => {
     expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(123);
   });
 });
+
+describe("M1.4 补充指令与字符串", () => {
+  it("ifnonnull 对非空引用分支", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 1,
+          maxLocals: 0,
+          code: ({ stringConstant }) => [
+            0x12, stringConstant("x"),
+            0xc7, 0x00, 0x05,
+            0x03,
+            0xac,
+            0x04,
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(1);
+  });
+
+  it("String.getBytes().length", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 1,
+          maxLocals: 0,
+          code: ({ methodRefTo, stringConstant }) => [
+            0x12, stringConstant("AB"),
+            0xb6, 0x00, methodRefTo("java/lang/String", "getBytes", "()[B"),
+            0xbe,
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(2);
+  });
+});

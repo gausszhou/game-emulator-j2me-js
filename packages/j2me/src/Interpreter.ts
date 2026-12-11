@@ -435,6 +435,15 @@ export class Interpreter {
         return;
       }
 
+      case 0xc6:
+      case 0xc7: { // ifnull / ifnonnull
+        const reference = stack.pop() ?? 0;
+        const offset = view.getInt16(pc + 1);
+        const isNull = reference === 0;
+        frame.pc = (opcode === 0xc6 ? isNull : !isNull) ? pc + offset : pc + 3;
+        return;
+      }
+
       case 0xa7: { // goto
         frame.pc = pc + view.getInt16(pc + 1);
         return;

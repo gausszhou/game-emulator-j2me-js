@@ -84,6 +84,8 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("startsWith", "(Ljava/lang/String;)Z", false),
       nativeMethod("endsWith", "(Ljava/lang/String;)Z", false),
       nativeMethod("valueOf", "(I)Ljava/lang/String;", true),
+      nativeMethod("getBytes", "()[B"),
+      nativeMethod("getBytes", "(Ljava/lang/String;)[B"),
     ]),
     coreClass("java/lang/StringBuffer", "java/lang/Object", [
       nativeMethod("<init>", "()V", false),
