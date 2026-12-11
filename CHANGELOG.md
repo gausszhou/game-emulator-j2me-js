@@ -40,7 +40,12 @@
 - **M1.5（宿主）** Web 宿主支持拖放、点击选择、`?jar=` 与默认加载内置 `hello-canvas.jar`；
   键盘 → 键码（方向键与 FIRE）；`pnpm build:demo` 用测试用 class 生成器产出演示 JAR
 - **M1.5（验收）** `app.test` 跑通「JAR → 套件 → MIDlet → startApp → paint 第一帧」，
-  并验证内置演示的居中文字与按键换色（93 条测试）
+  并验证内置演示的居中文字与按键换色
+- **M1.5（Command）** `Command` / `CommandListener` 核心类与 `Displayable.addCommand` /
+  `setCommandListener`；左软键触发首个 Command，右软键 `destroyApp(true)` + 退出
+- **M1.5（golden）** `encodePng`（deflate stored 块，无 zlib 依赖）与 `pnpm goldens`；
+  `test/goldens/hello-canvas{,-key}.png` 逐像素比对
+- **M1.5（宿主）** F1/F2 软键、`?jar=`、多 MIDlet 下拉选择；每个 MIDlet 独立 Runtime
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条

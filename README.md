@@ -4,7 +4,8 @@
 
 > 当前进度：**M1 主干已通**——JAR 解析、class 解析、整数字节码解释器、字符串/异常、
 > LCDUI 的 `Display` / `Canvas` / `Graphics` / `Font` / `Image` 绑定与 PNG 解码都已就位；
-> 页面默认加载内置 `hello-canvas` 演示，能出第一帧并在按键时换色。
+> 页面默认加载内置 `hello-canvas` 演示，能出第一帧并在按键时换色；
+> 方向键/回车对应 game action，F1 触发左软键 Command、F2 退出。
 > 路线图与剩余项见 [ROADMAP.md](./ROADMAP.md)。
 
 本仓库不附带任何商业 JAR。测试用的 JAR 放在 `.tmp/roms/`（已 gitignore），由使用者自行提供。

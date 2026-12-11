@@ -171,7 +171,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] `Display`：`getDisplay(midlet)`、`setCurrent`、`getCurrent`、`getWidth` / `getHeight`
 - [x] `Displayable` / `Canvas`：尺寸、`paint(Graphics)` 调度、`keyPressed` / `keyReleased`、`repaint`（指针/全屏语义后续补）
 - [x] `Graphics`：`setColor` / `getColor` / `fillRect` / `drawRect` / `drawLine` / `drawString` / `clipRect` / `translate` / `setClip`（另有 `fillTriangle`）
-- [ ] `Command` + `CommandListener`：左软键触发首个 `Command`，右软键 `EXIT`
+- [x] `Command` + `CommandListener`：左软键触发首个 `Command`，右软键调用 `destroyApp(true)` 并退出
 - [x] `Image`：`createImage(byte[], int, int)` 与 `createImage(width, height)`；PNG baseline（颜色类型 0/2/3/4/6、8 位、非隔行），
       `Graphics.drawImage` 支持整数位移、裁剪与 alpha 混合
 - [x] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`、`charWidth()`；内置 5×7 点阵字体（ASCII）
@@ -181,11 +181,12 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 `pnpm test` 含 JAR 解析、class 解析、`ldc`/算术/分支/调用/数组的语义用例；
 `?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
 
-> 进度（2026-12-11）：**1.1–1.3 完成**；1.4 进行中（原生注册表、字符串与 Integer）；
-> 1.5 的主干已通——`Display` / `Canvas` / `Graphics` / `Image` / `Font` 绑定到 VM，宿主能拖入
-> JAR、实例化 MIDlet、调 `startApp` 并渲染 `paint` 的第一帧；内置 `hello-canvas` 演示可出帧、
-> 按键换色。PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 93 条。
-> 剩余：`Command` / 多 MIDlet 选择 / golden 截图设施 / 真实测试 JAR（需 JDK）。
+> 进度（2026-12-11）：**1.1–1.3 完成，1.5 完成**；1.4 进行中（原生注册表、字符串与 Integer，
+> 剩余 Throwable / java.io / java.util）。1.5 已具备：`MIDlet` / `Display` / `Canvas` /
+> `Command` / `Graphics` / `Image` / `Font` 的 VM 绑定，宿主拖放 / `?jar=` / 多 MIDlet 选择、
+> 方向键与软键、`hello-canvas` 首帧 golden（`pnpm goldens`）与按键换色。
+> PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 97 条。
+> 下一步：补完 1.4 的剩余核心类，然后进 M2（线程、long/float、java.io/util、benchmark）。
 
 
 ---
@@ -408,7 +409,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | 里程碑 | 内容 | 规模 | 关键验收物 | 状态 |
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
-| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.5 主干完成，Command/golden 待补 |
+| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.5 完成，1.4 剩余类库 |
 | M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
 | M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
 | M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
