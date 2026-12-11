@@ -1,0 +1,498 @@
+# Roadmap 路线图
+
+本路线图描述 J2ME（CLDC/MIDP）模拟器从工程骨架到「能玩老手机游戏」的分阶段目标。
+每个阶段都以「能跑通某类 MIDlet、且有可自动验证的验收物」为标准，避免只堆代码而没有可验证成果。
+
+> 当前进度：**M0 工程骨架已完成**（2026-12-11）——workspace、两个无头库与浏览器宿主、
+> ADR-0001 ～ ADR-0006、CI 与文档均已就位。下一步是 M1：从 JAR 到第一帧。
+
+工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
+
+- pnpm workspace，无头核心 + 浏览器宿主，依赖方向单向；
+- 核心包 tsconfig **不含 DOM lib**，`document` / `window` / `AudioContext` 一旦出现在库里就编译失败；
+- 每个里程碑在 CI 里全自动验收，不靠人工点一遍；
+- 文档与代码同批提交（`feat(xxx):` 与 `docs:` 分开），决策写进 `docs/adr/`；
+- 图例：`[x]` 已完成 · `[ ]` 待办 · `[~]` 进行中；优先级：**P0** 必须 · **P1** 重要 · **P2** 增强。
+
+---
+
+## 目标与范围
+
+**目标**：在浏览器与 Node 中运行 MIDP 1.0 / MIDP 2.0 的 MIDlet（CLDC 1.0 编译产物 + CLDC 1.1 编译产物），
+面向 2000–2010 年的功能机游戏。
+
+**基线**：CLDC 1.1 + MIDP 2.0。MIDP 2.0 向下兼容 MIDP 1.0，因此 1.0 的 MIDlet 必须能直接跑。
+CLDC 1.1 相对 1.0 增补了浮点与弱引用（JSR 139），实现按 1.1 的超集做，验收里保留 CLDC 1.0 产物。
+
+**非目标（v1 明确不做）**：
+
+- JSR-184（M3G / Mobile 3D Graphics）与 JSR-239（Nokia 3D），以及任何 OpenGL ES 依赖；
+- JSR-75（FileConnection / PIM）、JSR-82（蓝牙）、JSR-120（WMA）、JSR-135（MMAPI 的完整能力）；
+- OTA 安装、JAD 下载、MIDlet 签名校验、权限域与 push registry；
+- 数字版权、DRM、运营商计费；
+- 联机与多设备；
+- JVM 堆快照式「即时存档」（存档走 RMS，见阶段 5）；
+- 厂商原生 API 的完整覆盖（只做常见游戏的常用类，见阶段 6）；
+- 设备真机级字体差异（用内置位图字体，差异记录在 COMPATIBILITY）。
+
+### 首批测试目标（`.tmp/roms`，不进仓库）
+
+用户提供的三款《彩虹城堡》（简乐互动，2006–2010）作为 M6 冒烟与中期自测的主目标：
+
+| 样本 | 大小 | 类数 | 类版本 | KEmulator 运行档案 | 资源 |
+|---|---|---|---|---|---|
+| 彩虹城堡1-七彩宝石篇 | 262 KB | 36 | 45.3 | SonyEricssonS700 | 101 PNG / 16 MIDI / 82 sce / 59 map |
+| 彩虹城堡2-魔界双星篇 | 513 KB | 44 | 48.0 | SonyEricssonS700i | 173 PNG / 19 MIDI / 140 sce / 81 map |
+| 彩虹城堡3-命运的征程 | 693 KB | 41 | 48.0 | SonyEricssonW900i | 226 PNG / 21 MIDI / 205 sce / 112 map |
+
+sha256（顺序同上）：`a0d153bc06d8…` / `2d871f9ccb28…` / `f432cba0fa78…`
+
+共同画像：CLDC-1.0 / MIDP-2.0、单 MIDlet（`engine.GameMIDlet`）、已预验证（Code 全带 `StackMap`，无 `jsr`/`ret`）、
+无 `float`/`double` 常量、只用 `Canvas` 自绘（不用 Form/List/GameCanvas/Sprite）、用到 RMS 与 media（`audio/midi`、`audio/x-wav`）、
+类名混淆成 `a`/`b`/`c` 且在默认包、部分类（2/3）引用 `Connector` 访问 `http://10.0.0.172:80` 等老网关。
+
+这份画像直接决定了下面的优先级；各阶段里标了「首批目标」的条目就是按它排的。
+
+**安全边界**（ADR-0004）：JAR 视为不可信输入——不解压到文件系统、不访问网络、不 `eval` / `new Function`、
+不加载本地原生代码；任何时候给单帧设指令预算，防止死循环卡死宿主。
+
+---
+
+## 包结构（规划）
+
+| 包 | 路径 | 职责 |
+|---|---|---|
+| `@gausszhou/j2me` | `packages/j2me` | 无头核心：ZIP/JAR 解析、class 文件解析、字节码解释器、核心类库（`java.lang` / `java.io` / `java.util` / `java.lang.ref`）、线程与调度。**零 DOM 依赖** |
+| `@gausszhou/midp` | `packages/midp` | MIDP 层：MIDlet 生命周期、LCDUI（`Display` / `Canvas` / `Screen` / `Graphics` / `Image` / `Font`）、`lcdui.game`、RMS、`media`。同样零 DOM，输出 RGBA surface |
+| `@gausszhou/j2me-web` | `apps/web` | 浏览器宿主：JAR 拖放、Canvas 缩放、键盘/触屏映射、Web Audio、IndexedDB 持久化、设备档案 UI |
+
+依赖方向只能是 `apps/web → packages/midp → packages/j2me`。
+
+```
+apps/web      Canvas 缩放 · 键盘 · 音频输出 · 存储适配器
+     │
+packages/midp MIDlet 生命周期 · LCDUI · game · RMS · media（RGBA surface）
+     │
+packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调度
+```
+
+为什么拆两个包而不是一个：解释器与核心类库是「通用 JVM」，MIDP 是在它之上的 profile；
+分开后可以用纯 Java 语义测试（无 UI）单独验收解释器，也让 `midp` 的 LCDUI 字体/图形改动不碰解释器热路径。
+
+---
+
+## 阶段 0：工程骨架（已完成）
+
+基础架构、模块划分、文档与验收流水线。
+
+- [x] **ADR-0001 范围**：CLDC 1.1 + MIDP 2.0，兼容 MIDP 1.0；M3G/网络/push 明确不做
+- [x] **ADR-0002 架构**：自研 TS 字节码解释器 + TS 原生类库；不引入 CheerpJ、不做 Java→JS 转译
+- [x] **ADR-0003 线程模型**：解释器维护显式调用栈，不走 JS 递归；协作式调度，字节码预算是切换点
+- [x] **ADR-0004 校验与安全**：信任 preverified 产物，只做结构校验（不做类型校验）；JAR 只读、无网络、无 eval
+- [x] **ADR-0005 渲染与字体**：核心维护 RGBA surface；内置位图字体与固定度量；宿主只负责缩放与合成
+- [x] **ADR-0006 long/float 表示**：`long` 用 `BigInt`，`float` 用 `Math.fround` 逐运算舍入（基准覆盖热路径）
+- [x] pnpm workspace：根 `package.json`、`pnpm-workspace.yaml`（catalog）、`tsconfig.base.json`、`vitest.config.ts`
+- [x] `packages/j2me`：`src/index.ts` 公共出口；`tsconfig` 不含 DOM lib
+- [x] `packages/midp`：依赖 `@gausszhou/j2me`；同样无 DOM lib
+- [x] `apps/web`：Vite 宿主，dev 端口固定（建议 4292，避开 gb-js 的 4291，写进 README）
+- [x] 骨架类：`Jar` / `ClassFile` / `Interpreter` / `Scheduler` / `Runtime` 与 `Display` / `Canvas` / `Surface` 空实现
+- [x] `CONTEXT.md` 术语表：MIDlet / MIDlet 套件（suite）/ JAD / JAR / Displayable / Canvas / GameCanvas / RMS / 设备档案 / 宿主
+- [x] `README.md`、`CHANGELOG.md`、`COMPATIBILITY.md`、`docs/ClassFile.md`、`docs/MIDP.md` 骨架
+- [x] `scripts/build-test-jars.mjs`：用 `javac --release 8` 编译 `test/java/**`（对 `javax.microedition` 编译桩），产物进 `test/fixtures/jars/`
+- [x] CI：typecheck + test + build（沿用 gb-js 的 workflow 结构）
+
+**验收**：`pnpm typecheck` / `pnpm test` / `pnpm build` 全绿；两个库都能在 Node 中 `import` 并实例化；
+`packages/*` 的 tsconfig 一旦引用 DOM 就编译失败（故意加一行验证一次）。
+
+> 状态：**已完成**（2026-12-11）。`pnpm install` / `typecheck` / `test` / `build` 全绿；
+> dev 服务器在 `http://localhost:4292` 正常响应；DOM 边界用 `document.body` 探针验证过
+> （编译失败后移除）；10 条单测通过。ADR 0001–0006 见 [docs/adr](./docs/adr/)。
+
+---
+
+## 阶段 1：MVP —— 从 JAR 到第一帧（规模 L）
+
+目标：拖入一个自写的 `hello-canvas.jar`，屏幕亮起来、按键有响应、能正常退出。
+
+> M1 只做能跑通单帧的最小路径，不追求 API 完整；缺失的类用「Stub 但记录」策略，抛 `UnsupportedOperationException` 并在日志里点名。
+
+### 1.1 JAR / JAD / MIDlet 套件 · P0
+
+- [ ] ZIP：EOCD、中央目录、本地头；stored 与 deflate 两种压缩；CRC32 校验；拒绝加密与 zip64（给出可读错误）
+- [ ] `inflate` 自实现（参照 puff 的算法，不引第三方依赖），单测覆盖固定/动态 Huffman 与距离码
+- [ ] JAR manifest 解析：RFC 822 续行（行首空格）、UTF-8、大小写不敏感键
+- [ ] JAD 解析：`MIDlet-Name` / `MIDlet-Version` / `MIDlet-Vendor` / `MIDlet-1..n` / `MicroEdition-Configuration` / `MicroEdition-Profile` / `MIDlet-Icon`；忽略 `KEmu-Platform` 等模拟器私有键
+- [ ] `META-INF`：只读 `MANIFEST.MF`，签名文件忽略（首批目标未签名）
+- [ ] 套件模型：解析 `MIDlet-<n>: 名称, 图标, 主类`，暴露 `midlets[]` 供宿主选择；JAD 同名属性覆盖 manifest
+- [ ] 入口：`JarSuite.load(bytes)` → `Suite`（含类索引：类名 → class 字节）
+
+### 1.2 class 文件与类加载 · P0
+
+- [ ] 魔数、版本（首批目标为 45.3 与 48.0；接受 45–52，即 preverify 产物与 `javac --release 8` 产物；53+ 拒绝并提示）
+- [ ] 常量池全 tag：Utf8 / Integer / Float / Long / Double / Class / String / Fieldref / Methodref / InterfaceMethodref / NameAndType（其余 tag 报错）
+- [ ] `access_flags` / `this_class` / `super_class` / `interfaces` / `fields` / `methods` / `Code` / `exception_table`
+- [ ] 属性：`Code`、`ConstantValue`、`Exceptions`；`StackMap` / `StackMapTable` / `LineNumberTable` / `LocalVariableTable` 只跳过不解析
+- [ ] 类加载：从套件类索引按二进制名解析；**支持默认包（无包名）与混淆短类名（首批目标全是 `a`/`b`/`c`）**；触发 `<clinit>` 的时机（主动使用才初始化）
+- [ ] 结构校验：常量池索引范围、指令边界、分支目标落在方法内、`max_stack` / `max_locals` 合法
+
+### 1.3 解释器最小集合 · P0
+
+- [ ] 栈帧：locals / operand stack 用预分配的 `Array`，PC 与方法引用显式保存（ADR-0003）
+- [ ] 指令：`ldc*` / `const*` / `iload/istore` 家族 / `iadd/isub/imul/idiv/irem/ineg` / `iinc` /
+      `ifeq..ifle` / `if_icmp*` / `goto` / `tableswitch` / `lookupswitch` / `return` 家族 /
+      `new` / `newarray` / `anewarray` / `arraylength` / 数组读写 / `getfield` / `putfield` / `getstatic` / `putstatic` /
+      `invokespecial` / `invokestatic` / `invokevirtual` / `invokeinterface` / `checkcast` / `instanceof` / `athrow`（基础）
+- [ ] 方法分派：类内方法索引 + 接口分派；构造器 `invokespecial <init>` 与 `this` 传递
+- [ ] 明确不支持 `jsr` / `ret` / `wide ret`（CLDC preverify 已把它们内联掉，`javac --release 8` 也不再生成），遇到时报错并指出方法
+
+### 1.4 核心类库最小集合 · P0
+
+- [ ] `java.lang`：`Object`（`equals` / `hashCode` / `toString` / `getClass`）、`String`（构造、`length` / `charAt` / `equals` / `indexOf` / `substring` / `toString` / `concat`）、`StringBuffer`（`append` 全类型 / `toString`）、`Class`（`getName` / `isInstance` / `forName`）、`System`（`currentTimeMillis` / `arraycopy` / `out`）、`Math`（整数部分）、`Integer` / `Long` / `Short` / `Byte` / `Character` / `Boolean`（`parseInt` / `toString` / `valueOf`）、`Throwable` 家族
+- [ ] `java.io`：`InputStream` / `OutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `PrintStream`（`System.out` 接到宿主日志）、`DataInputStream` / `DataOutputStream`（含 modified UTF-8 `readUTF` / `writeUTF`）
+- [ ] `java.util`：`Vector`、`Hashtable`、`Random`（固定种子可复现）
+- [ ] 原生方法注册表：`(类名, 方法名, 描述符) → TS 函数`；原生方法一律叶子函数，不回调 Java（回调统一走事件队列）
+- [ ] `String` 特殊路径：解释器内联 `String` 常量与拼接的快速路径，避免每次 `new`
+
+### 1.5 LCDUI 最小集合 · P0
+
+- [ ] `MIDlet`：构造、`startApp` / `pauseApp` / `destroyApp`、`notifyDestroyed`、`getAppProperty`
+- [ ] `Display`：`getDisplay(midlet)` 单例、`setCurrent`、`getCurrent`
+- [ ] `Displayable` / `Canvas`：尺寸、`paint(Graphics)` 调度、`keyPressed` / `keyReleased`、`repaint`
+- [ ] `Graphics`：`setColor` / `getColor` / `fillRect` / `drawRect` / `drawLine` / `drawString` / `clipRect` / `translate` / `setClip`
+- [ ] `Command` + `CommandListener`：左软键触发首个 `Command`，右软键 `EXIT`
+- [ ] `Image`：`createImage(byte[], int, int)` 与 `createImage(InputStream)` 先只支持 PNG 的 baseline（无 alpha 时走不透明路径）
+- [ ] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`
+- [ ] 宿主：拖放 `.jar`、选择 MIDlet（多个时）、Canvas 渲染、键盘 → 键码、状态栏、错误信息
+
+**验收**：`hello-canvas` 能出帧（纯色背景 + 居中文字 + 按键换色），左软键退出；
+`pnpm test` 含 JAR 解析、class 解析、`ldc`/算术/分支/调用/数组的语义用例；
+`?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
+
+---
+
+## 阶段 2：字节码与核心类库完整性（规模 XL）
+
+目标：解释器语义与 CLDC 1.1 类库对齐，能跑不依赖 UI 的 Java 程序与逻辑密集的 MIDlet。
+
+### 2.1 指令集完整 · P0
+
+- [ ] 全部 CLDC 字节码（除 `jsr` / `ret`）：`lmul` 起的 long 家族、float/double 家族、`dup*` / `swap` / `pop2`、
+      `lcmp` / `fcmpl` / `fcmpg` / `dcmpl` / `dcmpg`、`i2l` / `i2f` 等转换、`tableswitch` 边界、`monitorenter` / `monitorexit`
+- [ ] 整数语义：32 位回绕、除法截断与 `ArithmeticException`、移位掩码、`char` 16 位、数组越界 / 空指针 / 类型转换异常语义
+- [ ] `long` 用 `BigInt`（首批目标有少量 long 常量，RMS/时间戳也会用到）；`float`/`double` 语义放到本节末尾，
+      首批三个目标无浮点常量，可以等整型/long 稳定后再补
+- [ ] 热点快速路径：`iload|istore` 小索引、`iinc`、`if_icmp*`、`getfield` 槽位缓存；避免每次分派都做字符串查找
+
+### 2.2 异常与回溯 · P0
+
+- [ ] `athrow`、`exception_table` 匹配、`finally` 语义（编译产物已内联）、异常跨方法展开
+- [ ] `Throwable`：`getMessage` / `printStackTrace` / `getStackTrace`（栈帧快照）、`initCause` / `getCause`
+- [ ] 未捕获异常：打印栈到宿主并让 MIDlet 退出，返回可读错误
+- [ ] 常见异常全部有对应原生类（`NullPointerException` / `ArrayIndexOutOfBoundsException` / `ClassCastException` / `IllegalArgumentException` 等）
+
+### 2.3 线程与同步 · P0
+
+- [ ] `Thread`：`start` / `run` / `sleep` / `yield` / `join` / `isAlive` / `interrupt` / `currentThread` / `getName` / `setPriority`（忽略优先级）
+- [ ] `synchronized` 方法/块：协作式监视器（owner + 等待队列），`monitorenter` / `monitorexit` 与原生方法互斥
+- [ ] `Object.wait` / `notify` / `notifyAll` 的协作实现；`InterruptedException` 语义
+- [ ] 调度器：按时间片轮转 App 线程；系统事件线程处理输入、`paint`、`CommandListener`、`callSerially`
+- [ ] 死循环保护：单帧指令预算耗尽即挂起该线程并让出，宿主继续渲染
+
+### 2.4 核心类库完整 · P0
+
+- [ ] `String` 全量方法（按 CLDC 1.1 javadoc：`toCharArray` / `getChars` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase` / `compareTo` / `replace(char, char)` / `intern`；**没有 `split` / `replaceAll`**）
+- [ ] `StringBuffer` 全量、`StringBuilder` 不提供（CLDC 没有）
+- [ ] `java.io`：`Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`（UTF-8）、`DataInput` / `DataOutput` 全接口；**CLDC 没有 `File` 与 `Buffered*`**，不要多写
+- [ ] `java.util`：按 CLDC 1.1 补齐 `Vector` / `Hashtable` / `Stack` / `Random` / `Calendar` / `Date` / `TimeZone` / `Enumeration`；不提供 `ArrayList` / `HashMap`（不是 CLDC API）
+- [ ] `java.lang.ref`：`WeakReference` / `Reference`（先用 JS `WeakRef`，无则退化为强引用并记录）
+- [ ] 系统属性：`microedition.platform` / `microedition.profiles` / `microedition.configuration` / `microedition.locale` / `microedition.encoding` / `file.separator`
+
+### 2.5 性能基线 · P1
+
+- [ ] `scripts/bench.mjs`：算术循环、方法调用、数组、字符串拼接、异常路径五类基准
+- [ ] 首次测量并写入 README；目标 ≥ 5×10⁶ 条简单字节码/秒（Node 24、单线程），未达标先优化再进 M3
+
+**验收**：`test/java` 下的语义套件全部通过（每个用例是一个编译好的小类，覆盖指令、异常、线程、字符串、集合）；
+benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
+
+---
+
+## 阶段 3：LCDUI 完整与输入模型（规模 XL）
+
+目标：MIDP 的高级 UI（Form/List/Alert）与低级 UI（Canvas/Graphics/Font）像素级可信。
+
+### 3.1 显示模型与事件 · P0
+
+- [ ] `Displayable` 栈：`setCurrent` 切换、`showNotify` / `hideNotify`、`sizeChanged`
+- [ ] 重绘合并：`repaint` 合帧、`serviceRepaints` 阻塞到本次 paint 完成、`Display.callSerially`
+- [ ] 输入分发：`keyPressed` / `keyReleased` / `keyRepeated`、`gameAction` 映射、`Command` 与软键的完整规则（优先级、`EXIT`/`BACK`/`OK`/`CANCEL`/`HELP`/`ITEM`）
+- [ ] `Ticker` 滚动；`Alert` 超时与模态语义；`AlertType` 音效挂接（先静音，M5 接音）
+
+### 3.2 Screen 组件 · P1（首批目标全部 Canvas 自绘，可顺延）
+
+- [ ] `Form` 布局：`Item` 首选尺寸、`LAYOUT_*` 指令（`LEFT`/`RIGHT`/`CENTER`/`TOP`/`BOTTOM`/`SHRINK`/`EXPAND`/`NEWLINE`/`2`）、换行与滚动
+- [ ] Items：`StringItem`、`ImageItem`、`TextField`（`ANY`/`NUMERIC`/`EMAILADDR`/`URL`/`PHONENUMBER`、`constraints`、`setString` 通知）、
+      `ChoiceGroup`（`EXCLUSIVE`/`MULTIPLE`/`POPUP`）、`DateField`、`Gauge`（交互式/非交互式）、`Spacer`、`CustomItem`
+- [ ] `List`：`IMPLICIT` / `EXCLUSIVE` / `MULTIPLE`、选择回调、`Command` 规则
+- [ ] `TextBox`：约束、最大长度、输入法屏蔽（只保留字符串语义）
+- [ ] `ItemStateListener` / `ItemCommandListener`
+
+### 3.3 Canvas 与图形精度 · P0
+
+- [ ] `Graphics` 全量：`setStrokeStyle`（`SOLID` / `DOTTED`）、`drawArc` / `fillArc` / `fillTriangle`、`drawRegion`（7 种变换）、
+      `drawRGB`、`drawImage(3 参 / 4 参)`、`drawChar` / `drawChars` / `drawSubstring`、`getClipX/Y/Width/Height`、`setFont`
+- [ ] 变换与裁剪：`translate` 与 `clipRect` 的叠加语义、颜色 `0xRRGGBB`、PNG 透明图叠加时的 alpha 混合规则
+- [ ] `Image` 完整：可变/不可变、`getGraphics`、`getRGB`、`createRGBImage`、PNG alpha 与调色板（MIDP 2.0 强制 PNG 透明）；
+      `Image.createImage(String name)` 走 JAR 资源（`Class.getResourceAsStream`），首批目标全部依赖它
+- [ ] `Canvas`：`hasPointerEvents` / `pointerPressed` / `pointerDragged` / `pointerReleased`、`setFullScreenMode`、`getGameAction`
+- [ ] `Font`：`getFont(face, style, size)`、`FACE_SYSTEM/PROPORTIONAL/MONOSPACE`、`STYLE_BOLD/ITALIC/UNDERLINED`、
+      `charWidth` / `charsWidth` / `substringWidth` / `getBaselinePosition`；内置位图字体（ADR-0005）
+
+### 3.4 位图字体 · P0
+
+- [ ] 字体资产：ASCII + 常用拉丁扩展，固定度量（不同 size 一套位图），全部进 `packages/midp/assets/fonts`（无 DOM 解码）
+- [ ] 文字渲染：抗锯齿关闭、`UNDERLINED` 与 baseline 语义、中文字形按需后补（先记录差异）
+
+**验收**：
+`lcd-acid`（图形/裁剪/变换/颜色/alpha）、`image-acid`（PNG 透明与调色板）、`text-acid`（字体度量与基线）、
+`input-acid`（键事件序列断言）四个 P0 套件全部通过（`form-acid` 随 3.2 顺延）；
+像素类用例与参考实现 goldens 逐像素比对，差异为 0 或写入 COMPATIBILITY；
+语义单测覆盖 `Graphics` 的裁剪/变换矩阵与 `Item` 布局规则。
+
+---
+
+## 阶段 4：Game API、资源与套件（规模 L）
+
+目标：能跑真正的动作游戏骨架——Sprite 动画、Tile 地图、碰撞、资源加载、稳定帧率。
+
+### 4.1 `javax.microedition.lcdui.game` · P0
+
+- [ ] `GameCanvas`：`getKeyStates`（非阻塞位掩码）、`flushGraphics`（前后缓冲交换语义）、`setFullScreenMode`、按键与 `paint` 的线程边界
+- [ ] `LayerManager`：增删层、`viewWindow`、`paint` 顺序、`setViewWindow` 裁剪
+- [ ] `Sprite`：帧序列、`setFrame` / `nextFrame` / `prevFrame`、`defineReferencePixel` / `setRefPixelPosition`、
+      `setTransform`（7 种）、`collidesWith(Sprite|TiledLayer|Image, boolean pixelLevel)`、`setVisible`
+- [ ] `TiledLayer`：tile 集、地图数组、动画 tile（`setAnimatedTile` / `createAnimatedTile`）、静态/动态绘制
+- [ ] `Layer` 抽象与 `paint` 的 `Graphics` 状态隔离
+
+### 4.2 资源与套件 · P0
+
+- [ ] `Class.getResourceAsStream` 全路径与相对路径（M3 已先支持图片资源，这里补任意二进制 `.sce`/`.map`/`.bin`）
+- [ ] 资源清单：PNG / 原始二进制；`Image.createImage("/res/x.png")` 走同一加载器
+- [ ] 多 MIDlet 选择与套件属性（`MIDlet-Name` / `Vendor` / `Version` / `Icon` / `Description`）
+- [ ] 图标（`Image`）在宿主选择列表里显示
+
+### 4.3 时序与帧率 · P0
+
+- [ ] 虚拟时钟：`System.currentTimeMillis` 单调、`Thread.sleep` 精度（±2 ms 目标）、`Timer` 不提供（非 CLDC API，用 `Thread` 主循环）
+- [ ] 帧循环：`rAF` 驱动 VM tick，固定预算；游戏主循环 `while (true) { draw(); sleep(33); }` 在 30 FPS 下稳定
+- [ ] 暂停/恢复：页面隐藏时挂起，恢复时补时钟，不追帧
+
+### 4.4 设备档案 · P0
+
+- [ ] 设备档案（DeviceProfile）：名称、屏幕尺寸、字体集、`microedition.platform`、键码表、软键码
+- [ ] 首档 **SonyEricsson S700**（240×320，`microedition.platform` = `SonyEricssonS700`），另备 S700i / W900i 档案；
+      首批目标由 KEmulator 以 SE S700 / S700i / W900i 配置运行，默认不要用 S40 档案
+- [ ] 屏幕尺寸补齐 128×160、176×220、320×240、360×640（240×320 已由 S700 档案覆盖）
+- [ ] 宿主 UI：设备选择、整数倍缩放（最近邻）与等比铺满
+
+**验收**：自写 `mini-game`（Sprite 动画 + TiledLayer 地图 + 碰撞 + 按键移动）稳定 30 FPS；
+`game-acid` 通过（帧序列、变换、碰撞、viewWindow 截图比对）；资源加载用例覆盖 `getResourceAsStream`；
+帧耗时统计进 CI 日志（预算 ≤ 16.7 ms/帧，目标 ≤ 8 ms）。
+
+---
+
+## 阶段 5：音频与持久化（规模 M）
+
+目标：声音能听、进度能存，刷新页面不丢。
+
+### 5.1 RMS · P0
+
+- [ ] `RecordStore` 全 API：`open` / `close` / `addRecord` / `getRecord` / `setRecord` / `deleteRecord` / `getNumRecords` /
+      `getSize` / `getSizeAvailable` / `getLastModified` / `listRecordStores` / `deleteRecordStore` / `RecordListener`
+- [ ] `RecordEnumeration` / `RecordFilter` / `RecordComparator`（排序与过滤走 MIDP 语义，而不是 JS 数组排序）
+- [ ] 语义：record id 从 1 起、不复用；`InvalidRecordIDException` / `RecordStoreFullException` / `RecordStoreNotFoundException`
+- [ ] 宿主适配器：内存 / `localStorage` / IndexedDB；同步 API 由「启动时预载 + 写后异步落盘」实现（2 秒防抖 + `pagehide` 写回）
+- [ ] 存储快照格式（版本号 + 记录表），跨版本可迁移
+
+### 5.2 音频 · P0
+
+- [ ] `ToneControl.setSequence`（TTL 音序：音符、时长、休止、重复），先对齐 NTT DoCoMo / Nokia 风格语义
+- [ ] `WAV`：8 kHz、8 bit、单声道 PCM（MIDP 2.0 规定：只要提供采样声音就必须支持它）；`Manager.createPlayer(InputStream, "audio/x-wav")`
+- [ ] `Player` 状态机：`UNREALIZED` / `REALIZED` / `PREFETCHED` / `STARTED`；`realize` / `prefetch` / `start` / `stop` / `deallocate`
+- [ ] `VolumeControl.setLevel`；宿主用 Web Audio（AudioWorklet 可选）输出，核心只产 PCM 事件
+- [ ] `PlayerListener` 回调走事件队列，不重入
+
+### 5.3 MIDI · P1
+
+> 首批三个目标各带 16–21 个 `audio/*.mid`（SMF type 1，4–7 轨，division 480），没有 MIDI 就等于全程静音，
+> 因此从 P2 升到 P1：不阻塞 M5 验收，但 M6 前必须有。
+
+- [ ] SP-MIDI 解析（SMF 0/1，音色选择、音量、速度）
+- [ ] 最小合成器（振荡器近似），差异记录；不支持 RMX/AMR/MP3
+
+**验收**：`rms-acid`（40+ 条记录语义断言）、`tone-acid`（音序 → 事件序列）、`wav-acid`（WAV 头解析与采样流）；
+刷新页面后 RecordStore 数据完整；Player 状态机单测覆盖非法状态迁移；
+首批目标至少一个能循环播放 BGM（MIDI，近似音色即可）。
+
+---
+
+## 阶段 6：真实游戏兼容与设备档案（规模 L）
+
+目标：拿真实的免费 JAR 跑，能进菜单、能开局、不崩。
+
+- [ ] 兼容性矩阵：自编译 demo + 公开免费/开源小游戏各 3–5 个，记录「能进菜单 / 能玩 / 卡在哪」与根因
+- [ ] 首批冒烟目标：三款《彩虹城堡》（`.tmp/roms`）→ 进主菜单、开局、存档，逐项记录卡点
+- [ ] 厂商扩展垫片（每个单独开关，默认按档案启用）：
+      `com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `UI`）、
+      `com.nokia.mid.sound`、`com.siemens.mp.*` 与 Motorola 的常见类按遇到再补
+- [ ] `microedition.platform` 变体：`Nokia...` / `SonyEricsson...` / `Samsung...`，与屏幕尺寸、键码联动
+- [ ] 键位映射：数字键盘、方向、左右软键、`*` `#`、`C` / `Back`；键盘 + 触屏虚拟键盘；长按重复
+- [ ] 性能与稳定性：调用开销、常量池缓存、对象分配压力、长时间运行（≥30 分钟）内存曲线、崩溃兜底（异常不白屏，显示原因并保留日志）
+- [ ] `COMPATIBILITY.md`：支持矩阵 + 已知偏差 + 自测清单
+
+**验收**：至少 3 个真实免费 JAR 能进主菜单并完成一次操作；没有未捕获异常；帧率达标；
+已知偏差全部登记；`pnpm test` 覆盖「加载真实 JAR 的冒烟测试」（fixture 不进仓库时可跳过）。
+
+---
+
+## 阶段 7：工程化与发布（规模 M）
+
+- [ ] GitHub Pages 自动部署（沿用 gb-js 的 `deploy.yml`，base 设为仓库名）
+- [ ] 内置演示 JAR（自编译、带源码、无商业内容）+ `?jar=` 参数
+- [ ] 游戏库：IndexedDB 多游戏、导入/导出、删除、最近游玩
+- [ ] 播放控制：暂停/继续、重置、FPS 面板、缩放模式、截图
+- [ ] 无障碍与移动端：触屏按键布局、横屏适配、`touch-action: none`
+- [ ] 文档完备：README（架构/快速开始/设计要点）、CONTEXT、COMPATIBILITY、CHANGELOG（Keep a Changelog）、ADR 索引
+- [ ] 包体预算：core + midp gzip 后 ≤ 800 KB（不含字体与 goldens），超出要解释
+
+**验收**：Pages 可玩演示；CI 全绿；新克隆仓库 `pnpm install && pnpm test` 一次通过；
+从 README 能独立走通「拖入 JAR → 选 MIDlet → 游戏可操作」。
+
+---
+
+## 可选扩展（v2+，不进 v1 验收）
+
+| 方向 | 内容 | 前置 |
+|---|---|---|
+| 网络 | `HttpConnection`（`Connector.open`）、宿主 `fetch` 注入、域名白名单、超时 | M6 |
+| 3D | JSR-184 子集（Node/Transform/IndexBuffer/Appearance），WebGL 后端 | M6 + 独立 ADR |
+| 存档快照 | JVM 对象图序列化（暂停/恢复），替代 RMS-only | M5 |
+| 性能 | 热路径 AOT 到 Wasm，或字节码 → 闭包编译（不用 eval） | M2 基准不达标时 |
+| 文件 | JSR-75 FileConnection 映射到宿主虚拟盘 | M6 |
+| 多机型 | 设备档案切换 UI、按游戏记忆机型 | M4 |
+
+---
+
+## 里程碑总览
+
+| 里程碑 | 内容 | 规模 | 关键验收物 | 状态 |
+|---|---|---|---|---|
+| M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
+| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | ⬜ |
+| M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
+| M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
+| M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
+| M5 | 音频与 RMS | M | `rms-acid` / `tone-acid` / 刷新恢复 | ⬜ |
+| M6 | 真实游戏兼容 | L | 三款《彩虹城堡》可玩 + 偏差登记 | ⬜ |
+| M7 | 工程化与发布 | M | Pages 演示 + 文档完备 | ⬜ |
+
+**关键路径**：M1 → M2 → M3 串行（M3 依赖 M2 的类库与线程）；M4 与 M5 可在 M3 后半段并行；
+M6 依赖真实 JAR 反馈，最后做；M7 收尾。
+
+---
+
+## 决策记录
+
+| ADR | 决策 | 状态 |
+|---|---|---|
+| [0001](docs/adr/0001-scope-cldc11-midp20.md) | 范围：CLDC 1.1 + MIDP 2.0，兼容 1.0；不做 M3G/网络/push | ✅ 已记录 |
+| [0002](docs/adr/0002-ts-interpreter-native-classlib.md) | 架构：自研 TS 解释器 + 原生类库，不引入 CheerpJ、不做 Java→JS 转译 | ✅ 已记录 |
+| [0003](docs/adr/0003-explicit-stack-cooperative-scheduling.md) | 线程：显式调用栈 + 协作调度，字节码预算是切换点 | ✅ 已记录 |
+| [0004](docs/adr/0004-trust-preverified-structural-check.md) | 校验与安全：信任 preverified，只做结构校验；JAR 只读、无网络、无 eval | ✅ 已记录 |
+| [0005](docs/adr/0005-rgba-surface-bitmap-fonts.md) | 渲染与字体：核心 RGBA surface + 内置位图字体 | ✅ 已记录 |
+| [0006](docs/adr/0006-numeric-semantics.md) | 数值：`long` = BigInt，`float` = `Math.fround` 逐运算 | ✅ 已记录 |
+
+---
+
+## 测试与验收基础设施
+
+J2ME 没有 blargg 那样的公开「硬件行为测试包」，所以验收资产必须自己造，分四层：
+
+### 1. 语义套件（自写 Java）
+
+- `test/java/**` 放测试 MIDlet 与普通类源码；`test/java/api/**` 放 `javax.microedition.*` 的编译桩（只给 javac 类型检查，不参与运行）
+- `scripts/build-test-jars.mjs` 用 `javac --release 8` 编译，产物写 `test/fixtures/jars/` 并生成 `sha256` 清单；fixture 提交进仓库
+- 覆盖：指令语义、异常、线程/同步、String、IO、集合、LCDUI 图形、Game API、RMS
+
+### 2. Acid 套件（逐像素 / 逐事件）
+
+仿 gb-js 的 `dmg-acid2`：每个 MIDlet 画固定图案或走固定事件序列，输出与 goldens 比对。
+
+| 套件 | 验收方式 |
+|---|---|
+| `lcd-acid` | Canvas + Graphics 全图元（线段/圆弧/三角形/裁剪/变换/颜色），PNG 逐像素比对 |
+| `image-acid` | PNG 透明、调色板、`drawRegion` 7 种变换，逐像素 |
+| `text-acid` | 字体度量 + 基线 + 下划线，逐像素 + `stringWidth` 断言 |
+| `form-acid` | Form/List/Alert 布局截图，逐像素 |
+| `input-acid` | 键事件序列与 `gameAction` 断言 |
+| `game-acid` | Sprite/TiledLayer/碰撞/viewWindow 截图 |
+| `rms-acid` | 记录语义断言（非像素） |
+| `tone-acid` | 音序 → 事件流断言 |
+
+goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的参考实现（FreeJ2ME，Docker 固定镜像）渲染生成，
+脚本 `scripts/render-goldens.mjs` 可重跑；goldens 提交进仓库，CI 只比对、不联网。
+
+### 3. 真实 JAR 冒烟
+
+- 本地可选：`J2ME_SMOKE_JAR=/path/a.jar pnpm test`，跑「装载 → 启动 → 30 帧不抛异常」，无 JAR 时 skip
+- 样本放 `.tmp/roms/`（已 gitignore）；首批三款《彩虹城堡》只作本地冒烟，不进仓库
+- 首批已知行为：开局会尝试访问 `http://10.0.0.172:80`（移动 WAP 网关）与 `3gnpc.com`，
+  `Connector.open` 必须**立即失败**（抛 `IOException`）而不是挂起或阻塞事件线程
+- 不把商业 JAR 提交进仓库，`COMPATIBILITY.md` 只写测试方法与结果
+
+### 4. 基准与预算
+
+- `scripts/bench.mjs`：指令吞吐、调用、字符串、异常、帧耗时
+- CI 记录数字；帧耗时预算 16.7 ms（目标 8 ms）
+
+---
+
+## 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| 解释器速度不够，动作游戏掉帧 | 高 | 先基准后优化（槽位缓存、快速路径、对象池）；仍不够再评估 Wasm/闭包编译（ADR 另立） |
+| Form/List 布局与真机差异大 | 中 | 像素 goldens 对齐；布局规则按 MIDP 规范实现，差异进 COMPATIBILITY |
+| 线程/事件模型复杂，与游戏主循环打架 | 高 | 显式调用栈 + 协作调度（ADR-0003）；先单线程跑通，再加多线程；线程切换点集中在一个模块 |
+| 厂商 API 碎片化（Nokia/SE/Moto） | 中 | 垫片按游戏反馈增量补；默认按设备档案启用；每个垫片有开关与测试 |
+| 字体/屏幕与真机不一致 | 中 | 内置字体 + 设备档案；`microedition.platform` 可切；差异记录 |
+| MIDI 合成不像原曲 | 中 | tone/WAV 先行；MIDI 已从 P2 提到 P1（首批目标全程静音不可接受），音色近似并记录差异 |
+| 长时间运行内存增长 | 中 | 帧缓冲复用、对象池、压力测试；异常兜底不白屏 |
+| 许可与规范整理 | 中 | 只按公开规范自研；不移植 phoneME/J2ME-Loader 的 GPL 代码（仅作行为对照）；测试素材自产自测 |
+
+---
+
+## 参考与资料
+
+- [MIDP 2.0 规范（JSR 118）](https://www.jcp.org/en/jsr/detail?id=118) · [CLDC 1.1（JSR 139）](https://www.jcp.org/en/jsr/detail?id=139)
+- [CLDC 1.1 API 文档](https://docs.oracle.com/javame/config/cldc/ref-impl/cldc1.1/jsr139/index.html)
+- [CLDC Byte Code Typechecker（preverify / StackMap）](https://docs.oracle.com/javame/8.0/api/cldc/api/doc-files/CLDCtypechecker.html)
+- [MIDP 2.0 API 文档](https://docs.oracle.com/javame/config/cldc/ref-impl/midp2.0/jsr118/index.html)
+- 参考实现（行为对照，不抄代码）：[freej2me](https://github.com/hex007/freej2me)、[KEmulator](https://github.com/shinovon/KEmulator)、
+  [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader)、[js2me](https://github.com/szatkus/js2me)、
+  [j2me-web](https://github.com/MyHoldFast/j2me-web)、[SquirrelJME](https://github.com/SquirrelJME/SquirrelJME)、
+  [phoneME](https://github.com/magicus/phoneME)
+
+---
+
+## 已知偏差（占位，随阶段回填 COMPATIBILITY.md）
+
+1. 字体用内置位图字体，字形与真机不同（度量对齐，字形可能不一致）。
+2. `long` 走 `BigInt`，极端密集的 long 运算比真机慢。
+3. 音频合成与设备声音芯片不同，MIDI 音色为近似。
+4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
+5. 无 JSR-75/82/120/135 完整能力，`Connector` 只保留 HTTP 占位（v2）。
+6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
+7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用，会延长对象寿命）。
+8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`）；`Connector` 实现为立即抛 `IOException`，
+   离线可玩，但排行榜/联网类功能不可用。

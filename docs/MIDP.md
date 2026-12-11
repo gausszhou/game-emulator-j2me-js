@@ -1,0 +1,80 @@
+# MIDP 速查
+
+MIDP 2.0（JSR 118）中与「跑游戏」直接相关的 API 范围，作为类库实现的清单。
+权威定义见 [MIDP 2.0 API 文档](https://docs.oracle.com/javame/config/cldc/ref-impl/midp2.0/jsr118/index.html)。
+
+## 生命周期
+
+`javax.microedition.midlet.MIDlet`
+
+- 构造 → `startApp()` → `pauseApp()` / `destroyApp(boolean)` → `notifyDestroyed()`
+- `getAppProperty(String)`：读 JAD / manifest 属性
+- 未捕获异常 → 打印栈、退出
+
+## 显示
+
+`javax.microedition.lcdui`
+
+| 类 | 要点 |
+|---|---|
+| `Display` | 每个 MIDlet 一个；`setCurrent(Displayable)` / `getCurrent()`；`callSerially` / `serviceRepaints`；`vibrate` / `flashBacklight` |
+| `Displayable` | 尺寸、`repaint`、`addCommand`、`setCommandListener`、`Ticker` |
+| `Canvas` | `paint(Graphics)`、`keyPressed/Released/Repeated`、`pointer*`、`getGameAction`、`hasPointerEvents` |
+| `Screen` 家族 | `Form` / `List` / `TextBox` / `Alert`（M3，P1；首批目标不用） |
+| `Graphics` | 见下 |
+| `Image` | 可变/不可变、`createImage`（字节 / InputStream / 资源路径）、`getRGB`、`drawRegion` 的源 |
+| `Font` | 三种 face × 三种 size × bold/italic/underlined；`stringWidth` / `charWidth` / `getBaselinePosition` |
+
+### Graphics
+
+`setColor` / `setStrokeStyle`、`fillRect` / `drawRect` / `drawLine` / `drawArc` / `fillArc` / `fillTriangle`、
+`drawImage` / `drawRegion`（7 种变换）、`drawRGB`、`drawChar` / `drawChars` / `drawString` / `drawSubstring`、
+`setFont`、`translate`、`clipRect` / `setClip`、`getClipX/Y/Width/Height`。
+
+颜色是 `0xRRGGBB`，alpha 只来自 PNG；绘制结果写进 `Surface`（ADR-0005）。
+
+## 游戏 API
+
+`javax.microedition.lcdui.game`（M4）
+
+- `GameCanvas`：`getKeyStates()`、`flushGraphics()`、`setFullScreenMode()`；
+- `LayerManager` / `Layer` / `Sprite` / `TiledLayer`：帧动画、参考像素、7 种变换、像素级碰撞、动画 tile。
+
+首批三个目标都**不使用**这个包（纯 `Canvas` 自绘），所以它不阻塞 M3。
+
+## 持久化
+
+`javax.microedition.rms`
+
+- `RecordStore.openRecordStore` / `closeRecordStore`、`addRecord` / `getRecord` / `setRecord` / `deleteRecord`、
+  `getNumRecords` / `getSize` / `getSizeAvailable` / `getLastModified`、`listRecordStores`、`deleteRecordStore`
+- `RecordEnumeration` / `RecordFilter` / `RecordComparator` / `RecordListener`
+- 语义：record id 从 1 起、不复用；关闭后再打开数据仍在
+
+## 音频
+
+`javax.microedition.media`（M5）
+
+- `Manager.createPlayer(InputStream, String)`、`Player` 状态机（`UNREALIZED` → `REALIZED` → `PREFETCHED` → `STARTED`）；
+- `ToneControl`（TTL 音序）、`VolumeControl`；
+- 支持格式：`audio/x-tone-seq`、`audio/x-wav`（8 kHz / 8 bit / mono PCM，规范要求）、
+  `audio/midi`（SMF，P1）；不支持 AMR / MP3 / RMX。
+
+## 网络
+
+`javax.microedition.io.Connector`
+
+- 只保留方法形状，**调用立即抛 `IOException`**：首批目标引用的 `10.0.0.172:80` 网关已经失效，
+  必须让游戏走「网络失败」分支，而不是挂起事件线程。
+
+## 首批目标实际用到的 API
+
+| 包/类 | 彩虹城堡 1–3 |
+|---|---|
+| `Canvas` / `Display` / `Graphics` / `Image` / `Font` | ✅ 必用 |
+| `MIDlet`（`engine.GameMIDlet`） | ✅ |
+| `RecordStore` | ✅ 存档 |
+| `Manager` / `Player` / `VolumeControl` | ✅ 音乐 |
+| `Connector` / `HttpConnection` | 2/3 号引用（联网功能） |
+| `Form` / `List` / `GameCanvas` / `Sprite` | ❌ 不用 |
+| 厂商 API（Nokia / SE） | ❌ 不用 |
