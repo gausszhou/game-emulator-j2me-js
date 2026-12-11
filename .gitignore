@@ -155,3 +155,6 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# 测试 JAR 与生成资产：本地放 .tmp/，不进仓库（同 gb-js 的约定）
+.tmp/

@@ -1,0 +1,23 @@
+{
+  "name": "game-emulator-j2me-js",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@11.22.0",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @gausszhou/j2me-web dev",
+    "build": "pnpm -r build",
+    "preview": "pnpm --filter @gausszhou/j2me-web preview",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:test-jars": "node scripts/build-test-jars.mjs"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
