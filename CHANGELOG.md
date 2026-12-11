@@ -25,6 +25,8 @@
 - **M1.4（起步）** 原生方法注册表 `(类名, 方法名, 描述符) → TS 函数`；核心类
   `java/lang/Object` / `System.arraycopy` / `Math.abs|max|min` 不占 `classCount`，
   `invokestatic` / `invokevirtual` / `invokespecial` 均可分派到原生实现
+- **M1.4（字符串）** `ldc` 字符串常量与驻留表；`String` 常用方法、`StringBuffer.append`
+  的 String / int / char 重载、`Integer.parseInt` / `toString`；堆里新增字符串句柄
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条
