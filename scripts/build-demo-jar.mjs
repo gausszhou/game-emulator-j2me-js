@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { buildClassWithMethods } from "../packages/j2me/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "../packages/j2me/test/helpers/zip.ts";
 
-const MIDLET = "javax/microedition/lcdui/MIDlet";
+const MIDLET = "javax/microedition/midlet/MIDlet";
 const DISPLAY = "javax/microedition/lcdui/Display";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
 const GRAPHICS = "javax/microedition/lcdui/Graphics";

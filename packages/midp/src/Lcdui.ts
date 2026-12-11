@@ -27,7 +27,7 @@ const STATIC = 0x0008;
 const NATIVE = 0x0100;
 const ABSTRACT = 0x0400;
 
-const MIDLET = "javax/microedition/lcdui/MIDlet";
+const MIDLET = "javax/microedition/midlet/MIDlet";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
 const CANVAS = "javax/microedition/lcdui/Canvas";
 const DISPLAY = "javax/microedition/lcdui/Display";

@@ -6,7 +6,7 @@ import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "../../j2me/test/helpers/zip.ts";
 import { DisplayHost, installLcdui } from "../src/index.ts";
 
-const MIDLET = "javax/microedition/lcdui/MIDlet";
+const MIDLET = "javax/microedition/midlet/MIDlet";
 const DISPLAY = "javax/microedition/lcdui/Display";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
 const GRAPHICS = "javax/microedition/lcdui/Graphics";

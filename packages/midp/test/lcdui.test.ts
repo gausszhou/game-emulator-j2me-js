@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
 import { DisplayHost, installLcdui } from "../src/index.ts";
 
-const MIDLET = "javax/microedition/lcdui/MIDlet";
+const MIDLET = "javax/microedition/midlet/MIDlet";
 const CANVAS = "javax/microedition/lcdui/Canvas";
 const DISPLAY = "javax/microedition/lcdui/Display";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
