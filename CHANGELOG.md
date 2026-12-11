@@ -46,6 +46,11 @@
 - **M1.5（golden）** `encodePng`（deflate stored 块，无 zlib 依赖）与 `pnpm goldens`；
   `test/goldens/hello-canvas{,-key}.png` 逐像素比对
 - **M1.5（宿主）** F1/F2 软键、`?jar=`、多 MIDlet 下拉选择；每个 MIDlet 独立 Runtime
+- **M1.4（异常/Class）** `Throwable` 家族（Exception / RuntimeException / NPE / AIOOBE / CCE /
+  IAE / ISE / Arithmetic…）、`getMessage` / `toString`；`Object.getClass` + `Class.getName`
+- **M1.4（java.io）** `InputStream` / `OutputStream` 抽象、`ByteArrayInputStream`、
+  `DataInputStream`（`readInt` / `readShort` / `readByte` / `readBoolean` / `readFully` / `skipBytes`）、`IOException`
+- **M1.4（java.util）** `Vector` / `Stack` / `Random`；原生对象可挂宿主实例（`Runtime.setHost`）
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条

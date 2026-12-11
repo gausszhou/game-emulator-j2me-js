@@ -161,8 +161,13 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] 起步：`java/lang/Object`（`<init>` / `hashCode` / `equals`）、`java/lang/System.arraycopy`、`java/lang/Math`（`abs` / `max` / `min`）；核心类不占 `classCount`
 - [x] 字符串：`ldc` 字符串常量（驻留表）、`String`（`length` / `charAt` / `equals` / `hashCode` / `indexOf` / `substring` / `concat` / `compareTo` / `trim` / `startsWith` / `endsWith` / `valueOf`）、
       `StringBuffer`（`append` 的 String / int / char 重载、`toString` / `length`）、`Integer.parseInt` / `toString`
-- [ ] 剩余 `java.lang`：`Class`、`System.currentTimeMillis` / `out`、`Throwable` 家族、`Character` / `Long` / `Short` / `Byte` / `Boolean`
-- [ ] `java.io` / `java.util`：`InputStream` / `OutputStream` / `DataInputStream` / `Vector` / `Hashtable` / `Random`
+- [x] 异常与 `Class`：`Throwable` / `Exception` / `RuntimeException` 及常用子类（NPE / AIOOBE / CCE / IAE / ISE / Arithmetic…）、
+      `Object.getClass` + `Class.getName`
+- [x] `java.io`：`InputStream` / `OutputStream`（抽象）、`ByteArrayInputStream`、`DataInputStream`
+      （`readInt` / `readShort` / `readByte` / `readBoolean` / `readFully`）、`IOException`
+- [x] `java.util`：`Vector` / `Stack` / `Random`
+- [ ] 剩余 `java.lang`：`System.currentTimeMillis` / `out`、`Character` / `Long` / `Short` / `Byte` / `Boolean`（long 语义随 M2）
+- [ ] 剩余 `java.io` / `java.util`：`Reader` / `Writer`、`Hashtable` / `Enumeration`
 - [ ] `String` 特殊路径：解释器内联 `String` 常量与拼接的快速路径，避免每次 `new`
 
 ### 1.5 LCDUI 最小集合 · P0
@@ -181,12 +186,12 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 `pnpm test` 含 JAR 解析、class 解析、`ldc`/算术/分支/调用/数组的语义用例；
 `?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
 
-> 进度（2026-12-11）：**1.1–1.3 完成，1.5 完成**；1.4 进行中（原生注册表、字符串与 Integer，
-> 剩余 Throwable / java.io / java.util）。1.5 已具备：`MIDlet` / `Display` / `Canvas` /
-> `Command` / `Graphics` / `Image` / `Font` 的 VM 绑定，宿主拖放 / `?jar=` / 多 MIDlet 选择、
-> 方向键与软键、`hello-canvas` 首帧 golden（`pnpm goldens`）与按键换色。
-> PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 97 条。
-> 下一步：补完 1.4 的剩余核心类，然后进 M2（线程、long/float、java.io/util、benchmark）。
+> 进度（2026-12-11）：**1.1–1.3、1.5 完成**；1.4 大部分完成（原生注册表、字符串/Integer、
+> 异常类族、`Class`、`java.io` 字节流、`Vector`/`Stack`/`Random`），剩余
+> `System.currentTimeMillis`、装箱类和 `Hashtable`。1.5 的 LCDUI 绑定、拖放 / `?jar=` /
+> 多 MIDlet、软键、`hello-canvas` golden 与按键换色均已验证。
+> PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 104 条。
+> 下一步：M2（long/float、线程与调度、benchmark）。
 
 
 ---
@@ -409,7 +414,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | 里程碑 | 内容 | 规模 | 关键验收物 | 状态 |
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
-| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.5 完成，1.4 剩余类库 |
+| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.5 完成，1.4 接近完成 |
 | M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
 | M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
 | M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
