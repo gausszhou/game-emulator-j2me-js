@@ -1,10 +1,17 @@
-import { Runtime } from "@gausszhou/j2me";
-import { Surface } from "@gausszhou/midp";
+import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
+import { DisplayHost, installLcdui, Surface } from "@gausszhou/midp";
 import "./style.css";
 
 /** 默认设备档案：SonyEricsson S700（240×320），首批目标的运行平台。 */
 const SCREEN_WIDTH = 240;
 const SCREEN_HEIGHT = 320;
+
+/** MIDP 的 game action 键码（Canvas.UP 等为负数）。 */
+const KEY_UP = -1;
+const KEY_DOWN = -2;
+const KEY_LEFT = -3;
+const KEY_RIGHT = -4;
+const KEY_FIRE = -5;
 
 function requireElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -36,7 +43,6 @@ function paintSkeleton(surface: Surface): void {
     }
   }
 
-  // 用棋盘格标出屏幕中心，方便确认缩放没有插值。
   for (let y = height / 2 - 24; y < height / 2 + 24; y += 8) {
     for (let x = width / 2 - 24; x < width / 2 + 24; x += 8) {
       if (((x + y) / 8) % 2 === 0) {
@@ -68,13 +74,165 @@ function present(canvas: HTMLCanvasElement, surface: Surface): void {
   context.putImageData(image, 0, 0);
 }
 
-const runtime = new Runtime();
-const surface = new Surface(SCREEN_WIDTH, SCREEN_HEIGHT);
-
-paintSkeleton(surface);
-
 const screen = requireElement<HTMLCanvasElement>("[data-screen]");
-present(screen, surface);
-
 const status = requireElement<HTMLElement>("[data-status]");
-status.textContent = `M0 · 工程骨架 · ${surface.width}×${surface.height} · ${runtime.classCount} 个类 · 等待 JAR`;
+
+const runtime = new Runtime();
+const placeholder = new Surface(SCREEN_WIDTH, SCREEN_HEIGHT);
+paintSkeleton(placeholder);
+present(screen, placeholder);
+status.textContent = `等待 JAR · ${SCREEN_WIDTH}×${SCREEN_HEIGHT} · 拖入 .jar 或点击屏幕选择`;
+
+let host: DisplayHost | null = null;
+let interpreter: Interpreter | null = null;
+
+function fail(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(error);
+  status.textContent = `错误：${message}`;
+}
+
+/** 载入 JAR：解析套件、实例化第一个 MIDlet、调用 startApp，然后进入渲染循环。 */
+function loadJar(name: string, bytes: Uint8Array): void {
+  try {
+    const jar = new Jar(bytes);
+    const suite = Suite.fromJar(jar);
+    if (suite.midlets.length === 0) {
+      throw new Error("套件里没有 MIDlet-1");
+    }
+
+    const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT);
+    installLcdui(runtime, appHost);
+    for (const [key, value] of suite.attributes.entries()) {
+      appHost.properties.set(key, value);
+    }
+    runtime.loadSuite(suite);
+
+    const appInterpreter = new Interpreter(runtime);
+    const midletInfo = suite.midlets[0];
+    const midlet = appInterpreter.newInstance(midletInfo.className, "()V");
+    appInterpreter.invokeVirtual(midlet, "startApp", "()V");
+
+    host = appHost;
+    interpreter = appInterpreter;
+
+    status.textContent = `${midletInfo.name} · ${name} · ${runtime.classCount} 个类 · 方向键 + 回车`;
+    requestAnimationFrame(frame);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+function frame(): void {
+  if (!host || !interpreter) return;
+  if (host.destroyed) {
+    status.textContent = "MIDlet 已退出（notifyDestroyed）";
+    return;
+  }
+
+  if (host.repaintRequested) {
+    try {
+      host.render(interpreter);
+      present(screen, host.surface);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+function mapKey(event: KeyboardEvent): number | undefined {
+  switch (event.key) {
+    case "ArrowUp":
+      return KEY_UP;
+    case "ArrowDown":
+      return KEY_DOWN;
+    case "ArrowLeft":
+      return KEY_LEFT;
+    case "ArrowRight":
+      return KEY_RIGHT;
+    case "Enter":
+    case " ":
+      return KEY_FIRE;
+    default:
+      break;
+  }
+  if (event.key.length === 1) {
+    return event.key.toUpperCase().charCodeAt(0);
+  }
+  return undefined;
+}
+
+window.addEventListener("keydown", (event) => {
+  if (!host || !interpreter) return;
+  const code = mapKey(event);
+  if (code === undefined) return;
+  event.preventDefault();
+  try {
+    host.keyPressed(interpreter, code);
+    if (host.repaintRequested) requestAnimationFrame(frame);
+  } catch (error) {
+    fail(error);
+  }
+});
+
+window.addEventListener("keyup", (event) => {
+  if (!host || !interpreter) return;
+  const code = mapKey(event);
+  if (code === undefined) return;
+  event.preventDefault();
+  try {
+    host.keyReleased(interpreter, code);
+  } catch (error) {
+    fail(error);
+  }
+});
+
+window.addEventListener("dragover", (event) => {
+  event.preventDefault();
+});
+
+window.addEventListener("drop", (event) => {
+  event.preventDefault();
+  const file = event.dataTransfer?.files[0];
+  if (!file) return;
+  file
+    .arrayBuffer()
+    .then((buffer) => loadJar(file.name, new Uint8Array(buffer)))
+    .catch(fail);
+});
+
+const filePicker = document.createElement("input");
+filePicker.type = "file";
+filePicker.accept = ".jar";
+filePicker.style.display = "none";
+document.body.append(filePicker);
+screen.addEventListener("click", () => filePicker.click());
+filePicker.addEventListener("change", () => {
+  const file = filePicker.files?.[0];
+  if (!file) return;
+  file
+    .arrayBuffer()
+    .then((buffer) => loadJar(file.name, new Uint8Array(buffer)))
+    .catch(fail);
+});
+
+async function fetchJar(url: string): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+const jarUrl = new URLSearchParams(location.search).get("jar");
+if (jarUrl) {
+  fetchJar(jarUrl).then((bytes) => loadJar(jarUrl, bytes)).catch(fail);
+} else {
+  // 默认加载内置演示（构建时由 pnpm build:demo 生成）；失败则保留占位画面。
+  fetchJar("hello-canvas.jar")
+    .then((bytes) => loadJar("hello-canvas.jar", bytes))
+    .catch(() => {
+      status.textContent = `等待 JAR · ${SCREEN_WIDTH}×${SCREEN_HEIGHT} · 拖入 .jar 或点击屏幕选择`;
+    });
+}
