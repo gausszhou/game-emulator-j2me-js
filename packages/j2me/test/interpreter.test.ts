@@ -525,3 +525,50 @@ describe("M1.4 补充指令与字符串", () => {
     expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(2);
   });
 });
+
+describe("M2 指令补充", () => {
+  it("ixor / iand / ior", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 2,
+          maxLocals: 0,
+          code: () => [0x06, 0x05, 0x82, 0xac], // 3 ^ 2
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(1);
+  });
+
+  it("i2b 截断到有符号字节", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 1,
+          maxLocals: 0,
+          code: () => [0x10, 0xff, 0x91, 0xac],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(-1);
+  });
+
+  it("dup2 复制 long 的两个槽位", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 4,
+          maxLocals: 0,
+          code: () => [0x0a, 0x5c, 0x88, 0x60, 0xac],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(2);
+  });
+});

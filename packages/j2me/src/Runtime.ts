@@ -6,8 +6,11 @@ import { registerExceptionNatives } from "./core/ExceptionNatives.ts";
 import { createIoClasses } from "./core/IoClasses.ts";
 import { registerIoNatives } from "./core/IoNatives.ts";
 import { createUtilClasses } from "./core/UtilClasses.ts";
+import { createThreadClasses } from "./core/ThreadClasses.ts";
+import { registerThreadNatives } from "./core/ThreadNatives.ts";
 import { registerUtilNatives } from "./core/UtilNatives.ts";
 import type { Suite } from "./midlet/Suite.ts";
+import type { Jar } from "./Jar.ts";
 
 export type NativeFunction = (
   runtime: Runtime,
@@ -41,6 +44,7 @@ export class Runtime {
   private readonly classes = new Map<string, ClassFile>();
   private readonly core = new Map<string, ClassFile>();
   private readonly natives = new Map<string, NativeFunction>();
+  private jar: Jar | null = null;
   private readonly statics = new Map<string, number>();
   private readonly heap: Array<HeapObject | HeapArray | HeapString | null> = [
     null,
@@ -53,6 +57,7 @@ export class Runtime {
       ...createExceptionClasses(),
       ...createIoClasses(),
       ...createUtilClasses(),
+      ...createThreadClasses(),
     ]) {
       this.core.set(classFile.name, classFile);
     }
@@ -61,6 +66,7 @@ export class Runtime {
     registerExceptionNatives(this);
     registerIoNatives(this);
     registerUtilNatives(this);
+    registerThreadNatives(this);
   }
 
   defineClass(classFile: ClassFile): void {
@@ -239,9 +245,16 @@ export class Runtime {
 
   /** 把套件里的类全部定义进来（解析失败会立即抛出，便于尽早暴露问题）。 */
   loadSuite(suite: Suite): void {
+    this.jar = suite.jar;
     for (const name of suite.classes.names()) {
       this.defineClass(suite.classes.get(name));
     }
+  }
+
+  /** 读取套件里的资源（`Class.getResourceAsStream` 用）。 */
+  readResource(path: string): Uint8Array | undefined {
+    if (this.jar === null || !this.jar.has(path)) return undefined;
+    return this.jar.read(path);
   }
 
   staticKey(className: string, name: string, descriptor: string): string {

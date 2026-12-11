@@ -21,15 +21,18 @@ export class Suite {
   readonly attributes: Attributes;
   readonly midlets: readonly MidletInfo[];
   readonly classes: ClassPath;
+  readonly jar: Jar;
 
   private constructor(
     attributes: Attributes,
     midlets: MidletInfo[],
     classes: ClassPath,
+    jar: Jar,
   ) {
     this.attributes = attributes;
     this.midlets = midlets;
     this.classes = classes;
+    this.jar = jar;
   }
 
   static fromJar(jar: Jar, jadText?: string): Suite {
@@ -68,7 +71,7 @@ export class Suite {
       });
     }
 
-    return new Suite(manifest, midlets, new ClassPath(jar));
+    return new Suite(manifest, midlets, new ClassPath(jar), jar);
   }
 
   get name(): string | undefined {

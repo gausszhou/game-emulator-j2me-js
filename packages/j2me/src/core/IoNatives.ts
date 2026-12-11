@@ -36,6 +36,28 @@ function dataInputOf(runtime: Runtime, handle: number): number {
   return input;
 }
 
+/** 读取 modified UTF-8（DataInput 规范）。 */
+function decodeModifiedUtf8(bytes: readonly number[]): string {
+  let result = "";
+  for (let i = 0; i < bytes.length; ) {
+    const first = bytes[i] ?? 0;
+    if ((first & 0x80) === 0) {
+      result += String.fromCharCode(first);
+      i += 1;
+    } else if ((first & 0xe0) === 0xc0) {
+      const second = bytes[i + 1] ?? 0;
+      result += String.fromCharCode(((first & 0x1f) << 6) | (second & 0x3f));
+      i += 2;
+    } else {
+      const second = bytes[i + 1] ?? 0;
+      const third = bytes[i + 2] ?? 0;
+      result += String.fromCharCode(((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f));
+      i += 3;
+    }
+  }
+  return result;
+}
+
 export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/InputStream", "<init>", "()V", () => undefined);
   runtime.registerNative("java/io/InputStream", "close", "()V", () => undefined);
@@ -92,6 +114,35 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/DataInputStream", "read", "()I", (runtime_, args) =>
     readByte(runtime_, dataInputOf(runtime_, args[0])),
   );
+
+  runtime.registerNative("java/io/DataInputStream", "read", "([B)I", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const target = runtime_.arrayAt(args[1]);
+    const state = streamState(runtime_, input);
+    if (state.position >= state.count) return -1;
+    const available = Math.min(target.values.length, state.count - state.position);
+    for (let i = 0; i < available; i += 1) {
+      target.values[i] = state.values[state.offset + state.position + i] ?? 0;
+    }
+    setPosition(runtime_, input, state.position + available);
+    return available;
+  });
+
+  runtime.registerNative("java/io/DataInputStream", "read", "([BII)I", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const target = runtime_.arrayAt(args[1]);
+    const offset = args[2];
+    const length = args[3];
+    const state = streamState(runtime_, input);
+    if (length === 0) return 0;
+    if (state.position >= state.count) return -1;
+    const available = Math.min(length, state.count - state.position);
+    for (let i = 0; i < available; i += 1) {
+      target.values[offset + i] = state.values[state.offset + state.position + i] ?? 0;
+    }
+    setPosition(runtime_, input, state.position + available);
+    return available;
+  });
   runtime.registerNative("java/io/DataInputStream", "readInt", "()I", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
     let value = 0;
@@ -119,6 +170,21 @@ export function registerIoNatives(runtime: Runtime): void {
     if (value < 0) throw new Error("DataInputStream.readUnsignedByte：流结束");
     return value;
   });
+  runtime.registerNative("java/io/DataInputStream", "readUTF", "()Ljava/lang/String;", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const high = readByte(runtime_, input);
+    const low = readByte(runtime_, input);
+    if (high < 0 || low < 0) throw new Error("DataInputStream.readUTF：流结束");
+    const length = (high << 8) | low;
+    const bytes: number[] = [];
+    for (let i = 0; i < length; i += 1) {
+      const value = readByte(runtime_, input);
+      if (value < 0) throw new Error("DataInputStream.readUTF：流结束");
+      bytes.push(value);
+    }
+    return runtime_.allocateString(decodeModifiedUtf8(bytes));
+  });
+
   runtime.registerNative("java/io/DataInputStream", "readBoolean", "()Z", (runtime_, args) => {
     const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
     if (value < 0) throw new Error("DataInputStream.readBoolean：流结束");

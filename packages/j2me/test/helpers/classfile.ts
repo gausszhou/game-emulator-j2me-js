@@ -120,8 +120,10 @@ export function buildClass(options: BuildClassOptions = {}): Uint8Array {
 // ---------------------------------------------------------------------------
 
 type CpEntry =
+  | { tag: 0 }
   | { tag: 1; text: string }
   | { tag: 3; value: number }
+  | { tag: 5; high: number; low: number }
   | { tag: 7; nameIndex: number }
   | { tag: 8; stringIndex: number }
   | { tag: 9; classIndex: number; nameAndTypeIndex: number }
@@ -143,6 +145,7 @@ export interface BuiltMethodContext {
   fieldRefTo(className: string, name: string, descriptor: string): number;
   stringConstant(text: string): number;
   intConstant(value: number): number;
+  longConstant(high: number, low: number): number;
 }
 
 export interface BuiltMethodSpec {
@@ -226,6 +229,12 @@ export function buildClassWithMethods(
     return entries.length;
   };
 
+  const longConstant = (high: number, low: number): number => {
+    entries.push({ tag: 5, high: high | 0, low: low | 0 });
+    entries.push({ tag: 0 }); // long 占两个常量池槽位
+    return entries.length - 1;
+  };
+
   const nameAndTypeIndex = (name: string, descriptor: string): number => {
     const nameIndex = addUtf8(name);
     const descriptorIndex = addUtf8(descriptor);
@@ -300,6 +309,7 @@ export function buildClassWithMethods(
       ensureFieldRef(owner, name, descriptor),
     stringConstant,
     intConstant,
+    longConstant,
   };
 
   // 先把所有方法体生成出来（它们可能新增常量池条目），再序列化。
@@ -345,6 +355,13 @@ export function buildClassWithMethods(
       case 3:
         writer.u1(3);
         writer.u4(entry.value >>> 0);
+        break;
+      case 5:
+        writer.u1(5);
+        writer.u4(entry.high >>> 0);
+        writer.u4(entry.low >>> 0);
+        break;
+      case 0:
         break;
       case 8:
         writer.u1(8);

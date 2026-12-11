@@ -194,6 +194,46 @@ export class Interpreter {
     }
   }
 
+  /** long 的调用帧返回值：高 32 位先入栈，低 32 位在栈顶。 */
+  private finishFrameLong(high: number, low: number): void {
+    this.frames.pop();
+    const caller = this.frames.at(-1);
+    if (caller) {
+      caller.stack.push(high | 0);
+      caller.stack.push(low | 0);
+    } else {
+      this.lastReturn = low | 0;
+    }
+  }
+
+  private pushLong(stack: number[], high: number, low: number): void {
+    stack.push(high | 0);
+    stack.push(low | 0);
+  }
+
+  private popLong(stack: number[]): [number, number] {
+    const low = stack.pop() ?? 0;
+    const high = stack.pop() ?? 0;
+    return [high, low];
+  }
+
+  private pushNativeResult(
+    stack: number[],
+    descriptor: string,
+    result: number,
+  ): void {
+    const returnType = descriptor.slice(descriptor.indexOf(")") + 1);
+    if (returnType === "J") {
+      this.pushLong(
+        stack,
+        Math.floor(result / 4294967296),
+        result >>> 0,
+      );
+      return;
+    }
+    stack.push(result);
+  }
+
   private runToDepth(depth: number): void {
     let steps = 0;
     while (this.frames.length > depth) {
@@ -343,6 +383,97 @@ export class Interpreter {
         frame.pc = pc + 1;
         return;
 
+      case 0x5a: { // dup_x1
+        const value1 = stack.pop() ?? 0;
+        const value2 = stack.pop() ?? 0;
+        stack.push(value1, value2, value1);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x5b: { // dup_x2
+        const value1 = stack.pop() ?? 0;
+        const value2 = stack.pop() ?? 0;
+        const value3 = stack.pop() ?? 0;
+        stack.push(value1, value3, value2, value1);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x5d: { // dup2_x1（category 1 形式）
+        const value1 = stack.pop() ?? 0;
+        const value2 = stack.pop() ?? 0;
+        const value3 = stack.pop() ?? 0;
+        stack.push(value2, value1, value3, value2, value1);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x5e: { // dup2_x2（category 1 形式）
+        const value1 = stack.pop() ?? 0;
+        const value2 = stack.pop() ?? 0;
+        const value3 = stack.pop() ?? 0;
+        const value4 = stack.pop() ?? 0;
+        stack.push(value2, value1, value4, value3, value2, value1);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x5c: { // dup2（复制栈顶两个槽位，兼容 long）
+        const first = stack[stack.length - 2];
+        const second = stack[stack.length - 1];
+        stack.push(first, second);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x91:
+      case 0x92:
+      case 0x93: { // i2b / i2c / i2s
+        const value = stack.pop() ?? 0;
+        stack.push(
+          opcode === 0x91 ? (value << 24) >> 24 : opcode === 0x92 ? value & 0xffff : (value << 16) >> 16,
+        );
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x74: { // ineg
+        stack.push(-(stack.pop() ?? 0) | 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x78:
+      case 0x7a:
+      case 0x7c: { // ishl / ishr / iushr
+        const shift = (stack.pop() ?? 0) & 0x1f;
+        const value = stack.pop() ?? 0;
+        stack.push(
+          opcode === 0x78 ? value << shift : opcode === 0x7a ? value >> shift : value >>> shift,
+        );
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x7e:
+      case 0x80:
+      case 0x82: { // iand / ior / ixor
+        const b = stack.pop() ?? 0;
+        const a = stack.pop() ?? 0;
+        stack.push(opcode === 0x7e ? a & b : opcode === 0x80 ? a | b : a ^ b);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x5f: { // swap
+        const top = stack.pop() ?? 0;
+        const below = stack.pop() ?? 0;
+        stack.push(top, below);
+        frame.pc = pc + 1;
+        return;
+      }
+
       case 0x60: { // iadd
         const b = stack.pop() ?? 0;
         const a = stack.pop() ?? 0;
@@ -381,6 +512,17 @@ export class Interpreter {
         const a = stack.pop() ?? 0;
         if (b === 0) throw new Error(this.context(frame, "算术异常：除数为 0"));
         stack.push((a % b) | 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x91:
+      case 0x92:
+      case 0x93: { // i2b / i2c / i2s
+        const value = stack.pop() ?? 0;
+        stack.push(
+          opcode === 0x91 ? (value << 24) >> 24 : opcode === 0x92 ? value & 0xffff : (value << 16) >> 16,
+        );
         frame.pc = pc + 1;
         return;
       }
@@ -544,7 +686,7 @@ export class Interpreter {
         frame.pc = pc + 3;
         if (this.runtime.isNative(method)) {
           const result = this.runtime.invokeNative(className, name, descriptor, args);
-          if (result !== undefined) stack.push(result);
+          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
         this.pushFrame(classFile, method, args, pc);
@@ -570,7 +712,7 @@ export class Interpreter {
         const method = findMethod(classFile, name, descriptor);
         if (this.runtime.isNative(method)) {
           const result = this.runtime.invokeNative(className, name, descriptor, args);
-          if (result !== undefined) stack.push(result);
+          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
         this.pushFrame(classFile, method, args, pc);
@@ -600,7 +742,7 @@ export class Interpreter {
             descriptor,
             args,
           );
-          if (result !== undefined) stack.push(result);
+          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
         this.pushFrame(target.classFile, target.method, args, pc);
@@ -630,7 +772,7 @@ export class Interpreter {
             descriptor,
             args,
           );
-          if (result !== undefined) stack.push(result);
+          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
         this.pushFrame(target.classFile, target.method, args, pc);
@@ -740,6 +882,191 @@ export class Interpreter {
           throw new Error(this.context(frame, "空指针：athrow"));
         }
         this.throwException(reference, frame.pc);
+        return;
+      }
+
+      case 0x09: { // lconst_0
+        this.pushLong(stack, 0, 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x0a: { // lconst_1
+        this.pushLong(stack, 0, 1);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x14: { // ldc2_w
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const entry = frame.classFile.constantPool.entry(index);
+        if (entry.tag !== 5) {
+          throw new Error(this.context(frame, "ldc2_w 只支持 long 常量"));
+        }
+        this.pushLong(stack, entry.high ?? 0, entry.low ?? 0);
+        frame.pc = pc + 3;
+        return;
+      }
+
+      case 0x16: { // lload
+        const index = code[pc + 1];
+        this.pushLong(stack, frame.locals[index] ?? 0, frame.locals[index + 1] ?? 0);
+        frame.pc = pc + 2;
+        return;
+      }
+
+      case 0x1e:
+      case 0x1f:
+      case 0x20:
+      case 0x21: { // lload_0..3
+        const index = opcode - 0x1e;
+        this.pushLong(stack, frame.locals[index] ?? 0, frame.locals[index + 1] ?? 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x37: { // lstore
+        const index = code[pc + 1];
+        const [high, low] = this.popLong(stack);
+        frame.locals[index] = high;
+        frame.locals[index + 1] = low;
+        frame.pc = pc + 2;
+        return;
+      }
+
+      case 0x3f:
+      case 0x40:
+      case 0x41:
+      case 0x42: { // lstore_0..3
+        const index = opcode - 0x3f;
+        const [high, low] = this.popLong(stack);
+        frame.locals[index] = high;
+        frame.locals[index + 1] = low;
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x61:
+      case 0x65:
+      case 0x69:
+      case 0x6d:
+      case 0x71: { // ladd / lsub / lmul / ldiv / lrem
+        const [bHigh, bLow] = this.popLong(stack);
+        const [aHigh, aLow] = this.popLong(stack);
+        const b = bHigh * 4294967296 + (bLow >>> 0);
+        const a = aHigh * 4294967296 + (aLow >>> 0);
+        let value: number;
+        if (opcode === 0x61) value = a + b;
+        else if (opcode === 0x65) value = a - b;
+        else if (opcode === 0x69) value = a * b;
+        else if (opcode === 0x6d) {
+          if (b === 0) throw new Error(this.context(frame, "long 除零"));
+          value = Math.trunc(a / b);
+        } else {
+          if (b === 0) throw new Error(this.context(frame, "long 取余除零"));
+          value = a % b;
+        }
+        const high = Math.floor(value / 4294967296);
+        this.pushLong(stack, high, value >>> 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x75: { // lneg
+        const [high, low] = this.popLong(stack);
+        const value = -(high * 4294967296 + (low >>> 0));
+        this.pushLong(stack, Math.floor(value / 4294967296), value >>> 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x79:
+      case 0x7b:
+      case 0x7d: { // lshl / lshr / lushr
+        const shift = (stack.pop() ?? 0) & 0x3f;
+        const [high, low] = this.popLong(stack);
+        let newHigh: number;
+        let newLow: number;
+        if (opcode === 0x79) {
+          if (shift === 0) {
+            newHigh = high;
+            newLow = low;
+          } else if (shift < 32) {
+            newHigh = (high << shift) | (low >>> (32 - shift));
+            newLow = low << shift;
+          } else {
+            newHigh = low << (shift - 32);
+            newLow = 0;
+          }
+        } else if (opcode === 0x7b) {
+          if (shift === 0) {
+            newHigh = high;
+            newLow = low;
+          } else if (shift < 32) {
+            newLow = (low >>> shift) | (high << (32 - shift));
+            newHigh = high >> shift;
+          } else {
+            newLow = high >> (shift - 32);
+            newHigh = high < 0 ? -1 : 0;
+          }
+        } else {
+          if (shift === 0) {
+            newHigh = high;
+            newLow = low;
+          } else if (shift < 32) {
+            newLow = (low >>> shift) | (high << (32 - shift));
+            newHigh = high >>> shift;
+          } else {
+            newLow = high >>> (shift - 32);
+            newHigh = 0;
+          }
+        }
+        this.pushLong(stack, newHigh, newLow);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x7f:
+      case 0x81:
+      case 0x83: { // land / lor / lxor
+        const [bHigh, bLow] = this.popLong(stack);
+        const [aHigh, aLow] = this.popLong(stack);
+        const high =
+          opcode === 0x7f ? aHigh & bHigh : opcode === 0x81 ? aHigh | bHigh : aHigh ^ bHigh;
+        const low =
+          opcode === 0x7f ? aLow & bLow : opcode === 0x81 ? aLow | bLow : aLow ^ bLow;
+        this.pushLong(stack, high, low);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x85: { // i2l
+        const value = stack.pop() ?? 0;
+        this.pushLong(stack, value < 0 ? -1 : 0, value);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x88: { // l2i
+        const [, low] = this.popLong(stack);
+        stack.push(low);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x94: { // lcmp
+        const [bHigh, bLow] = this.popLong(stack);
+        const [aHigh, aLow] = this.popLong(stack);
+        const a = aHigh * 4294967296 + (aLow >>> 0);
+        const b = bHigh * 4294967296 + (bLow >>> 0);
+        stack.push(a < b ? -1 : a > b ? 1 : 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0xad: { // lreturn
+        const [high, low] = this.popLong(stack);
+        this.finishFrameLong(high, low);
         return;
       }
 

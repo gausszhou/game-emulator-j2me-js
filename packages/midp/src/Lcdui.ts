@@ -263,6 +263,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     classDef(IMAGE, "java/lang/Object", [
       nativeMethod("createImage", `(II)L${IMAGE};`, true),
       nativeMethod("createImage", `([BII)L${IMAGE};`, true),
+      nativeMethod("createImage", `(Ljava/lang/String;)L${IMAGE};`, true),
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
       nativeMethod("isMutable", "()Z"),
@@ -487,6 +488,15 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(GRAPHICS, "getFont", `()L${FONT};`, () => host.fontHandle);
 
   // ---- Image --------------------------------------------------------------
+  runtime.registerNative(IMAGE, "createImage", `(Ljava/lang/String;)L${IMAGE};`, (runtime_, args) => {
+    const name = runtime_.stringAt(args[0]);
+    const bytes =
+      runtime_.readResource(name.startsWith("/") ? name.slice(1) : name) ??
+      runtime_.readResource(name);
+    if (bytes === undefined) return 0;
+    return runtime_.allocateNative(IMAGE, Image.createImage(bytes));
+  });
+
   runtime.registerNative(IMAGE, "createImage", `(II)L${IMAGE};`, (runtime_, args) => {
     const image = Image.createImage(args[0], args[1]);
     return runtime_.allocateNative(IMAGE, image);

@@ -21,6 +21,29 @@ export function registerCoreNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Class", "toString", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.internString(runtime_.hostAt<string>(args[0]).replace(/\//g, ".")),
   );
+  runtime.registerNative(
+    "java/lang/Class",
+    "getResourceAsStream",
+    "(Ljava/lang/String;)Ljava/io/InputStream;",
+    (runtime_, args) => {
+      const className = runtime_.hostAt<string>(args[0]);
+      const requested = runtime_.stringAt(args[1]);
+      const resolved = requested.startsWith("/")
+        ? requested.slice(1)
+        : `${className.replace(/\./g, "/").split("/").slice(0, -1).join("/")}/${requested}`;
+      const bytes = runtime_.readResource(resolved);
+      if (bytes === undefined) return 0;
+      const handle = runtime_.allocateObject("java/io/ByteArrayInputStream");
+      const array = runtime_.allocateArray("B", bytes.length);
+      const values = runtime_.arrayAt(array).values;
+      for (let i = 0; i < bytes.length; i += 1) values[i] = bytes[i] ?? 0;
+      runtime_.setField(handle, "__bytes", array);
+      runtime_.setField(handle, "__offset", 0);
+      runtime_.setField(handle, "__count", bytes.length);
+      runtime_.setField(handle, "__position", 0);
+      return handle;
+    },
+  );
   runtime.registerNative("java/lang/Object", "hashCode", "()I", (_runtime, args) => args[0] | 0);
   runtime.registerNative(
     "java/lang/Object",
@@ -52,6 +75,8 @@ export function registerCoreNatives(runtime: Runtime): void {
       return undefined;
     },
   );
+
+  runtime.registerNative("java/lang/System", "currentTimeMillis", "()J", () => Date.now());
 
   runtime.registerNative("java/lang/Math", "abs", "(I)I", (_runtime, args) => Math.abs(args[0] | 0));
   runtime.registerNative("java/lang/Math", "max", "(II)I", (_runtime, args) =>

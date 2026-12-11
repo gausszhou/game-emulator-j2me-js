@@ -60,6 +60,7 @@ export function createCoreClasses(): ClassFile[] {
         "(Ljava/lang/Object;ILjava/lang/Object;II)V",
         true,
       ),
+      nativeMethod("currentTimeMillis", "()J", true),
     ]),
     coreClass("java/lang/Math", "java/lang/Object", [
       nativeMethod("abs", "(I)I", true),
@@ -99,6 +100,7 @@ export function createCoreClasses(): ClassFile[] {
     coreClass("java/lang/Class", "java/lang/Object", [
       nativeMethod("getName", "()Ljava/lang/String;"),
       nativeMethod("toString", "()Ljava/lang/String;"),
+      nativeMethod("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
     ]),
     coreClass("java/lang/Integer", "java/lang/Object", [
       nativeMethod("parseInt", "(Ljava/lang/String;)I", true),
