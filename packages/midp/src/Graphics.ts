@@ -1,4 +1,5 @@
 import { Font } from "./Font.ts";
+import type { Image } from "./Image.ts";
 import type { Surface } from "./Surface.ts";
 
 /**
@@ -183,6 +184,62 @@ export class Graphics {
         if (w0 * sign >= 0 && w1 * sign >= 0 && w2 * sign >= 0) {
           this.plot(x, y);
         }
+      }
+    }
+  }
+
+  drawImage(
+    image: Image,
+    x: number,
+    y: number,
+    anchor = Graphics.TOP | Graphics.LEFT,
+  ): void {
+    let deviceX = x + this.translateX;
+    let deviceY = y + this.translateY;
+
+    if ((anchor & Graphics.HCENTER) !== 0) deviceX -= Math.floor(image.width / 2);
+    else if ((anchor & Graphics.RIGHT) !== 0) deviceX -= image.width;
+
+    if ((anchor & Graphics.BASELINE) !== 0) deviceY -= this.font.getBaselinePosition();
+    else if ((anchor & Graphics.BOTTOM) !== 0) deviceY -= image.height;
+    else if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(image.height / 2);
+
+    const source = image.pixels;
+    const target = this.surface.pixels;
+    const surfaceWidth = this.surface.width;
+
+    for (let sy = 0; sy < image.height; sy += 1) {
+      const ty = deviceY + sy;
+      if (ty < this.clipY || ty >= this.clipY + this.clipHeight) continue;
+
+      for (let sx = 0; sx < image.width; sx += 1) {
+        const tx = deviceX + sx;
+        if (tx < this.clipX || tx >= this.clipX + this.clipWidth) continue;
+
+        const sourceIndex = (sy * image.width + sx) * 4;
+        const alpha = source[sourceIndex + 3];
+        if (alpha === 0) continue;
+
+        const targetIndex = (ty * surfaceWidth + tx) * 4;
+        if (alpha === 255) {
+          target[targetIndex] = source[sourceIndex];
+          target[targetIndex + 1] = source[sourceIndex + 1];
+          target[targetIndex + 2] = source[sourceIndex + 2];
+          target[targetIndex + 3] = 255;
+          continue;
+        }
+
+        const ratio = alpha / 255;
+        target[targetIndex] = Math.round(
+          source[sourceIndex] * ratio + target[targetIndex] * (1 - ratio),
+        );
+        target[targetIndex + 1] = Math.round(
+          source[sourceIndex + 1] * ratio + target[targetIndex + 1] * (1 - ratio),
+        );
+        target[targetIndex + 2] = Math.round(
+          source[sourceIndex + 2] * ratio + target[targetIndex + 2] * (1 - ratio),
+        );
+        target[targetIndex + 3] = 255;
       }
     }
   }

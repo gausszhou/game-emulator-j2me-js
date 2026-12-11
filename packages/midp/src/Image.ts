@@ -1,0 +1,76 @@
+import { decodePng } from "./png.ts";
+
+/**
+ * LCDUI 的 `Image`。
+ *
+ * 内存表示与 Surface 一致（RGBA 每像素 4 字节）。可变图像由
+ * `createImage(width, height)` 创建；不可变图像从 PNG 字节解码。
+ * `<code>Image.createImage(String)</code>` 读取套件资源要等宿主/类库接通后再做。
+ */
+export class Image {
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: Uint8ClampedArray;
+  private readonly mutable: boolean;
+
+  private constructor(
+    width: number,
+    height: number,
+    pixels: Uint8ClampedArray,
+    mutable: boolean,
+  ) {
+    this.width = width;
+    this.height = height;
+    this.pixels = pixels;
+    this.mutable = mutable;
+  }
+
+  static createImage(width: number, height: number): Image;
+  static createImage(data: Uint8Array, offset?: number, length?: number): Image;
+  static createImage(
+    first: number | Uint8Array,
+    second?: number,
+    third?: number,
+  ): Image {
+    if (typeof first === "number") {
+      if (second === undefined) {
+        throw new RangeError("Image.createImage 需要宽高");
+      }
+      if (!Number.isInteger(first) || !Number.isInteger(second) || first <= 0 || second <= 0) {
+        throw new RangeError(`Image 尺寸非法：${first}×${second}`);
+      }
+      return new Image(
+        first,
+        second,
+        new Uint8ClampedArray(first * second * 4),
+        true,
+      );
+    }
+
+    const offset = second ?? 0;
+    const length = third ?? first.length - offset;
+    const slice = first.subarray(offset, offset + length);
+    const decoded = decodePng(slice);
+    return new Image(decoded.width, decoded.height, decoded.pixels, false);
+  }
+
+  getWidth(): number {
+    return this.width;
+  }
+
+  getHeight(): number {
+    return this.height;
+  }
+
+  isMutable(): boolean {
+    return this.mutable;
+  }
+
+  /** 直接把一段 RGBA 数据包成图像（测试与资源加载用）。 */
+  static fromRgba(width: number, height: number, pixels: Uint8ClampedArray): Image {
+    if (pixels.length !== width * height * 4) {
+      throw new RangeError("RGBA 数据长度与尺寸不符");
+    }
+    return new Image(width, height, pixels, false);
+  }
+}
