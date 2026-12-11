@@ -1,6 +1,16 @@
 import { ClassFile } from "./ClassFile.ts";
 import type { Suite } from "./midlet/Suite.ts";
 
+export interface HeapObject {
+  readonly className: string;
+  readonly fields: Map<string, number>;
+}
+
+export interface HeapArray {
+  readonly elementType: string;
+  readonly values: number[];
+}
+
 /**
  * 运行期：类注册表、静态字段与后续的全局状态（字符串驻留、原生方法表等）。
  *
@@ -10,6 +20,7 @@ import type { Suite } from "./midlet/Suite.ts";
 export class Runtime {
   private readonly classes = new Map<string, ClassFile>();
   private readonly statics = new Map<string, number>();
+  private readonly heap: Array<HeapObject | HeapArray | null> = [null];
 
   defineClass(classFile: ClassFile): void {
     if (this.classes.has(classFile.name)) {
@@ -32,6 +43,55 @@ export class Runtime {
 
   get classCount(): number {
     return this.classes.size;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 堆：对象与数组都用数字句柄引用，0 表示 null
+  // ---------------------------------------------------------------------------
+
+  allocateObject(className: string): number {
+    const handle = this.heap.length;
+    this.heap.push({ className, fields: new Map() });
+    return handle;
+  }
+
+  allocateArray(elementType: string, length: number): number {
+    if (!Number.isInteger(length) || length < 0) {
+      throw new Error(`非法数组长度：${length}`);
+    }
+    const handle = this.heap.length;
+    this.heap.push({ elementType, values: new Array<number>(length).fill(0) });
+    return handle;
+  }
+
+  objectAt(handle: number): HeapObject {
+    const value = this.heap[handle];
+    if (!value || !("fields" in value)) {
+      throw new Error(`不是对象句柄：${handle}`);
+    }
+    return value;
+  }
+
+  arrayAt(handle: number): HeapArray {
+    const value = this.heap[handle];
+    if (!value || !("values" in value)) {
+      throw new Error(`不是数组句柄：${handle}`);
+    }
+    return value;
+  }
+
+  classNameOf(handle: number): string {
+    const value = this.heap[handle];
+    if (!value) throw new Error(`空引用：${handle}`);
+    return "className" in value ? value.className : `[${value.elementType}`;
+  }
+
+  getField(handle: number, key: string): number {
+    return this.objectAt(handle).fields.get(key) ?? 0;
+  }
+
+  setField(handle: number, key: string, value: number): void {
+    this.objectAt(handle).fields.set(key, value | 0);
   }
 
   /** 把套件里的类全部定义进来（解析失败会立即抛出，便于尽早暴露问题）。 */

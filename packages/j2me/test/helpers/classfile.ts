@@ -116,21 +116,35 @@ export function buildClass(options: BuildClassOptions = {}): Uint8Array {
 }
 
 // ---------------------------------------------------------------------------
-// 多方法 class：给解释器测试用（方法体由回调生成，可引用同类的静态方法）
+// 多方法 class：给解释器测试用（可带字段、外部类引用与方法调用）
 // ---------------------------------------------------------------------------
 
 type CpEntry =
   | { tag: 1; text: string }
   | { tag: 7; nameIndex: number }
+  | { tag: 9; classIndex: number; nameAndTypeIndex: number }
   | { tag: 10; classIndex: number; nameAndTypeIndex: number }
   | { tag: 12; nameIndex: number; descriptorIndex: number };
+
+export interface BuiltFieldSpec {
+  readonly name: string;
+  readonly descriptor: string;
+  readonly access?: number;
+}
+
+export interface BuiltMethodContext {
+  readonly thisClass: number;
+  classIndex(className: string): number;
+  methodRef(name: string, descriptor: string): number;
+  methodRefTo(className: string, name: string, descriptor: string): number;
+  fieldRef(name: string, descriptor: string): number;
+  fieldRefTo(className: string, name: string, descriptor: string): number;
+}
 
 export interface BuiltMethodSpec {
   readonly name: string;
   readonly descriptor: string;
-  readonly code: (context: {
-    methodRef: (name: string, descriptor: string) => number;
-  }) => readonly number[];
+  readonly code: (context: BuiltMethodContext) => readonly number[];
   readonly access?: number;
   readonly maxStack?: number;
   readonly maxLocals?: number;
@@ -141,8 +155,18 @@ export interface BuildClassWithMethodsOptions {
   readonly name?: string;
   readonly major?: number;
   readonly minor?: number;
+  readonly fields?: readonly BuiltFieldSpec[];
   readonly methods: readonly BuiltMethodSpec[];
-  readonly methodRefs?: readonly { name: string; descriptor: string }[];
+  readonly methodRefs?: readonly {
+    readonly className?: string;
+    readonly name: string;
+    readonly descriptor: string;
+  }[];
+  readonly fieldRefs?: readonly {
+    readonly className?: string;
+    readonly name: string;
+    readonly descriptor: string;
+  }[];
 }
 
 export interface BuiltClass {
@@ -163,54 +187,110 @@ export function buildClassWithMethods(
     entries.push({ tag: 1, text });
     return entries.length;
   };
-  const addClass = (name: string): number => {
+
+  const classIndices = new Map<string, number>();
+  const classIndex = (name: string): number => {
+    const existing = classIndices.get(name);
+    if (existing) return existing;
     const nameIndex = addUtf8(name);
     entries.push({ tag: 7, nameIndex });
-    return entries.length;
+    const index = entries.length;
+    classIndices.set(name, index);
+    return index;
   };
-  const addNameAndType = (name: string, descriptor: string): number => {
+
+  const thisClass = classIndex(className);
+  const superClass = classIndex("java/lang/Object");
+  const codeUtf8 = addUtf8("Code");
+
+  const nameAndTypeIndex = (name: string, descriptor: string): number => {
     const nameIndex = addUtf8(name);
     const descriptorIndex = addUtf8(descriptor);
     entries.push({ tag: 12, nameIndex, descriptorIndex });
     return entries.length;
   };
-  const addMethodRef = (
-    classIndex: number,
+
+  const methodRefs = new Map<string, number>();
+  const fieldRefs = new Map<string, number>();
+
+  const ensureMethodRef = (
+    owner: string,
     name: string,
     descriptor: string,
   ): number => {
-    const nameAndTypeIndex = addNameAndType(name, descriptor);
-    entries.push({ tag: 10, classIndex, nameAndTypeIndex });
-    return entries.length;
+    const key = `${owner}.${name}${descriptor}`;
+    const existing = methodRefs.get(key);
+    if (existing) return existing;
+    const nameAndType = nameAndTypeIndex(name, descriptor);
+    entries.push({
+      tag: 10,
+      classIndex: classIndex(owner),
+      nameAndTypeIndex: nameAndType,
+    });
+    const index = entries.length;
+    methodRefs.set(key, index);
+    return index;
   };
 
-  const thisClass = addClass(className);
-  const superClass = addClass("java/lang/Object");
-  const codeUtf8 = addUtf8("Code");
+  const ensureFieldRef = (
+    owner: string,
+    name: string,
+    descriptor: string,
+  ): number => {
+    const key = `${owner}.${name}${descriptor}`;
+    const existing = fieldRefs.get(key);
+    if (existing) return existing;
+    const nameAndType = nameAndTypeIndex(name, descriptor);
+    entries.push({
+      tag: 9,
+      classIndex: classIndex(owner),
+      nameAndTypeIndex: nameAndType,
+    });
+    const index = entries.length;
+    fieldRefs.set(key, index);
+    return index;
+  };
 
-  const methodRefs = new Map<string, number>();
   for (const reference of options.methodRefs ?? []) {
-    methodRefs.set(
-      `${reference.name}${reference.descriptor}`,
-      addMethodRef(thisClass, reference.name, reference.descriptor),
+    ensureMethodRef(
+      reference.className ?? className,
+      reference.name,
+      reference.descriptor,
     );
   }
+  for (const reference of options.fieldRefs ?? []) {
+    ensureFieldRef(
+      reference.className ?? className,
+      reference.name,
+      reference.descriptor,
+    );
+  }
+
+  const context: BuiltMethodContext = {
+    thisClass,
+    classIndex,
+    methodRef: (name, descriptor) => ensureMethodRef(className, name, descriptor),
+    methodRefTo: (owner, name, descriptor) =>
+      ensureMethodRef(owner, name, descriptor),
+    fieldRef: (name, descriptor) => ensureFieldRef(className, name, descriptor),
+    fieldRefTo: (owner, name, descriptor) =>
+      ensureFieldRef(owner, name, descriptor),
+  };
+
+  // 先把所有方法体生成出来（它们可能新增常量池条目），再序列化。
+  const codes = options.methods.map((method) => method.code(context));
+  const stackMapUtf8 = options.methods.some((method) => method.withStackMap)
+    ? addUtf8("StackMap")
+    : 0;
 
   const methodNameIndices = options.methods.map((method) => addUtf8(method.name));
   const methodDescriptorIndices = options.methods.map((method) =>
     addUtf8(method.descriptor),
   );
-  const stackMapUtf8 = options.methods.some((method) => method.withStackMap)
-    ? addUtf8("StackMap")
-    : 0;
 
-  const methodRef = (name: string, descriptor: string): number => {
-    const index = methodRefs.get(`${name}${descriptor}`);
-    if (!index) {
-      throw new Error(`测试 class 没有方法引用：${name}${descriptor}`);
-    }
-    return index;
-  };
+  const fields = options.fields ?? [];
+  const fieldNameIndices = fields.map((field) => addUtf8(field.name));
+  const fieldDescriptorIndices = fields.map((field) => addUtf8(field.descriptor));
 
   const writer = new Writer();
   writer.u4(0xcafebabe);
@@ -231,6 +311,11 @@ export function buildClassWithMethods(
         writer.u1(7);
         writer.u2(entry.nameIndex);
         break;
+      case 9:
+        writer.u1(9);
+        writer.u2(entry.classIndex);
+        writer.u2(entry.nameAndTypeIndex);
+        break;
       case 10:
         writer.u1(10);
         writer.u2(entry.classIndex);
@@ -248,16 +333,23 @@ export function buildClassWithMethods(
   writer.u2(thisClass);
   writer.u2(superClass);
   writer.u2(0); // interfaces
-  writer.u2(0); // fields
-  writer.u2(options.methods.length);
 
+  writer.u2(fields.length);
+  fields.forEach((field, index) => {
+    writer.u2(field.access ?? 0x0001);
+    writer.u2(fieldNameIndices[index]);
+    writer.u2(fieldDescriptorIndices[index]);
+    writer.u2(0); // attributes
+  });
+
+  writer.u2(options.methods.length);
   options.methods.forEach((method, index) => {
     writer.u2(method.access ?? 0x0009);
     writer.u2(methodNameIndices[index]);
     writer.u2(methodDescriptorIndices[index]);
     writer.u2(1); // Code
 
-    const code = method.code({ methodRef });
+    const code = codes[index];
     const codeWriter = new Writer();
     codeWriter.u2(method.maxStack ?? 8);
     codeWriter.u2(method.maxLocals ?? 8);
@@ -277,5 +369,14 @@ export function buildClassWithMethods(
   });
 
   writer.u2(0); // class attributes
-  return { bytes: writer.finish(), methodRefIndex: methodRef };
+
+  const methodRefIndex = (name: string, descriptor: string): number => {
+    const index = methodRefs.get(`${className}.${name}${descriptor}`);
+    if (!index) {
+      throw new Error(`测试 class 没有方法引用：${name}${descriptor}`);
+    }
+    return index;
+  };
+
+  return { bytes: writer.finish(), methodRefIndex };
 }

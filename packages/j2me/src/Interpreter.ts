@@ -1,5 +1,5 @@
 import { type ClassFile, type MethodInfo } from "./ClassFile.ts";
-import type { Runtime } from "./Runtime.ts";
+import type { HeapArray, Runtime } from "./Runtime.ts";
 
 /**
  * 单帧字节码预算：调度器每拍最多让解释器执行这么多条字节码。
@@ -426,6 +426,31 @@ export class Interpreter {
         return;
       }
 
+      case 0xb4: { // getfield
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const field = this.resolveField(frame, index);
+        const receiver = stack.pop() ?? 0;
+        if (receiver === 0) {
+          throw new Error(this.context(frame, "空指针：getfield"));
+        }
+        stack.push(this.runtime.getField(receiver, `${field.name}:${field.descriptor}`));
+        frame.pc = pc + 3;
+        return;
+      }
+
+      case 0xb5: { // putfield
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const field = this.resolveField(frame, index);
+        const value = stack.pop() ?? 0;
+        const receiver = stack.pop() ?? 0;
+        if (receiver === 0) {
+          throw new Error(this.context(frame, "空指针：putfield"));
+        }
+        this.runtime.setField(receiver, `${field.name}:${field.descriptor}`, value);
+        frame.pc = pc + 3;
+        return;
+      }
+
       case 0xb8: { // invokestatic
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const { className, name, descriptor } = this.resolveMethodRef(frame, index);
@@ -446,6 +471,165 @@ export class Interpreter {
 
         frame.pc = pc + 3;
         this.pushFrame(classFile, method, args);
+        return;
+      }
+
+      case 0xb7: { // invokespecial
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const { className, name, descriptor } = this.resolveMethodRef(frame, index);
+
+        const slots = argumentSlots(descriptor);
+        const args = new Array<number>(slots + 1).fill(0);
+        for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
+        args[0] = stack.pop() ?? 0;
+        frame.pc = pc + 3;
+
+        if (args[0] === 0) {
+          throw new Error(this.context(frame, "空指针：invokespecial"));
+        }
+
+        // java/lang/Object.<init> 暂时是空实现（核心类库在 M1.4）
+        if (className === "java/lang/Object" && name === "<init>") {
+          return;
+        }
+
+        const classFile = this.runtime.requireClass(className);
+        this.ensureInitialized(classFile);
+        const method = findMethod(classFile, name, descriptor);
+        this.pushFrame(classFile, method, args);
+        return;
+      }
+
+      case 0xb6: { // invokevirtual
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const { name, descriptor } = this.resolveMethodRef(frame, index);
+
+        const slots = argumentSlots(descriptor);
+        const args = new Array<number>(slots + 1).fill(0);
+        for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
+        args[0] = stack.pop() ?? 0;
+        frame.pc = pc + 3;
+
+        if (args[0] === 0) {
+          throw new Error(this.context(frame, "空指针：invokevirtual"));
+        }
+
+        const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
+        const target = this.findVirtual(receiverClass, name, descriptor);
+        this.pushFrame(target.classFile, target.method, args);
+        return;
+      }
+
+      case 0xb9: { // invokeinterface
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const { name, descriptor } = this.resolveMethodRef(frame, index);
+
+        const slots = argumentSlots(descriptor);
+        const args = new Array<number>(slots + 1).fill(0);
+        for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
+        args[0] = stack.pop() ?? 0;
+        frame.pc = pc + 5;
+
+        if (args[0] === 0) {
+          throw new Error(this.context(frame, "空指针：invokeinterface"));
+        }
+
+        const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
+        const target = this.findVirtual(receiverClass, name, descriptor);
+        this.pushFrame(target.classFile, target.method, args);
+        return;
+      }
+
+      case 0xbb: { // new
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const className = frame.classFile.constantPool.className(index);
+        const classFile = this.runtime.requireClass(className);
+        this.ensureInitialized(classFile);
+        stack.push(this.runtime.allocateObject(className));
+        frame.pc = pc + 3;
+        return;
+      }
+
+      case 0xbc: { // newarray
+        const atype = code[pc + 1];
+        const length = stack.pop() ?? 0;
+        if (length < 0) {
+          throw new Error(this.context(frame, `负数数组长度：${length}`));
+        }
+        stack.push(this.runtime.allocateArray(arrayElementType(atype), length));
+        frame.pc = pc + 2;
+        return;
+      }
+
+      case 0xbd: { // anewarray
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const className = frame.classFile.constantPool.className(index);
+        const length = stack.pop() ?? 0;
+        if (length < 0) {
+          throw new Error(this.context(frame, `负数数组长度：${length}`));
+        }
+        stack.push(this.runtime.allocateArray(`L${className};`, length));
+        frame.pc = pc + 3;
+        return;
+      }
+
+      case 0xbe: { // arraylength
+        const reference = stack.pop() ?? 0;
+        if (reference === 0) {
+          throw new Error(this.context(frame, "空指针：arraylength"));
+        }
+        stack.push(this.runtime.arrayAt(reference).values.length);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x2e: // iaload
+      case 0x32: // aaload
+      case 0x33: // baload
+      case 0x34: // caload
+      case 0x35: { // saload
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        stack.push(array.values[index] ?? 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x4f: // iastore
+      case 0x53: // aastore
+      case 0x54: // bastore
+      case 0x55: // castore
+      case 0x56: { // sastore
+        const value = stack.pop() ?? 0;
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        array.values[index] = value | 0;
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0xc0: { // checkcast
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const target = frame.classFile.constantPool.className(index);
+        const reference = stack.pop() ?? 0;
+        if (reference !== 0 && !this.isAssignable(this.runtime.classNameOf(reference), target)) {
+          throw new Error(this.context(frame, `类型转换失败：${this.runtime.classNameOf(reference)} → ${target}`));
+        }
+        stack.push(reference);
+        frame.pc = pc + 3;
+        return;
+      }
+
+      case 0xc1: { // instanceof
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const target = frame.classFile.constantPool.className(index);
+        const reference = stack.pop() ?? 0;
+        stack.push(
+          reference !== 0 && this.isAssignable(this.runtime.classNameOf(reference), target) ? 1 : 0,
+        );
+        frame.pc = pc + 3;
         return;
       }
 
@@ -531,6 +715,45 @@ export class Interpreter {
     return { className, name, descriptor };
   }
 
+  private findVirtual(
+    classFile: ClassFile,
+    name: string,
+    descriptor: string,
+  ): { classFile: ClassFile; method: MethodInfo } {
+    let current: ClassFile | undefined = classFile;
+    while (current) {
+      const method = current.methods.find(
+        (candidate) => candidate.name === name && candidate.descriptor === descriptor,
+      );
+      if (method) return { classFile: current, method };
+      current = current.superName ? this.runtime.getClass(current.superName) : undefined;
+    }
+    throw new Error(`找不到虚方法：${classFile.name}.${name}${descriptor}`);
+  }
+
+  private arrayElement(frame: Frame, reference: number, index: number): HeapArray {
+    if (reference === 0) {
+      throw new Error(this.context(frame, "空指针：数组访问"));
+    }
+    const array = this.runtime.arrayAt(reference);
+    if (!Number.isInteger(index) || index < 0 || index >= array.values.length) {
+      throw new Error(this.context(frame, `数组越界：${index} / ${array.values.length}`));
+    }
+    return array;
+  }
+
+  private isAssignable(actual: string, target: string): boolean {
+    if (actual === target) return true;
+    if (actual.startsWith("[") || target.startsWith("[")) return false;
+
+    let current = this.runtime.getClass(actual);
+    while (current?.superName) {
+      if (current.superName === target) return true;
+      current = this.runtime.getClass(current.superName);
+    }
+    return false;
+  }
+
   private testIf(opcode: number, value: number): boolean {
     switch (opcode) {
       case 0x99: return value === 0;
@@ -613,4 +836,19 @@ function argumentSlots(descriptor: string): number {
   }
 
   return slots;
+}
+
+
+function arrayElementType(atype: number): string {
+  switch (atype) {
+    case 4: return "Z";
+    case 5: return "C";
+    case 6: return "F";
+    case 7: return "D";
+    case 8: return "B";
+    case 9: return "S";
+    case 10: return "I";
+    case 11: return "J";
+    default: throw new Error(`非法 newarray 类型：${atype}`);
+  }
 }

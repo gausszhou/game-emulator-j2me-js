@@ -87,12 +87,122 @@ describe("Interpreter（整数子集）", () => {
         {
           name: "run",
           descriptor: "()V",
-          code: () => [0xbb, 0x00, 0x00, 0xb1], // new #0
+          code: () => [0xbf, 0xb1], // athrow（M1 尚未实现）
         },
       ],
     });
     expect(() => load(built).invokeStatic("TestClass", "run", "()V")).toThrow(
-      /不支持的操作码 0xbb.*TestClass\.run/,
+      /不支持的操作码 0xbf.*TestClass\.run/,
+    );
+  });
+});
+
+describe("Interpreter（对象与数组）", () => {
+  it("new / <init> / getfield / invokevirtual", () => {
+    const built = buildClassWithMethods({
+      name: "Point",
+      fields: [{ name: "x", descriptor: "I" }],
+      methodRefs: [
+        { className: "java/lang/Object", name: "<init>", descriptor: "()V" },
+        { name: "<init>", descriptor: "(I)V" },
+        { name: "get", descriptor: "()I" },
+      ],
+      methods: [
+        {
+          name: "<init>",
+          descriptor: "(I)V",
+          access: 0x0001,
+          maxStack: 2,
+          maxLocals: 2,
+          code: ({ fieldRef }) => [
+            0x2a, 0x1b, 0xb5, 0x00, fieldRef("x", "I"), 0xb1,
+          ],
+        },
+        {
+          name: "get",
+          descriptor: "()I",
+          access: 0x0001,
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ fieldRef }) => [0x2a, 0xb4, 0x00, fieldRef("x", "I"), 0xac],
+        },
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 3,
+          maxLocals: 1,
+          code: ({ thisClass, methodRefTo }) => [
+            0xbb, 0x00, thisClass, // new Point
+            0x59, // dup
+            0x10, 0x2a, // bipush 42
+            0xb7, 0x00, methodRefTo("Point", "<init>", "(I)V"),
+            0xb6, 0x00, methodRefTo("Point", "get", "()I"),
+            0xac,
+          ],
+        },
+      ],
+    });
+
+    const interpreter = load(built);
+    expect(interpreter.invokeStatic("Point", "run", "()I")).toBe(42);
+  });
+
+  it("newarray / iastore / iaload", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 3,
+          maxLocals: 1,
+          code: () => [
+            0x06, 0xbc, 0x0a, // iconst_3; newarray int
+            0x4b, // astore_0
+            0x2a, 0x04, 0x10, 0x07, 0x4f, // a[1] = 7
+            0x2a, 0x04, 0x2e, // return a[1]
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(7);
+  });
+
+  it("arraylength", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 2,
+          maxLocals: 1,
+          code: () => [
+            0x07, 0xbc, 0x0a, // iconst_4; newarray int
+            0x4b, 0x2a, 0xbe, 0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(4);
+  });
+
+  it("数组越界报错", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 2,
+          maxLocals: 1,
+          code: () => [
+            0x04, 0xbc, 0x0a, // iconst_1; newarray int
+            0x4b, 0x2a, 0x04, 0x2e, 0xac, // a[1]
+          ],
+        },
+      ],
+    });
+    expect(() => load(built).invokeStatic("TestClass", "run", "()I")).toThrow(
+      /数组越界/,
     );
   });
 });
