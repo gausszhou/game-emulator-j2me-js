@@ -1,6 +1,12 @@
 import { ClassFile, type MethodInfo } from "./ClassFile.ts";
 import { createCoreClasses } from "./core/CoreClasses.ts";
 import { registerCoreNatives, registerStringNatives } from "./core/CoreNatives.ts";
+import { createExceptionClasses } from "./core/ExceptionClasses.ts";
+import { registerExceptionNatives } from "./core/ExceptionNatives.ts";
+import { createIoClasses } from "./core/IoClasses.ts";
+import { registerIoNatives } from "./core/IoNatives.ts";
+import { createUtilClasses } from "./core/UtilClasses.ts";
+import { registerUtilNatives } from "./core/UtilNatives.ts";
 import type { Suite } from "./midlet/Suite.ts";
 
 export type NativeFunction = (
@@ -42,11 +48,19 @@ export class Runtime {
   private readonly internedStrings = new Map<string, number>();
 
   constructor() {
-    for (const classFile of createCoreClasses()) {
+    for (const classFile of [
+      ...createCoreClasses(),
+      ...createExceptionClasses(),
+      ...createIoClasses(),
+      ...createUtilClasses(),
+    ]) {
       this.core.set(classFile.name, classFile);
     }
     registerCoreNatives(this);
     registerStringNatives(this);
+    registerExceptionNatives(this);
+    registerIoNatives(this);
+    registerUtilNatives(this);
   }
 
   defineClass(classFile: ClassFile): void {
@@ -216,6 +230,11 @@ export class Runtime {
 
   setField(handle: number, key: string, value: number): void {
     this.objectAt(handle).fields.set(key, value | 0);
+  }
+
+  /** 给已分配的对象挂宿主实例（Vector / Random 等原生类用）。 */
+  setHost(handle: number, host: unknown): void {
+    this.objectAt(handle).host = host;
   }
 
   /** 把套件里的类全部定义进来（解析失败会立即抛出，便于尽早暴露问题）。 */

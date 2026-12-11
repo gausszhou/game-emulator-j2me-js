@@ -9,6 +9,18 @@ import type { Runtime } from "../Runtime.ts";
  */
 export function registerCoreNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Object", "<init>", "()V", () => undefined);
+  runtime.registerNative(
+    "java/lang/Object",
+    "getClass",
+    "()Ljava/lang/Class;",
+    (runtime_, args) => runtime_.allocateNative("java/lang/Class", runtime_.classNameOf(args[0])),
+  );
+  runtime.registerNative("java/lang/Class", "getName", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(runtime_.hostAt<string>(args[0]).replace(/\//g, ".")),
+  );
+  runtime.registerNative("java/lang/Class", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(runtime_.hostAt<string>(args[0]).replace(/\//g, ".")),
+  );
   runtime.registerNative("java/lang/Object", "hashCode", "()I", (_runtime, args) => args[0] | 0);
   runtime.registerNative(
     "java/lang/Object",

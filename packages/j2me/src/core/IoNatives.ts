@@ -1,0 +1,154 @@
+import type { Runtime } from "../Runtime.ts";
+
+/** ByteArrayInputStream 的读取状态存在对象字段里，原生方法直接读写。 */
+function streamState(runtime: Runtime, handle: number): {
+  values: number[];
+  offset: number;
+  count: number;
+  position: number;
+} {
+  const bytesHandle = runtime.getField(handle, "__bytes");
+  if (bytesHandle === 0) throw new Error("流没有字节数组");
+  const array = runtime.arrayAt(bytesHandle);
+  return {
+    values: array.values,
+    offset: runtime.getField(handle, "__offset"),
+    count: runtime.getField(handle, "__count"),
+    position: runtime.getField(handle, "__position"),
+  };
+}
+
+function setPosition(runtime: Runtime, handle: number, position: number): void {
+  runtime.setField(handle, "__position", position);
+}
+
+function readByte(runtime: Runtime, handle: number): number {
+  const state = streamState(runtime, handle);
+  if (state.position >= state.count) return -1;
+  const value = state.values[state.offset + state.position] ?? 0;
+  setPosition(runtime, handle, state.position + 1);
+  return value & 0xff;
+}
+
+function dataInputOf(runtime: Runtime, handle: number): number {
+  const input = runtime.getField(handle, "__in");
+  if (input === 0) throw new Error("DataInputStream 没有底层流");
+  return input;
+}
+
+export function registerIoNatives(runtime: Runtime): void {
+  runtime.registerNative("java/io/InputStream", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/io/InputStream", "close", "()V", () => undefined);
+  runtime.registerNative("java/io/OutputStream", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/io/OutputStream", "close", "()V", () => undefined);
+
+  runtime.registerNative("java/io/ByteArrayInputStream", "<init>", "([B)V", (runtime_, args) => {
+    const array = runtime_.arrayAt(args[1]);
+    runtime_.setField(args[0], "__bytes", args[1]);
+    runtime_.setField(args[0], "__offset", 0);
+    runtime_.setField(args[0], "__count", array.values.length);
+    runtime_.setField(args[0], "__position", 0);
+    return undefined;
+  });
+
+  runtime.registerNative("java/io/ByteArrayInputStream", "<init>", "([BII)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__bytes", args[1]);
+    runtime_.setField(args[0], "__offset", args[2]);
+    runtime_.setField(args[0], "__count", args[3]);
+    runtime_.setField(args[0], "__position", 0);
+    return undefined;
+  });
+
+  runtime.registerNative("java/io/ByteArrayInputStream", "read", "()I", (runtime_, args) =>
+    readByte(runtime_, args[0]),
+  );
+
+  runtime.registerNative("java/io/ByteArrayInputStream", "read", "([BII)I", (runtime_, args) => {
+    const state = streamState(runtime_, args[0]);
+    const array = runtime_.arrayAt(args[1]);
+    const offset = args[2];
+    const length = args[3];
+    if (length === 0) return 0;
+    if (state.position >= state.count) return -1;
+
+    const available = Math.min(length, state.count - state.position);
+    for (let i = 0; i < available; i += 1) {
+      array.values[offset + i] = state.values[state.offset + state.position + i] ?? 0;
+    }
+    setPosition(runtime_, args[0], state.position + available);
+    return available;
+  });
+
+  runtime.registerNative("java/io/ByteArrayInputStream", "available", "()I", (runtime_, args) => {
+    const state = streamState(runtime_, args[0]);
+    return state.count - state.position;
+  });
+  runtime.registerNative("java/io/ByteArrayInputStream", "close", "()V", () => undefined);
+
+  runtime.registerNative("java/io/DataInputStream", "<init>", "(Ljava/io/InputStream;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__in", args[1]);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataInputStream", "read", "()I", (runtime_, args) =>
+    readByte(runtime_, dataInputOf(runtime_, args[0])),
+  );
+  runtime.registerNative("java/io/DataInputStream", "readInt", "()I", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    let value = 0;
+    for (let i = 0; i < 4; i += 1) {
+      const byte = readByte(runtime_, input);
+      if (byte < 0) throw new Error("DataInputStream.readInt：流结束");
+      value = (value << 8) | byte;
+    }
+    return value;
+  });
+  runtime.registerNative("java/io/DataInputStream", "readShort", "()S", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const high = readByte(runtime_, input);
+    const low = readByte(runtime_, input);
+    if (high < 0 || low < 0) throw new Error("DataInputStream.readShort：流结束");
+    return (((high << 8) | low) << 16) >> 16;
+  });
+  runtime.registerNative("java/io/DataInputStream", "readByte", "()B", (runtime_, args) => {
+    const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
+    if (value < 0) throw new Error("DataInputStream.readByte：流结束");
+    return (value << 24) >> 24;
+  });
+  runtime.registerNative("java/io/DataInputStream", "readUnsignedByte", "()I", (runtime_, args) => {
+    const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
+    if (value < 0) throw new Error("DataInputStream.readUnsignedByte：流结束");
+    return value;
+  });
+  runtime.registerNative("java/io/DataInputStream", "readBoolean", "()Z", (runtime_, args) => {
+    const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
+    if (value < 0) throw new Error("DataInputStream.readBoolean：流结束");
+    return value !== 0 ? 1 : 0;
+  });
+  runtime.registerNative("java/io/DataInputStream", "readFully", "([B)V", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const array = runtime_.arrayAt(args[1]);
+    for (let i = 0; i < array.values.length; i += 1) {
+      const value = readByte(runtime_, input);
+      if (value < 0) throw new Error("DataInputStream.readFully：流结束");
+      array.values[i] = value;
+    }
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataInputStream", "skipBytes", "(I)I", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const state = streamState(runtime_, input);
+    const skipped = Math.min(args[1], state.count - state.position);
+    setPosition(runtime_, input, state.position + skipped);
+    return skipped;
+  });
+  runtime.registerNative("java/io/DataInputStream", "available", "()I", (runtime_, args) => {
+    const state = streamState(runtime_, dataInputOf(runtime_, args[0]));
+    return state.count - state.position;
+  });
+  runtime.registerNative("java/io/DataInputStream", "close", "()V", () => undefined);
+  runtime.registerNative("java/io/IOException", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/io/IOException", "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__message", args[1]);
+    return undefined;
+  });
+}

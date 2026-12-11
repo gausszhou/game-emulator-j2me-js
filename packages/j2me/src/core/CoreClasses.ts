@@ -8,16 +8,18 @@ import { ClassFile, ConstantPool, type MethodInfo } from "../ClassFile.ts";
  * 这些类不进入 `Runtime.classCount`，也不会与套件里的同名类冲突。
  */
 export const NATIVE = 0x0100;
-const PUBLIC = 0x0001;
-const STATIC = 0x0008;
+export const PUBLIC = 0x0001;
+export const STATIC = 0x0008;
+export const ABSTRACT = 0x0400;
 
-function nativeMethod(
+export function nativeMethod(
   name: string,
   descriptor: string,
-  isStatic: boolean,
+  isStatic = false,
+  access = PUBLIC,
 ): MethodInfo {
   return {
-    access: PUBLIC | (isStatic ? STATIC : 0) | NATIVE,
+    access: access | NATIVE | (isStatic ? STATIC : 0),
     name,
     descriptor,
     attributes: [],
@@ -25,15 +27,16 @@ function nativeMethod(
   };
 }
 
-function coreClass(
+export function coreClass(
   name: string,
   superName: string | null,
   methods: MethodInfo[],
+  accessFlags = PUBLIC,
 ): ClassFile {
   return new ClassFile(name, new Uint8Array(0), {
     minor: 0,
     major: 48,
-    accessFlags: PUBLIC,
+    accessFlags,
     superName,
     interfaces: [],
     fields: [],
@@ -49,6 +52,7 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("<init>", "()V", false),
       nativeMethod("hashCode", "()I", false),
       nativeMethod("equals", "(Ljava/lang/Object;)Z", false),
+      nativeMethod("getClass", "()Ljava/lang/Class;", false),
     ]),
     coreClass("java/lang/System", "java/lang/Object", [
       nativeMethod(
@@ -89,6 +93,10 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("append", "(C)Ljava/lang/StringBuffer;", false),
       nativeMethod("toString", "()Ljava/lang/String;", false),
       nativeMethod("length", "()I", false),
+    ]),
+    coreClass("java/lang/Class", "java/lang/Object", [
+      nativeMethod("getName", "()Ljava/lang/String;"),
+      nativeMethod("toString", "()Ljava/lang/String;"),
     ]),
     coreClass("java/lang/Integer", "java/lang/Object", [
       nativeMethod("parseInt", "(Ljava/lang/String;)I", true),
