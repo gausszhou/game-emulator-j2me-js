@@ -122,6 +122,7 @@ export function buildClass(options: BuildClassOptions = {}): Uint8Array {
 type CpEntry =
   | { tag: 1; text: string }
   | { tag: 7; nameIndex: number }
+  | { tag: 8; stringIndex: number }
   | { tag: 9; classIndex: number; nameAndTypeIndex: number }
   | { tag: 10; classIndex: number; nameAndTypeIndex: number }
   | { tag: 12; nameIndex: number; descriptorIndex: number };
@@ -139,6 +140,7 @@ export interface BuiltMethodContext {
   methodRefTo(className: string, name: string, descriptor: string): number;
   fieldRef(name: string, descriptor: string): number;
   fieldRefTo(className: string, name: string, descriptor: string): number;
+  stringConstant(text: string): number;
 }
 
 export interface BuiltMethodSpec {
@@ -209,6 +211,12 @@ export function buildClassWithMethods(
   const thisClass = classIndex(className);
   const superClass = classIndex("java/lang/Object");
   const codeUtf8 = addUtf8("Code");
+
+  const stringConstant = (text: string): number => {
+    const stringIndex = addUtf8(text);
+    entries.push({ tag: 8, stringIndex });
+    return entries.length;
+  };
 
   const nameAndTypeIndex = (name: string, descriptor: string): number => {
     const nameIndex = addUtf8(name);
@@ -282,6 +290,7 @@ export function buildClassWithMethods(
     fieldRef: (name, descriptor) => ensureFieldRef(className, name, descriptor),
     fieldRefTo: (owner, name, descriptor) =>
       ensureFieldRef(owner, name, descriptor),
+    stringConstant,
   };
 
   // 先把所有方法体生成出来（它们可能新增常量池条目），再序列化。
@@ -323,6 +332,10 @@ export function buildClassWithMethods(
       case 7:
         writer.u1(7);
         writer.u2(entry.nameIndex);
+        break;
+      case 8:
+        writer.u1(8);
+        writer.u2(entry.stringIndex);
         break;
       case 9:
         writer.u1(9);

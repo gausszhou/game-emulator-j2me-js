@@ -49,3 +49,216 @@ export function registerCoreNatives(runtime: Runtime): void {
     Math.min(args[0] | 0, args[1] | 0),
   );
 }
+
+/** Java `String.trim()` 的语义：去掉首尾 ≤ U+0020 的字符。 */
+function trimJava(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && value.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return value.slice(start, end);
+}
+
+/** 注册 String / StringBuffer / Integer 的原生实现。 */
+export function registerStringNatives(runtime: Runtime): void {
+  const stringAt = (handle: number): string => runtime.stringAt(handle);
+
+  runtime.registerNative("java/lang/String", "<init>", "()V", () => undefined);
+  runtime.registerNative(
+    "java/lang/String",
+    "<init>",
+    "(Ljava/lang/String;)V",
+    (runtime_, args) => {
+      runtime_.setStringValue(args[0], stringAt(args[1]));
+      return undefined;
+    },
+  );
+  runtime.registerNative("java/lang/String", "length", "()I", (_runtime, args) =>
+    stringAt(args[0]).length,
+  );
+  runtime.registerNative("java/lang/String", "charAt", "(I)C", (_runtime, args) => {
+    const text = stringAt(args[0]);
+    const index = args[1];
+    if (index < 0 || index >= text.length) {
+      throw new Error(`String.charAt：下标越界 ${index}`);
+    }
+    return text.charCodeAt(index);
+  });
+  runtime.registerNative(
+    "java/lang/String",
+    "equals",
+    "(Ljava/lang/Object;)Z",
+    (runtime_, args) => {
+      if (args[1] === 0 || !runtime_.isStringHandle(args[1])) return 0;
+      return stringAt(args[0]) === stringAt(args[1]) ? 1 : 0;
+    },
+  );
+  runtime.registerNative("java/lang/String", "hashCode", "()I", (_runtime, args) => {
+    const text = stringAt(args[0]);
+    let hash = 0;
+    for (let i = 0; i < text.length; i += 1) {
+      hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
+    }
+    return hash;
+  });
+  runtime.registerNative("java/lang/String", "toString", "()Ljava/lang/String;", (_runtime, args) => args[0]);
+  runtime.registerNative("java/lang/String", "indexOf", "(I)I", (_runtime, args) =>
+    stringAt(args[0]).indexOf(String.fromCharCode(args[1])),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "indexOf",
+    "(Ljava/lang/String;)I",
+    (_runtime, args) => stringAt(args[0]).indexOf(stringAt(args[1])),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "substring",
+    "(I)Ljava/lang/String;",
+    (runtime_, args) => {
+      const text = stringAt(args[0]);
+      const begin = args[1];
+      if (begin < 0 || begin > text.length) {
+        throw new Error(`String.substring：下标越界 ${begin}`);
+      }
+      return runtime_.allocateString(text.slice(begin));
+    },
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "substring",
+    "(II)Ljava/lang/String;",
+    (runtime_, args) => {
+      const text = stringAt(args[0]);
+      const begin = args[1];
+      const end = args[2];
+      if (begin < 0 || end > text.length || begin > end) {
+        throw new Error(`String.substring：范围非法 ${begin}..${end}`);
+      }
+      return runtime_.allocateString(text.slice(begin, end));
+    },
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "concat",
+    "(Ljava/lang/String;)Ljava/lang/String;",
+    (runtime_, args) => runtime_.allocateString(stringAt(args[0]) + stringAt(args[1])),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "compareTo",
+    "(Ljava/lang/String;)I",
+    (_runtime, args) => {
+      const left = stringAt(args[0]);
+      const right = stringAt(args[1]);
+      const length = Math.min(left.length, right.length);
+      for (let i = 0; i < length; i += 1) {
+        const difference = left.charCodeAt(i) - right.charCodeAt(i);
+        if (difference !== 0) return difference;
+      }
+      return left.length - right.length;
+    },
+  );
+  runtime.registerNative("java/lang/String", "trim", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(trimJava(stringAt(args[0]))),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "startsWith",
+    "(Ljava/lang/String;)Z",
+    (_runtime, args) => (stringAt(args[0]).startsWith(stringAt(args[1])) ? 1 : 0),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "endsWith",
+    "(Ljava/lang/String;)Z",
+    (_runtime, args) => (stringAt(args[0]).endsWith(stringAt(args[1])) ? 1 : 0),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "valueOf",
+    "(I)Ljava/lang/String;",
+    (runtime_, args) => runtime_.allocateString(String(args[1] | 0)),
+  );
+
+  runtime.registerNative("java/lang/StringBuffer", "<init>", "()V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", runtime_.internString(""));
+    return undefined;
+  });
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "<init>",
+    "(Ljava/lang/String;)V",
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__value", runtime_.internString(stringAt(args[1])));
+      return undefined;
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "(Ljava/lang/String;)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const current = runtime_.stringAt(runtime_.getField(args[0], "__value"));
+      runtime_.setField(args[0], "__value", runtime_.allocateString(current + stringAt(args[1])));
+      return args[0];
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "(I)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const current = runtime_.stringAt(runtime_.getField(args[0], "__value"));
+      runtime_.setField(args[0], "__value", runtime_.allocateString(current + String(args[1] | 0)));
+      return args[0];
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "(C)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const current = runtime_.stringAt(runtime_.getField(args[0], "__value"));
+      runtime_.setField(
+        args[0],
+        "__value",
+        runtime_.allocateString(current + String.fromCharCode(args[1])),
+      );
+      return args[0];
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "toString",
+    "()Ljava/lang/String;",
+    (runtime_, args) => runtime_.getField(args[0], "__value"),
+  );
+  runtime.registerNative("java/lang/StringBuffer", "length", "()I", (runtime_, args) =>
+    runtime_.stringAt(runtime_.getField(args[0], "__value")).length,
+  );
+
+  runtime.registerNative("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", (_runtime, args) => {
+    const text = stringAt(args[0]).trim();
+    if (!/^[+-]?\d+$/.test(text)) {
+      throw new Error(`Integer.parseInt：不是合法整数 “${text}”`);
+    }
+    return Number.parseInt(text, 10) | 0;
+  });
+  runtime.registerNative(
+    "java/lang/Integer",
+    "parseInt",
+    "(Ljava/lang/String;I)I",
+    (_runtime, args) => {
+      const text = stringAt(args[0]).trim();
+      const radix = args[1];
+      if (!/^[+-]?[0-9a-zA-Z]+$/.test(text)) {
+        throw new Error(`Integer.parseInt：不是合法整数 “${text}”`);
+      }
+      return Number.parseInt(text, radix) | 0;
+    },
+  );
+  runtime.registerNative("java/lang/Integer", "toString", "(I)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String(args[1] | 0)),
+  );
+}

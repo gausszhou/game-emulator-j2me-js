@@ -375,3 +375,109 @@ describe("核心类库原生方法（M1.4 起步）", () => {
     expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(7);
   });
 });
+
+describe("字符串与 Integer（M1.4）", () => {
+  it("ldc 字符串常量与 String.length", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 1,
+          maxLocals: 0,
+          code: ({ stringConstant, methodRefTo }) => [
+            0x12, stringConstant("hello"),
+            0xb6, 0x00, methodRefTo("java/lang/String", "length", "()I"),
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(5);
+  });
+
+  it("String.charAt 返回字符码", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 2,
+          maxLocals: 0,
+          code: ({ stringConstant, methodRefTo }) => [
+            0x12, stringConstant("abc"),
+            0x04, // iconst_1
+            0xb6, 0x00, methodRefTo("java/lang/String", "charAt", "(I)C"),
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(98);
+  });
+
+  it("String.equals 比较内容", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 2,
+          maxLocals: 0,
+          code: ({ stringConstant, methodRefTo }) => [
+            0x12, stringConstant("same"),
+            0x12, stringConstant("same"),
+            0xb6, 0x00, methodRefTo("java/lang/String", "equals", "(Ljava/lang/Object;)Z"),
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(1);
+  });
+
+  it("StringBuffer.append 链与 toString", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 3,
+          maxLocals: 0,
+          code: ({ classIndex, methodRefTo, stringConstant }) => [
+            0xbb, 0x00, classIndex("java/lang/StringBuffer"),
+            0x59, // dup
+            0xb7, 0x00, methodRefTo("java/lang/StringBuffer", "<init>", "()V"),
+            0x12, stringConstant("a"),
+            0xb6, 0x00, methodRefTo("java/lang/StringBuffer", "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;"),
+            0x12, stringConstant("b"),
+            0xb6, 0x00, methodRefTo("java/lang/StringBuffer", "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;"),
+            0xb6, 0x00, methodRefTo("java/lang/StringBuffer", "toString", "()Ljava/lang/String;"),
+            0xb6, 0x00, methodRefTo("java/lang/String", "length", "()I"),
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(2);
+  });
+
+  it("Integer.parseInt 解析字符串", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 1,
+          maxLocals: 0,
+          code: ({ stringConstant, methodRefTo }) => [
+            0x12, stringConstant("123"),
+            0xb8, 0x00, methodRefTo("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I"),
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(123);
+  });
+});

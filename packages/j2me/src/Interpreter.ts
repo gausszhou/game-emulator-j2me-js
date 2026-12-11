@@ -578,7 +578,11 @@ export class Interpreter {
         const className = frame.classFile.constantPool.className(index);
         const classFile = this.runtime.requireClass(className);
         this.ensureInitialized(classFile);
-        stack.push(this.runtime.allocateObject(className));
+        stack.push(
+          className === "java/lang/String"
+            ? this.runtime.allocateString("")
+            : this.runtime.allocateObject(className),
+        );
         frame.pc = pc + 3;
         return;
       }
@@ -707,6 +711,9 @@ export class Interpreter {
     const entry = frame.classFile.constantPool.entry(index);
     if (entry.tag === 3 && entry.value !== undefined) {
       return entry.value | 0;
+    }
+    if (entry.tag === 8 && entry.stringIndex !== undefined) {
+      return this.runtime.internString(frame.classFile.constantPool.utf8(entry.stringIndex));
     }
     if (entry.tag === 5 || entry.tag === 6) {
       throw new Error(this.context(frame, "M1 暂不支持 long / double 常量"));

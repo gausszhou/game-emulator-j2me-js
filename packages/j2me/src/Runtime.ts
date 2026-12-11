@@ -1,6 +1,6 @@
 import { ClassFile, type MethodInfo } from "./ClassFile.ts";
 import { createCoreClasses } from "./core/CoreClasses.ts";
-import { registerCoreNatives } from "./core/CoreNatives.ts";
+import { registerCoreNatives, registerStringNatives } from "./core/CoreNatives.ts";
 import type { Suite } from "./midlet/Suite.ts";
 
 export type NativeFunction = (
@@ -18,6 +18,11 @@ export interface HeapArray {
   readonly values: number[];
 }
 
+export interface HeapString {
+  value: string;
+  readonly interned: boolean;
+}
+
 /**
  * 运行期：类注册表、静态字段与后续的全局状态（字符串驻留、原生方法表等）。
  *
@@ -29,13 +34,17 @@ export class Runtime {
   private readonly core = new Map<string, ClassFile>();
   private readonly natives = new Map<string, NativeFunction>();
   private readonly statics = new Map<string, number>();
-  private readonly heap: Array<HeapObject | HeapArray | null> = [null];
+  private readonly heap: Array<HeapObject | HeapArray | HeapString | null> = [
+    null,
+  ];
+  private readonly internedStrings = new Map<string, number>();
 
   constructor() {
     for (const classFile of createCoreClasses()) {
       this.core.set(classFile.name, classFile);
     }
     registerCoreNatives(this);
+    registerStringNatives(this);
   }
 
   defineClass(classFile: ClassFile): void {
@@ -99,6 +108,45 @@ export class Runtime {
     return handle;
   }
 
+  allocateString(value: string, interned = false): number {
+    const handle = this.heap.length;
+    this.heap.push({ value, interned });
+    return handle;
+  }
+
+  /** 字符串常量的驻留表：同一个字面量复用同一个句柄。 */
+  internString(value: string): number {
+    const existing = this.internedStrings.get(value);
+    if (existing !== undefined) return existing;
+    const handle = this.allocateString(value, true);
+    this.internedStrings.set(value, handle);
+    return handle;
+  }
+
+  stringAt(handle: number): string {
+    const value = this.heap[handle];
+    if (!value || !("value" in value)) {
+      throw new Error(`不是字符串句柄：${handle}`);
+    }
+    return value.value;
+  }
+
+  setStringValue(handle: number, value: string): void {
+    const entry = this.heap[handle];
+    if (!entry || !("value" in entry)) {
+      throw new Error(`不是字符串句柄：${handle}`);
+    }
+    if (entry.interned) {
+      throw new Error("不能修改驻留字符串");
+    }
+    entry.value = value;
+  }
+
+  isStringHandle(handle: number): boolean {
+    const entry = this.heap[handle];
+    return Boolean(entry && "value" in entry);
+  }
+
   allocateArray(elementType: string, length: number): number {
     if (!Number.isInteger(length) || length < 0) {
       throw new Error(`非法数组长度：${length}`);
@@ -127,7 +175,9 @@ export class Runtime {
   classNameOf(handle: number): string {
     const value = this.heap[handle];
     if (!value) throw new Error(`空引用：${handle}`);
-    return "className" in value ? value.className : `[${value.elementType}`;
+    if ("className" in value) return value.className;
+    if ("elementType" in value) return `[${value.elementType}`;
+    return "java/lang/String";
   }
 
   getField(handle: number, key: string): number {
