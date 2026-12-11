@@ -67,6 +67,10 @@
   `read([BII)` / `readUTF`（modified UTF-8）、`Image.createImage(String)`
 - **协作调度起步** 解释器按线程拆分帧栈，`Thread.start()` 的 `run()` 由
   `runSlice(budget)` 轮转执行；Web 宿主每个动画帧调用一次
+- **Displayable 生命周期** 切换 `current` 时调用 `hideNotify` / `showNotify`；宿主入口
+  `invokeVirtual` / `invokeStatic` 也支持原生方法
+- **Runnable 线程** `new Thread(Runnable).start()` 会执行 `runnable.run()`；真实游戏的
+  游戏线程因此能启动（彩虹城堡 2 已进入线程内的资源读取）
 - **Thread 状态** `sleep` 按毫秒挂起并让出、`isAlive` 反映 run 是否结束、`interrupt` 唤醒、
   `join` 在 `runSlice` 内等待目标线程；`System.gc` 与 `java/lang/Runtime` 内存查询占位
 - **Thread 占位** `java/lang/Thread` + `Runnable` 的最小方法集
