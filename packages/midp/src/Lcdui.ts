@@ -34,6 +34,8 @@ const DISPLAY = "javax/microedition/lcdui/Display";
 const GRAPHICS = "javax/microedition/lcdui/Graphics";
 const IMAGE = "javax/microedition/lcdui/Image";
 const FONT = "javax/microedition/lcdui/Font";
+const COMMAND = "javax/microedition/lcdui/Command";
+const COMMAND_LISTENER = "javax/microedition/lcdui/CommandListener";
 
 function nativeMethod(
   name: string,
@@ -64,11 +66,12 @@ function classDef(
   name: string,
   superName: string,
   methods: MethodInfo[],
+  accessFlags = PUBLIC,
 ): ClassFile {
   return new ClassFile(name, new Uint8Array(0), {
     minor: 0,
     major: 48,
-    accessFlags: PUBLIC,
+    accessFlags,
     superName,
     interfaces: [],
     fields: [],
@@ -88,6 +91,8 @@ export class DisplayHost {
 
   current = 0;
   midlet = 0;
+  private readonly commands = new Map<number, number[]>();
+  private readonly listeners = new Map<number, number>();
   displayHandle = 0;
   fontHandle = 0;
   destroyed = false;
@@ -122,6 +127,54 @@ export class DisplayHost {
       interpreter.invokeVirtual(this.current, "keyReleased", "(I)V", [code]);
     }
   }
+
+  /** 左软键：触发当前 Displayable 的第一个 Command。返回是否触发。 */
+  softKeyLeft(interpreter: Interpreter): boolean {
+    if (this.current === 0) return false;
+    const commands = this.commands.get(this.current);
+    const listener = this.listeners.get(this.current);
+    if (!commands || commands.length === 0 || listener === undefined || listener === 0) {
+      return false;
+    }
+
+    interpreter.invokeVirtual(
+      listener,
+      "commandAction",
+      `(L${COMMAND};L${DISPLAYABLE};)V`,
+      [commands[0], this.current],
+    );
+    return true;
+  }
+
+  /** 右软键：调用 `destroyApp(true)` 并退出（M1 的简化语义）。 */
+  softKeyRight(interpreter: Interpreter): void {
+    if (this.midlet !== 0) {
+      try {
+        interpreter.invokeVirtual(this.midlet, "destroyApp", "(Z)V", [1]);
+      } catch {
+        // 子类未实现 destroyApp 时忽略
+      }
+    }
+    this.destroyed = true;
+    this.onDestroy?.();
+  }
+
+  addCommand(displayable: number, command: number): void {
+    const list = this.commands.get(displayable) ?? [];
+    list.push(command);
+    this.commands.set(displayable, list);
+  }
+
+  removeCommand(displayable: number, command: number): void {
+    const list = this.commands.get(displayable);
+    if (!list) return;
+    const index = list.indexOf(command);
+    if (index >= 0) list.splice(index, 1);
+  }
+
+  setCommandListener(displayable: number, listener: number): void {
+    this.listeners.set(displayable, listener);
+  }
 }
 
 /** 把 LCDUI 类与原生方法装进 `runtime`；同一个 runtime 重复调用是幂等的。 */
@@ -147,6 +200,9 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setTitle", "(Ljava/lang/String;)V"),
       nativeMethod("getTitle", "()Ljava/lang/String;"),
       nativeMethod("isShown", "()Z"),
+      nativeMethod("addCommand", `(L${COMMAND};)V`),
+      nativeMethod("removeCommand", `(L${COMMAND};)V`),
+      nativeMethod("setCommandListener", `(L${COMMAND_LISTENER};)V`),
     ]),
   );
 
@@ -226,6 +282,23 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     ]),
   );
 
+  defineIfMissing(
+    runtime,
+    classDef(COMMAND_LISTENER, "java/lang/Object", [
+      abstractMethod("commandAction", `(L${COMMAND};L${DISPLAYABLE};)V`),
+    ], PUBLIC | 0x0200 | 0x0400),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(COMMAND, "java/lang/Object", [
+      nativeMethod("<init>", "(Ljava/lang/String;II)V"),
+      nativeMethod("getLabel", "()Ljava/lang/String;"),
+      nativeMethod("getType", "()I"),
+      nativeMethod("getPriority", "()I"),
+    ]),
+  );
+
   if (host.displayHandle === 0) {
     host.displayHandle = runtime.allocateNative(DISPLAY, host);
     host.fontHandle = runtime.allocateNative(FONT, Font.getDefaultFont());
@@ -275,6 +348,40 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   );
   runtime.registerNative(DISPLAYABLE, "isShown", "()Z", (_runtime, args) =>
     host.current === args[0] ? 1 : 0,
+  );
+  runtime.registerNative(DISPLAYABLE, "addCommand", `(L${COMMAND};)V`, (_runtime, args) => {
+    host.addCommand(args[0], args[1]);
+    return undefined;
+  });
+  runtime.registerNative(DISPLAYABLE, "removeCommand", `(L${COMMAND};)V`, (_runtime, args) => {
+    host.removeCommand(args[0], args[1]);
+    return undefined;
+  });
+  runtime.registerNative(
+    DISPLAYABLE,
+    "setCommandListener",
+    `(L${COMMAND_LISTENER};)V`,
+    (_runtime, args) => {
+      host.setCommandListener(args[0], args[1]);
+      return undefined;
+    },
+  );
+
+  // ---- Command ------------------------------------------------------------
+  runtime.registerNative(COMMAND, "<init>", "(Ljava/lang/String;II)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__label", args[1]);
+    runtime_.setField(args[0], "__type", args[2]);
+    runtime_.setField(args[0], "__priority", args[3]);
+    return undefined;
+  });
+  runtime.registerNative(COMMAND, "getLabel", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__label"),
+  );
+  runtime.registerNative(COMMAND, "getType", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__type"),
+  );
+  runtime.registerNative(COMMAND, "getPriority", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__priority"),
   );
 
   runtime.registerNative(CANVAS, "<init>", "()V", () => undefined);

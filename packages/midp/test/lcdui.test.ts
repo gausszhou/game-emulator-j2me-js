@@ -4,19 +4,22 @@ import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
 import { DisplayHost, installLcdui } from "../src/index.ts";
 
 const MIDLET = "javax/microedition/lcdui/MIDlet";
+const CANVAS = "javax/microedition/lcdui/Canvas";
 const DISPLAY = "javax/microedition/lcdui/Display";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
+const COMMAND = "javax/microedition/lcdui/Command";
+const COMMAND_LISTENER = "javax/microedition/lcdui/CommandListener";
 const GRAPHICS = "javax/microedition/lcdui/Graphics";
 
-/**
- * 端到端：用自造的 MIDlet 子类跑「Display.setCurrent → Canvas.paint → 键事件」。
- * 类文件由测试生成器直接产出，不依赖 JDK。
- */
-function buildMidlet() {
+/** Canvas 子类：画第一帧、按键记录、Command 处理。 */
+function buildCanvas() {
   return buildClassWithMethods({
     name: "TestCanvas",
-    superClass: MIDLET,
-    fields: [{ name: "key", descriptor: "I" }],
+    superClass: CANVAS,
+    fields: [
+      { name: "key", descriptor: "I" },
+      { name: "hit", descriptor: "I" },
+    ],
     methods: [
       {
         name: "<init>",
@@ -25,11 +28,10 @@ function buildMidlet() {
         maxLocals: 1,
         code: ({ methodRefTo }) => [
           0x2a,
-          0xb7, 0x00, methodRefTo(MIDLET, "<init>", "()V"),
+          0xb7, 0x00, methodRefTo(CANVAS, "<init>", "()V"),
           0xb1,
         ],
       },
-      { name: "startApp", descriptor: "()V", code: () => [0xb1] },
       {
         name: "paint",
         descriptor: `(L${GRAPHICS};)V`,
@@ -43,31 +45,6 @@ function buildMidlet() {
           0x03, 0x03, 0x10, 0x0a, 0x10, 0x0a,
           0xb6, 0x00, methodRefTo(GRAPHICS, "fillRect", "(IIII)V"),
           0xb1,
-        ],
-      },
-      {
-        name: "show",
-        descriptor: "()V",
-        maxStack: 2,
-        maxLocals: 1,
-        code: ({ methodRefTo }) => [
-          0x2a,
-          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
-          0x2a,
-          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
-          0xb1,
-        ],
-      },
-      {
-        name: "name",
-        descriptor: "()Ljava/lang/String;",
-        maxStack: 2,
-        maxLocals: 1,
-        code: ({ stringConstant, methodRefTo }) => [
-          0x2a,
-          0x12, stringConstant("MIDlet-Name"),
-          0xb6, 0x00, methodRefTo(MIDLET, "getAppProperty", "(Ljava/lang/String;)Ljava/lang/String;"),
-          0xb0,
         ],
       },
       {
@@ -94,6 +71,124 @@ function buildMidlet() {
         ],
       },
       {
+        name: "setupCommands",
+        descriptor: "()V",
+        maxStack: 6,
+        maxLocals: 1,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0x2a,
+          0xbb, 0x00, classIndex(COMMAND),
+          0x59,
+          0x12, stringConstant("Back"),
+          0x04,
+          0x03,
+          0xb7, 0x00, methodRefTo(COMMAND, "<init>", "(Ljava/lang/String;II)V"),
+          0xb6, 0x00, methodRefTo(CANVAS, "addCommand", `(L${COMMAND};)V`),
+          0x2a,
+          0x2a,
+          0xb6, 0x00, methodRefTo(CANVAS, "setCommandListener", `(L${COMMAND_LISTENER};)V`),
+          0xb1,
+        ],
+      },
+      {
+        name: "commandAction",
+        descriptor: `(L${COMMAND};L${DISPLAYABLE};)V`,
+        maxStack: 2,
+        maxLocals: 3,
+        code: ({ fieldRef }) => [
+          0x2a,
+          0x04,
+          0xb5, 0x00, fieldRef("hit", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "hit",
+        descriptor: "()I",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [
+          0x2a,
+          0xb4, 0x00, fieldRef("hit", "I"),
+          0xac,
+        ],
+      },
+    ],
+  });
+}
+
+/** MIDlet 子类：startApp 里创建 Canvas 并 setCurrent。 */
+function buildMidlet() {
+  return buildClassWithMethods({
+    name: "TestMidlet",
+    superClass: MIDLET,
+    fields: [{ name: "destroyed", descriptor: "I" }],
+    methods: [
+      {
+        name: "<init>",
+        descriptor: "()V",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ methodRefTo }) => [
+          0x2a,
+          0xb7, 0x00, methodRefTo(MIDLET, "<init>", "()V"),
+          0xb1,
+        ],
+      },
+      {
+        name: "startApp",
+        descriptor: "()V",
+        maxStack: 3,
+        maxLocals: 1,
+        code: ({ classIndex, methodRefTo }) => [
+          0x2a,
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0xbb, 0x00, classIndex("TestCanvas"),
+          0x59,
+          0xb7, 0x00, methodRefTo("TestCanvas", "<init>", "()V"),
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0x57,
+          0xb1,
+        ],
+      },
+      { name: "pauseApp", descriptor: "()V", code: () => [0xb1] },
+      {
+        name: "destroyApp",
+        descriptor: "(Z)V",
+        maxStack: 2,
+        maxLocals: 2,
+        code: ({ fieldRef }) => [
+          0x2a,
+          0x04,
+          0xb5, 0x00, fieldRef("destroyed", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "destroyed",
+        descriptor: "()I",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [
+          0x2a,
+          0xb4, 0x00, fieldRef("destroyed", "I"),
+          0xac,
+        ],
+      },
+      {
+        name: "name",
+        descriptor: "()Ljava/lang/String;",
+        maxStack: 2,
+        maxLocals: 1,
+        code: ({ stringConstant, methodRefTo }) => [
+          0x2a,
+          0x12, stringConstant("MIDlet-Name"),
+          0xb6, 0x00, methodRefTo(MIDLET, "getAppProperty", "(Ljava/lang/String;)Ljava/lang/String;"),
+          0xb0,
+        ],
+      },
+      {
         name: "quit",
         descriptor: "()V",
         maxStack: 1,
@@ -113,39 +208,43 @@ function setup() {
   const host = new DisplayHost(32, 32);
   host.properties.set("MIDlet-Name", "Test Suite");
   installLcdui(runtime, host);
+  runtime.defineClass(ClassFile.parse(buildCanvas().bytes));
   runtime.defineClass(ClassFile.parse(buildMidlet().bytes));
   const interpreter = new Interpreter(runtime);
-  const midlet = interpreter.newInstance("TestCanvas", "()V");
+  const midlet = interpreter.newInstance("TestMidlet", "()V");
   return { runtime, host, interpreter, midlet };
 }
 
 describe("LCDUI 绑定", () => {
-  it("Display.setCurrent 由 Java 侧调用后更新宿主当前界面", () => {
+  it("MIDlet.startApp 创建 Canvas 并经 Display.setCurrent 设为主界面", () => {
     const { host, interpreter, midlet } = setup();
     expect(host.current).toBe(0);
 
-    interpreter.invokeVirtual(midlet, "show", "()V");
-    expect(host.current).toBe(midlet);
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    expect(host.current).not.toBe(0);
+    expect(host.current).not.toBe(midlet);
+    expect(runtimeClassName(interpreter, host.current)).toBe("TestCanvas");
   });
 
   it("Canvas.paint 画出第一帧", () => {
     const { host, interpreter, midlet } = setup();
-    interpreter.invokeVirtual(midlet, "show", "()V");
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
     expect(host.render(interpreter)).toBe(true);
 
     const surface = host.surface;
-    const at = (x: number, y: number) => Array.from(surface.pixels.subarray((y * 32 + x) * 4, (y * 32 + x) * 4 + 4));
+    const at = (x: number, y: number) =>
+      Array.from(surface.pixels.subarray((y * 32 + x) * 4, (y * 32 + x) * 4 + 4));
     expect(at(0, 0)).toEqual([255, 0, 0, 255]);
     expect(at(9, 9)).toEqual([255, 0, 0, 255]);
     expect(at(10, 10)).toEqual([0, 0, 0, 0]);
   });
 
-  it("键事件分派到子类覆盖的 keyPressed", () => {
+  it("键事件分派到 Canvas 子类覆盖的 keyPressed", () => {
     const { host, interpreter, midlet } = setup();
-    interpreter.invokeVirtual(midlet, "show", "()V");
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
 
     host.keyPressed(interpreter, 42);
-    expect(interpreter.invokeVirtual(midlet, "lastKey", "()I")).toBe(42);
+    expect(interpreter.invokeVirtual(host.current, "lastKey", "()I")).toBe(42);
   });
 
   it("MIDlet.getAppProperty 读取套件属性", () => {
@@ -161,3 +260,27 @@ describe("LCDUI 绑定", () => {
     expect(host.destroyed).toBe(true);
   });
 });
+
+describe("Command / 软键", () => {
+  it("左软键触发第一个 Command 的 commandAction", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    interpreter.invokeVirtual(host.current, "setupCommands", "()V");
+
+    expect(host.softKeyLeft(interpreter)).toBe(true);
+    expect(interpreter.invokeVirtual(host.current, "hit", "()I")).toBe(1);
+  });
+
+  it("右软键调用 destroyApp 并退出", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+
+    host.softKeyRight(interpreter);
+    expect(host.destroyed).toBe(true);
+    expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(1);
+  });
+});
+
+function runtimeClassName(interpreter: Interpreter, handle: number): string {
+  return interpreter.runtime.classNameOf(handle);
+}
