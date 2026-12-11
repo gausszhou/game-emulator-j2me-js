@@ -1,0 +1,293 @@
+import { Font } from "./Font.ts";
+import type { Surface } from "./Surface.ts";
+
+/**
+ * LCDUI 的 `Graphics`（M1.5 起步）。
+ *
+ * 只做像素级原语：颜色、裁剪、平移、矩形/直线/三角形填充。
+ * 所有绘制都写进 `Surface` 的 RGBA 缓冲；文本与图片在后续迭代补上。
+ * 坐标语义按 MIDP：先应用 translate，再按用户坐标绘制，裁剪区在设备坐标里保存。
+ */
+export class Graphics {
+  /** 文本锚点常量，数值与 javax.microedition.lcdui.Graphics 一致。 */
+  static readonly HCENTER = 1;
+  static readonly VCENTER = 2;
+  static readonly LEFT = 4;
+  static readonly RIGHT = 8;
+  static readonly TOP = 16;
+  static readonly BOTTOM = 32;
+  static readonly BASELINE = 64;
+
+  readonly surface: Surface;
+
+  private color = 0x000000;
+  private clipX = 0;
+  private clipY = 0;
+  private clipWidth: number;
+  private clipHeight: number;
+  private translateX = 0;
+  private translateY = 0;
+  private font = Font.getDefaultFont();
+
+  constructor(surface: Surface) {
+    this.surface = surface;
+    this.clipWidth = surface.width;
+    this.clipHeight = surface.height;
+  }
+
+  getColor(): number {
+    return this.color;
+  }
+
+  setColor(rgb: number): void {
+    this.color = rgb & 0xffffff;
+  }
+
+  setColorWithAlpha(red: number, green: number, blue: number): void {
+    this.setColor((red << 16) | (green << 8) | blue);
+  }
+
+  translate(x: number, y: number): void {
+    this.translateX += x;
+    this.translateY += y;
+  }
+
+  getTranslateX(): number {
+    return this.translateX;
+  }
+
+  getTranslateY(): number {
+    return this.translateY;
+  }
+
+  setClip(x: number, y: number, width: number, height: number): void {
+    const left = x + this.translateX;
+    const top = y + this.translateY;
+    this.clipX = Math.max(0, left);
+    this.clipY = Math.max(0, top);
+    this.clipWidth = Math.max(
+      0,
+      Math.min(this.surface.width, left + width) - this.clipX,
+    );
+    this.clipHeight = Math.max(
+      0,
+      Math.min(this.surface.height, top + height) - this.clipY,
+    );
+  }
+
+  clipRect(x: number, y: number, width: number, height: number): void {
+    const left = Math.max(this.clipX, x + this.translateX);
+    const top = Math.max(this.clipY, y + this.translateY);
+    const right = Math.min(
+      this.clipX + this.clipWidth,
+      x + this.translateX + width,
+    );
+    const bottom = Math.min(
+      this.clipY + this.clipHeight,
+      y + this.translateY + height,
+    );
+
+    this.clipX = left;
+    this.clipY = top;
+    this.clipWidth = Math.max(0, right - left);
+    this.clipHeight = Math.max(0, bottom - top);
+  }
+
+  getClipX(): number {
+    return this.clipX;
+  }
+
+  getClipY(): number {
+    return this.clipY;
+  }
+
+  getClipWidth(): number {
+    return this.clipWidth;
+  }
+
+  getClipHeight(): number {
+    return this.clipHeight;
+  }
+
+  fillRect(x: number, y: number, width: number, height: number): void {
+    const left = x + this.translateX;
+    const top = y + this.translateY;
+    this.fillDeviceRect(left, top, width, height);
+  }
+
+  drawRect(x: number, y: number, width: number, height: number): void {
+    const left = x + this.translateX;
+    const top = y + this.translateY;
+    this.fillDeviceRect(left, top, width, 1);
+    this.fillDeviceRect(left, top + height - 1, width, 1);
+    this.fillDeviceRect(left, top, 1, height);
+    this.fillDeviceRect(left + width - 1, top, 1, height);
+  }
+
+  drawLine(x1: number, y1: number, x2: number, y2: number): void {
+    let x = x1 + this.translateX;
+    let y = y1 + this.translateY;
+    const endX = x2 + this.translateX;
+    const endY = y2 + this.translateY;
+
+    const dx = Math.abs(endX - x);
+    const dy = Math.abs(endY - y);
+    const stepX = x < endX ? 1 : -1;
+    const stepY = y < endY ? 1 : -1;
+    let error = dx - dy;
+
+    for (;;) {
+      this.plot(x, y);
+      if (x === endX && y === endY) return;
+      const doubled = error * 2;
+      if (doubled > -dy) {
+        error -= dy;
+        x += stepX;
+      }
+      if (doubled < dx) {
+        error += dx;
+        y += stepY;
+      }
+    }
+  }
+
+  fillTriangle(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    x3: number,
+    y3: number,
+  ): void {
+    const ax = x1 + this.translateX;
+    const ay = y1 + this.translateY;
+    const bx = x2 + this.translateX;
+    const by = y2 + this.translateY;
+    const cx = x3 + this.translateX;
+    const cy = y3 + this.translateY;
+
+    const minX = Math.min(ax, bx, cx);
+    const maxX = Math.max(ax, bx, cx);
+    const minY = Math.min(ay, by, cy);
+    const maxY = Math.max(ay, by, cy);
+
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (area === 0) return;
+    const sign = Math.sign(area);
+
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        const w0 = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+        const w1 = (cx - bx) * (y - by) - (cy - by) * (x - bx);
+        const w2 = (ax - cx) * (y - cy) - (ay - cy) * (x - cx);
+        if (w0 * sign >= 0 && w1 * sign >= 0 && w2 * sign >= 0) {
+          this.plot(x, y);
+        }
+      }
+    }
+  }
+
+  setFont(font: Font): void {
+    this.font = font;
+  }
+
+  getFont(): Font {
+    return this.font;
+  }
+
+  drawChar(character: string, x: number, y: number, anchor = Graphics.TOP | Graphics.LEFT): void {
+    this.drawString(character, x, y, anchor);
+  }
+
+  drawChars(
+    data: string,
+    offset: number,
+    length: number,
+    x: number,
+    y: number,
+    anchor = Graphics.TOP | Graphics.LEFT,
+  ): void {
+    this.drawString(data.slice(offset, offset + length), x, y, anchor);
+  }
+
+  drawString(
+    text: string,
+    x: number,
+    y: number,
+    anchor = Graphics.TOP | Graphics.LEFT,
+  ): void {
+    const width = this.font.stringWidth(text);
+    let deviceX = x + this.translateX;
+    let deviceY = y + this.translateY;
+
+    if ((anchor & Graphics.HCENTER) !== 0) deviceX -= Math.floor(width / 2);
+    else if ((anchor & Graphics.RIGHT) !== 0) deviceX -= width;
+
+    if ((anchor & Graphics.BASELINE) !== 0) deviceY -= this.font.getBaselinePosition();
+    else if ((anchor & Graphics.BOTTOM) !== 0) deviceY -= this.font.getHeight();
+    else if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(this.font.getHeight() / 2);
+
+    const advance = this.font.charWidth("A");
+    for (let i = 0; i < text.length; i += 1) {
+      this.drawGlyph(text.charCodeAt(i), deviceX + i * advance, deviceY);
+    }
+  }
+
+  private drawGlyph(code: number, x: number, y: number): void {
+    const glyph = this.font.glyph(code);
+    const height = this.font.glyphHeight;
+    for (let column = 0; column < glyph.length; column += 1) {
+      const bits = glyph[column];
+      for (let row = 0; row < height; row += 1) {
+        if (((bits >>> row) & 1) !== 0) {
+          this.plot(x + column, y + row);
+        }
+      }
+    }
+  }
+
+  /** 清成给定颜色（含 alpha 255），不受裁剪影响。 */
+  clear(rgb = 0x000000): void {
+    this.surface.fill((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 255);
+  }
+
+  private fillDeviceRect(x: number, y: number, width: number, height: number): void {
+    const left = Math.max(x, this.clipX);
+    const top = Math.max(y, this.clipY);
+    const right = Math.min(x + width, this.clipX + this.clipWidth);
+    const bottom = Math.min(y + height, this.clipY + this.clipHeight);
+    if (right <= left || bottom <= top) return;
+
+    const { pixels, width: surfaceWidth } = this.surface;
+    const red = (this.color >> 16) & 0xff;
+    const green = (this.color >> 8) & 0xff;
+    const blue = this.color & 0xff;
+
+    for (let row = top; row < bottom; row += 1) {
+      const start = (row * surfaceWidth + left) * 4;
+      for (let column = left; column < right; column += 1) {
+        const index = start + (column - left) * 4;
+        pixels[index] = red;
+        pixels[index + 1] = green;
+        pixels[index + 2] = blue;
+        pixels[index + 3] = 255;
+      }
+    }
+  }
+
+  private plot(x: number, y: number): void {
+    if (
+      x < this.clipX ||
+      y < this.clipY ||
+      x >= this.clipX + this.clipWidth ||
+      y >= this.clipY + this.clipHeight
+    ) {
+      return;
+    }
+    const index = (y * this.surface.width + x) * 4;
+    this.surface.pixels[index] = (this.color >> 16) & 0xff;
+    this.surface.pixels[index + 1] = (this.color >> 8) & 0xff;
+    this.surface.pixels[index + 2] = this.color & 0xff;
+    this.surface.pixels[index + 3] = 255;
+  }
+}

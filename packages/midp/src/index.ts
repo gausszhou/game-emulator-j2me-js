@@ -7,3 +7,5 @@ export { Surface } from "./Surface.ts";
 export { Displayable } from "./Displayable.ts";
 export { Canvas } from "./Canvas.ts";
 export { Display } from "./Display.ts";
+export { Graphics } from "./Graphics.ts";
+export { Font } from "./Font.ts";
