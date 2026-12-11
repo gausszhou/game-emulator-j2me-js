@@ -228,7 +228,8 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] 基础调度器：`Thread.start()` 的 `run()` 进入独立帧栈，`runSlice(budget)` 轮转执行
 - [ ] 系统事件线程：处理输入、`paint`、`CommandListener`、`callSerially`
 - [x] 单帧预算：`runSlice` 按字节码预算挂起/让出，宿主每帧推进
-- [ ] 线程状态：`sleep` / `join` / `interrupt` / `isAlive` 的真实语义
+- [x] 线程状态：`sleep` 定时唤醒、`isAlive`、`interrupt` 唤醒、`join` 等待目标结束
+      （在 `runSlice` 内生效；宿主同步入口里的 join 仍是立即返回的占位）
 
 ### 2.4 核心类库完整 · P0
 

@@ -60,8 +60,8 @@
 | 样本 | 结果 | 说明 |
 |---|---|---|
 | 彩虹城堡 1 | 失败 | RMS 为空配置，进入游戏代码后 `q.d()` 数组越界 |
-| 彩虹城堡 2 | ✅ 标题画面 | 纹理背景 + "RAINBOW CASTLE" + logo，76800/76800 像素不透明 |
-| 彩虹城堡 3 | ✅ 首帧 | 黑色过场 + 小字，`Thread.start` 目前是空实现，主循环尚未跑起来 |
+| 彩虹城堡 2 | ✅ 标题画面 | 纹理背景 + "RAINBOW CASTLE" + logo；180 个调度切片无异常 |
+| 彩虹城堡 3 | ✅ 首帧 | 黑色过场 + 小字；180 个调度切片无异常 |
 
 截图只写入 `.tmp/shots/`（含商业素材，不入库）。已修掉的问题：MIDlet 包名、
 `ifnull` / `ifnonnull`、`String.getBytes()`、`Image.getGraphics()`、内存版 RMS、
@@ -73,6 +73,7 @@
 - `openRecordStore(name, false)` 在记录库不存在时**不抛** `RecordStoreNotFoundException`，而是直接创建；
 - `getRecord` / `getRecordSize` 对不存在的 id 返回空数组 / 0，而不是抛 `InvalidRecordIDException`；
 - 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）；
-- `Thread.start()` 已能让 `run()` 在 `runSlice` 中执行，但 `sleep` / `join` / 事件线程仍是占位，
-  依赖 `Thread.sleep` 驱动的主循环可能停帧；
+- `Thread.start()` 已能让 `run()` 在 `runSlice` 中执行，`sleep` / `isAlive` / `interrupt` /
+  `join` 有基本语义；事件线程尚未引入，`join` 只在 `runSlice` 内阻塞；
+- `System.gc()` 与 `Runtime.freeMemory/totalMemory/maxMemory` 是固定值占位；
 - `long` 用 hi/lo 双槽，超过 2⁵³ 的乘法和常量会损失精度（ADR-0007）。
