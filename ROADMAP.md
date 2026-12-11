@@ -157,7 +157,8 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [ ] `java.lang`：`Object`（`equals` / `hashCode` / `toString` / `getClass`）、`String`（构造、`length` / `charAt` / `equals` / `indexOf` / `substring` / `toString` / `concat`）、`StringBuffer`（`append` 全类型 / `toString`）、`Class`（`getName` / `isInstance` / `forName`）、`System`（`currentTimeMillis` / `arraycopy` / `out`）、`Math`（整数部分）、`Integer` / `Long` / `Short` / `Byte` / `Character` / `Boolean`（`parseInt` / `toString` / `valueOf`）、`Throwable` 家族
 - [ ] `java.io`：`InputStream` / `OutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `PrintStream`（`System.out` 接到宿主日志）、`DataInputStream` / `DataOutputStream`（含 modified UTF-8 `readUTF` / `writeUTF`）
 - [ ] `java.util`：`Vector`、`Hashtable`、`Random`（固定种子可复现）
-- [ ] 原生方法注册表：`(类名, 方法名, 描述符) → TS 函数`；原生方法一律叶子函数，不回调 Java（回调统一走事件队列）
+- [x] 原生方法注册表：`(类名, 方法名, 描述符) → TS 函数`；原生方法一律叶子函数，不回调 Java（回调统一走事件队列）
+- [x] 起步：`java/lang/Object`（`<init>` / `hashCode` / `equals`）、`java/lang/System.arraycopy`、`java/lang/Math`（`abs` / `max` / `min`）；核心类不占 `classCount`
 - [ ] `String` 特殊路径：解释器内联 `String` 常量与拼接的快速路径，避免每次 `new`
 
 ### 1.5 LCDUI 最小集合 · P0
@@ -175,10 +176,11 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 `pnpm test` 含 JAR 解析、class 解析、`ldc`/算术/分支/调用/数组的语义用例；
 `?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
 
-> 进度（2026-12-11）：**1.1 / 1.2 / 1.3 完成**——JAR/类解析、类索引、显式帧、整数子集、
-> 对象/字段/数组、虚分派与异常表都已落地。`pnpm inspect` 在三个样本上跑通：
-> 36 / 44 / 41 个类，版本 45.3 与 48.0，StackMap 202 / 265 / 251 个方法，jsr/ret 0；
-> `pnpm test` 53 条。下一步：核心类库（M1.4），然后 LCDUI 最小集合（M1.5）。
+> 进度（2026-12-11）：**1.1 / 1.2 / 1.3 完成**；1.4 起步——原生方法注册表与
+> `java/lang/Object` / `System.arraycopy` / `Math` 已接入，`invokestatic` / `invokevirtual` /
+> `invokespecial` 都能分派到原生实现。`pnpm inspect` 在三个样本上跑通：36 / 44 / 41 个类，
+> 版本 45.3 与 48.0，StackMap 202 / 265 / 251 个方法，jsr/ret 0；`pnpm test` 56 条。
+> 下一步：`String` / `StringBuffer` / `System` / `Integer` 与 `Throwable` 家族，然后 LCDUI。
 
 
 ---
@@ -401,7 +403,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | 里程碑 | 内容 | 规模 | 关键验收物 | 状态 |
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
-| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.1–1.3 完成 |
+| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.1–1.3 完成，1.4 起步 |
 | M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
 | M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
 | M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |

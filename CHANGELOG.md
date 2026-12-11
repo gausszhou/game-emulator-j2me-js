@@ -22,6 +22,9 @@
   `Runtime` 增加数字句柄堆（对象与数组）
 - **M1.3（异常）** `athrow`：当前帧异常表匹配（catch-all 与 catchType），未命中时沿调用帧
   向上展开，使用调用方 invoke 指令的 pc 查表
+- **M1.4（起步）** 原生方法注册表 `(类名, 方法名, 描述符) → TS 函数`；核心类
+  `java/lang/Object` / `System.arraycopy` / `Math.abs|max|min` 不占 `classCount`，
+  `invokestatic` / `invokevirtual` / `invokespecial` 均可分派到原生实现
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条
