@@ -3,8 +3,10 @@ import type { Runtime } from "../Runtime.ts";
 export function registerThreadNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Thread", "<init>", "()V", () => undefined);
   runtime.registerNative("java/lang/Thread", "<init>", "(Ljava/lang/Runnable;)V", () => undefined);
-  // 单线程占位：start 暂不真正调度，等 M2 的协作调度器接管。
-  runtime.registerNative("java/lang/Thread", "start", "()V", () => undefined);
+  runtime.registerNative("java/lang/Thread", "start", "()V", (runtime_, args) => {
+    runtime_.requestThreadStart(args[0]);
+    return undefined;
+  });
   runtime.registerNative("java/lang/Thread", "run", "()V", () => undefined);
   runtime.registerNative("java/lang/Thread", "isAlive", "()Z", () => 1);
   runtime.registerNative("java/lang/Thread", "join", "()V", () => undefined);

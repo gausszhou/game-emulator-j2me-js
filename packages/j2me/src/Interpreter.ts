@@ -14,6 +14,12 @@ export const INSTRUCTION_BUDGET = 10_000;
 /** 单次 `invokeStatic` 的步数上限，防止测试里的死循环卡死进程。 */
 const MAX_STEPS = 1_000_000;
 
+interface ThreadState {
+  readonly frames: Frame[];
+  alive: boolean;
+  readonly name: string;
+}
+
 interface Frame {
   readonly classFile: ClassFile;
   readonly method: MethodInfo;
@@ -37,9 +43,15 @@ interface Frame {
  */
 export class Interpreter {
   readonly runtime: Runtime;
-  private readonly frames: Frame[] = [];
+  private readonly threads: ThreadState[] = [{ frames: [], alive: true, name: "main" }];
+  private activeThread = 0;
   private readonly initialized = new Set<string>();
   private lastReturn: number | undefined;
+
+  /** 当前线程的调用栈（所有既有帧操作都隐式作用于活动线程）。 */
+  private get frames(): Frame[] {
+    return this.threads[this.activeThread].frames;
+  }
 
   constructor(runtime: Runtime) {
     this.runtime = runtime;
@@ -48,6 +60,11 @@ export class Interpreter {
   /** 当前显式调用栈深度（测试与调度器用）。 */
   get callDepth(): number {
     return this.frames.length;
+  }
+
+  /** 当前存活的 Java 线程数（含 main）。 */
+  get threadCount(): number {
+    return this.threads.length;
   }
 
   /**
@@ -60,6 +77,7 @@ export class Interpreter {
     descriptor: string,
     args: readonly number[] = [],
   ): number | undefined {
+    this.activeThread = 0;
     if (this.frames.length !== 0) {
       throw new Error("invokeStatic 只能在调用栈为空时使用");
     }
@@ -91,6 +109,7 @@ export class Interpreter {
     descriptor: string,
     args: readonly number[] = [],
   ): number | undefined {
+    this.activeThread = 0;
     if (this.frames.length !== 0) {
       throw new Error("invokeVirtual 只能在调用栈为空时使用");
     }
@@ -116,6 +135,7 @@ export class Interpreter {
     descriptor: string,
     args: readonly number[] = [],
   ): number {
+    this.activeThread = 0;
     if (this.frames.length !== 0) {
       throw new Error("newInstance 只能在调用栈为空时使用");
     }
@@ -146,6 +166,56 @@ export class Interpreter {
     return executed;
   }
 
+  /**
+   * 协作调度：在所有可运行线程之间轮转执行，总共最多 `budget` 条字节码。
+   * 宿主每个动画帧调用一次，`Thread.start()` 的 run 会在这里真正跑起来。
+   */
+  runSlice(budget: number = INSTRUCTION_BUDGET): number {
+    let executed = 0;
+    while (executed < budget) {
+      this.drainThreadStarts();
+      const runnable = this.threads.filter((thread) => thread.alive && thread.frames.length > 0);
+      if (runnable.length === 0) break;
+
+      const slice = Math.max(1, Math.ceil((budget - executed) / runnable.length));
+      let progressed = false;
+      for (let index = 0; index < this.threads.length && executed < budget; index += 1) {
+        const thread = this.threads[index];
+        if (!thread.alive || thread.frames.length === 0) continue;
+        this.activeThread = index;
+        let steps = 0;
+        while (steps < slice && thread.frames.length > 0 && executed < budget) {
+          this.executeOne();
+          steps += 1;
+          executed += 1;
+        }
+        progressed = true;
+        if (thread.frames.length === 0 && index !== 0) {
+          thread.alive = false;
+        }
+      }
+      if (!progressed) break;
+    }
+    return executed;
+  }
+
+  private drainThreadStarts(): void {
+    for (const handle of this.runtime.takeThreadStarts()) {
+      const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+      const target = this.findVirtual(classFile, "run", "()V");
+      if (!target.method.code) {
+        // 没有覆写 run：只剩原生占位，直接执行后结束。
+        this.runtime.invokeNative(target.classFile.name, "run", "()V", [handle]);
+        continue;
+      }
+      this.threads.push({
+        frames: [this.createFrame(target.classFile, target.method, [handle])],
+        alive: true,
+        name: classFile.name,
+      });
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // 帧管理
   // ---------------------------------------------------------------------------
@@ -156,17 +226,24 @@ export class Interpreter {
     args: readonly number[],
     callerPc?: number,
   ): void {
+    this.frames.push(this.createFrame(classFile, method, args, callerPc));
+  }
+
+  private createFrame(
+    classFile: ClassFile,
+    method: MethodInfo,
+    args: readonly number[],
+    callerPc?: number,
+  ): Frame {
     const codeInfo = method.code;
     if (!codeInfo) {
       throw new Error(`方法没有字节码：${classFile.name}.${method.name}${method.descriptor}`);
     }
-
     const locals = new Array<number>(Math.max(codeInfo.maxLocals, args.length)).fill(0);
     for (let i = 0; i < args.length; i += 1) {
       locals[i] = args[i] | 0;
     }
-
-    this.frames.push({
+    return {
       classFile,
       method,
       code: codeInfo.code,
@@ -179,7 +256,7 @@ export class Interpreter {
       stack: [],
       callerPc,
       pc: 0,
-    });
+    };
   }
 
   private finishFrame(value: number | undefined): void {

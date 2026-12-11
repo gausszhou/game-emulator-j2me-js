@@ -45,6 +45,7 @@ export class Runtime {
   private readonly core = new Map<string, ClassFile>();
   private readonly natives = new Map<string, NativeFunction>();
   private jar: Jar | null = null;
+  private threadStarts: number[] = [];
   private readonly statics = new Map<string, number>();
   private readonly heap: Array<HeapObject | HeapArray | HeapString | null> = [
     null,
@@ -249,6 +250,17 @@ export class Runtime {
     for (const name of suite.classes.names()) {
       this.defineClass(suite.classes.get(name));
     }
+  }
+
+  /** 线程 start() 请求：解释器在下一个调度点处理。 */
+  requestThreadStart(handle: number): void {
+    this.threadStarts.push(handle);
+  }
+
+  takeThreadStarts(): number[] {
+    const starts = this.threadStarts;
+    this.threadStarts = [];
+    return starts;
   }
 
   /** 读取套件里的资源（`Class.getResourceAsStream` 用）。 */

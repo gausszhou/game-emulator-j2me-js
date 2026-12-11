@@ -157,6 +157,14 @@ function frame(): void {
     return;
   }
 
+  // 协作调度：让 Thread.start() 的 run 与主线程轮流推进。
+  try {
+    interpreter.runSlice();
+  } catch (error) {
+    fail(error);
+    return;
+  }
+
   if (host.repaintRequested) {
     try {
       host.render(interpreter);
