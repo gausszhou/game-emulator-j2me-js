@@ -1,3 +1,4 @@
+import { Graphics } from "./Graphics.ts";
 import { decodePng } from "./png.ts";
 
 /**
@@ -12,6 +13,7 @@ export class Image {
   readonly height: number;
   readonly pixels: Uint8ClampedArray;
   private readonly mutable: boolean;
+  private graphics: Graphics | null = null;
 
   private constructor(
     width: number,
@@ -64,6 +66,17 @@ export class Image {
 
   isMutable(): boolean {
     return this.mutable;
+  }
+
+  /** 可变图像的离屏画布；同一个 Image 复用同一个 Graphics。 */
+  getGraphics(): Graphics {
+    if (!this.mutable) {
+      throw new Error("不可变 Image 不能获取 Graphics");
+    }
+    if (this.graphics === null) {
+      this.graphics = new Graphics(this);
+    }
+    return this.graphics;
   }
 
   /** 直接把一段 RGBA 数据包成图像（测试与资源加载用）。 */

@@ -1,6 +1,12 @@
 import { Font } from "./Font.ts";
 import type { Image } from "./Image.ts";
-import type { Surface } from "./Surface.ts";
+
+/** 任何可作为绘制目标的 RGBA 缓冲（Surface 或 Image）。 */
+export interface PixelBuffer {
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: Uint8ClampedArray;
+}
 
 /**
  * LCDUI 的 `Graphics`（M1.5 起步）。
@@ -19,7 +25,7 @@ export class Graphics {
   static readonly BOTTOM = 32;
   static readonly BASELINE = 64;
 
-  readonly surface: Surface;
+  readonly surface: PixelBuffer;
 
   private color = 0x000000;
   private clipX = 0;
@@ -30,7 +36,7 @@ export class Graphics {
   private translateY = 0;
   private font = Font.getDefaultFont();
 
-  constructor(surface: Surface) {
+  constructor(surface: PixelBuffer) {
     this.surface = surface;
     this.clipWidth = surface.width;
     this.clipHeight = surface.height;
@@ -305,7 +311,16 @@ export class Graphics {
 
   /** 清成给定颜色（含 alpha 255），不受裁剪影响。 */
   clear(rgb = 0x000000): void {
-    this.surface.fill((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 255);
+    const red = (rgb >> 16) & 0xff;
+    const green = (rgb >> 8) & 0xff;
+    const blue = rgb & 0xff;
+    const { pixels } = this.surface;
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = red;
+      pixels[i + 1] = green;
+      pixels[i + 2] = blue;
+      pixels[i + 3] = 255;
+    }
   }
 
   private fillDeviceRect(x: number, y: number, width: number, height: number): void {

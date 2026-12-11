@@ -9,6 +9,7 @@ import { Font } from "./Font.ts";
 import { Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { Surface } from "./Surface.ts";
+import { installRms } from "./Rms.ts";
 
 /**
  * LCDUI 的 VM 绑定（M1.5）。
@@ -265,6 +266,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
       nativeMethod("isMutable", "()Z"),
+      nativeMethod("getGraphics", `()L${GRAPHICS};`),
     ]),
   );
 
@@ -298,6 +300,8 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getPriority", "()I"),
     ]),
   );
+
+  installRms(runtime);
 
   if (host.displayHandle === 0) {
     host.displayHandle = runtime.allocateNative(DISPLAY, host);
@@ -499,6 +503,9 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(IMAGE, "getHeight", "()I", (_runtime, args) => imageOf(args[0]).getHeight());
   runtime.registerNative(IMAGE, "isMutable", "()Z", (_runtime, args) =>
     imageOf(args[0]).isMutable() ? 1 : 0,
+  );
+  runtime.registerNative(IMAGE, "getGraphics", `()L${GRAPHICS};`, (runtime_, args) =>
+    runtime_.allocateNative(GRAPHICS, imageOf(args[0]).getGraphics()),
   );
 
   // ---- Font ---------------------------------------------------------------

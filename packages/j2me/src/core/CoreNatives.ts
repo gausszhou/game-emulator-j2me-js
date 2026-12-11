@@ -193,8 +193,8 @@ export function registerStringNatives(runtime: Runtime): void {
     (runtime_, args) => runtime_.allocateString(String(args[1] | 0)),
   );
 
-  const getBytes = (runtime_: Runtime, handle: number): number => {
-    const bytes = new TextEncoder().encode(stringAt(handle));
+  const getBytes = (runtime_: Runtime, args: readonly number[]): number => {
+    const bytes = new TextEncoder().encode(stringAt(args[0]));
     const arrayHandle = runtime_.allocateArray("B", bytes.length);
     const array = runtime_.arrayAt(arrayHandle);
     for (let i = 0; i < bytes.length; i += 1) array.values[i] = bytes[i];

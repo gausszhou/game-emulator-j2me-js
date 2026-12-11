@@ -89,3 +89,20 @@ describe("Graphics.drawImage", () => {
     expect(alpha).toBe(255);
   });
 });
+
+describe("Image.getGraphics", () => {
+  it("离屏绘制直接写入图像像素", () => {
+    const image = Image.createImage(2, 2);
+    const graphics = image.getGraphics();
+    graphics.setColor(0xff0000);
+    graphics.fillRect(0, 0, 1, 1);
+
+    expect(Array.from(image.pixels.subarray(0, 4))).toEqual([255, 0, 0, 255]);
+    expect(Array.from(image.pixels.subarray(4, 8))).toEqual([0, 0, 0, 0]);
+  });
+
+  it("不可变图像不允许 getGraphics", () => {
+    const image = Image.createImage(buildPng(1, 1, new Uint8Array([255, 0, 0, 255])));
+    expect(() => image.getGraphics()).toThrow();
+  });
+});
