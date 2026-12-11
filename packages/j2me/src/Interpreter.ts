@@ -81,6 +81,61 @@ export class Interpreter {
     return this.lastReturn;
   }
 
+  /**
+   * 从某个对象的实例方法入口开始执行（宿主调 MIDlet/Canvas 的入口）。
+   * 与 `invokeStatic` 一样要求调用栈为空。
+   */
+  invokeVirtual(
+    handle: number,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[] = [],
+  ): number | undefined {
+    if (this.frames.length !== 0) {
+      throw new Error("invokeVirtual 只能在调用栈为空时使用");
+    }
+
+    const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+    const target = this.findVirtual(classFile, methodName, descriptor);
+    const expected = argumentSlots(descriptor);
+    if (args.length !== expected) {
+      throw new Error(
+        `参数个数不符：${classFile.name}.${methodName}${descriptor} 需要 ${expected}，收到 ${args.length}`,
+      );
+    }
+
+    this.lastReturn = undefined;
+    this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
+    this.runToDepth(0);
+    return this.lastReturn;
+  }
+
+  /** 分配对象并调用构造器，返回对象句柄（宿主创建 MIDlet 用）。 */
+  newInstance(
+    className: string,
+    descriptor: string,
+    args: readonly number[] = [],
+  ): number {
+    if (this.frames.length !== 0) {
+      throw new Error("newInstance 只能在调用栈为空时使用");
+    }
+
+    const classFile = this.runtime.requireClass(className);
+    this.ensureInitialized(classFile);
+    const method = findMethod(classFile, "<init>", descriptor);
+    const expected = argumentSlots(descriptor) + 1;
+    if (args.length + 1 !== expected) {
+      throw new Error(
+        `参数个数不符：${classFile.name}.<init>${descriptor} 需要 ${expected - 1}，收到 ${args.length}`,
+      );
+    }
+
+    const handle = this.runtime.allocateObject(classFile.name);
+    this.pushFrame(classFile, method, [handle, ...args], 0);
+    this.runToDepth(0);
+    return handle;
+  }
+
   /** 执行最多 `budget` 条字节码，返回实际执行条数。调用栈为空时返回 0。 */
   step(budget: number = INSTRUCTION_BUDGET): number {
     let executed = 0;

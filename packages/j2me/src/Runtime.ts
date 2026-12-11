@@ -11,6 +11,8 @@ export type NativeFunction = (
 export interface HeapObject {
   readonly className: string;
   readonly fields: Map<string, number>;
+  /** 原生类库对象（midp 的 Graphics / Image / Font 等）的宿主实例。 */
+  host?: unknown;
 }
 
 export interface HeapArray {
@@ -52,6 +54,14 @@ export class Runtime {
       throw new Error(`类重复定义：${classFile.name}`);
     }
     this.classes.set(classFile.name, classFile);
+  }
+
+  /** 注册实现提供的核心类（LCDUI 等）；与套件类分开存放。 */
+  defineCoreClass(classFile: ClassFile): void {
+    if (this.classes.has(classFile.name) || this.core.has(classFile.name)) {
+      throw new Error(`核心类重复定义：${classFile.name}`);
+    }
+    this.core.set(classFile.name, classFile);
   }
 
   getClass(name: string): ClassFile | undefined {
@@ -106,6 +116,26 @@ export class Runtime {
     const handle = this.heap.length;
     this.heap.push({ className, fields: new Map() });
     return handle;
+  }
+
+  /** 分配一个带宿主对象（midp 侧实例）的原生对象。 */
+  allocateNative(className: string, host: unknown): number {
+    const handle = this.heap.length;
+    this.heap.push({ className, fields: new Map(), host });
+    return handle;
+  }
+
+  hostAt<T>(handle: number): T {
+    const entry = this.heap[handle];
+    if (!entry || !("host" in entry) || entry.host === undefined) {
+      throw new Error(`不是原生对象句柄：${handle}`);
+    }
+    return entry.host as T;
+  }
+
+  hasHost(handle: number): boolean {
+    const entry = this.heap[handle];
+    return Boolean(entry && "host" in entry && entry.host !== undefined);
   }
 
   allocateString(value: string, interned = false): number {

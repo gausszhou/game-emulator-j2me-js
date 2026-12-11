@@ -121,6 +121,7 @@ export function buildClass(options: BuildClassOptions = {}): Uint8Array {
 
 type CpEntry =
   | { tag: 1; text: string }
+  | { tag: 3; value: number }
   | { tag: 7; nameIndex: number }
   | { tag: 8; stringIndex: number }
   | { tag: 9; classIndex: number; nameAndTypeIndex: number }
@@ -141,6 +142,7 @@ export interface BuiltMethodContext {
   fieldRef(name: string, descriptor: string): number;
   fieldRefTo(className: string, name: string, descriptor: string): number;
   stringConstant(text: string): number;
+  intConstant(value: number): number;
 }
 
 export interface BuiltMethodSpec {
@@ -162,6 +164,7 @@ export interface BuiltMethodSpec {
 
 export interface BuildClassWithMethodsOptions {
   readonly name?: string;
+  readonly superClass?: string;
   readonly major?: number;
   readonly minor?: number;
   readonly fields?: readonly BuiltFieldSpec[];
@@ -209,12 +212,17 @@ export function buildClassWithMethods(
   };
 
   const thisClass = classIndex(className);
-  const superClass = classIndex("java/lang/Object");
+  const superClass = classIndex(options.superClass ?? "java/lang/Object");
   const codeUtf8 = addUtf8("Code");
 
   const stringConstant = (text: string): number => {
     const stringIndex = addUtf8(text);
     entries.push({ tag: 8, stringIndex });
+    return entries.length;
+  };
+
+  const intConstant = (value: number): number => {
+    entries.push({ tag: 3, value: value | 0 });
     return entries.length;
   };
 
@@ -291,6 +299,7 @@ export function buildClassWithMethods(
     fieldRefTo: (owner, name, descriptor) =>
       ensureFieldRef(owner, name, descriptor),
     stringConstant,
+    intConstant,
   };
 
   // 先把所有方法体生成出来（它们可能新增常量池条目），再序列化。
@@ -332,6 +341,10 @@ export function buildClassWithMethods(
       case 7:
         writer.u1(7);
         writer.u2(entry.nameIndex);
+        break;
+      case 3:
+        writer.u1(3);
+        writer.u4(entry.value >>> 0);
         break;
       case 8:
         writer.u1(8);
