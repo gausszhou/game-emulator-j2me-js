@@ -14,7 +14,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build:test-jars": "node scripts/build-test-jars.mjs"
+    "build:test-jars": "node scripts/build-test-jars.mjs",
+    "inspect": "node scripts/inspect.mjs"
   },
   "devDependencies": {
     "typescript": "catalog:",
