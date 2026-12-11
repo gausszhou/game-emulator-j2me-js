@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101716" />
+    <title>J2ME Emulator</title>
+  </head>
+  <body>
+    <main class="app">
+      <header class="app__header">
+        <h1 class="app__title">J2ME Emulator</h1>
+        <p class="app__subtitle">TypeScript 手写 · 无头核心 + 浏览器宿主</p>
+      </header>
+
+      <section class="phone" aria-label="功能机屏幕">
+        <div class="phone__screen">
+          <canvas data-screen width="240" height="320"></canvas>
+        </div>
+        <p class="phone__status" data-status aria-live="polite">启动中…</p>
+      </section>
+
+      <footer class="app__footer">
+        <span>M0 · 工程骨架</span>
+        <span>240 × 320</span>
+      </footer>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

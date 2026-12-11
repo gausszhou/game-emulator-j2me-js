@@ -1,0 +1,23 @@
+{
+  "name": "@gausszhou/j2me-web",
+  "private": true,
+  "version": "0.0.0",
+  "description": "J2ME 模拟器的浏览器宿主：JAR 拖放、Canvas 缩放、键盘与音频",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "build:pages": "vite build --mode pages"
+  },
+  "dependencies": {
+    "@gausszhou/j2me": "workspace:*",
+    "@gausszhou/midp": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
