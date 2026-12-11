@@ -144,8 +144,11 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
       `ifeq..ifle` / `if_icmp*` / `goto` / `tableswitch` / `lookupswitch` / `return` 家族 /
       `new` / `newarray` / `anewarray` / `arraylength` / 数组读写 / `getfield` / `putfield` / `getstatic` / `putstatic` /
       `invokespecial` / `invokestatic` / `invokevirtual` / `invokeinterface` / `checkcast` / `instanceof` / `athrow`（基础）
-- [x] 已实现整数子集：常量、`iload/istore`、`iadd..irem/ineg`、`iinc`、`if*` / `goto`、
-      `tableswitch` / `lookupswitch`、`return` 家族、`getstatic` / `putstatic`、`invokestatic`
+- [x] 已实现子集：常量、`iload/istore`、`iadd..irem/ineg`、`iinc`、`if*` / `goto`、
+      `tableswitch` / `lookupswitch`、`return` 家族、`getstatic` / `putstatic`、`invokestatic`、
+      对象与字段（`new` / `getfield` / `putfield` / `<init>`）、数组（`newarray` / `anewarray` /
+      `arraylength` / 数组读写）、`invokespecial` / `invokevirtual` / `invokeinterface`、
+      `checkcast` / `instanceof`
 - [ ] 方法分派：类内方法索引 + 接口分派；构造器 `invokespecial <init>` 与 `this` 传递
 - [x] 明确不支持 `jsr` / `ret` / `wide ret`（CLDC preverify 已把它们内联掉，`javac --release 8` 也不再生成），遇到时报错并指出方法
 
@@ -173,10 +176,11 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 `?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
 
 > 进度（2026-12-11）：1.1 完成；1.2 完成类解析、类索引、`<clinit>` 时机与结构校验；
-> 1.3 完成显式帧与整数子集（算术 / 分支 / switch / 静态字段 / `invokestatic`）。
+> 1.3 完成显式帧 + 常量/算术/分支/switch/静态字段/`invokestatic`，
+> 以及对象、字段、数组与 `invokespecial` / `invokevirtual` / `invokeinterface`。
 > `pnpm inspect` 在三个样本上跑通：36 / 44 / 41 个类，版本 45.3 与 48.0，
-> StackMap 202 / 265 / 251 个方法，jsr/ret 0；`pnpm test` 45 条。
-> 下一步：对象 / 数组 / 异常 / 虚分派与核心类库，然后 LCDUI 最小集合。
+> StackMap 202 / 265 / 251 个方法，jsr/ret 0；`pnpm test` 49 条。
+> 下一步：异常（`athrow` + 异常表）、核心类库（M1.4），然后 LCDUI 最小集合。
 
 
 ---
