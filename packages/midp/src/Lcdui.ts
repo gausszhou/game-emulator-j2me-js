@@ -91,6 +91,8 @@ export class DisplayHost {
   readonly properties = new Map<string, string>();
 
   current = 0;
+  /** 已经收到 showNotify 的 Displayable，用于检测切换。 */
+  shown = 0;
   midlet = 0;
   private readonly commands = new Map<number, number[]>();
   private readonly listeners = new Map<number, number>();
@@ -111,6 +113,15 @@ export class DisplayHost {
   /** 执行一次 Java 的 `Canvas.paint(Graphics)`；返回是否真的画了。 */
   render(interpreter: Interpreter): boolean {
     if (this.current === 0) return false;
+    if (this.current !== this.shown) {
+      if (this.shown !== 0 && interpreter.hasVirtual(this.shown, "hideNotify", "()V")) {
+        interpreter.invokeVirtual(this.shown, "hideNotify", "()V");
+      }
+      this.shown = this.current;
+      if (interpreter.hasVirtual(this.shown, "showNotify", "()V")) {
+        interpreter.invokeVirtual(this.shown, "showNotify", "()V");
+      }
+    }
     const handle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
     interpreter.invokeVirtual(this.current, "paint", `(L${GRAPHICS};)V`, [handle]);
     this.repaintRequested = false;
@@ -199,6 +210,8 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
       nativeMethod("setTitle", "(Ljava/lang/String;)V"),
+      nativeMethod("showNotify", "()V", false, PROTECTED),
+      nativeMethod("hideNotify", "()V", false, PROTECTED),
       nativeMethod("getTitle", "()Ljava/lang/String;"),
       nativeMethod("isShown", "()Z"),
       nativeMethod("addCommand", `(L${COMMAND};)V`),
@@ -344,6 +357,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(DISPLAYABLE, "<init>", "()V", () => undefined);
   runtime.registerNative(DISPLAYABLE, "getWidth", "()I", () => host.width);
   runtime.registerNative(DISPLAYABLE, "getHeight", "()I", () => host.height);
+  runtime.registerNative(DISPLAYABLE, "showNotify", "()V", () => undefined);
+  runtime.registerNative(DISPLAYABLE, "hideNotify", "()V", () => undefined);
   runtime.registerNative(DISPLAYABLE, "setTitle", "(Ljava/lang/String;)V", (runtime_, args) => {
     runtime_.setField(args[0], "__title", args[1]);
     return undefined;

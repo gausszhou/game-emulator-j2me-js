@@ -70,6 +70,17 @@ export class Interpreter {
     return this.frames.length;
   }
 
+  /** 判断对象是否可虚分派到某个方法（宿主生命周期钩子用）。 */
+  hasVirtual(handle: number, name: string, descriptor: string): boolean {
+    try {
+      const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+      this.findVirtual(classFile, name, descriptor);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** 当前存活的 Java 线程数（含 main）。 */
   get threadCount(): number {
     return this.threads.length;
@@ -102,6 +113,10 @@ export class Interpreter {
     }
 
     this.lastReturn = undefined;
+    if (this.runtime.isNative(method)) {
+      this.lastReturn = this.runtime.invokeNative(className, methodName, descriptor, args);
+      return this.lastReturn;
+    }
     this.pushFrame(classFile, method, args);
     this.runToDepth(0);
     this.drainThreadStarts();
@@ -133,6 +148,15 @@ export class Interpreter {
     }
 
     this.lastReturn = undefined;
+    if (this.runtime.isNative(target.method)) {
+      this.lastReturn = this.runtime.invokeNative(
+        target.classFile.name,
+        methodName,
+        descriptor,
+        [handle, ...args],
+      );
+      return this.lastReturn;
+    }
     this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
     this.runToDepth(0);
     this.drainThreadStarts();
@@ -230,11 +254,22 @@ export class Interpreter {
 
   private drainThreadStarts(): void {
     for (const handle of this.runtime.takeThreadStarts()) {
-      const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
-      const target = this.findVirtual(classFile, "run", "()V");
+      let classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+      let target = this.findVirtual(classFile, "run", "()V");
       if (!target.method.code) {
-        // 没有覆写 run：只剩原生占位，直接执行后结束。
-        this.runtime.invokeNative(target.classFile.name, "run", "()V", [handle]);
+        // Thread.run 的默认实现：转去执行构造时传入的 Runnable。
+        const runnable = this.runtime.getField(handle, "__runnable");
+        if (runnable === 0) continue;
+        classFile = this.runtime.requireClass(this.runtime.classNameOf(runnable));
+        target = this.findVirtual(classFile, "run", "()V");
+        if (!target.method.code) continue;
+        this.threads.push({
+          frames: [this.createFrame(target.classFile, target.method, [runnable])],
+          alive: true,
+          name: classFile.name,
+          handle: runnable,
+          sleepUntil: 0,
+        });
         continue;
       }
       this.threads.push({

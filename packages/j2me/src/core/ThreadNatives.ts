@@ -2,7 +2,10 @@ import type { Runtime } from "../Runtime.ts";
 
 export function registerThreadNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Thread", "<init>", "()V", () => undefined);
-  runtime.registerNative("java/lang/Thread", "<init>", "(Ljava/lang/Runnable;)V", () => undefined);
+  runtime.registerNative("java/lang/Thread", "<init>", "(Ljava/lang/Runnable;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__runnable", args[1]);
+    return undefined;
+  });
   runtime.registerNative("java/lang/Thread", "start", "()V", (runtime_, args) => {
     runtime_.requestThreadStart(args[0]);
     return undefined;

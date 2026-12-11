@@ -142,3 +142,63 @@ describe("线程状态", () => {
     expect(interpreter.invokeStatic("Main", "alive", "()I")).toBe(0);
   });
 });
+
+describe("Runnable 线程", () => {
+  it("new Thread(runnable).start 执行 runnable.run", () => {
+    const runnable = buildClassWithMethods({
+      name: "MyRunnable",
+      superClass: "java/lang/Object",
+      fields: [{ name: "flag", descriptor: "I", access: 0x0009 }],
+      methods: [
+        {
+          name: "<init>",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ methodRefTo }) => [
+            0x2a,
+            0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"),
+            0xb1,
+          ],
+        },
+        {
+          name: "run",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ fieldRef }) => [0x04, 0xb3, 0x00, fieldRef("flag", "I"), 0xb1],
+        },
+      ],
+    });
+
+    const main = buildClassWithMethods({
+      name: "Main",
+      methods: [
+        {
+          name: "go",
+          descriptor: "()V",
+          maxStack: 3,
+          maxLocals: 0,
+          code: ({ classIndex, methodRefTo }) => [
+            0xbb, 0x00, classIndex("java/lang/Thread"),
+            0x59,
+            0xbb, 0x00, classIndex("MyRunnable"),
+            0x59,
+            0xb7, 0x00, methodRefTo("MyRunnable", "<init>", "()V"),
+            0xb7, 0x00, methodRefTo("java/lang/Thread", "<init>", "(Ljava/lang/Runnable;)V"),
+            0xb6, 0x00, methodRefTo("java/lang/Thread", "start", "()V"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+
+    const runtime = new Runtime();
+    runtime.defineClass(ClassFile.parse(runnable.bytes));
+    runtime.defineClass(ClassFile.parse(main.bytes));
+    const interpreter = new Interpreter(runtime);
+    interpreter.invokeStatic("Main", "go", "()V");
+    interpreter.runSlice(1000);
+    expect(runtime.getStatic(runtime.staticKey("MyRunnable", "flag", "I"))).toBe(1);
+  });
+});

@@ -284,3 +284,67 @@ describe("Command / 软键", () => {
 function runtimeClassName(interpreter: Interpreter, handle: number): string {
   return interpreter.runtime.classNameOf(handle);
 }
+
+describe("Displayable 生命周期", () => {
+  it("切换 current 时调用 hideNotify / showNotify", () => {
+    const built = buildClassWithMethods({
+      name: "NotifyCanvas",
+      superClass: CANVAS,
+      fields: [
+        { name: "shown", descriptor: "I" },
+        { name: "hidden", descriptor: "I" },
+      ],
+      methods: [
+        {
+          name: "<init>",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ methodRefTo }) => [
+            0x2a,
+            0xb7, 0x00, methodRefTo(CANVAS, "<init>", "()V"),
+            0xb1,
+          ],
+        },
+        {
+          name: "showNotify",
+          descriptor: "()V",
+          maxStack: 2,
+          maxLocals: 1,
+          code: ({ fieldRef }) => [0x2a, 0x04, 0xb5, 0x00, fieldRef("shown", "I"), 0xb1],
+        },
+        {
+          name: "hideNotify",
+          descriptor: "()V",
+          maxStack: 2,
+          maxLocals: 1,
+          code: ({ fieldRef }) => [0x2a, 0x04, 0xb5, 0x00, fieldRef("hidden", "I"), 0xb1],
+        },
+        {
+          name: "paint",
+          descriptor: `(L${GRAPHICS};)V`,
+          maxStack: 0,
+          maxLocals: 2,
+          code: () => [0xb1],
+        },
+      ],
+    });
+
+    const runtime = new Runtime();
+    const host = new DisplayHost(16, 16);
+    installLcdui(runtime, host);
+    runtime.defineClass(ClassFile.parse(built.bytes));
+    const interpreter = new Interpreter(runtime);
+
+    const first = interpreter.newInstance("NotifyCanvas", "()V");
+    host.current = first;
+    host.render(interpreter);
+    expect(runtime.getField(first, "shown:I")).toBe(1);
+
+    const second = interpreter.newInstance("NotifyCanvas", "()V");
+    host.current = second;
+    host.render(interpreter);
+    expect(runtime.getField(first, "hidden:I")).toBe(1);
+    expect(runtime.getField(second, "shown:I")).toBe(1);
+  });
+});
