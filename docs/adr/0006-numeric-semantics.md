@@ -25,6 +25,8 @@ Java 的整数语义与 JS 的 number 不同（`int` 溢出回绕、除法向零
 首批三个目标样本的常量池里 **float/double 常量都是 0**，只有个位数 long 常量，
 所以 `float` 的完整语义排在 M2 末尾（P1），整型与 long 先稳定。
 
+> 实施备注：`long` 的最终表示见 [ADR-0007](./0007-long-representation-hi-lo.md)（hi/lo 双槽）。
+
 ## 后果
 
 - 热路径上避免 `BigInt`（能拆成两个 int 的地方不要用 long）；M2 基准会单独测 long 运算；

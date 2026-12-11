@@ -54,20 +54,24 @@
 
 ## 真实 JAR 启动冒烟（2026-12-11）
 
-用 `installLcdui` + `DisplayHost` 装载 `.tmp/roms` 的三个样本并调用 `startApp` / `paint`：
+用 `installLcdui` + `DisplayHost`（240×320）装载 `.tmp/roms` 的三个样本，调用
+`startApp` 后渲染第一帧，并统计不透明像素：
 
-| 样本 | 结果 | 卡点 |
+| 样本 | 结果 | 说明 |
 |---|---|---|
-| 彩虹城堡 1 | 失败 | 进入游戏代码后按空配置解析，`q.d()` 数组越界（RMS 无初始数据） |
-| 彩虹城堡 2 | 失败 | 缺 `System.currentTimeMillis()J`（long 语义在 M2） |
-| 彩虹城堡 3 | 失败 | 同上 |
+| 彩虹城堡 1 | 失败 | RMS 为空配置，进入游戏代码后 `q.d()` 数组越界 |
+| 彩虹城堡 2 | ✅ 标题画面 | 纹理背景 + "RAINBOW CASTLE" + logo，76800/76800 像素不透明 |
+| 彩虹城堡 3 | ✅ 首帧 | 黑色过场 + 小字，`Thread.start` 目前是空实现，主循环尚未跑起来 |
 
-已修掉的问题：MIDlet 包名（`javax.microedition.midlet.MIDlet`）、`ifnull` / `ifnonnull`、
-`String.getBytes()`、`Image.getGraphics()`、内存版 `RecordStore`。
+截图只写入 `.tmp/shots/`（含商业素材，不入库）。已修掉的问题：MIDlet 包名、
+`ifnull` / `ifnonnull`、`String.getBytes()`、`Image.getGraphics()`、内存版 RMS、
+`Class.getResourceAsStream`、`long` 双槽与 `System.currentTimeMillis`、
+`DataInputStream.read([B)` / `readUTF`、`Image.createImage(String)`。
 
-### 已知偏差（RMS 起步实现）
+### 已知偏差（当前实现）
 
 - `openRecordStore(name, false)` 在记录库不存在时**不抛** `RecordStoreNotFoundException`，而是直接创建；
 - `getRecord` / `getRecordSize` 对不存在的 id 返回空数组 / 0，而不是抛 `InvalidRecordIDException`；
-- 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）。
-
+- 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）；
+- `Thread.start()` 是空实现（单线程占位），依赖线程的加载/主循环会停在首帧；
+- `long` 用 hi/lo 双槽，超过 2⁵³ 的乘法和常量会损失精度（ADR-0007）。

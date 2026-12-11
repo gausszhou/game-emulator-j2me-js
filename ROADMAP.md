@@ -3,8 +3,9 @@
 本路线图描述 J2ME（CLDC/MIDP）模拟器从工程骨架到「能玩老手机游戏」的分阶段目标。
 每个阶段都以「能跑通某类 MIDlet、且有可自动验证的验收物」为标准，避免只堆代码而没有可验证成果。
 
-> 当前进度：**M0 工程骨架已完成**（2026-12-11）——workspace、两个无头库与浏览器宿主、
-> ADR-0001 ～ ADR-0006、CI 与文档均已就位。下一步是 M1：从 JAR 到第一帧。
+> 当前进度：**M0/M1 已完成**（2026-12-11）——真实 JAR 已能启动并渲染标题画面；
+> long 双槽与 `currentTimeMillis`、资源加载、离屏 Image、内存版 RMS 已就位。
+> ADR-0001 ～ ADR-0007 已记录；下一步是 M2 的线程/调度与浮点。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
 
@@ -166,7 +167,8 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] `java.io`：`InputStream` / `OutputStream`（抽象）、`ByteArrayInputStream`、`DataInputStream`
       （`readInt` / `readShort` / `readByte` / `readBoolean` / `readFully`）、`IOException`
 - [x] `java.util`：`Vector` / `Stack` / `Random`
-- [ ] 剩余 `java.lang`：`System.currentTimeMillis` / `out`、`Character` / `Long` / `Short` / `Byte` / `Boolean`（long 语义随 M2）
+- [x] `System.currentTimeMillis()`（long，见 ADR-0007）与 `Class.getResourceAsStream`
+- [ ] 剩余 `java.lang`：`System.out`、`Character` / `Long` / `Short` / `Byte` / `Boolean` 装箱类
 - [x] `String.getBytes()`（UTF-8）与 `getBytes(String)`；解释器补 `ifnull` / `ifnonnull`
 - [ ] 剩余 `java.io` / `java.util`：`Reader` / `Writer`、`Hashtable` / `Enumeration`
 - [ ] `String` 特殊路径：解释器内联 `String` 常量与拼接的快速路径，避免每次 `new`
@@ -187,14 +189,11 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 `pnpm test` 含 JAR 解析、class 解析、`ldc`/算术/分支/调用/数组的语义用例；
 `?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
 
-> 进度（2026-12-11）：**1.1–1.3、1.5 完成**；1.4 大部分完成（原生注册表、字符串/Integer、
-> 异常类族、`Class`、`java.io` 字节流、`Vector`/`Stack`/`Random`），剩余
-> `System.currentTimeMillis`、装箱类和 `Hashtable`。1.5 的 LCDUI 绑定、拖放 / `?jar=` /
-> 多 MIDlet、软键、`hello-canvas` golden 与按键换色均已验证。
-> PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 106 条。
-> 真实 JAR 启动冒烟已能进 `startApp`：`Image.getGraphics()` 与内存版 `RecordStore` 已补，
-> 卡点收敛到 `System.currentTimeMillis()J` 等 long 语义。
-> 下一步：M2（long/float、线程与调度、benchmark）。
+> 进度（2026-12-11）：**M1 完成**——三个真实 JAR 中有两个已能启动并渲染标题画面
+> （240×320，纹理、标题、logo 均正确），第三个卡在空配置解析。1.4 剩余 `System.out`、
+> 装箱类和 `Hashtable`；1.5 的 LCDUI / golden / 软键已验证。
+> PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 120 条。
+> 下一步：M2 的线程调度、浮点与 benchmark（long 已按 ADR-0007 的 hi/lo 双槽实现）。
 
 
 ---
@@ -205,10 +204,12 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 ### 2.1 指令集完整 · P0
 
-- [ ] 全部 CLDC 字节码（除 `jsr` / `ret`）：`lmul` 起的 long 家族、float/double 家族、`dup*` / `swap` / `pop2`、
+- [x] long 家族：`ldc2_w`、`lload`/`lstore`、算术、位运算、移位、`lcmp`、`l2i`/`i2l`、`lreturn`（ADR-0007）
+- [x] 常用整数指令：`iand`/`ior`/`ixor`、`ishl`/`ishr`/`iushr`、`i2b`/`i2c`/`i2s`、`dup*` / `swap`
+- [ ] 剩余 CLDC 字节码（除 `jsr` / `ret`）：float/double 家族、`pop2`、
       `lcmp` / `fcmpl` / `fcmpg` / `dcmpl` / `dcmpg`、`i2l` / `i2f` 等转换、`tableswitch` 边界、`monitorenter` / `monitorexit`
 - [ ] 整数语义：32 位回绕、除法截断与 `ArithmeticException`、移位掩码、`char` 16 位、数组越界 / 空指针 / 类型转换异常语义
-- [ ] `long` 用 `BigInt`（首批目标有少量 long 常量，RMS/时间戳也会用到）；`float`/`double` 语义放到本节末尾，
+- [x] `long` 用 hi/lo 双槽（ADR-0007）；`float`/`double` 语义放到本节末尾，
       首批三个目标无浮点常量，可以等整型/long 稳定后再补
 - [ ] 热点快速路径：`iload|istore` 小索引、`iinc`、`if_icmp*`、`getfield` 槽位缓存；避免每次分派都做字符串查找
 
@@ -417,7 +418,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | 里程碑 | 内容 | 规模 | 关键验收物 | 状态 |
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
-| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.5 完成，1.4 接近完成 |
+| M1 | MVP：JAR → 第一帧 | L | 真实 JAR 标题画面 + `hello-canvas` 键事件 | ✅ |
 | M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
 | M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
 | M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
