@@ -65,3 +65,44 @@ describe("RecordStore（内存实现）", () => {
     expect(interpreter.invokeStatic("TestClass", "firstByte", "()I")).toBe(7);
   });
 });
+
+describe("RecordStore 异常", () => {
+  it("createIfNecessary=false 打开不存在的库会抛可捕获异常", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 3,
+          maxLocals: 1,
+          exceptions: [
+            {
+              startPc: 0,
+              endPc: 9,
+              handlerPc: 9,
+              catchType: "javax/microedition/rms/RecordStoreException",
+            },
+          ],
+          code: ({ methodRefTo, stringConstant }) => [
+            0x12, stringConstant("missing-store"),
+            0x03,
+            0xb8, 0x00, methodRefTo(RECORD_STORE, "openRecordStore", `(Ljava/lang/String;Z)L${RECORD_STORE};`),
+            0x4b,
+            0x03,
+            0xac,
+            0x57,
+            0x04,
+            0xac,
+          ],
+        },
+      ],
+    });
+
+    const runtime = new Runtime();
+    const host = new DisplayHost(16, 16);
+    installLcdui(runtime, host);
+    runtime.defineClass(ClassFile.parse(built.bytes));
+    const interpreter = new Interpreter(runtime);
+    expect(interpreter.invokeStatic("TestClass", "run", "()I")).toBe(1);
+  });
+});

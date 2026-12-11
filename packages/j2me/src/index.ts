@@ -27,7 +27,7 @@ export { Attributes } from "./manifest/Attributes.ts";
 export { Suite } from "./midlet/Suite.ts";
 export type { MidletInfo } from "./midlet/Suite.ts";
 
-export { Runtime } from "./Runtime.ts";
+export { JavaException, Runtime } from "./Runtime.ts";
 export { Interpreter, INSTRUCTION_BUDGET } from "./Interpreter.ts";
 export { Scheduler } from "./Scheduler.ts";
 

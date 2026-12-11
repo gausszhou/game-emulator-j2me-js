@@ -1,4 +1,4 @@
-import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/j2me";
+import { ClassFile, ConstantPool, JavaException, type MethodInfo, type Runtime } from "@gausszhou/j2me";
 
 /**
  * 最小 RMS（M1 联调用）：内存版 RecordStore。
@@ -11,6 +11,10 @@ const STATIC = 0x0008;
 const NATIVE = 0x0100;
 
 const RECORD_STORE = "javax/microedition/rms/RecordStore";
+const RS_EXCEPTION = "javax/microedition/rms/RecordStoreException";
+const RS_NOT_FOUND = "javax/microedition/rms/RecordStoreNotFoundException";
+const RS_FULL = "javax/microedition/rms/RecordStoreFullException";
+const RS_BAD_ID = "javax/microedition/rms/InvalidRecordIDException";
 
 interface StoreData {
   readonly name: string;
@@ -54,8 +58,33 @@ function classDef(name: string, superName: string, methods: MethodInfo[]): Class
   });
 }
 
+function throwRms(runtime: Runtime, className: string, message: string): never {
+  const handle = runtime.allocateObject(className);
+  runtime.setField(handle, "__message", runtime.internString(message));
+  throw new JavaException(handle);
+}
+
+function exceptionClass(name: string, superName: string): ClassFile {
+  return classDef(name, superName, [
+    nativeMethod("<init>", "()V"),
+    nativeMethod("<init>", "(Ljava/lang/String;)V"),
+  ]);
+}
+
 export function installRms(runtime: Runtime): void {
   if (runtime.getClass(RECORD_STORE)) return;
+
+  runtime.defineCoreClass(exceptionClass(RS_EXCEPTION, "java/lang/Exception"));
+  runtime.defineCoreClass(exceptionClass(RS_NOT_FOUND, RS_EXCEPTION));
+  runtime.defineCoreClass(exceptionClass(RS_FULL, RS_EXCEPTION));
+  runtime.defineCoreClass(exceptionClass(RS_BAD_ID, RS_EXCEPTION));
+  for (const name of [RS_EXCEPTION, RS_NOT_FOUND, RS_FULL, RS_BAD_ID]) {
+    runtime.registerNative(name, "<init>", "()V", () => undefined);
+    runtime.registerNative(name, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+      runtime_.setField(args[0], "__message", args[1]);
+      return undefined;
+    });
+  }
 
   runtime.defineCoreClass(
     classDef(RECORD_STORE, "java/lang/Object", [
@@ -89,8 +118,9 @@ export function installRms(runtime: Runtime): void {
       const stores = storesOf(runtime_);
       let store = stores.get(name);
       if (!store) {
-        // 规范要求 createIfNecessary=false 时抛 RecordStoreNotFoundException，
-        // 但原生方法目前无法抛 Java 异常；这里宽容地直接创建，避免启动即中断。
+        if (args[1] === 0) {
+          throwRms(runtime_, RS_NOT_FOUND, `RecordStore 不存在：${name}`);
+        }
         store = { name, records: new Map(), nextId: 1, lastModified: Date.now() };
         stores.set(name, store);
       }
@@ -124,13 +154,15 @@ export function installRms(runtime: Runtime): void {
     storeOf(args[0]).records.size,
   );
   runtime.registerNative(RECORD_STORE, "getRecord", "(I)[B", (runtime_, args) => {
-    const data = storeOf(args[0]).records.get(args[1]) ?? new Uint8Array(0);
+    const data = storeOf(args[0]).records.get(args[1]);
+    if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     const array = runtime_.allocateArray("B", data.length);
     runtime_.arrayAt(array).values.splice(0, data.length, ...data);
     return array;
   });
   runtime.registerNative(RECORD_STORE, "getRecord", "(I[BI)I", (runtime_, args) => {
-    const data = storeOf(args[0]).records.get(args[1]) ?? new Uint8Array(0);
+    const data = storeOf(args[0]).records.get(args[1]);
+    if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     const target = runtime_.arrayAt(args[2]);
     const copied = Math.min(data.length, target.values.length - args[3]);
     for (let i = 0; i < copied; i += 1) target.values[args[3] + i] = data[i];
@@ -151,22 +183,25 @@ export function installRms(runtime: Runtime): void {
   runtime.registerNative(RECORD_STORE, "setRecord", "(I[BII)V", (runtime_, args) => {
     const store = storeOf(args[0]);
     const id = args[1];
-    if (!store.records.has(id)) throw new Error(`记录不存在：${id}`);
+    if (!store.records.has(id)) throwRms(runtime_, RS_BAD_ID, `记录不存在：${id}`);
     const source = runtime_.arrayAt(args[2]).values;
     const data = Uint8Array.from(source.slice(args[3], args[3] + args[4]), (v) => v & 0xff);
     store.records.set(id, data);
     store.lastModified = Date.now();
     return undefined;
   });
-  runtime.registerNative(RECORD_STORE, "deleteRecord", "(I)V", (_runtime, args) => {
+  runtime.registerNative(RECORD_STORE, "deleteRecord", "(I)V", (runtime_, args) => {
     const store = storeOf(args[0]);
-    store.records.delete(args[1]);
+    if (!store.records.delete(args[1])) {
+      throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
+    }
     store.lastModified = Date.now();
     return undefined;
   });
-  runtime.registerNative(RECORD_STORE, "getRecordSize", "(I)I", (_runtime, args) => {
+  runtime.registerNative(RECORD_STORE, "getRecordSize", "(I)I", (runtime_, args) => {
     const data = storeOf(args[0]).records.get(args[1]);
-    return data ? data.length : 0;
+    if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
+    return data.length;
   });
   runtime.registerNative(RECORD_STORE, "getSize", "()I", (_runtime, args) => {
     let size = 0;

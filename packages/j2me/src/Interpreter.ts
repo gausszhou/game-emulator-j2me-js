@@ -3,7 +3,7 @@ import {
   type ExceptionHandler,
   type MethodInfo,
 } from "./ClassFile.ts";
-import type { HeapArray, Runtime } from "./Runtime.ts";
+import { JavaException, type HeapArray, type Runtime } from "./Runtime.ts";
 
 /**
  * 单帧字节码预算：调度器每拍最多让解释器执行这么多条字节码。
@@ -833,7 +833,7 @@ export class Interpreter {
           return;
         }
         if (this.runtime.isNative(method)) {
-          const result = this.runtime.invokeNative(className, name, descriptor, args);
+          const result = this.callNative(frame, className, name, descriptor, args);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
@@ -859,7 +859,7 @@ export class Interpreter {
         this.ensureInitialized(classFile);
         const method = findMethod(classFile, name, descriptor);
         if (this.runtime.isNative(method)) {
-          const result = this.runtime.invokeNative(className, name, descriptor, args);
+          const result = this.callNative(frame, className, name, descriptor, args);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
@@ -907,12 +907,13 @@ export class Interpreter {
         }
         if (target.classFile.name === "java/lang/Thread" && name === "start") {
           // start 仍交给原生：把句柄交给调度队列。
-          const result = this.runtime.invokeNative(target.classFile.name, name, descriptor, args);
+          const result = this.callNative(frame, target.classFile.name, name, descriptor, args);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
         if (this.runtime.isNative(target.method)) {
-          const result = this.runtime.invokeNative(
+          const result = this.callNative(
+            frame,
             target.classFile.name,
             name,
             descriptor,
@@ -965,12 +966,13 @@ export class Interpreter {
         }
         if (target.classFile.name === "java/lang/Thread" && name === "start") {
           // start 仍交给原生：把句柄交给调度队列。
-          const result = this.runtime.invokeNative(target.classFile.name, name, descriptor, args);
+          const result = this.callNative(frame, target.classFile.name, name, descriptor, args);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
         if (this.runtime.isNative(target.method)) {
-          const result = this.runtime.invokeNative(
+          const result = this.callNative(
+            frame,
             target.classFile.name,
             name,
             descriptor,
@@ -1457,6 +1459,25 @@ export class Interpreter {
       case 0xa2: return a >= b;
       case 0xa3: return a > b;
       default: return a <= b;
+    }
+  }
+
+  private callNative(
+    frame: Frame,
+    className: string,
+    name: string,
+    descriptor: string,
+    args: readonly number[],
+  ): number | undefined {
+    try {
+      return this.runtime.invokeNative(className, name, descriptor, args);
+    } catch (error) {
+      if (error instanceof JavaException) {
+        this.throwException(error.handle, frame.pc);
+        return undefined;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(this.context(frame, `${message}（原生 ${className}.${name}）`));
     }
   }
 

@@ -12,6 +12,16 @@ import { registerUtilNatives } from "./core/UtilNatives.ts";
 import type { Suite } from "./midlet/Suite.ts";
 import type { Jar } from "./Jar.ts";
 
+/** 原生方法抛出的 Java 异常：携带堆上的异常对象句柄。 */
+export class JavaException extends Error {
+  readonly handle: number;
+
+  constructor(handle: number) {
+    super("Java exception");
+    this.handle = handle;
+  }
+}
+
 export type NativeFunction = (
   runtime: Runtime,
   args: readonly number[],
