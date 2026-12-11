@@ -140,7 +140,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 ### 1.3 解释器最小集合 · P0
 
 - [x] 栈帧：locals / operand stack 用预分配的 `Array`，PC 与方法引用显式保存（ADR-0003）
-- [ ] 指令：`ldc*` / `const*` / `iload/istore` 家族 / `iadd/isub/imul/idiv/irem/ineg` / `iinc` /
+- [x] 指令：`ldc*` / `const*` / `iload/istore` 家族 / `iadd/isub/imul/idiv/irem/ineg` / `iinc` /
       `ifeq..ifle` / `if_icmp*` / `goto` / `tableswitch` / `lookupswitch` / `return` 家族 /
       `new` / `newarray` / `anewarray` / `arraylength` / 数组读写 / `getfield` / `putfield` / `getstatic` / `putstatic` /
       `invokespecial` / `invokestatic` / `invokevirtual` / `invokeinterface` / `checkcast` / `instanceof` / `athrow`（基础）
@@ -148,8 +148,8 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
       `tableswitch` / `lookupswitch`、`return` 家族、`getstatic` / `putstatic`、`invokestatic`、
       对象与字段（`new` / `getfield` / `putfield` / `<init>`）、数组（`newarray` / `anewarray` /
       `arraylength` / 数组读写）、`invokespecial` / `invokevirtual` / `invokeinterface`、
-      `checkcast` / `instanceof`
-- [ ] 方法分派：类内方法索引 + 接口分派；构造器 `invokespecial <init>` 与 `this` 传递
+      `checkcast` / `instanceof`、`athrow` + 异常表（当前帧与跨帧展开）
+- [x] 方法分派：类内方法索引 + 接口分派；构造器 `invokespecial <init>` 与 `this` 传递
 - [x] 明确不支持 `jsr` / `ret` / `wide ret`（CLDC preverify 已把它们内联掉，`javac --release 8` 也不再生成），遇到时报错并指出方法
 
 ### 1.4 核心类库最小集合 · P0
@@ -175,12 +175,10 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 `pnpm test` 含 JAR 解析、class 解析、`ldc`/算术/分支/调用/数组的语义用例；
 `?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
 
-> 进度（2026-12-11）：1.1 完成；1.2 完成类解析、类索引、`<clinit>` 时机与结构校验；
-> 1.3 完成显式帧 + 常量/算术/分支/switch/静态字段/`invokestatic`，
-> 以及对象、字段、数组与 `invokespecial` / `invokevirtual` / `invokeinterface`。
-> `pnpm inspect` 在三个样本上跑通：36 / 44 / 41 个类，版本 45.3 与 48.0，
-> StackMap 202 / 265 / 251 个方法，jsr/ret 0；`pnpm test` 49 条。
-> 下一步：异常（`athrow` + 异常表）、核心类库（M1.4），然后 LCDUI 最小集合。
+> 进度（2026-12-11）：**1.1 / 1.2 / 1.3 完成**——JAR/类解析、类索引、显式帧、整数子集、
+> 对象/字段/数组、虚分派与异常表都已落地。`pnpm inspect` 在三个样本上跑通：
+> 36 / 44 / 41 个类，版本 45.3 与 48.0，StackMap 202 / 265 / 251 个方法，jsr/ret 0；
+> `pnpm test` 53 条。下一步：核心类库（M1.4），然后 LCDUI 最小集合（M1.5）。
 
 
 ---
@@ -403,7 +401,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | 里程碑 | 内容 | 规模 | 关键验收物 | 状态 |
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
-| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.1–1.3 起步 |
+| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.1–1.3 完成 |
 | M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
 | M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
 | M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
