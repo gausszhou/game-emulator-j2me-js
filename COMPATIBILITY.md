@@ -51,3 +51,17 @@
 2. 在浏览器宿主里拖入 JAR，选择 MIDlet；
 3. 按「能加载 → 进主菜单 → 能开局 → 能存档」四步记录，把卡点与根因写回上表；
 4. 后续会提供 `J2ME_SMOKE_JAR=<path> pnpm test` 的无头冒烟入口（M6）。
+
+## 真实 JAR 启动冒烟（2026-12-11）
+
+用 `installLcdui` + `DisplayHost` 装载 `.tmp/roms` 的三个样本并调用 `startApp` / `paint`：
+
+| 样本 | 结果 | 卡点 |
+|---|---|---|
+| 彩虹城堡 1 | 失败 | 缺少 `javax/microedition/rms/RecordStore` |
+| 彩虹城堡 2 | 失败 | 缺少 `Image.getGraphics()` |
+| 彩虹城堡 3 | 失败 | 缺少 `Image.getGraphics()` |
+
+在此之前已修掉两个通用问题：MIDlet 包名应为 `javax.microedition.midlet.MIDlet`、
+解释器缺 `ifnull` / `ifnonnull`、`String.getBytes()`。下一步按卡点补 RMS 与离屏 Image。
+

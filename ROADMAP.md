@@ -167,6 +167,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
       （`readInt` / `readShort` / `readByte` / `readBoolean` / `readFully`）、`IOException`
 - [x] `java.util`：`Vector` / `Stack` / `Random`
 - [ ] 剩余 `java.lang`：`System.currentTimeMillis` / `out`、`Character` / `Long` / `Short` / `Byte` / `Boolean`（long 语义随 M2）
+- [x] `String.getBytes()`（UTF-8）与 `getBytes(String)`；解释器补 `ifnull` / `ifnonnull`
 - [ ] 剩余 `java.io` / `java.util`：`Reader` / `Writer`、`Hashtable` / `Enumeration`
 - [ ] `String` 特殊路径：解释器内联 `String` 常量与拼接的快速路径，避免每次 `new`
 
@@ -190,8 +191,9 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 > 异常类族、`Class`、`java.io` 字节流、`Vector`/`Stack`/`Random`），剩余
 > `System.currentTimeMillis`、装箱类和 `Hashtable`。1.5 的 LCDUI 绑定、拖放 / `?jar=` /
 > 多 MIDlet、软键、`hello-canvas` golden 与按键换色均已验证。
-> PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 104 条。
-> 下一步：M2（long/float、线程与调度、benchmark）。
+> PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 106 条。
+> 真实 JAR 启动冒烟已能进 `startApp`，卡点收敛到 `RecordStore` 与 `Image.getGraphics()`。
+> 下一步：M2（long/float、线程与调度、benchmark），顺路补 RMS 与离屏 Image。
 
 
 ---

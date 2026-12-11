@@ -51,6 +51,9 @@
 - **M1.4（java.io）** `InputStream` / `OutputStream` 抽象、`ByteArrayInputStream`、
   `DataInputStream`（`readInt` / `readShort` / `readByte` / `readBoolean` / `readFully` / `skipBytes`）、`IOException`
 - **M1.4（java.util）** `Vector` / `Stack` / `Random`；原生对象可挂宿主实例（`Runtime.setHost`）
+- **修复** MIDlet 包名改为 `javax.microedition.midlet.MIDlet`（之前误放在 lcdui 包）；补
+  `ifnull` / `ifnonnull` 与 `String.getBytes()`；演示 JAR 与 goldens 已重新生成
+- **真实 JAR 冒烟** 三个样本均能进入 `startApp`，分别卡在 `RecordStore` 与 `Image.getGraphics()`
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条
