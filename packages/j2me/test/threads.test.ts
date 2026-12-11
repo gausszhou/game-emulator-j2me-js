@@ -50,11 +50,95 @@ describe("协作调度（Thread.start）", () => {
 
     interpreter.invokeStatic("Main", "go", "()V");
     expect(runtime.getStatic(flagKey)).toBe(0);
-    expect(interpreter.threadCount).toBe(1);
+    expect(interpreter.threadCount).toBe(2);
 
     interpreter.runSlice(1000);
     expect(runtime.getStatic(flagKey)).toBe(1);
-    expect(interpreter.threadCount).toBe(2);
     expect(interpreter.callDepth).toBe(0);
+  });
+});
+
+describe("线程状态", () => {
+  function buildSuite() {
+    const testThread = buildClassWithMethods({
+      name: "TestThread",
+      superClass: "java/lang/Thread",
+      fields: [{ name: "flag", descriptor: "I", access: 0x0009 }],
+      methods: [
+        {
+          name: "run",
+          descriptor: "()V",
+          maxStack: 2,
+          maxLocals: 1,
+          code: ({ fieldRef, methodRefTo }) => [
+            0x10, 0x05, // bipush 5
+            0x85, // i2l
+            0xb8, 0x00, methodRefTo("java/lang/Thread", "sleep", "(J)V"),
+            0x04,
+            0xb3, 0x00, fieldRef("flag", "I"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+
+    const main = buildClassWithMethods({
+      name: "Main",
+      fields: [{ name: "t", descriptor: "Ljava/lang/Thread;", access: 0x0009 }],
+      methods: [
+        {
+          name: "go",
+          descriptor: "()V",
+          maxStack: 3,
+          maxLocals: 0,
+          code: ({ classIndex, fieldRefTo, methodRefTo }) => [
+            0xbb, 0x00, classIndex("TestThread"),
+            0x59,
+            0xb7, 0x00, methodRefTo("java/lang/Thread", "<init>", "()V"),
+            0x59,
+            0xb3, 0x00, fieldRefTo("Main", "t", "Ljava/lang/Thread;"),
+            0xb6, 0x00, methodRefTo("java/lang/Thread", "start", "()V"),
+            0xb1,
+          ],
+        },
+        {
+          name: "alive",
+          descriptor: "()I",
+          maxStack: 1,
+          maxLocals: 0,
+          code: ({ fieldRefTo, methodRefTo }) => [
+            0xb2, 0x00, fieldRefTo("Main", "t", "Ljava/lang/Thread;"),
+            0xb6, 0x00, methodRefTo("java/lang/Thread", "isAlive", "()Z"),
+            0xac,
+          ],
+        },
+      ],
+    });
+
+    const runtime = new Runtime();
+    runtime.defineClass(ClassFile.parse(testThread.bytes));
+    runtime.defineClass(ClassFile.parse(main.bytes));
+    return { runtime, interpreter: new Interpreter(runtime) };
+  }
+
+  it("sleep 期间让出，唤醒后继续执行", async () => {
+    const { runtime, interpreter } = buildSuite();
+    const flagKey = runtime.staticKey("TestThread", "flag", "I");
+    interpreter.invokeStatic("Main", "go", "()V");
+    interpreter.runSlice(1000);
+    expect(runtime.getStatic(flagKey)).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    interpreter.runSlice(1000);
+    expect(runtime.getStatic(flagKey)).toBe(1);
+  });
+
+  it("isAlive 在 run 结束后返回 false", async () => {
+    const { interpreter } = buildSuite();
+    interpreter.invokeStatic("Main", "go", "()V");
+    expect(interpreter.invokeStatic("Main", "alive", "()I")).toBe(1);
+    interpreter.runSlice(1000);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    interpreter.runSlice(1000);
+    expect(interpreter.invokeStatic("Main", "alive", "()I")).toBe(0);
   });
 });

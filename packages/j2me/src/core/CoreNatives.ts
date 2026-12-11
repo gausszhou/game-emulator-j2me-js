@@ -77,6 +77,14 @@ export function registerCoreNatives(runtime: Runtime): void {
   );
 
   runtime.registerNative("java/lang/System", "currentTimeMillis", "()J", () => Date.now());
+  runtime.registerNative("java/lang/System", "gc", "()V", () => undefined);
+  runtime.registerNative("java/lang/Runtime", "getRuntime", "()Ljava/lang/Runtime;", (runtime_) =>
+    runtime_.allocateNative("java/lang/Runtime", {}),
+  );
+  runtime.registerNative("java/lang/Runtime", "gc", "()V", () => undefined);
+  runtime.registerNative("java/lang/Runtime", "freeMemory", "()J", () => 4 * 1024 * 1024);
+  runtime.registerNative("java/lang/Runtime", "totalMemory", "()J", () => 8 * 1024 * 1024);
+  runtime.registerNative("java/lang/Runtime", "maxMemory", "()J", () => 16 * 1024 * 1024);
 
   runtime.registerNative("java/lang/Math", "abs", "(I)I", (_runtime, args) => Math.abs(args[0] | 0));
   runtime.registerNative("java/lang/Math", "max", "(II)I", (_runtime, args) =>

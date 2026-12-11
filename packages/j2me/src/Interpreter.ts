@@ -18,6 +18,12 @@ interface ThreadState {
   readonly frames: Frame[];
   alive: boolean;
   readonly name: string;
+  /** 对应 Java Thread 对象句柄；main 线程没有。 */
+  handle?: number;
+  /** `Thread.sleep` 的唤醒时间（Date.now 毫秒）。 */
+  sleepUntil: number;
+  /** `Thread.join` 等待的目标线程句柄。 */
+  waitingFor?: number;
 }
 
 interface Frame {
@@ -43,7 +49,9 @@ interface Frame {
  */
 export class Interpreter {
   readonly runtime: Runtime;
-  private readonly threads: ThreadState[] = [{ frames: [], alive: true, name: "main" }];
+  private readonly threads: ThreadState[] = [
+    { frames: [], alive: true, name: "main", sleepUntil: 0 },
+  ];
   private activeThread = 0;
   private readonly initialized = new Set<string>();
   private lastReturn: number | undefined;
@@ -96,6 +104,7 @@ export class Interpreter {
     this.lastReturn = undefined;
     this.pushFrame(classFile, method, args);
     this.runToDepth(0);
+    this.drainThreadStarts();
     return this.lastReturn;
   }
 
@@ -126,6 +135,7 @@ export class Interpreter {
     this.lastReturn = undefined;
     this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
     this.runToDepth(0);
+    this.drainThreadStarts();
     return this.lastReturn;
   }
 
@@ -153,6 +163,7 @@ export class Interpreter {
     const handle = this.runtime.allocateObject(classFile.name);
     this.pushFrame(classFile, method, [handle, ...args], 0);
     this.runToDepth(0);
+    this.drainThreadStarts();
     return handle;
   }
 
@@ -174,29 +185,47 @@ export class Interpreter {
     let executed = 0;
     while (executed < budget) {
       this.drainThreadStarts();
-      const runnable = this.threads.filter((thread) => thread.alive && thread.frames.length > 0);
+      const now = Date.now();
+      const runnable = this.threads.filter((thread) => this.isRunnable(thread, now));
       if (runnable.length === 0) break;
 
       const slice = Math.max(1, Math.ceil((budget - executed) / runnable.length));
       let progressed = false;
       for (let index = 0; index < this.threads.length && executed < budget; index += 1) {
         const thread = this.threads[index];
-        if (!thread.alive || thread.frames.length === 0) continue;
+        if (!this.isRunnable(thread, now)) continue;
         this.activeThread = index;
         let steps = 0;
         while (steps < slice && thread.frames.length > 0 && executed < budget) {
           this.executeOne();
           steps += 1;
           executed += 1;
+          if (thread.sleepUntil > Date.now()) break;
         }
         progressed = true;
         if (thread.frames.length === 0 && index !== 0) {
           thread.alive = false;
+          thread.waitingFor = undefined;
         }
       }
       if (!progressed) break;
     }
     return executed;
+  }
+
+  private isRunnable(thread: ThreadState, now: number): boolean {
+    if (!thread.alive || thread.frames.length === 0) return false;
+    if (thread.sleepUntil > now) return false;
+    if (thread.waitingFor !== undefined) {
+      const target = this.threads.find((candidate) => candidate.handle === thread.waitingFor);
+      if (target && target.alive && target.frames.length > 0) return false;
+      thread.waitingFor = undefined;
+    }
+    return true;
+  }
+
+  private threadByHandle(handle: number): ThreadState | undefined {
+    return this.threads.find((thread) => thread.handle === handle);
   }
 
   private drainThreadStarts(): void {
@@ -212,6 +241,8 @@ export class Interpreter {
         frames: [this.createFrame(target.classFile, target.method, [handle])],
         alive: true,
         name: classFile.name,
+        handle,
+        sleepUntil: 0,
       });
     }
   }
@@ -761,6 +792,11 @@ export class Interpreter {
         args.reverse();
 
         frame.pc = pc + 3;
+        if (className === "java/lang/Thread" && name === "sleep" && descriptor === "(J)V") {
+          const millis = (args[0] ?? 0) * 4294967296 + ((args[1] ?? 0) >>> 0);
+          this.threads[this.activeThread].sleepUntil = Date.now() + Math.max(0, millis);
+          return;
+        }
         if (this.runtime.isNative(method)) {
           const result = this.runtime.invokeNative(className, name, descriptor, args);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
@@ -812,6 +848,34 @@ export class Interpreter {
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
         const target = this.findVirtual(receiverClass, name, descriptor);
+        if (target.classFile.name === "java/lang/Thread") {
+          const targetThread = this.threadByHandle(args[0]);
+          if (name === "isAlive" && descriptor === "()Z") {
+            stack.push(targetThread && targetThread.alive && targetThread.frames.length > 0 ? 1 : 0);
+            return;
+          }
+          if (name === "interrupt" && descriptor === "()V") {
+            if (targetThread) targetThread.sleepUntil = 0;
+            return;
+          }
+          if (name === "join" && descriptor === "()V") {
+            if (
+              targetThread &&
+              targetThread.alive &&
+              targetThread.frames.length > 0 &&
+              targetThread !== this.threads[this.activeThread]
+            ) {
+              this.threads[this.activeThread].waitingFor = args[0];
+            }
+            return;
+          }
+        }
+        if (target.classFile.name === "java/lang/Thread" && name === "start") {
+          // start 仍交给原生：把句柄交给调度队列。
+          const result = this.runtime.invokeNative(target.classFile.name, name, descriptor, args);
+          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
+          return;
+        }
         if (this.runtime.isNative(target.method)) {
           const result = this.runtime.invokeNative(
             target.classFile.name,
@@ -842,6 +906,34 @@ export class Interpreter {
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
         const target = this.findVirtual(receiverClass, name, descriptor);
+        if (target.classFile.name === "java/lang/Thread") {
+          const targetThread = this.threadByHandle(args[0]);
+          if (name === "isAlive" && descriptor === "()Z") {
+            stack.push(targetThread && targetThread.alive && targetThread.frames.length > 0 ? 1 : 0);
+            return;
+          }
+          if (name === "interrupt" && descriptor === "()V") {
+            if (targetThread) targetThread.sleepUntil = 0;
+            return;
+          }
+          if (name === "join" && descriptor === "()V") {
+            if (
+              targetThread &&
+              targetThread.alive &&
+              targetThread.frames.length > 0 &&
+              targetThread !== this.threads[this.activeThread]
+            ) {
+              this.threads[this.activeThread].waitingFor = args[0];
+            }
+            return;
+          }
+        }
+        if (target.classFile.name === "java/lang/Thread" && name === "start") {
+          // start 仍交给原生：把句柄交给调度队列。
+          const result = this.runtime.invokeNative(target.classFile.name, name, descriptor, args);
+          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
+          return;
+        }
         if (this.runtime.isNative(target.method)) {
           const result = this.runtime.invokeNative(
             target.classFile.name,

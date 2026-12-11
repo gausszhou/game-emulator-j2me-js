@@ -61,6 +61,7 @@ export function createCoreClasses(): ClassFile[] {
         true,
       ),
       nativeMethod("currentTimeMillis", "()J", true),
+      nativeMethod("gc", "()V", true),
     ]),
     coreClass("java/lang/Math", "java/lang/Object", [
       nativeMethod("abs", "(I)I", true),
@@ -96,6 +97,13 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("append", "(C)Ljava/lang/StringBuffer;", false),
       nativeMethod("toString", "()Ljava/lang/String;", false),
       nativeMethod("length", "()I", false),
+    ]),
+    coreClass("java/lang/Runtime", "java/lang/Object", [
+      nativeMethod("getRuntime", "()Ljava/lang/Runtime;", true),
+      nativeMethod("gc", "()V"),
+      nativeMethod("freeMemory", "()J"),
+      nativeMethod("totalMemory", "()J"),
+      nativeMethod("maxMemory", "()J"),
     ]),
     coreClass("java/lang/Class", "java/lang/Object", [
       nativeMethod("getName", "()Ljava/lang/String;"),
