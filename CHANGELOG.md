@@ -31,6 +31,9 @@
   `drawLine` / `fillTriangle` / `drawString` / `drawChar` / `drawChars`，锚点常量
 - **M1.5（起步）** midp 侧 `Font`：内置 5×7 点阵字体（来自 Adafruit GFX，见 NOTICE）、
   `getHeight` / `getBaselinePosition` / `stringWidth` / `charWidth` / `glyph`
+- **M1.5（图像）** PNG 解码器（zlib 包装 + Adler-32、filter 0–4、颜色类型 0/2/3/4/6、调色板 tRNS）、
+  `Image.createImage` / `Image.fromRgba`、`Graphics.drawImage`（锚点、裁剪、alpha 混合）；
+  `real-assets` 测试在三个真实 JAR 的 500 个 PNG 上全部通过（无样本时跳过）
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条
