@@ -58,10 +58,16 @@
 
 | 样本 | 结果 | 卡点 |
 |---|---|---|
-| 彩虹城堡 1 | 失败 | 缺少 `javax/microedition/rms/RecordStore` |
-| 彩虹城堡 2 | 失败 | 缺少 `Image.getGraphics()` |
-| 彩虹城堡 3 | 失败 | 缺少 `Image.getGraphics()` |
+| 彩虹城堡 1 | 失败 | 进入游戏代码后按空配置解析，`q.d()` 数组越界（RMS 无初始数据） |
+| 彩虹城堡 2 | 失败 | 缺 `System.currentTimeMillis()J`（long 语义在 M2） |
+| 彩虹城堡 3 | 失败 | 同上 |
 
-在此之前已修掉两个通用问题：MIDlet 包名应为 `javax.microedition.midlet.MIDlet`、
-解释器缺 `ifnull` / `ifnonnull`、`String.getBytes()`。下一步按卡点补 RMS 与离屏 Image。
+已修掉的问题：MIDlet 包名（`javax.microedition.midlet.MIDlet`）、`ifnull` / `ifnonnull`、
+`String.getBytes()`、`Image.getGraphics()`、内存版 `RecordStore`。
+
+### 已知偏差（RMS 起步实现）
+
+- `openRecordStore(name, false)` 在记录库不存在时**不抛** `RecordStoreNotFoundException`，而是直接创建；
+- `getRecord` / `getRecordSize` 对不存在的 id 返回空数组 / 0，而不是抛 `InvalidRecordIDException`；
+- 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）。
 

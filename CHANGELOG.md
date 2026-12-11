@@ -54,6 +54,12 @@
 - **修复** MIDlet 包名改为 `javax.microedition.midlet.MIDlet`（之前误放在 lcdui 包）；补
   `ifnull` / `ifnonnull` 与 `String.getBytes()`；演示 JAR 与 goldens 已重新生成
 - **真实 JAR 冒烟** 三个样本均能进入 `startApp`，分别卡在 `RecordStore` 与 `Image.getGraphics()`
+- **M1.5（离屏 Image）** `Graphics` 的绘制目标泛化为 `PixelBuffer`，`Image.getGraphics()` 复用同一
+  Graphics 实例，离屏绘制直接写图像像素
+- **RMS 起步** 内存版 `RecordStore`（open / add / get / set / delete / size / list / 软删除读取），
+  `installLcdui` 一并安装；`COMPATIBILITY.md` 记录宽容行为
+- **真实 JAR 进展** 彩虹城堡 1 已跑过 RMS 初始化，卡在空配置解析；2/3 卡在
+  `System.currentTimeMillis()J`（待 M2 的 long 支持）
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条

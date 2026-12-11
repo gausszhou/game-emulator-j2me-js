@@ -179,7 +179,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] `Graphics`：`setColor` / `getColor` / `fillRect` / `drawRect` / `drawLine` / `drawString` / `clipRect` / `translate` / `setClip`（另有 `fillTriangle`）
 - [x] `Command` + `CommandListener`：左软键触发首个 `Command`，右软键调用 `destroyApp(true)` 并退出
 - [x] `Image`：`createImage(byte[], int, int)` 与 `createImage(width, height)`；PNG baseline（颜色类型 0/2/3/4/6、8 位、非隔行），
-      `Graphics.drawImage` 支持整数位移、裁剪与 alpha 混合
+      `Graphics.drawImage` 支持整数位移、裁剪与 alpha 混合；`getGraphics()` 离屏绘制
 - [x] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`、`charWidth()`；内置 5×7 点阵字体（ASCII）
 - [x] 宿主：拖放 `.jar` / 点击选择 / `?jar=`、Canvas 渲染、键盘 → 键码、状态栏、错误信息（多个 MIDlet 暂取第一个）
 
@@ -192,8 +192,9 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 > `System.currentTimeMillis`、装箱类和 `Hashtable`。1.5 的 LCDUI 绑定、拖放 / `?jar=` /
 > 多 MIDlet、软键、`hello-canvas` golden 与按键换色均已验证。
 > PNG 解码在三个真实 JAR 的 **500 个 PNG** 上全部通过；`pnpm test` 106 条。
-> 真实 JAR 启动冒烟已能进 `startApp`，卡点收敛到 `RecordStore` 与 `Image.getGraphics()`。
-> 下一步：M2（long/float、线程与调度、benchmark），顺路补 RMS 与离屏 Image。
+> 真实 JAR 启动冒烟已能进 `startApp`：`Image.getGraphics()` 与内存版 `RecordStore` 已补，
+> 卡点收敛到 `System.currentTimeMillis()J` 等 long 语义。
+> 下一步：M2（long/float、线程与调度、benchmark）。
 
 
 ---
