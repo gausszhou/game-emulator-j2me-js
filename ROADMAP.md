@@ -225,8 +225,10 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [ ] `Thread`：`start` / `run` / `sleep` / `yield` / `join` / `isAlive` / `interrupt` / `currentThread` / `getName` / `setPriority`（忽略优先级）
 - [ ] `synchronized` 方法/块：协作式监视器（owner + 等待队列），`monitorenter` / `monitorexit` 与原生方法互斥
 - [ ] `Object.wait` / `notify` / `notifyAll` 的协作实现；`InterruptedException` 语义
-- [ ] 调度器：按时间片轮转 App 线程；系统事件线程处理输入、`paint`、`CommandListener`、`callSerially`
-- [ ] 死循环保护：单帧指令预算耗尽即挂起该线程并让出，宿主继续渲染
+- [x] 基础调度器：`Thread.start()` 的 `run()` 进入独立帧栈，`runSlice(budget)` 轮转执行
+- [ ] 系统事件线程：处理输入、`paint`、`CommandListener`、`callSerially`
+- [x] 单帧预算：`runSlice` 按字节码预算挂起/让出，宿主每帧推进
+- [ ] 线程状态：`sleep` / `join` / `interrupt` / `isAlive` 的真实语义
 
 ### 2.4 核心类库完整 · P0
 
@@ -419,7 +421,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
 | M1 | MVP：JAR → 第一帧 | L | 真实 JAR 标题画面 + `hello-canvas` 键事件 | ✅ |
-| M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
+| M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | 🚧 long/指令/基础调度完成 |
 | M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
 | M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
 | M5 | 音频与 RMS | M | `rms-acid` / `tone-acid` / 刷新恢复 | ⬜ |

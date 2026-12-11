@@ -65,7 +65,9 @@
   `dup2` / `dup_x1` / `dup_x2` / `dup2_x1` / `dup2_x2`、`swap`
 - **资源与流** `Class.getResourceAsStream`（绝对/相对路径）、`DataInputStream.read([B)` /
   `read([BII)` / `readUTF`（modified UTF-8）、`Image.createImage(String)`
-- **Thread 占位** `java/lang/Thread` + `Runnable` 的最小方法集（`start` 尚未调度）
+- **协作调度起步** 解释器按线程拆分帧栈，`Thread.start()` 的 `run()` 由
+  `runSlice(budget)` 轮转执行；Web 宿主每个动画帧调用一次
+- **Thread 占位** `java/lang/Thread` + `Runnable` 的最小方法集（`sleep` / `join` 仍是占位）
 - **真实 JAR 首帧** 彩虹城堡 2 渲染出 240×320 标题画面（纹理 + "RAINBOW CASTLE" + logo）；
   彩虹城堡 3 出首帧；彩虹城堡 1 卡在空配置解析
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储

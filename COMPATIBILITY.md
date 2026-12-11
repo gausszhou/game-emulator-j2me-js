@@ -73,5 +73,6 @@
 - `openRecordStore(name, false)` 在记录库不存在时**不抛** `RecordStoreNotFoundException`，而是直接创建；
 - `getRecord` / `getRecordSize` 对不存在的 id 返回空数组 / 0，而不是抛 `InvalidRecordIDException`；
 - 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）；
-- `Thread.start()` 是空实现（单线程占位），依赖线程的加载/主循环会停在首帧；
+- `Thread.start()` 已能让 `run()` 在 `runSlice` 中执行，但 `sleep` / `join` / 事件线程仍是占位，
+  依赖 `Thread.sleep` 驱动的主循环可能停帧；
 - `long` 用 hi/lo 双槽，超过 2⁵³ 的乘法和常量会损失精度（ADR-0007）。
