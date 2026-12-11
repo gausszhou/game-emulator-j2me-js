@@ -133,19 +133,21 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [ ] `access_flags` / `this_class` / `super_class` / `interfaces` / `fields` / `methods` / `Code` / `exception_table`
 - [ ] 属性：`ConstantValue`、`Exceptions` 解析（`Code` 已解析；`StackMap` / `StackMapTable` / `LineNumberTable` / `LocalVariableTable` 只跳过）
 - [x] 类加载：从套件类索引按二进制名解析；**支持默认包（无包名）与混淆短类名（首批目标全是 `a`/`b`/`c`）**
-- [ ] `<clinit>` 时机：主动使用才初始化
+- [x] `<clinit>` 时机：主动使用才初始化（`invokestatic` / `getstatic` / `putstatic` 触发）
 - [x] 结构校验：指令边界、分支目标落在方法内、tableswitch / lookupswitch 范围
 - [ ] 结构校验补齐：`max_stack` / `max_locals` 使用深度与常量池索引的完整校验（解释器阶段）
 
 ### 1.3 解释器最小集合 · P0
 
-- [ ] 栈帧：locals / operand stack 用预分配的 `Array`，PC 与方法引用显式保存（ADR-0003）
+- [x] 栈帧：locals / operand stack 用预分配的 `Array`，PC 与方法引用显式保存（ADR-0003）
 - [ ] 指令：`ldc*` / `const*` / `iload/istore` 家族 / `iadd/isub/imul/idiv/irem/ineg` / `iinc` /
       `ifeq..ifle` / `if_icmp*` / `goto` / `tableswitch` / `lookupswitch` / `return` 家族 /
       `new` / `newarray` / `anewarray` / `arraylength` / 数组读写 / `getfield` / `putfield` / `getstatic` / `putstatic` /
       `invokespecial` / `invokestatic` / `invokevirtual` / `invokeinterface` / `checkcast` / `instanceof` / `athrow`（基础）
+- [x] 已实现整数子集：常量、`iload/istore`、`iadd..irem/ineg`、`iinc`、`if*` / `goto`、
+      `tableswitch` / `lookupswitch`、`return` 家族、`getstatic` / `putstatic`、`invokestatic`
 - [ ] 方法分派：类内方法索引 + 接口分派；构造器 `invokespecial <init>` 与 `this` 传递
-- [ ] 明确不支持 `jsr` / `ret` / `wide ret`（CLDC preverify 已把它们内联掉，`javac --release 8` 也不再生成），遇到时报错并指出方法
+- [x] 明确不支持 `jsr` / `ret` / `wide ret`（CLDC preverify 已把它们内联掉，`javac --release 8` 也不再生成），遇到时报错并指出方法
 
 ### 1.4 核心类库最小集合 · P0
 
@@ -170,10 +172,11 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 `pnpm test` 含 JAR 解析、class 解析、`ldc`/算术/分支/调用/数组的语义用例；
 `?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
 
-> 进度（2026-12-11）：1.1 完成；1.2 完成类解析、指令边界/分支校验与 `ClassPath` 类索引，
-> 剩 `ConstantValue` / `Exceptions` 属性、`<clinit>` 时机与 `max_stack` 深度校验。
-> `pnpm inspect` 已能在三个样本上跑通：36 / 44 / 41 个类，版本 45.3 与 48.0，
-> StackMap 202 / 265 / 251 个方法，jsr/ret 0。
+> 进度（2026-12-11）：1.1 完成；1.2 完成类解析、类索引、`<clinit>` 时机与结构校验；
+> 1.3 完成显式帧与整数子集（算术 / 分支 / switch / 静态字段 / `invokestatic`）。
+> `pnpm inspect` 在三个样本上跑通：36 / 44 / 41 个类，版本 45.3 与 48.0，
+> StackMap 202 / 265 / 251 个方法，jsr/ret 0；`pnpm test` 45 条。
+> 下一步：对象 / 数组 / 异常 / 虚分派与核心类库，然后 LCDUI 最小集合。
 
 
 ---
@@ -396,7 +399,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | 里程碑 | 内容 | 规模 | 关键验收物 | 状态 |
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
-| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.1–1.2 完成 |
+| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.1–1.3 起步 |
 | M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
 | M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
 | M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
