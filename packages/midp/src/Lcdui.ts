@@ -1,0 +1,421 @@
+import {
+  ClassFile,
+  ConstantPool,
+  type Interpreter,
+  type MethodInfo,
+  type Runtime,
+} from "@gausszhou/j2me";
+import { Font } from "./Font.ts";
+import { Graphics } from "./Graphics.ts";
+import { Image } from "./Image.ts";
+import { Surface } from "./Surface.ts";
+
+/**
+ * LCDUI 的 VM 绑定（M1.5）。
+ *
+ * 这里把 `javax/microedition/lcdui/*` 的类签名注册成核心类，并用原生方法接到
+ * midp 侧的 `Graphics` / `Font` / `Image` 上。宿主拿 `DisplayHost` 做三件事：
+ * 创建 `Runtime` 后 `installLcdui`、按键时调用 `keyPressed/keyReleased`、
+ * 每次重绘调用 `render`（内部以 `invokeVirtual` 进入 Java 的 `Canvas.paint`）。
+ *
+ * 原生方法保持叶子语义，不回调 Java（ADR-0003）；`setCurrent` 只记录状态并
+ * 标记重绘，由宿主在下一拍统一调用 `render`。
+ */
+const PUBLIC = 0x0001;
+const PROTECTED = 0x0004;
+const STATIC = 0x0008;
+const NATIVE = 0x0100;
+const ABSTRACT = 0x0400;
+
+const MIDLET = "javax/microedition/lcdui/MIDlet";
+const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
+const CANVAS = "javax/microedition/lcdui/Canvas";
+const DISPLAY = "javax/microedition/lcdui/Display";
+const GRAPHICS = "javax/microedition/lcdui/Graphics";
+const IMAGE = "javax/microedition/lcdui/Image";
+const FONT = "javax/microedition/lcdui/Font";
+
+function nativeMethod(
+  name: string,
+  descriptor: string,
+  isStatic = false,
+  access = PUBLIC,
+): MethodInfo {
+  return {
+    access: access | NATIVE | (isStatic ? STATIC : 0),
+    name,
+    descriptor,
+    attributes: [],
+    code: null,
+  };
+}
+
+function abstractMethod(name: string, descriptor: string): MethodInfo {
+  return {
+    access: PUBLIC | ABSTRACT,
+    name,
+    descriptor,
+    attributes: [],
+    code: null,
+  };
+}
+
+function classDef(
+  name: string,
+  superName: string,
+  methods: MethodInfo[],
+): ClassFile {
+  return new ClassFile(name, new Uint8Array(0), {
+    minor: 0,
+    major: 48,
+    accessFlags: PUBLIC,
+    superName,
+    interfaces: [],
+    fields: [],
+    methods,
+    attributes: [],
+    constantPool: new ConstantPool([]),
+  });
+}
+
+/** 宿主侧的显示状态：屏幕、当前 Displayable、属性与重绘标记。 */
+export class DisplayHost {
+  readonly width: number;
+  readonly height: number;
+  readonly surface: Surface;
+  readonly graphics: Graphics;
+  readonly properties = new Map<string, string>();
+
+  current = 0;
+  midlet = 0;
+  displayHandle = 0;
+  fontHandle = 0;
+  destroyed = false;
+  repaintRequested = true;
+  onRepaint: (() => void) | undefined;
+  onDestroy: (() => void) | undefined;
+
+  constructor(width = 240, height = 320) {
+    this.width = width;
+    this.height = height;
+    this.surface = new Surface(width, height);
+    this.graphics = new Graphics(this.surface);
+  }
+
+  /** 执行一次 Java 的 `Canvas.paint(Graphics)`；返回是否真的画了。 */
+  render(interpreter: Interpreter): boolean {
+    if (this.current === 0) return false;
+    const handle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
+    interpreter.invokeVirtual(this.current, "paint", `(L${GRAPHICS};)V`, [handle]);
+    this.repaintRequested = false;
+    return true;
+  }
+
+  keyPressed(interpreter: Interpreter, code: number): void {
+    if (this.current !== 0) {
+      interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
+    }
+  }
+
+  keyReleased(interpreter: Interpreter, code: number): void {
+    if (this.current !== 0) {
+      interpreter.invokeVirtual(this.current, "keyReleased", "(I)V", [code]);
+    }
+  }
+}
+
+/** 把 LCDUI 类与原生方法装进 `runtime`；同一个 runtime 重复调用是幂等的。 */
+export function installLcdui(runtime: Runtime, host: DisplayHost): void {
+  defineIfMissing(
+    runtime,
+    classDef(MIDLET, "java/lang/Object", [
+      nativeMethod("<init>", "()V"),
+      abstractMethod("startApp", "()V"),
+      abstractMethod("pauseApp", "()V"),
+      abstractMethod("destroyApp", "(Z)V"),
+      nativeMethod("notifyDestroyed", "()V"),
+      nativeMethod("getAppProperty", "(Ljava/lang/String;)Ljava/lang/String;"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(DISPLAYABLE, "java/lang/Object", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("getWidth", "()I"),
+      nativeMethod("getHeight", "()I"),
+      nativeMethod("setTitle", "(Ljava/lang/String;)V"),
+      nativeMethod("getTitle", "()Ljava/lang/String;"),
+      nativeMethod("isShown", "()Z"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(CANVAS, DISPLAYABLE, [
+      nativeMethod("<init>", "()V"),
+      abstractMethod("paint", `(L${GRAPHICS};)V`),
+      nativeMethod("repaint", "()V"),
+      nativeMethod("serviceRepaints", "()V"),
+      nativeMethod("keyPressed", "(I)V", false, PROTECTED),
+      nativeMethod("keyReleased", "(I)V", false, PROTECTED),
+      nativeMethod("setFullScreenMode", "(Z)V"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(DISPLAY, "java/lang/Object", [
+      nativeMethod("getDisplay", `(L${MIDLET};)L${DISPLAY};`, true),
+      nativeMethod("setCurrent", `(L${DISPLAYABLE};)V`),
+      nativeMethod("getCurrent", `()L${DISPLAYABLE};`),
+      nativeMethod("getWidth", "()I"),
+      nativeMethod("getHeight", "()I"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(GRAPHICS, "java/lang/Object", [
+      nativeMethod("setColor", "(I)V"),
+      nativeMethod("getColor", "()I"),
+      nativeMethod("fillRect", "(IIII)V"),
+      nativeMethod("drawRect", "(IIII)V"),
+      nativeMethod("drawLine", "(IIII)V"),
+      nativeMethod("fillTriangle", "(IIIIII)V"),
+      nativeMethod("drawString", `(Ljava/lang/String;III)V`),
+      nativeMethod("drawChar", "(CIII)V"),
+      nativeMethod("drawImage", `(L${IMAGE};II)V`),
+      nativeMethod("drawImage", `(L${IMAGE};III)V`),
+      nativeMethod("setClip", "(IIII)V"),
+      nativeMethod("clipRect", "(IIII)V"),
+      nativeMethod("translate", "(II)V"),
+      nativeMethod("getClipX", "()I"),
+      nativeMethod("getClipY", "()I"),
+      nativeMethod("getClipWidth", "()I"),
+      nativeMethod("getClipHeight", "()I"),
+      nativeMethod("getTranslateX", "()I"),
+      nativeMethod("getTranslateY", "()I"),
+      nativeMethod("setFont", `(L${FONT};)V`),
+      nativeMethod("getFont", `()L${FONT};`),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(IMAGE, "java/lang/Object", [
+      nativeMethod("createImage", `(II)L${IMAGE};`, true),
+      nativeMethod("createImage", `([BII)L${IMAGE};`, true),
+      nativeMethod("getWidth", "()I"),
+      nativeMethod("getHeight", "()I"),
+      nativeMethod("isMutable", "()Z"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(FONT, "java/lang/Object", [
+      nativeMethod("getDefaultFont", `()L${FONT};`, true),
+      nativeMethod("getFont", `(III)L${FONT};`, true),
+      nativeMethod("getHeight", "()I"),
+      nativeMethod("getBaselinePosition", "()I"),
+      nativeMethod("stringWidth", `(Ljava/lang/String;)I`),
+      nativeMethod("charWidth", "(C)I"),
+      nativeMethod("charsWidth", "([CII)I"),
+      nativeMethod("substringWidth", `(Ljava/lang/String;II)I`),
+    ]),
+  );
+
+  if (host.displayHandle === 0) {
+    host.displayHandle = runtime.allocateNative(DISPLAY, host);
+    host.fontHandle = runtime.allocateNative(FONT, Font.getDefaultFont());
+  }
+
+  registerNatives(runtime, host);
+}
+
+function defineIfMissing(runtime: Runtime, classFile: ClassFile): void {
+  if (runtime.getClass(classFile.name) === undefined) {
+    runtime.defineCoreClass(classFile);
+  }
+}
+
+function registerNatives(runtime: Runtime, host: DisplayHost): void {
+  const graphicsOf = (handle: number): Graphics => runtime.hostAt<Graphics>(handle);
+  const imageOf = (handle: number): Image => runtime.hostAt<Image>(handle);
+  const fontOf = (handle: number): Font => runtime.hostAt<Font>(handle);
+
+  // ---- MIDlet -------------------------------------------------------------
+  runtime.registerNative(MIDLET, "<init>", "()V", () => undefined);
+  runtime.registerNative(MIDLET, "notifyDestroyed", "()V", () => {
+    host.destroyed = true;
+    host.onDestroy?.();
+    return undefined;
+  });
+  runtime.registerNative(
+    MIDLET,
+    "getAppProperty",
+    "(Ljava/lang/String;)Ljava/lang/String;",
+    (runtime_, args) => {
+      const value = host.properties.get(runtime_.stringAt(args[1]));
+      return value === undefined ? 0 : runtime_.internString(value);
+    },
+  );
+
+  // ---- Displayable / Canvas ----------------------------------------------
+  runtime.registerNative(DISPLAYABLE, "<init>", "()V", () => undefined);
+  runtime.registerNative(DISPLAYABLE, "getWidth", "()I", () => host.width);
+  runtime.registerNative(DISPLAYABLE, "getHeight", "()I", () => host.height);
+  runtime.registerNative(DISPLAYABLE, "setTitle", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__title", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(DISPLAYABLE, "getTitle", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__title"),
+  );
+  runtime.registerNative(DISPLAYABLE, "isShown", "()Z", (_runtime, args) =>
+    host.current === args[0] ? 1 : 0,
+  );
+
+  runtime.registerNative(CANVAS, "<init>", "()V", () => undefined);
+  runtime.registerNative(CANVAS, "repaint", "()V", () => {
+    host.repaintRequested = true;
+    host.onRepaint?.();
+    return undefined;
+  });
+  runtime.registerNative(CANVAS, "serviceRepaints", "()V", () => undefined);
+  runtime.registerNative(CANVAS, "keyPressed", "(I)V", () => undefined);
+  runtime.registerNative(CANVAS, "keyReleased", "(I)V", () => undefined);
+  runtime.registerNative(CANVAS, "setFullScreenMode", "(Z)V", () => undefined);
+
+  // ---- Display ------------------------------------------------------------
+  runtime.registerNative(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`, (_runtime, args) => {
+    host.midlet = args[0];
+    return host.displayHandle;
+  });
+  runtime.registerNative(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`, (_runtime, args) => {
+    host.current = args[1];
+    host.repaintRequested = true;
+    host.onRepaint?.();
+    return undefined;
+  });
+  runtime.registerNative(DISPLAY, "getCurrent", `()L${DISPLAYABLE};`, () => host.current);
+  runtime.registerNative(DISPLAY, "getWidth", "()I", () => host.width);
+  runtime.registerNative(DISPLAY, "getHeight", "()I", () => host.height);
+
+  // ---- Graphics -----------------------------------------------------------
+  runtime.registerNative(GRAPHICS, "setColor", "(I)V", (_runtime, args) => {
+    graphicsOf(args[0]).setColor(args[1]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "getColor", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getColor(),
+  );
+  runtime.registerNative(GRAPHICS, "fillRect", "(IIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).fillRect(args[1], args[2], args[3], args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "drawRect", "(IIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).drawRect(args[1], args[2], args[3], args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "drawLine", "(IIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).drawLine(args[1], args[2], args[3], args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "fillTriangle", "(IIIIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).fillTriangle(args[1], args[2], args[3], args[4], args[5], args[6]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "drawString", "(Ljava/lang/String;III)V", (runtime_, args) => {
+    graphicsOf(args[0]).drawString(runtime_.stringAt(args[1]), args[2], args[3], args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "drawChar", "(CIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).drawChar(String.fromCharCode(args[1]), args[2], args[3], args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};II)V`, (_runtime, args) => {
+    graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};III)V`, (_runtime, args) => {
+    graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3], args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "setClip", "(IIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).setClip(args[1], args[2], args[3], args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "clipRect", "(IIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).clipRect(args[1], args[2], args[3], args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "translate", "(II)V", (_runtime, args) => {
+    graphicsOf(args[0]).translate(args[1], args[2]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "getClipX", "()I", (_runtime, args) => graphicsOf(args[0]).getClipX());
+  runtime.registerNative(GRAPHICS, "getClipY", "()I", (_runtime, args) => graphicsOf(args[0]).getClipY());
+  runtime.registerNative(GRAPHICS, "getClipWidth", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getClipWidth(),
+  );
+  runtime.registerNative(GRAPHICS, "getClipHeight", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getClipHeight(),
+  );
+  runtime.registerNative(GRAPHICS, "getTranslateX", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getTranslateX(),
+  );
+  runtime.registerNative(GRAPHICS, "getTranslateY", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getTranslateY(),
+  );
+  runtime.registerNative(GRAPHICS, "setFont", `(L${FONT};)V`, (_runtime, args) => {
+    graphicsOf(args[0]).setFont(fontOf(args[1]));
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "getFont", `()L${FONT};`, () => host.fontHandle);
+
+  // ---- Image --------------------------------------------------------------
+  runtime.registerNative(IMAGE, "createImage", `(II)L${IMAGE};`, (runtime_, args) => {
+    const image = Image.createImage(args[0], args[1]);
+    return runtime_.allocateNative(IMAGE, image);
+  });
+  runtime.registerNative(IMAGE, "createImage", `([BII)L${IMAGE};`, (runtime_, args) => {
+    const array = runtime_.arrayAt(args[0]);
+    const offset = args[1];
+    const length = args[2];
+    const bytes = Uint8Array.from(array.values.slice(offset, offset + length), (value) => value & 0xff);
+    const image = Image.createImage(bytes);
+    return runtime_.allocateNative(IMAGE, image);
+  });
+  runtime.registerNative(IMAGE, "getWidth", "()I", (_runtime, args) => imageOf(args[0]).getWidth());
+  runtime.registerNative(IMAGE, "getHeight", "()I", (_runtime, args) => imageOf(args[0]).getHeight());
+  runtime.registerNative(IMAGE, "isMutable", "()Z", (_runtime, args) =>
+    imageOf(args[0]).isMutable() ? 1 : 0,
+  );
+
+  // ---- Font ---------------------------------------------------------------
+  runtime.registerNative(FONT, "getDefaultFont", `()L${FONT};`, () => host.fontHandle);
+  runtime.registerNative(FONT, "getFont", `(III)L${FONT};`, () => host.fontHandle);
+  runtime.registerNative(FONT, "getHeight", "()I", (_runtime, args) => fontOf(args[0]).getHeight());
+  runtime.registerNative(FONT, "getBaselinePosition", "()I", (_runtime, args) =>
+    fontOf(args[0]).getBaselinePosition(),
+  );
+  runtime.registerNative(FONT, "stringWidth", "(Ljava/lang/String;)I", (runtime_, args) =>
+    fontOf(args[0]).stringWidth(runtime_.stringAt(args[1])),
+  );
+  runtime.registerNative(FONT, "charWidth", "(C)I", (_runtime, args) =>
+    fontOf(args[0]).charWidth(args[1]),
+  );
+  runtime.registerNative(FONT, "charsWidth", "([CII)I", (runtime_, args) => {
+    const array = runtime_.arrayAt(args[1]);
+    const offset = args[2];
+    const length = args[3];
+    const text = String.fromCharCode(...array.values.slice(offset, offset + length));
+    return fontOf(args[0]).stringWidth(text);
+  });
+  runtime.registerNative(FONT, "substringWidth", "(Ljava/lang/String;II)I", (runtime_, args) => {
+    const text = runtime_.stringAt(args[1]).slice(args[2], args[2] + args[3]);
+    return fontOf(args[0]).stringWidth(text);
+  });
+}
