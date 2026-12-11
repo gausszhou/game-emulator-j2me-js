@@ -70,9 +70,10 @@
 
 ### 已知偏差（当前实现）
 
-- `openRecordStore(name, false)` 在记录库不存在时**不抛** `RecordStoreNotFoundException`，而是直接创建；
-- `getRecord` / `getRecordSize` 对不存在的 id 返回空数组 / 0，而不是抛 `InvalidRecordIDException`；
-- 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）；
+- RMS 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）；记录库/记录缺失时会按规范
+  抛 `RecordStoreNotFoundException` / `InvalidRecordIDException`（原生方法已能抛 Java 异常）；
+- 真实 JAR 在首次启动时没有存档记录：彩虹城堡 2 的游戏线程打开 `config` 记录库后读到空记录，
+  原生 `ByteArrayInputStream` 收到 null 数组而中断，需要先有初始存档（M5 再处理默认数据）；
 - `Thread.start()` 已能让 `run()` 在 `runSlice` 中执行，`sleep` / `isAlive` / `interrupt` /
   `join` 有基本语义；事件线程尚未引入，`join` 只在 `runSlice` 内阻塞；
 - `System.gc()` 与 `Runtime.freeMemory/totalMemory/maxMemory` 是固定值占位；

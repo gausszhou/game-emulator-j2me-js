@@ -67,6 +67,9 @@
   `read([BII)` / `readUTF`（modified UTF-8）、`Image.createImage(String)`
 - **协作调度起步** 解释器按线程拆分帧栈，`Thread.start()` 的 `run()` 由
   `runSlice(budget)` 轮转执行；Web 宿主每个动画帧调用一次
+- **原生 Java 异常** 原生方法可抛 `JavaException`（携带堆对象），解释器按异常表跳转；
+  RMS 缺失记录库/记录时抛 `RecordStoreNotFoundException` / `InvalidRecordIDException`；
+  原生错误信息现在带调用方 `类.方法 pc`
 - **Displayable 生命周期** 切换 `current` 时调用 `hideNotify` / `showNotify`；宿主入口
   `invokeVirtual` / `invokeStatic` 也支持原生方法
 - **Runnable 线程** `new Thread(Runnable).start()` 会执行 `runnable.run()`；真实游戏的

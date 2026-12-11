@@ -206,6 +206,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 - [x] long 家族：`ldc2_w`、`lload`/`lstore`、算术、位运算、移位、`lcmp`、`l2i`/`i2l`、`lreturn`（ADR-0007）
 - [x] 常用整数指令：`iand`/`ior`/`ixor`、`ishl`/`ishr`/`iushr`、`i2b`/`i2c`/`i2s`、`dup*` / `swap`
+- [x] 原生方法抛 Java 异常：`JavaException` 携带异常对象，解释器查找异常表并跳转处理
 - [ ] 剩余 CLDC 字节码（除 `jsr` / `ret`）：float/double 家族、`pop2`、
       `lcmp` / `fcmpl` / `fcmpg` / `dcmpl` / `dcmpg`、`i2l` / `i2f` 等转换、`tableswitch` 边界、`monitorenter` / `monitorexit`
 - [ ] 整数语义：32 位回绕、除法截断与 `ArithmeticException`、移位掩码、`char` 16 位、数组越界 / 空指针 / 类型转换异常语义
