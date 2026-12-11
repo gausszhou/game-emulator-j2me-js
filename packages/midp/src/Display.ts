@@ -1,4 +1,4 @@
-import type { Displayable } from "./Displayable";
+import type { Displayable } from "./Displayable.ts";
 
 /**
  * 显示管理：一个 MIDlet 只有一个 `Display`，同一时刻只显示一个 `Displayable`。

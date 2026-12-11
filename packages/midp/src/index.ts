@@ -3,7 +3,7 @@
  *
  * MIDP 层与核心一样不依赖 DOM：渲染只写 RGBA surface，事件由宿主注入。
  */
-export { Surface } from "./Surface";
-export { Displayable } from "./Displayable";
-export { Canvas } from "./Canvas";
-export { Display } from "./Display";
+export { Surface } from "./Surface.ts";
+export { Displayable } from "./Displayable.ts";
+export { Canvas } from "./Canvas.ts";
+export { Display } from "./Display.ts";

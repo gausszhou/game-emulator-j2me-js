@@ -1,5 +1,5 @@
-import { Displayable } from "./Displayable";
-import type { Surface } from "./Surface";
+import { Displayable } from "./Displayable.ts";
+import type { Surface } from "./Surface.ts";
 
 /**
  * MIDP 低级 UI 的画布。

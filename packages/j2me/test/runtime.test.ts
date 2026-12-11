@@ -5,7 +5,7 @@ import {
   Jar,
   Runtime,
   Scheduler,
-} from "../src/index";
+} from "../src/index.ts";
 
 describe("@gausszhou/j2me 骨架", () => {
   it("Runtime 注册后可查找，classCount 同步变化", () => {

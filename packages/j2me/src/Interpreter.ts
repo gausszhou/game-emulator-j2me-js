@@ -1,4 +1,4 @@
-import type { Runtime } from "./Runtime";
+import type { Runtime } from "./Runtime.ts";
 
 /**
  * 单帧字节码预算：调度器每拍最多让解释器执行这么多条字节码。

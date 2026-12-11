@@ -1,4 +1,4 @@
-import { ClassFile } from "./ClassFile";
+import { ClassFile } from "./ClassFile.ts";
 
 /**
  * 运行期：类注册表与后续的全局状态（字符串驻留、原生方法表等）。

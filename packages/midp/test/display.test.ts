@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Canvas, Display, Surface } from "../src/index";
+import { Canvas, Display, Surface } from "../src/index.ts";
 
 describe("@gausszhou/midp 骨架", () => {
   it("Surface 按 RGBA 分配像素内存", () => {
