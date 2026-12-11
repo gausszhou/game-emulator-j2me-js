@@ -2,9 +2,10 @@
 
 用 TypeScript + Vite 从零手写的 J2ME（CLDC + MIDP）模拟器，组织为 pnpm workspace。
 
-> 当前进度：**M0 工程骨架已完成**——workspace、两个无头核心包（`@gausszhou/j2me` / `@gausszhou/midp`）
-> 与浏览器宿主（`@gausszhou/j2me-web`）、ADR 与文档、CI 都已就位。
-> 解释器、class 文件解析与 MIDP 类库从 M1 开始。路线图见 [ROADMAP.md](./ROADMAP.md)。
+> 当前进度：**M1 主干已通**——JAR 解析、class 解析、整数字节码解释器、字符串/异常、
+> LCDUI 的 `Display` / `Canvas` / `Graphics` / `Font` / `Image` 绑定与 PNG 解码都已就位；
+> 页面默认加载内置 `hello-canvas` 演示，能出第一帧并在按键时换色。
+> 路线图与剩余项见 [ROADMAP.md](./ROADMAP.md)。
 
 本仓库不附带任何商业 JAR。测试用的 JAR 放在 `.tmp/roms/`（已 gitignore），由使用者自行提供。
 
@@ -44,7 +45,7 @@ apps/web/                # @gausszhou/j2me-web —— 浏览器宿主
 ├── index.html
 ├── public/
 └── src/
-    ├── main.ts          # 入口：创建 Surface，绘制占位画面并贴到 canvas
+    ├── main.ts          # 入口：加载 JAR、启动 MIDlet、渲染与键盘映射
     └── style.css        # 功能机外壳与最近邻缩放
 
 packages/j2me/           # @gausszhou/j2me —— 无头核心
@@ -64,9 +65,12 @@ packages/j2me/           # @gausszhou/j2me —— 无头核心
 packages/midp/           # @gausszhou/midp —— MIDP 层
 ├── src/
 │   ├── Surface.ts       # RGBA 像素内存（宿主只负责缩放）
-│   ├── Displayable.ts   # paint(surface) 抽象
-│   ├── Canvas.ts        # 低级 UI 画布骨架
-│   └── Display.ts       # setCurrent / getCurrent 骨架
+│   ├── Graphics.ts      # 绘图原语：颜色/裁剪/平移/矩形/直线/三角形/文本/图片
+│   ├── Font.ts          # 内置 5×7 点阵字体
+│   ├── Image.ts         # 可变图像与 PNG 入口
+│   ├── png.ts           # PNG 基线解码（zlib/Adler-32/filter/调色板）
+│   ├── Lcdui.ts         # LCDUI 类定义与原生方法绑定（DisplayHost）
+│   └── Display.ts       # 宿主显示状态骨架
 └── test/
 
 docs/                    # 规格速查、术语表与 ADR

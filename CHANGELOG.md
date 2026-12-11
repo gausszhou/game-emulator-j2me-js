@@ -34,6 +34,13 @@
 - **M1.5（图像）** PNG 解码器（zlib 包装 + Adler-32、filter 0–4、颜色类型 0/2/3/4/6、调色板 tRNS）、
   `Image.createImage` / `Image.fromRgba`、`Graphics.drawImage`（锚点、裁剪、alpha 混合）；
   `real-assets` 测试在三个真实 JAR 的 500 个 PNG 上全部通过（无样本时跳过）
+- **M1.5（VM 绑定）** `Runtime` 原生对象堆（`allocateNative` / `hostAt`）与 `Interpreter.invokeVirtual`
+  / `newInstance`；`javax.microedition.lcdui` 的 `MIDlet` / `Displayable` / `Canvas` / `Display` /
+  `Graphics` / `Image` / `Font` 类签名与原生实现（`installLcdui` / `DisplayHost`）
+- **M1.5（宿主）** Web 宿主支持拖放、点击选择、`?jar=` 与默认加载内置 `hello-canvas.jar`；
+  键盘 → 键码（方向键与 FIRE）；`pnpm build:demo` 用测试用 class 生成器产出演示 JAR
+- **M1.5（验收）** `app.test` 跑通「JAR → 套件 → MIDlet → startApp → paint 第一帧」，
+  并验证内置演示的居中文字与按键换色（93 条测试）
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条
