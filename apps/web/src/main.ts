@@ -76,8 +76,8 @@ function present(canvas: HTMLCanvasElement, surface: Surface): void {
 
 const screen = requireElement<HTMLCanvasElement>("[data-screen]");
 const status = requireElement<HTMLElement>("[data-status]");
+const picker = requireElement<HTMLSelectElement>("[data-midlets]");
 
-const runtime = new Runtime();
 const placeholder = new Surface(SCREEN_WIDTH, SCREEN_HEIGHT);
 paintSkeleton(placeholder);
 present(screen, placeholder);
@@ -85,6 +85,14 @@ status.textContent = `等待 JAR · ${SCREEN_WIDTH}×${SCREEN_HEIGHT} · 拖入 
 
 let host: DisplayHost | null = null;
 let interpreter: Interpreter | null = null;
+let loopStarted = false;
+
+function startLoop(): void {
+  if (!loopStarted) {
+    loopStarted = true;
+    requestAnimationFrame(frame);
+  }
+}
 
 function fail(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
@@ -92,7 +100,7 @@ function fail(error: unknown): void {
   status.textContent = `错误：${message}`;
 }
 
-/** 载入 JAR：解析套件、实例化第一个 MIDlet、调用 startApp，然后进入渲染循环。 */
+/** 载入 JAR：解析套件并启动选中的 MIDlet。 */
 function loadJar(name: string, bytes: Uint8Array): void {
   try {
     const jar = new Jar(bytes);
@@ -101,6 +109,26 @@ function loadJar(name: string, bytes: Uint8Array): void {
       throw new Error("套件里没有 MIDlet-1");
     }
 
+    picker.innerHTML = "";
+    for (const [index, midlet] of suite.midlets.entries()) {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = midlet.name;
+      picker.append(option);
+    }
+    picker.hidden = suite.midlets.length <= 1;
+    picker.value = "0";
+    picker.onchange = () => bootSuite(suite, name, Number(picker.value));
+    bootSuite(suite, name, 0);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+/** 每个 MIDlet 用独立的 Runtime 启动，避免重复定义套件类。 */
+function bootSuite(suite: Suite, name: string, index: number): void {
+  try {
+    const runtime = new Runtime();
     const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT);
     installLcdui(runtime, appHost);
     for (const [key, value] of suite.attributes.entries()) {
@@ -109,15 +137,14 @@ function loadJar(name: string, bytes: Uint8Array): void {
     runtime.loadSuite(suite);
 
     const appInterpreter = new Interpreter(runtime);
-    const midletInfo = suite.midlets[0];
+    const midletInfo = suite.midlets[index];
     const midlet = appInterpreter.newInstance(midletInfo.className, "()V");
     appInterpreter.invokeVirtual(midlet, "startApp", "()V");
 
     host = appHost;
     interpreter = appInterpreter;
-
-    status.textContent = `${midletInfo.name} · ${name} · ${runtime.classCount} 个类 · 方向键 + 回车`;
-    requestAnimationFrame(frame);
+    status.textContent = `${midletInfo.name} · ${name} · ${runtime.classCount} 个类 · 方向键/回车 · F1 左软键 · F2 退出`;
+    startLoop();
   } catch (error) {
     fail(error);
   }
@@ -167,12 +194,32 @@ function mapKey(event: KeyboardEvent): number | undefined {
 
 window.addEventListener("keydown", (event) => {
   if (!host || !interpreter) return;
+
+  if (event.key === "F1") {
+    event.preventDefault();
+    try {
+      host.softKeyLeft(interpreter);
+    } catch (error) {
+      fail(error);
+    }
+    return;
+  }
+  if (event.key === "F2" || event.key === "Escape") {
+    event.preventDefault();
+    try {
+      host.softKeyRight(interpreter);
+      status.textContent = "已退出";
+    } catch (error) {
+      fail(error);
+    }
+    return;
+  }
+
   const code = mapKey(event);
   if (code === undefined) return;
   event.preventDefault();
   try {
     host.keyPressed(interpreter, code);
-    if (host.repaintRequested) requestAnimationFrame(frame);
   } catch (error) {
     fail(error);
   }

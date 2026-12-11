@@ -95,3 +95,14 @@ body {
   border-top: 1px solid #1b2320;
   padding-top: 10px;
 }
+
+.phone__picker {
+  max-width: 300px;
+  padding: 6px 10px;
+  border: 1px solid var(--frame-edge);
+  border-radius: 8px;
+  background: var(--frame);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
