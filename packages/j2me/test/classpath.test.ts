@@ -3,6 +3,7 @@ import {
   ClassNotFoundException,
   ClassPath,
   Jar,
+  Runtime,
   Suite,
 } from "../src/index.ts";
 import { buildClass } from "./helpers/classfile.ts";
@@ -48,6 +49,17 @@ describe("ClassPath", () => {
     expect(suite.classes.names()).toEqual(["a", "engine/GameMIDlet"]);
     expect(suite.classes.get("engine.GameMIDlet").superName).toBe(
       "java/lang/Object",
+    );
+  });
+});
+
+describe("Runtime.loadSuite", () => {
+  it("把套件里的类全部定义进来", () => {
+    const runtime = new Runtime();
+    runtime.loadSuite(Suite.fromJar(suiteJar()));
+    expect(runtime.classCount).toBe(2);
+    expect(runtime.requireClass("engine.GameMIDlet").name).toBe(
+      "engine/GameMIDlet",
     );
   });
 });

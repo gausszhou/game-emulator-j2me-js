@@ -114,3 +114,168 @@ export function buildClass(options: BuildClassOptions = {}): Uint8Array {
   writer.u2(0); // class attributes
   return writer.finish();
 }
+
+// ---------------------------------------------------------------------------
+// 多方法 class：给解释器测试用（方法体由回调生成，可引用同类的静态方法）
+// ---------------------------------------------------------------------------
+
+type CpEntry =
+  | { tag: 1; text: string }
+  | { tag: 7; nameIndex: number }
+  | { tag: 10; classIndex: number; nameAndTypeIndex: number }
+  | { tag: 12; nameIndex: number; descriptorIndex: number };
+
+export interface BuiltMethodSpec {
+  readonly name: string;
+  readonly descriptor: string;
+  readonly code: (context: {
+    methodRef: (name: string, descriptor: string) => number;
+  }) => readonly number[];
+  readonly access?: number;
+  readonly maxStack?: number;
+  readonly maxLocals?: number;
+  readonly withStackMap?: boolean;
+}
+
+export interface BuildClassWithMethodsOptions {
+  readonly name?: string;
+  readonly major?: number;
+  readonly minor?: number;
+  readonly methods: readonly BuiltMethodSpec[];
+  readonly methodRefs?: readonly { name: string; descriptor: string }[];
+}
+
+export interface BuiltClass {
+  readonly bytes: Uint8Array;
+  methodRefIndex(name: string, descriptor: string): number;
+}
+
+export function buildClassWithMethods(
+  options: BuildClassWithMethodsOptions,
+): BuiltClass {
+  const className = options.name ?? "TestClass";
+  const major = options.major ?? 48;
+  const minor = options.minor ?? 0;
+
+  const entries: CpEntry[] = [];
+
+  const addUtf8 = (text: string): number => {
+    entries.push({ tag: 1, text });
+    return entries.length;
+  };
+  const addClass = (name: string): number => {
+    const nameIndex = addUtf8(name);
+    entries.push({ tag: 7, nameIndex });
+    return entries.length;
+  };
+  const addNameAndType = (name: string, descriptor: string): number => {
+    const nameIndex = addUtf8(name);
+    const descriptorIndex = addUtf8(descriptor);
+    entries.push({ tag: 12, nameIndex, descriptorIndex });
+    return entries.length;
+  };
+  const addMethodRef = (
+    classIndex: number,
+    name: string,
+    descriptor: string,
+  ): number => {
+    const nameAndTypeIndex = addNameAndType(name, descriptor);
+    entries.push({ tag: 10, classIndex, nameAndTypeIndex });
+    return entries.length;
+  };
+
+  const thisClass = addClass(className);
+  const superClass = addClass("java/lang/Object");
+  const codeUtf8 = addUtf8("Code");
+
+  const methodRefs = new Map<string, number>();
+  for (const reference of options.methodRefs ?? []) {
+    methodRefs.set(
+      `${reference.name}${reference.descriptor}`,
+      addMethodRef(thisClass, reference.name, reference.descriptor),
+    );
+  }
+
+  const methodNameIndices = options.methods.map((method) => addUtf8(method.name));
+  const methodDescriptorIndices = options.methods.map((method) =>
+    addUtf8(method.descriptor),
+  );
+  const stackMapUtf8 = options.methods.some((method) => method.withStackMap)
+    ? addUtf8("StackMap")
+    : 0;
+
+  const methodRef = (name: string, descriptor: string): number => {
+    const index = methodRefs.get(`${name}${descriptor}`);
+    if (!index) {
+      throw new Error(`测试 class 没有方法引用：${name}${descriptor}`);
+    }
+    return index;
+  };
+
+  const writer = new Writer();
+  writer.u4(0xcafebabe);
+  writer.u2(minor);
+  writer.u2(major);
+  writer.u2(entries.length + 1);
+
+  for (const entry of entries) {
+    switch (entry.tag) {
+      case 1: {
+        const bytes = new TextEncoder().encode(entry.text);
+        writer.u1(1);
+        writer.u2(bytes.length);
+        writer.raw(bytes);
+        break;
+      }
+      case 7:
+        writer.u1(7);
+        writer.u2(entry.nameIndex);
+        break;
+      case 10:
+        writer.u1(10);
+        writer.u2(entry.classIndex);
+        writer.u2(entry.nameAndTypeIndex);
+        break;
+      case 12:
+        writer.u1(12);
+        writer.u2(entry.nameIndex);
+        writer.u2(entry.descriptorIndex);
+        break;
+    }
+  }
+
+  writer.u2(0x0021);
+  writer.u2(thisClass);
+  writer.u2(superClass);
+  writer.u2(0); // interfaces
+  writer.u2(0); // fields
+  writer.u2(options.methods.length);
+
+  options.methods.forEach((method, index) => {
+    writer.u2(method.access ?? 0x0009);
+    writer.u2(methodNameIndices[index]);
+    writer.u2(methodDescriptorIndices[index]);
+    writer.u2(1); // Code
+
+    const code = method.code({ methodRef });
+    const codeWriter = new Writer();
+    codeWriter.u2(method.maxStack ?? 8);
+    codeWriter.u2(method.maxLocals ?? 8);
+    codeWriter.u4(code.length);
+    for (const byte of code) codeWriter.u1(byte);
+    codeWriter.u2(0); // exception table
+    codeWriter.u2(method.withStackMap ? 1 : 0);
+    if (method.withStackMap) {
+      codeWriter.u2(stackMapUtf8);
+      codeWriter.u4(0);
+    }
+
+    const payload = codeWriter.finish();
+    writer.u2(codeUtf8);
+    writer.u4(payload.length);
+    writer.raw(payload);
+  });
+
+  writer.u2(0); // class attributes
+  return { bytes: writer.finish(), methodRefIndex: methodRef };
+}
