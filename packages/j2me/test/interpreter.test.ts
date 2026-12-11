@@ -312,3 +312,66 @@ describe("Interpreter（异常）", () => {
     ).toThrow(/未捕获异常：java\/lang\/Object/);
   });
 });
+
+describe("核心类库原生方法（M1.4 起步）", () => {
+  it("Math.abs 静态原生方法", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 1,
+          maxLocals: 0,
+          code: ({ methodRefTo }) => [
+            0x10, 0xfb, // bipush -5
+            0xb8, 0x00, methodRefTo("java/lang/Math", "abs", "(I)I"),
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(5);
+  });
+
+  it("Object.hashCode 是实例原生方法", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 1,
+          maxLocals: 0,
+          code: ({ classIndex, methodRefTo }) => [
+            0xbb, 0x00, classIndex("java/lang/Object"), // new Object
+            0xb6, 0x00, methodRefTo("java/lang/Object", "hashCode", "()I"),
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBeGreaterThan(0);
+  });
+
+  it("System.arraycopy 拷贝数组", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 5,
+          maxLocals: 2,
+          code: ({ methodRefTo }) => [
+            0x06, 0xbc, 0x0a, 0x4b, // a = new int[3]
+            0x06, 0xbc, 0x0a, 0x4c, // b = new int[3]
+            0x2a, 0x03, 0x10, 0x07, 0x4f, // a[0] = 7
+            0x2a, 0x03, 0x2b, 0x03, 0x04, // a, 0, b, 0, 1
+            0xb8, 0x00, methodRefTo("java/lang/System", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V"),
+            0x2b, 0x03, 0x2e, // b[0]
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(7);
+  });
+});

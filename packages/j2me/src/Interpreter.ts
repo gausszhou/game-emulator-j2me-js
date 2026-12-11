@@ -478,6 +478,11 @@ export class Interpreter {
         args.reverse();
 
         frame.pc = pc + 3;
+        if (this.runtime.isNative(method)) {
+          const result = this.runtime.invokeNative(className, name, descriptor, args);
+          if (result !== undefined) stack.push(result);
+          return;
+        }
         this.pushFrame(classFile, method, args, pc);
         return;
       }
@@ -496,14 +501,14 @@ export class Interpreter {
           throw new Error(this.context(frame, "空指针：invokespecial"));
         }
 
-        // java/lang/Object.<init> 暂时是空实现（核心类库在 M1.4）
-        if (className === "java/lang/Object" && name === "<init>") {
-          return;
-        }
-
         const classFile = this.runtime.requireClass(className);
         this.ensureInitialized(classFile);
         const method = findMethod(classFile, name, descriptor);
+        if (this.runtime.isNative(method)) {
+          const result = this.runtime.invokeNative(className, name, descriptor, args);
+          if (result !== undefined) stack.push(result);
+          return;
+        }
         this.pushFrame(classFile, method, args, pc);
         return;
       }
@@ -524,6 +529,16 @@ export class Interpreter {
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
         const target = this.findVirtual(receiverClass, name, descriptor);
+        if (this.runtime.isNative(target.method)) {
+          const result = this.runtime.invokeNative(
+            target.classFile.name,
+            name,
+            descriptor,
+            args,
+          );
+          if (result !== undefined) stack.push(result);
+          return;
+        }
         this.pushFrame(target.classFile, target.method, args, pc);
         return;
       }
@@ -544,6 +559,16 @@ export class Interpreter {
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
         const target = this.findVirtual(receiverClass, name, descriptor);
+        if (this.runtime.isNative(target.method)) {
+          const result = this.runtime.invokeNative(
+            target.classFile.name,
+            name,
+            descriptor,
+            args,
+          );
+          if (result !== undefined) stack.push(result);
+          return;
+        }
         this.pushFrame(target.classFile, target.method, args, pc);
         return;
       }

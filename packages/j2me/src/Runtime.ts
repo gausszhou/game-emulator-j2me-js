@@ -1,5 +1,12 @@
-import { ClassFile } from "./ClassFile.ts";
+import { ClassFile, type MethodInfo } from "./ClassFile.ts";
+import { createCoreClasses } from "./core/CoreClasses.ts";
+import { registerCoreNatives } from "./core/CoreNatives.ts";
 import type { Suite } from "./midlet/Suite.ts";
+
+export type NativeFunction = (
+  runtime: Runtime,
+  args: readonly number[],
+) => number | undefined;
 
 export interface HeapObject {
   readonly className: string;
@@ -19,8 +26,17 @@ export interface HeapArray {
  */
 export class Runtime {
   private readonly classes = new Map<string, ClassFile>();
+  private readonly core = new Map<string, ClassFile>();
+  private readonly natives = new Map<string, NativeFunction>();
   private readonly statics = new Map<string, number>();
   private readonly heap: Array<HeapObject | HeapArray | null> = [null];
+
+  constructor() {
+    for (const classFile of createCoreClasses()) {
+      this.core.set(classFile.name, classFile);
+    }
+    registerCoreNatives(this);
+  }
 
   defineClass(classFile: ClassFile): void {
     if (this.classes.has(classFile.name)) {
@@ -30,7 +46,35 @@ export class Runtime {
   }
 
   getClass(name: string): ClassFile | undefined {
-    return this.classes.get(normalize(name));
+    const normalized = normalize(name);
+    return this.classes.get(normalized) ?? this.core.get(normalized);
+  }
+
+  registerNative(
+    className: string,
+    name: string,
+    descriptor: string,
+    fn: NativeFunction,
+  ): void {
+    this.natives.set(`${normalize(className)}.${name}${descriptor}`, fn);
+  }
+
+  isNative(method: MethodInfo): boolean {
+    return (method.access & 0x0100) !== 0;
+  }
+
+  invokeNative(
+    className: string,
+    name: string,
+    descriptor: string,
+    args: readonly number[],
+  ): number | undefined {
+    const key = `${normalize(className)}.${name}${descriptor}`;
+    const fn = this.natives.get(key);
+    if (!fn) {
+      throw new Error(`找不到原生方法：${key}`);
+    }
+    return fn(this, args);
   }
 
   requireClass(name: string): ClassFile {
