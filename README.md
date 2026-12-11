@@ -98,4 +98,5 @@ scripts/                 # 仓库级脚本（测试 JAR 构建）
 
 ## License
 
-[Apache-2.0](./LICENSE)
+[Apache-2.0](./LICENSE)。内置的 5×7 点阵字体数据来自 Adafruit GFX Library（BSD-2-Clause），
+详见 [NOTICE](./NOTICE)。

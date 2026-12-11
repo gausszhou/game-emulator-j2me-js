@@ -27,6 +27,10 @@
   `invokestatic` / `invokevirtual` / `invokespecial` 均可分派到原生实现
 - **M1.4（字符串）** `ldc` 字符串常量与驻留表；`String` 常用方法、`StringBuffer.append`
   的 String / int / char 重载、`Integer.parseInt` / `toString`；堆里新增字符串句柄
+- **M1.5（起步）** midp 侧 `Graphics`：颜色、裁剪、平移、`fillRect` / `drawRect` /
+  `drawLine` / `fillTriangle` / `drawString` / `drawChar` / `drawChars`，锚点常量
+- **M1.5（起步）** midp 侧 `Font`：内置 5×7 点阵字体（来自 Adafruit GFX，见 NOTICE）、
+  `getHeight` / `getBaselinePosition` / `stringWidth` / `charWidth` / `glyph`
 - **M1.3（起步）** `Runtime.loadSuite`：把套件类全部定义进类注册表；静态字段存储
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条

@@ -1,0 +1,8 @@
+本仓库包含以下第三方数据：
+
+1. 5×7 点阵字体数据
+   文件：packages/midp/src/font/classic5x7.ts
+   来源：Adafruit GFX Library（glcdfont.c）
+   https://github.com/adafruit/Adafruit-GFX-Library
+   许可：BSD-2-Clause
+   版权：Copyright (c) 2012 Adafruit Industries
