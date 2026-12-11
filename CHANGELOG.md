@@ -9,6 +9,15 @@
 
 ### Added 新增
 
+- **M1.1** `Jar`：ZIP EOCD / 中央目录 / 本地头，store 与 deflate，CRC32 校验，拒绝 zip64 与加密条目
+- **M1.1** `inflateRaw`：自实现 DEFLATE（stored / 固定 Huffman / 动态 Huffman），不引三方依赖
+- **M1.1** `Attributes`：manifest / JAD 的 RFC 822 续行、UTF-8、大小写不敏感键
+- **M1.1** `Suite`：套件属性、`MIDlet-1..n`、`MIDlet-Icon` 回退、JAD 覆盖 manifest、`ClassPath` 类索引
+- **M1.2** `ClassFile.parse`：常量池全 tag、字段/方法/`Code`/异常表、指令边界与分支目标校验、
+  `StackMap` / `jsr` / `ret` 检测、类版本 45–52
+- **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
+- **测试**：zip / inflate / manifest / classfile / classpath 共 39 条
+
 - pnpm workspace：`@gausszhou/j2me`（无头核心）、`@gausszhou/midp`（MIDP 层）与 `@gausszhou/j2me-web`（浏览器宿主），共享依赖走 catalog
 - 两个库的 tsconfig 不含 DOM lib：核心一旦引用 `document` / `AudioContext` 即编译失败
 - 核心骨架：`Jar` / `ClassFile` / `Runtime` / `Interpreter`（含单帧指令预算）/ `Scheduler`

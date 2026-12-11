@@ -27,11 +27,15 @@ pnpm install
 pnpm dev         # 开发服务器（apps/web）→ http://localhost:4292
 pnpm typecheck   # 三个包的类型检查
 pnpm test        # 单元测试（Vitest）
+pnpm inspect     # 检视 .tmp/roms 里的 JAR（不启动 VM）
 pnpm build       # 两个库的类型产物 + web 静态站点
 pnpm preview     # 预览 web 构建产物（端口同为 4292）
 ```
 
 开发服务器端口是 **4292**（避开 gb-js 的 4291），两个仓库可以同时开。
+
+把测试 JAR 放进 `.tmp/roms/`（已 gitignore）后，可以用 `pnpm inspect` 查看套件属性、
+MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析、不执行字节码。
 
 ## 目录结构
 
@@ -46,11 +50,15 @@ apps/web/                # @gausszhou/j2me-web —— 浏览器宿主
 packages/j2me/           # @gausszhou/j2me —— 无头核心
 ├── src/
 │   ├── index.ts         # 公共出口
-│   ├── Jar.ts           # JAR 容器（M1.1 实现解析）
-│   ├── ClassFile.ts     # class 文件载体（M1.2 实现解析）
+│   ├── Jar.ts           # ZIP：EOCD/中央目录/本地头、store+deflate
+│   ├── ClassPath.ts     # 套件类索引：名字 → ClassFile（懒解析）
+│   ├── ClassFile.ts     # class 解析：常量池/方法/Code/分支校验
 │   ├── Runtime.ts       # 类注册表与运行期状态
 │   ├── Interpreter.ts   # 字节码解释器骨架与单帧预算
-│   └── Scheduler.ts     # 协作调度器骨架
+│   ├── Scheduler.ts     # 协作调度器骨架
+│   ├── manifest/        # manifest / JAD 解析
+│   ├── midlet/          # MIDlet 套件模型
+│   └── util/            # inflate / CRC32 / 二进制读取
 └── test/
 
 packages/midp/           # @gausszhou/midp —— MIDP 层

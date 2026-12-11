@@ -77,6 +77,27 @@ CLDC preverify 做两件事：
 本项目：**只跳过、不解析** `StackMap`，也不做类型校验（ADR-0004）；
 遇到 `jsr` / `ret` 直接拒绝（说明不是预验证产物）。
 
+## 解析器实际校验什么
+
+不做类型校验（ADR-0004），但结构上会拒绝：
+
+- 魔数不是 `0xCAFEBABE`，或类版本不在 45–52；
+- 常量池 tag 不在支持列表，或常量池索引越界；
+- 字节码在指令中间截断、出现未知操作码；
+- 分支目标（含 `tableswitch` / `lookupswitch`）不是指令边界或越界；
+- 异常表的 `startPc / endPc / handlerPc` 不合法；
+- `jsr` / `ret` / `wide ret` 不报错，但会标记 `hasSubroutines`，解释器再拒绝执行。
+
+跳过的属性：`StackMap`、`StackMapTable`、`LineNumberTable`、`LocalVariableTable`、`ConstantValue`、`Exceptions`。
+`StackMap` 只记录是否存在，用于判断是否为预验证产物。
+
+查看真实 JAR 的结构（不启动 VM）：
+
+```bash
+pnpm inspect                                  # 默认 .tmp/roms/*.jar
+node scripts/inspect.mjs path/to/game.jar     # 指定文件
+```
+
 ## 首批样本的统计
 
 | 样本 | 类数 | 常量池 float/double | Code 带 StackMap | jsr/ret |

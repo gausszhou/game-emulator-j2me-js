@@ -110,7 +110,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 ---
 
-## 阶段 1：MVP —— 从 JAR 到第一帧（规模 L）
+## 阶段 1：MVP —— 从 JAR 到第一帧（进行中）
 
 目标：拖入一个自写的 `hello-canvas.jar`，屏幕亮起来、按键有响应、能正常退出。
 
@@ -118,22 +118,24 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 ### 1.1 JAR / JAD / MIDlet 套件 · P0
 
-- [ ] ZIP：EOCD、中央目录、本地头；stored 与 deflate 两种压缩；CRC32 校验；拒绝加密与 zip64（给出可读错误）
-- [ ] `inflate` 自实现（参照 puff 的算法，不引第三方依赖），单测覆盖固定/动态 Huffman 与距离码
-- [ ] JAR manifest 解析：RFC 822 续行（行首空格）、UTF-8、大小写不敏感键
-- [ ] JAD 解析：`MIDlet-Name` / `MIDlet-Version` / `MIDlet-Vendor` / `MIDlet-1..n` / `MicroEdition-Configuration` / `MicroEdition-Profile` / `MIDlet-Icon`；忽略 `KEmu-Platform` 等模拟器私有键
-- [ ] `META-INF`：只读 `MANIFEST.MF`，签名文件忽略（首批目标未签名）
-- [ ] 套件模型：解析 `MIDlet-<n>: 名称, 图标, 主类`，暴露 `midlets[]` 供宿主选择；JAD 同名属性覆盖 manifest
-- [ ] 入口：`JarSuite.load(bytes)` → `Suite`（含类索引：类名 → class 字节）
+- [x] ZIP：EOCD、中央目录、本地头；stored 与 deflate 两种压缩；CRC32 校验；拒绝加密与 zip64（给出可读错误）
+- [x] `inflate` 自实现（参照 puff 的算法，不引第三方依赖），单测覆盖固定/动态 Huffman 与距离码
+- [x] JAR manifest 解析：RFC 822 续行（行首空格）、UTF-8、大小写不敏感键
+- [x] JAD 解析：`MIDlet-Name` / `MIDlet-Version` / `MIDlet-Vendor` / `MIDlet-1..n` / `MicroEdition-Configuration` / `MicroEdition-Profile` / `MIDlet-Icon`；忽略 `KEmu-Platform` 等模拟器私有键
+- [x] `META-INF`：只读 `MANIFEST.MF`，签名文件忽略（首批目标未签名）
+- [x] 套件模型：解析 `MIDlet-<n>: 名称, 图标, 主类`，暴露 `midlets[]` 供宿主选择；JAD 同名属性覆盖 manifest
+- [x] 入口：`new Jar(bytes)` + `Suite.fromJar(jar)`，附 `ClassPath` 类索引（内部名/点分名、懒解析、缓存）
 
-### 1.2 class 文件与类加载 · P0
+### 1.2 class 文件与类加载 · P0（绝大部分完成）
 
 - [ ] 魔数、版本（首批目标为 45.3 与 48.0；接受 45–52，即 preverify 产物与 `javac --release 8` 产物；53+ 拒绝并提示）
 - [ ] 常量池全 tag：Utf8 / Integer / Float / Long / Double / Class / String / Fieldref / Methodref / InterfaceMethodref / NameAndType（其余 tag 报错）
 - [ ] `access_flags` / `this_class` / `super_class` / `interfaces` / `fields` / `methods` / `Code` / `exception_table`
-- [ ] 属性：`Code`、`ConstantValue`、`Exceptions`；`StackMap` / `StackMapTable` / `LineNumberTable` / `LocalVariableTable` 只跳过不解析
-- [ ] 类加载：从套件类索引按二进制名解析；**支持默认包（无包名）与混淆短类名（首批目标全是 `a`/`b`/`c`）**；触发 `<clinit>` 的时机（主动使用才初始化）
-- [ ] 结构校验：常量池索引范围、指令边界、分支目标落在方法内、`max_stack` / `max_locals` 合法
+- [ ] 属性：`ConstantValue`、`Exceptions` 解析（`Code` 已解析；`StackMap` / `StackMapTable` / `LineNumberTable` / `LocalVariableTable` 只跳过）
+- [x] 类加载：从套件类索引按二进制名解析；**支持默认包（无包名）与混淆短类名（首批目标全是 `a`/`b`/`c`）**
+- [ ] `<clinit>` 时机：主动使用才初始化
+- [x] 结构校验：指令边界、分支目标落在方法内、tableswitch / lookupswitch 范围
+- [ ] 结构校验补齐：`max_stack` / `max_locals` 使用深度与常量池索引的完整校验（解释器阶段）
 
 ### 1.3 解释器最小集合 · P0
 
@@ -167,6 +169,12 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 **验收**：`hello-canvas` 能出帧（纯色背景 + 居中文字 + 按键换色），左软键退出；
 `pnpm test` 含 JAR 解析、class 解析、`ldc`/算术/分支/调用/数组的语义用例；
 `?jar=<站点内路径>` 能直接加载。截图写入 goldens 并逐像素比对（见测试基础设施）。
+
+> 进度（2026-12-11）：1.1 完成；1.2 完成类解析、指令边界/分支校验与 `ClassPath` 类索引，
+> 剩 `ConstantValue` / `Exceptions` 属性、`<clinit>` 时机与 `max_stack` 深度校验。
+> `pnpm inspect` 已能在三个样本上跑通：36 / 44 / 41 个类，版本 45.3 与 48.0，
+> StackMap 202 / 265 / 251 个方法，jsr/ret 0。
+
 
 ---
 
@@ -388,7 +396,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | 里程碑 | 内容 | 规模 | 关键验收物 | 状态 |
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
-| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | ⬜ |
+| M1 | MVP：JAR → 第一帧 | L | `hello-canvas` 截图 + 键事件 | 🚧 1.1–1.2 完成 |
 | M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ⬜ |
 | M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
 | M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
