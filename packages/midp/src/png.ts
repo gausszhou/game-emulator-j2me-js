@@ -279,3 +279,96 @@ function paeth(left: number, up: number, upLeft: number): number {
   if (distanceUp <= distanceUpLeft) return up;
   return upLeft;
 }
+
+/**
+ * 把 RGBA 像素编码成 PNG（M1 的 golden 用）。
+ *
+ * 为了不引入 zlib 依赖，IDAT 使用 deflate 的「stored」块：压缩率为 1，
+ * 但格式完全合法，浏览器与解码器都能读。适合几百 KB 以内的截图。
+ */
+export function encodePng(
+  width: number,
+  height: number,
+  pixels: Uint8ClampedArray,
+): Uint8Array {
+  if (pixels.length !== width * height * 4) {
+    throw new RangeError("RGBA 数据长度与尺寸不符");
+  }
+
+  const stride = width * 4;
+  const raw = new Uint8Array(height * (stride + 1));
+  let source = 0;
+  let target = 0;
+  for (let y = 0; y < height; y += 1) {
+    raw[target++] = 0; // filter: none
+    for (let i = 0; i < stride; i += 1) {
+      raw[target++] = pixels[source++];
+    }
+  }
+
+  const signature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = new Uint8Array(13);
+  const header = new DataView(ihdr.buffer);
+  header.setUint32(0, width);
+  header.setUint32(4, height);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  return concatBytes([
+    signature,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", zlibStored(raw)),
+    pngChunk("IEND", new Uint8Array(0)),
+  ]);
+}
+
+function zlibStored(data: Uint8Array): Uint8Array {
+  const blocks: Uint8Array[] = [];
+  const header = new Uint8Array([0x78, 0x01]);
+  blocks.push(header);
+
+  let offset = 0;
+  do {
+    const length = Math.min(65535, data.length - offset);
+    const block = new Uint8Array(5 + length);
+    const final = offset + length >= data.length ? 1 : 0;
+    block[0] = final;
+    block[1] = length & 0xff;
+    block[2] = (length >>> 8) & 0xff;
+    block[3] = ~length & 0xff;
+    block[4] = (~length >>> 8) & 0xff;
+    block.set(data.subarray(offset, offset + length), 5);
+    blocks.push(block);
+    offset += length;
+  } while (offset < data.length);
+
+  const trailer = new Uint8Array(4);
+  new DataView(trailer.buffer).setUint32(0, adler32(data));
+  blocks.push(trailer);
+  return concatBytes(blocks);
+}
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const typeBytes = new TextEncoder().encode(type);
+  const chunk = new Uint8Array(12 + data.length);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, data.length);
+  chunk.set(typeBytes, 4);
+  chunk.set(data, 8);
+  view.setUint32(8 + data.length, crc32(concatBytes([typeBytes, data])));
+  return chunk;
+}
+
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const length = parts.reduce((sum, part) => sum + part.length, 0);
+  const result = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result;
+}

@@ -16,6 +16,7 @@
     "test:watch": "vitest",
     "build:test-jars": "node scripts/build-test-jars.mjs",
     "build:demo": "node scripts/build-demo-jar.mjs",
+    "goldens": "node scripts/render-goldens.mjs",
     "inspect": "node scripts/inspect.mjs"
   },
   "devDependencies": {

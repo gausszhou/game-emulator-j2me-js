@@ -10,5 +10,5 @@ export { Display } from "./Display.ts";
 export { Graphics } from "./Graphics.ts";
 export { Font } from "./Font.ts";
 export { Image } from "./Image.ts";
-export { decodePng, PngError } from "./png.ts";
+export { decodePng, encodePng, PngError } from "./png.ts";
 export { DisplayHost, installLcdui } from "./Lcdui.ts";
