@@ -179,7 +179,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] `Display`：`getDisplay(midlet)`、`setCurrent`、`getCurrent`、`getWidth` / `getHeight`
 - [x] `Displayable` / `Canvas`：尺寸、`paint(Graphics)` 调度、`keyPressed` / `keyReleased`、`repaint`（指针/全屏语义后续补）
 - [x] `Graphics`：`setColor` / `getColor` / `fillRect` / `drawRect` / `drawLine` / `drawString` / `clipRect` / `translate` / `setClip`（另有 `fillTriangle`）
-- [x] `Command` + `CommandListener`：左软键触发首个 `Command`，右软键调用 `destroyApp(true)` 并退出
+- [x] `Command` + `CommandListener`：底部软键栏；单命令直接触发，多命令 F1 展开菜单、方向键选择；右软键优先 Exit 命令，否则 `destroyApp(true)`
 - [x] `Image`：`createImage(byte[], int, int)` 与 `createImage(width, height)`；PNG baseline（颜色类型 0/2/3/4/6、8 位、非隔行），
       `Graphics.drawImage` 支持整数位移、裁剪与 alpha 混合；`getGraphics()` 离屏绘制
 - [x] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`、`charWidth()`；内置 5×7 点阵字体（ASCII）
@@ -262,7 +262,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 - [ ] `Displayable` 栈：`setCurrent` 切换、`showNotify` / `hideNotify`、`sizeChanged`
 - [ ] 重绘合并：`repaint` 合帧、`serviceRepaints` 阻塞到本次 paint 完成、`Display.callSerially`
-- [ ] 输入分发：`keyPressed` / `keyReleased` / `keyRepeated`、`gameAction` 映射、`Command` 与软键的完整规则（优先级、`EXIT`/`BACK`/`OK`/`CANCEL`/`HELP`/`ITEM`）
+- [ ] 输入分发：`keyReleased` / `keyRepeated`、`gameAction` 完整映射、`Command` 优先级与 `EXIT`/`BACK`/`OK`/`CANCEL`/`HELP`/`ITEM` 类型的完整规则
 - [ ] `Ticker` 滚动；`Alert` 超时与模态语义；`AlertType` 音效挂接（先静音，M5 接音）
 
 ### 3.2 Screen 组件 · P1（首批目标全部 Canvas 自绘，可顺延）

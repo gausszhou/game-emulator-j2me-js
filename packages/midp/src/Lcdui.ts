@@ -88,6 +88,8 @@ export class DisplayHost {
   readonly height: number;
   readonly surface: Surface;
   readonly graphics: Graphics;
+  /** 画软键栏/菜单专用，避免与 Java paint 的裁剪、平移状态互相影响。 */
+  readonly uiGraphics: Graphics;
   readonly properties = new Map<string, string>();
 
   current = 0;
@@ -100,6 +102,9 @@ export class DisplayHost {
   fontHandle = 0;
   destroyed = false;
   repaintRequested = true;
+  /** Command 菜单是否展开，以及当前选中项。 */
+  private menuOpen = false;
+  private menuIndex = 0;
   onRepaint: (() => void) | undefined;
   onDestroy: (() => void) | undefined;
 
@@ -108,6 +113,7 @@ export class DisplayHost {
     this.height = height;
     this.surface = new Surface(width, height);
     this.graphics = new Graphics(this.surface);
+    this.uiGraphics = new Graphics(this.surface);
   }
 
   private readonly serialQueue: number[] = [];
@@ -144,10 +150,36 @@ export class DisplayHost {
     const handle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
     interpreter.invokeVirtual(this.current, "paint", `(L${GRAPHICS};)V`, [handle]);
     this.repaintRequested = false;
+    this.drawCommandArea(interpreter);
     return true;
   }
 
   keyPressed(interpreter: Interpreter, code: number): void {
+    if (this.menuOpen) {
+      const commands = this.commands.get(this.current) ?? [];
+      if (code === -1) {
+        this.menuIndex = (this.menuIndex + commands.length - 1) % commands.length;
+        this.repaintRequested = true;
+        return;
+      }
+      if (code === -2) {
+        this.menuIndex = (this.menuIndex + 1) % commands.length;
+        this.repaintRequested = true;
+        return;
+      }
+      if (code === -5 || code === 10 || code === 13) {
+        const command = commands[this.menuIndex];
+        this.menuOpen = false;
+        this.repaintRequested = true;
+        this.invokeCommand(interpreter, command);
+        return;
+      }
+      if (code === -3) {
+        this.menuOpen = false;
+        this.repaintRequested = true;
+        return;
+      }
+    }
     if (this.current !== 0) {
       interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
     }
@@ -167,18 +199,32 @@ export class DisplayHost {
     if (!commands || commands.length === 0 || listener === undefined || listener === 0) {
       return false;
     }
-
-    interpreter.invokeVirtual(
-      listener,
-      "commandAction",
-      `(L${COMMAND};L${DISPLAYABLE};)V`,
-      [commands[0], this.current],
-    );
+    if (commands.length === 1) {
+      this.invokeCommand(interpreter, commands[0]);
+      return true;
+    }
+    this.menuOpen = !this.menuOpen;
+    this.menuIndex = 0;
+    this.repaintRequested = true;
     return true;
   }
 
-  /** 右软键：调用 `destroyApp(true)` 并退出（M1 的简化语义）。 */
+  /** 右软键：优先触发 Exit 命令，否则回到 `destroyApp(true)`。 */
   softKeyRight(interpreter: Interpreter): void {
+    if (this.menuOpen) {
+      this.menuOpen = false;
+      this.repaintRequested = true;
+      return;
+    }
+    const commands = this.current === 0 ? [] : (this.commands.get(this.current) ?? []);
+    const exit = commands.find((command) => {
+      const label = this.commandLabel(interpreter, command);
+      return /^(exit|退出|关闭)$/i.test(label);
+    });
+    if (exit !== undefined) {
+      this.invokeCommand(interpreter, exit);
+      return;
+    }
     if (this.midlet !== 0) {
       try {
         interpreter.invokeVirtual(this.midlet, "destroyApp", "(Z)V", [1]);
@@ -188,6 +234,75 @@ export class DisplayHost {
     }
     this.destroyed = true;
     this.onDestroy?.();
+  }
+
+  private commandLabel(interpreter: Interpreter, command: number): string {
+    const label = interpreter.runtime.getField(command, "__label");
+    if (label === 0) return "";
+    try {
+      return interpreter.runtime.stringAt(label);
+    } catch {
+      return "";
+    }
+  }
+
+  private invokeCommand(interpreter: Interpreter, command: number): void {
+    if (command === 0) return;
+    const listener = this.listeners.get(this.current);
+    if (listener === undefined || listener === 0) return;
+    interpreter.invokeVirtual(
+      listener,
+      "commandAction",
+      `(L${COMMAND};L${DISPLAYABLE};)V`,
+      [command, this.current],
+    );
+  }
+
+  /** 在画面底部画软键栏；Command 多于一个时 F1 展开选择列表。 */
+  private drawCommandArea(interpreter: Interpreter): void {
+    if (this.current === 0) return;
+    const commands = this.commands.get(this.current) ?? [];
+    if (commands.length === 0) return;
+    const g = this.uiGraphics;
+    const barHeight = 12;
+    const top = this.height - barHeight;
+    g.setColor(0x222222);
+    g.fillRect(0, top, this.width, barHeight);
+    g.setColor(0xffffff);
+    g.drawString(this.commandLabel(interpreter, commands[0]), 4, top + 3, Graphics.TOP | Graphics.LEFT);
+    if (commands.length > 1) {
+      const last = this.commandLabel(interpreter, commands[commands.length - 1]);
+      if (last !== "") {
+        g.drawString(last, this.width - 4, top + 3, Graphics.TOP | Graphics.RIGHT);
+      }
+    }
+    if (!this.menuOpen) return;
+
+    const itemHeight = 12;
+    const boxHeight = commands.length * itemHeight + 4;
+    const boxWidth = Math.min(160, this.width - 8);
+    const boxLeft = 4;
+    const boxTop = Math.max(0, top - boxHeight);
+    g.setColor(0xffffff);
+    g.fillRect(boxLeft, boxTop, boxWidth, boxHeight);
+    g.setColor(0x000000);
+    g.drawRect(boxLeft, boxTop, boxWidth, boxHeight);
+    for (let i = 0; i < commands.length; i += 1) {
+      const itemTop = boxTop + 2 + i * itemHeight;
+      if (i === this.menuIndex) {
+        g.setColor(0x3366cc);
+        g.fillRect(boxLeft + 1, itemTop, boxWidth - 2, itemHeight);
+        g.setColor(0xffffff);
+      } else {
+        g.setColor(0x000000);
+      }
+      g.drawString(
+        this.commandLabel(interpreter, commands[i]),
+        boxLeft + 4,
+        itemTop + 3,
+        Graphics.TOP | Graphics.LEFT,
+      );
+    }
   }
 
   addCommand(displayable: number, command: number): void {

@@ -91,6 +91,34 @@ function buildCanvas() {
         ],
       },
       {
+        name: "setupTwoCommands",
+        descriptor: "()V",
+        maxStack: 6,
+        maxLocals: 1,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0x2a,
+          0xbb, 0x00, classIndex(COMMAND),
+          0x59,
+          0x12, stringConstant("Back"),
+          0x04,
+          0x03,
+          0xb7, 0x00, methodRefTo(COMMAND, "<init>", "(Ljava/lang/String;II)V"),
+          0xb6, 0x00, methodRefTo(CANVAS, "addCommand", `(L${COMMAND};)V`),
+          0x2a,
+          0xbb, 0x00, classIndex(COMMAND),
+          0x59,
+          0x12, stringConstant("Exit"),
+          0x07,
+          0x03,
+          0xb7, 0x00, methodRefTo(COMMAND, "<init>", "(Ljava/lang/String;II)V"),
+          0xb6, 0x00, methodRefTo(CANVAS, "addCommand", `(L${COMMAND};)V`),
+          0x2a,
+          0x2a,
+          0xb6, 0x00, methodRefTo(CANVAS, "setCommandListener", `(L${COMMAND_LISTENER};)V`),
+          0xb1,
+        ],
+      },
+      {
         name: "commandAction",
         descriptor: `(L${COMMAND};L${DISPLAYABLE};)V`,
         maxStack: 2,
@@ -268,6 +296,31 @@ describe("Command / 软键", () => {
     interpreter.invokeVirtual(host.current, "setupCommands", "()V");
 
     expect(host.softKeyLeft(interpreter)).toBe(true);
+    expect(interpreter.invokeVirtual(host.current, "hit", "()I")).toBe(1);
+  });
+
+  it("多个 Command 时 F1 展开菜单，方向键选择并触发", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    interpreter.invokeVirtual(host.current, "setupTwoCommands", "()V");
+
+    expect(host.softKeyLeft(interpreter)).toBe(true);
+    expect(host.render(interpreter)).toBe(true);
+    const bottom = (host.height - 1) * host.width * 4;
+    expect(host.surface.pixels[bottom]).toBe(0x22);
+
+    host.keyPressed(interpreter, -2);
+    host.keyPressed(interpreter, -5);
+    expect(interpreter.invokeVirtual(host.current, "hit", "()I")).toBe(1);
+  });
+
+  it("右软键优先触发 Exit 命令而不是直接退出", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    interpreter.invokeVirtual(host.current, "setupTwoCommands", "()V");
+
+    host.softKeyRight(interpreter);
+    expect(host.destroyed).toBe(false);
     expect(interpreter.invokeVirtual(host.current, "hit", "()I")).toBe(1);
   });
 

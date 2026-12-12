@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M3** Command 菜单：底部软键栏显示 `Command` 标签；多于一个时 F1 展开列表，
+  方向键移动、回车/FIRE 触发；右软键优先找 `Exit` 命令，找不到才 `destroyApp(true)`
+
 - **M2** `java.util.Date` / `Calendar` / `TimeZone`：epoch 毫秒、字段 get/set/add、
   `getInstance(TimeZone)`、UTC 默认时区与常用时区表
 
