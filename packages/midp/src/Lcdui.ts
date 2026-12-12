@@ -1,6 +1,7 @@
 import {
   ClassFile,
   ConstantPool,
+  type FieldInfo,
   type Interpreter,
   type MethodInfo,
   type Runtime,
@@ -68,6 +69,7 @@ function classDef(
   superName: string,
   methods: MethodInfo[],
   accessFlags = PUBLIC,
+  fields: FieldInfo[] = [],
 ): ClassFile {
   return new ClassFile(name, new Uint8Array(0), {
     minor: 0,
@@ -75,11 +77,44 @@ function classDef(
     accessFlags,
     superName,
     interfaces: [],
-    fields: [],
+    fields,
     methods,
     attributes: [],
     constantPool: new ConstantPool([]),
   });
+}
+
+const CANVAS_CONSTANTS: ReadonlyArray<[string, number]> = [
+  ["UP", 1],
+  ["DOWN", 2],
+  ["LEFT", 3],
+  ["RIGHT", 4],
+  ["FIRE", 5],
+  ["GAME_A", 9],
+  ["GAME_B", 10],
+  ["GAME_C", 11],
+  ["GAME_D", 12],
+  ["KEY_NUM0", 48],
+  ["KEY_NUM1", 49],
+  ["KEY_NUM2", 50],
+  ["KEY_NUM3", 51],
+  ["KEY_NUM4", 52],
+  ["KEY_NUM5", 53],
+  ["KEY_NUM6", 54],
+  ["KEY_NUM7", 55],
+  ["KEY_NUM8", 56],
+  ["KEY_NUM9", 57],
+  ["KEY_STAR", 42],
+  ["KEY_POUND", 35],
+];
+
+function constantField(name: string): FieldInfo {
+  return {
+    access: PUBLIC | STATIC | 0x0010 | 0x0008,
+    name,
+    descriptor: "I",
+    attributes: [],
+  };
 }
 
 /** 宿主侧的显示状态：屏幕、当前 Displayable、属性与重绘标记。 */
@@ -363,9 +398,14 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("serviceRepaints", "()V"),
       nativeMethod("keyPressed", "(I)V", false, PROTECTED),
       nativeMethod("keyReleased", "(I)V", false, PROTECTED),
+      nativeMethod("getGameAction", "(I)I"),
       nativeMethod("setFullScreenMode", "(Z)V"),
-    ]),
+    ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name))),
   );
+
+  for (const [name, value] of CANVAS_CONSTANTS) {
+    runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);
+  }
 
   defineIfMissing(
     runtime,
@@ -546,6 +586,21 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return undefined;
   });
   runtime.registerNative(CANVAS, "serviceRepaints", "()V", () => undefined);
+  runtime.registerNative(CANVAS, "getGameAction", "(I)I", (_runtime, args) => {
+    const code = args[1];
+    switch (code) {
+      case -1: case 50: return 1; // UP
+      case -2: case 56: return 2; // DOWN
+      case -3: case 52: return 3; // LEFT
+      case -4: case 54: return 4; // RIGHT
+      case -5: case 53: return 5; // FIRE
+      case 55: return 9; // GAME_A（7）
+      case 57: return 10; // GAME_B（9）
+      case 42: return 11; // GAME_C（*）
+      case 35: return 12; // GAME_D（#）
+      default: return 0;
+    }
+  });
   runtime.registerNative(CANVAS, "keyPressed", "(I)V", () => undefined);
   runtime.registerNative(CANVAS, "keyReleased", "(I)V", () => undefined);
   runtime.registerNative(CANVAS, "setFullScreenMode", "(Z)V", () => undefined);

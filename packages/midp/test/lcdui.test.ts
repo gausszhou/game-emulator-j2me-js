@@ -19,6 +19,7 @@ function buildCanvas() {
     fields: [
       { name: "key", descriptor: "I" },
       { name: "hit", descriptor: "I" },
+      { name: "action", descriptor: "I" },
     ],
     methods: [
       {
@@ -52,11 +53,37 @@ function buildCanvas() {
         descriptor: "(I)V",
         maxStack: 2,
         maxLocals: 2,
-        code: ({ fieldRef }) => [
+        code: ({ fieldRef, methodRefTo }) => [
+          0x2a,
+          0x59,
+          0x1b,
+          0xb6, 0x00, methodRefTo(CANVAS, "getGameAction", "(I)I"),
+          0xb5, 0x00, fieldRef("action", "I"),
           0x2a,
           0x1b,
           0xb5, 0x00, fieldRef("key", "I"),
           0xb1,
+        ],
+      },
+      {
+        name: "actionValue",
+        descriptor: "()I",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [
+          0x2a,
+          0xb4, 0x00, fieldRef("action", "I"),
+          0xac,
+        ],
+      },
+      {
+        name: "upConstant",
+        descriptor: "()I",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRefTo }) => [
+          0xb2, 0x00, fieldRefTo(CANVAS, "UP", "I"),
+          0xac,
         ],
       },
       {
@@ -273,6 +300,24 @@ describe("LCDUI 绑定", () => {
 
     host.keyPressed(interpreter, 42);
     expect(interpreter.invokeVirtual(host.current, "lastKey", "()I")).toBe(42);
+  });
+
+  it("getGameAction 把方向键与数字键映射为动作", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+
+    host.keyPressed(interpreter, -1);
+    expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(1);
+    host.keyPressed(interpreter, 53);
+    expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(5);
+    host.keyPressed(interpreter, 55);
+    expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(9);
+  });
+
+  it("Canvas.UP 等常量可读", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    expect(interpreter.invokeVirtual(host.current, "upConstant", "()I")).toBe(1);
   });
 
   it("MIDlet.getAppProperty 读取套件属性", () => {

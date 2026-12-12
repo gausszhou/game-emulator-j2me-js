@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M3** `Canvas.getGameAction(int)`：方向键（-1..-5）与数字键 2/4/6/8/5/7/9/*/# 映射；
+  `Canvas.UP` / `DOWN` / `LEFT` / `RIGHT` / `FIRE` / `GAME_A..D` / `KEY_NUM*` 静态常量
+
 - **M3** Command 菜单：底部软键栏显示 `Command` 标签；多于一个时 F1 展开列表，
   方向键移动、回车/FIRE 触发；右软键优先找 `Exit` 命令，找不到才 `destroyApp(true)`
 
