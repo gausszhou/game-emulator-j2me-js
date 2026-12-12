@@ -12,6 +12,7 @@ const LIST = "javax/microedition/lcdui/List";
 const FORM = "javax/microedition/lcdui/Form";
 const ITEM = "javax/microedition/lcdui/Item";
 const STRING_ITEM = "javax/microedition/lcdui/StringItem";
+const TEXT_FIELD = "javax/microedition/lcdui/TextField";
 
 function buildMidlet() {
   return buildClassWithMethods({
@@ -131,6 +132,38 @@ function buildMidlet() {
         ],
       },
       {
+        name: "startFormField",
+        descriptor: "()V",
+        maxStack: 6,
+        maxLocals: 3,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0xbb, 0x00, classIndex(FORM),
+          0x59,
+          0x12, stringConstant("Form"),
+          0xb7, 0x00, methodRefTo(FORM, "<init>", "(Ljava/lang/String;)V"),
+          0x4c,
+          0xbb, 0x00, classIndex(TEXT_FIELD),
+          0x59,
+          0x12, stringConstant("Name"),
+          0x12, stringConstant(""),
+          0x10, 0x08,
+          0x03,
+          0xb7, 0x00, methodRefTo(TEXT_FIELD, "<init>", "(Ljava/lang/String;Ljava/lang/String;II)V"),
+          0x4d,
+          0x2b,
+          0x2c,
+          0xb6, 0x00, methodRefTo(FORM, "append", `(L${ITEM};)I`),
+          0x57,
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0x4d,
+          0x2c,
+          0x2b,
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0xb1,
+        ],
+      },
+      {
         name: "destroyApp",
         descriptor: "(Z)V",
         maxStack: 0,
@@ -187,6 +220,17 @@ describe("高层 UI（M3）", () => {
     )).toBe("hello");
     expect(host.render(interpreter)).toBe(true);
     expect(host.surface.pixels[0]).toBe(0x22);
+  });
+
+  it("Form 内的 TextField 接收输入并回写", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startFormField", "()V");
+    expect(host.render(interpreter)).toBe(true);
+    host.keyPressed(interpreter, 65);
+    host.keyPressed(interpreter, 66);
+    const item = interpreter.invokeVirtual(host.current, "get", `(I)L${ITEM};`, [0])!;
+    const text = interpreter.invokeVirtual(item, "getString", "()Ljava/lang/String;")!;
+    expect(interpreter.runtime.stringAt(text)).toBe("AB");
   });
 
   it("List 方向键移动选中项", () => {

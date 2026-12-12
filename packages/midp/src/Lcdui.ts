@@ -47,6 +47,7 @@ const ITEM = "javax/microedition/lcdui/Item";
 const STRING_ITEM = "javax/microedition/lcdui/StringItem";
 const IMAGE_ITEM = "javax/microedition/lcdui/ImageItem";
 const SPACER = "javax/microedition/lcdui/Spacer";
+const TEXT_FIELD = "javax/microedition/lcdui/TextField";
 
 function nativeMethod(
   name: string,
@@ -258,10 +259,26 @@ export class DisplayHost {
       return;
     }
     if (kind === FORM) {
-      const state = interpreter.runtime.hostAt<{ items: number[]; scroll: number }>(this.current);
-      if (code === -1) state.scroll = Math.max(0, state.scroll - 12);
-      else if (code === -2) state.scroll += 12;
-      this.repaintRequested = true;
+      const state = interpreter.runtime.hostAt<{ items: number[]; scroll: number; focus: number }>(
+        this.current,
+      );
+      if (code === -1 || code === -2) {
+        const fields = state.items
+          .map((item, index) => ({ item, index }))
+          .filter(({ item }) => interpreter.runtime.classNameOf(item) === TEXT_FIELD);
+        if (fields.length > 0) {
+          const current = Math.max(0, fields.findIndex(({ index }) => index === state.focus));
+          const next = Math.max(0, Math.min(fields.length - 1, current + (code === -1 ? -1 : 1)));
+          state.focus = fields[next].index;
+        } else if (code === -1) {
+          state.scroll = Math.max(0, state.scroll - 12);
+        } else {
+          state.scroll += 12;
+        }
+        this.repaintRequested = true;
+        return;
+      }
+      this.editFormField(interpreter, state, code);
       return;
     }
     interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
@@ -450,9 +467,12 @@ export class DisplayHost {
     }
 
     if (kind === FORM) {
-      const state = interpreter.runtime.hostAt<{ items: number[]; scroll: number }>(this.current);
+      const state = interpreter.runtime.hostAt<{ items: number[]; scroll: number; focus: number }>(
+        this.current,
+      );
       let y = 18 - state.scroll;
-      for (const item of state.items) {
+      for (let index = 0; index < state.items.length; index += 1) {
+        const item = state.items[index];
         const itemKind = interpreter.runtime.classNameOf(item);
         if (itemKind === STRING_ITEM) {
           const label = this.fieldString(interpreter, item, "__label");
@@ -483,6 +503,25 @@ export class DisplayHost {
             );
             y += 10;
           }
+        } else if (itemKind === TEXT_FIELD) {
+          const label = this.fieldString(interpreter, item, "__label");
+          if (label !== "") {
+            g.setColor(0x666666);
+            g.drawString(label, 4, y, Graphics.TOP | Graphics.LEFT);
+            y += 10;
+          }
+          const constraints = interpreter.runtime.getField(item, "__constraints");
+          const raw = this.fieldString(interpreter, item, "__text");
+          const text = (constraints & 0x10000) !== 0 ? "•".repeat([...raw].length) : raw;
+          g.setColor(index === state.focus ? 0xdde8ff : 0xeeeeee);
+          g.fillRect(0, y - 1, this.width, 12);
+          g.setColor(0x000000);
+          g.drawString(text, 4, y, Graphics.TOP | Graphics.LEFT);
+          if (index === state.focus) {
+            g.drawRect(0, y - 1, this.width - 1, 12);
+            g.drawString("_", 4 + [...text].length * 5, y, Graphics.TOP | Graphics.LEFT);
+          }
+          y += 14;
         } else if (itemKind === SPACER) {
           y += interpreter.runtime.getField(item, "__minHeight");
         } else {
@@ -512,6 +551,29 @@ export class DisplayHost {
       }
       g.drawString(state.items[i], 4, top + 3, Graphics.TOP | Graphics.LEFT);
     }
+  }
+
+  private editFormField(
+    interpreter: Interpreter,
+    state: { items: number[]; focus: number },
+    code: number,
+  ): void {
+    const runtime = interpreter.runtime;
+    const handle = state.focus >= 0 ? state.items[state.focus] : 0;
+    if (handle === 0 || runtime.classNameOf(handle) !== TEXT_FIELD) return;
+    if ((runtime.getField(handle, "__constraints") & 0x20000) !== 0) return;
+    const text = this.fieldString(interpreter, handle, "__text");
+    const max = runtime.getField(handle, "__maxSize");
+    let next = text;
+    if (code === 8 || code === 127) {
+      next = [...text].slice(0, -1).join("");
+    } else if (code >= 32 && code <= 0xffff && [...text].length < max) {
+      next = text + String.fromCharCode(code);
+    } else {
+      return;
+    }
+    runtime.setField(handle, "__text", runtime.allocateString(next));
+    this.repaintRequested = true;
   }
 
   private editTextBox(interpreter: Interpreter, code: number): void {
@@ -629,6 +691,23 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   ] as const) {
     runtime.setStatic(runtime.staticKey(STRING_ITEM, name, "I"), value);
   }
+  for (const [name, value] of [
+    ["ANY", 0],
+    ["EMAILADDR", 1],
+    ["NUMERIC", 2],
+    ["PHONENUMBER", 3],
+    ["URL", 4],
+    ["DECIMAL", 5],
+    ["PASSWORD", 0x10000],
+    ["UNEDITABLE", 0x20000],
+    ["SENSITIVE", 0x40000],
+    ["NON_PREDICTIVE", 0x80000],
+    ["INITIAL_CAPS_WORD", 0x100000],
+    ["INITIAL_CAPS_SENTENCE", 0x200000],
+    ["CONSTRAINT_MASK", 0xffff],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(TEXT_FIELD, name, "I"), value);
+  }
 
   defineIfMissing(
     runtime,
@@ -722,6 +801,34 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setImage", "(Ljavax/microedition/lcdui/Image;)V"),
       nativeMethod("getAltText", "()Ljava/lang/String;"),
       nativeMethod("setAltText", "(Ljava/lang/String;)V"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(TEXT_FIELD, ITEM, [
+      nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;II)V"),
+      nativeMethod("getString", "()Ljava/lang/String;"),
+      nativeMethod("setString", "(Ljava/lang/String;)V"),
+      nativeMethod("size", "()I"),
+      nativeMethod("getMaxSize", "()I"),
+      nativeMethod("setMaxSize", "(I)V"),
+      nativeMethod("getConstraints", "()I"),
+      nativeMethod("setConstraints", "(I)V"),
+    ], PUBLIC, [
+      constantField("ANY"),
+      constantField("EMAILADDR"),
+      constantField("NUMERIC"),
+      constantField("PHONENUMBER"),
+      constantField("URL"),
+      constantField("DECIMAL"),
+      constantField("PASSWORD"),
+      constantField("UNEDITABLE"),
+      constantField("SENSITIVE"),
+      constantField("NON_PREDICTIVE"),
+      constantField("INITIAL_CAPS_WORD"),
+      constantField("INITIAL_CAPS_SENTENCE"),
+      constantField("CONSTRAINT_MASK"),
     ]),
   );
 
@@ -1178,6 +1285,44 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return undefined;
   });
 
+  runtime.registerNative(
+    TEXT_FIELD,
+    "<init>",
+    "(Ljava/lang/String;Ljava/lang/String;II)V",
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__label", args[1]);
+      runtime_.setField(args[0], "__text", args[2]);
+      runtime_.setField(args[0], "__maxSize", args[3]);
+      runtime_.setField(args[0], "__constraints", args[4]);
+      return undefined;
+    },
+  );
+  runtime.registerNative(TEXT_FIELD, "getString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__text"),
+  );
+  runtime.registerNative(TEXT_FIELD, "setString", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__text", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(TEXT_FIELD, "size", "()I", (runtime_, args) => {
+    const text = runtime_.getField(args[0], "__text");
+    return text === 0 ? 0 : [...runtime_.stringAt(text)].length;
+  });
+  runtime.registerNative(TEXT_FIELD, "getMaxSize", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__maxSize"),
+  );
+  runtime.registerNative(TEXT_FIELD, "setMaxSize", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__maxSize", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(TEXT_FIELD, "getConstraints", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__constraints"),
+  );
+  runtime.registerNative(TEXT_FIELD, "setConstraints", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__constraints", args[1]);
+    return undefined;
+  });
+
   runtime.registerNative(SPACER, "<init>", "(II)V", (runtime_, args) => {
     runtime_.setField(args[0], "__minWidth", args[1]);
     runtime_.setField(args[0], "__minHeight", args[2]);
@@ -1192,10 +1337,11 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   interface FormState {
     items: number[];
     scroll: number;
+    focus: number;
   }
   runtime.registerNative(FORM, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
     runtime_.setField(args[0], "__title", args[1]);
-    runtime_.setHost(args[0], { items: [] as number[], scroll: 0 });
+    runtime_.setHost(args[0], { items: [] as number[], scroll: 0, focus: 0 });
     return undefined;
   });
   runtime.registerNative(FORM, "append", `(L${ITEM};)I`, (runtime_, args) => {

@@ -9,6 +9,8 @@
 
 ### Added 新增
 
+- **M3** `TextField`：约束常量、密码/只读、最大长度、Form 内焦点切换与字符输入
+
 - **M2** `String([BII,String)` 构造；`DataInputStream.readFully([BII)` / `readLong` / `readChar`
 - **M6** 真实游戏《彩虹城堡 1》从启动崩溃推进到显示工作室 splash 画面
 
