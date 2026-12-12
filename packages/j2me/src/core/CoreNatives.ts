@@ -28,9 +28,12 @@ export function registerCoreNatives(runtime: Runtime): void {
     (runtime_, args) => {
       const className = runtime_.hostAt<string>(args[0]);
       const requested = runtime_.stringAt(args[1]);
+      const prefix = className.replace(/\./g, "/").split("/").slice(0, -1).join("/");
       const resolved = requested.startsWith("/")
         ? requested.slice(1)
-        : `${className.replace(/\./g, "/").split("/").slice(0, -1).join("/")}/${requested}`;
+        : prefix === ""
+          ? requested
+          : `${prefix}/${requested}`;
       const bytes = runtime_.readResource(resolved);
       if (bytes === undefined) return 0;
       const handle = runtime_.allocateObject("java/io/ByteArrayInputStream");
@@ -486,19 +489,22 @@ export function registerStringNatives(runtime: Runtime): void {
     (runtime_, args) =>
       runtime_.allocateString(String(args[0] * 4294967296 + (args[1] >>> 0))),
   );
+  runtime.registerNative("java/lang/String", "valueOf", "(I)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String(args[0])),
+  );
   runtime.registerNative("java/lang/String", "valueOf", "(C)Ljava/lang/String;", (runtime_, args) =>
-    runtime_.allocateString(String.fromCharCode(args[1])),
+    runtime_.allocateString(String.fromCharCode(args[0])),
   );
   runtime.registerNative("java/lang/String", "valueOf", "(Z)Ljava/lang/String;", (runtime_, args) =>
-    runtime_.allocateString(args[1] !== 0 ? "true" : "false"),
+    runtime_.allocateString(args[0] !== 0 ? "true" : "false"),
   );
   runtime.registerNative("java/lang/String", "valueOf", "(F)Ljava/lang/String;", (runtime_, args) =>
-    runtime_.allocateString(String(Math.fround(args[1]))),
+    runtime_.allocateString(String(Math.fround(args[0]))),
   );
   runtime.registerNative("java/lang/String", "valueOf", "(D)Ljava/lang/String;", (runtime_, args) => {
     const buffer = new DataView(new ArrayBuffer(8));
-    buffer.setUint32(0, args[1] >>> 0);
-    buffer.setUint32(4, args[2] >>> 0);
+    buffer.setUint32(0, args[0] >>> 0);
+    buffer.setUint32(4, args[1] >>> 0);
     return runtime_.allocateString(String(buffer.getFloat64(0)));
   });
   runtime.registerNative(
@@ -506,9 +512,9 @@ export function registerStringNatives(runtime: Runtime): void {
     "valueOf",
     "(Ljava/lang/Object;)Ljava/lang/String;",
     (runtime_, args) => {
-      if (args[1] === 0) return runtime_.allocateString("null");
-      if (runtime_.isStringHandle(args[1])) return runtime_.allocateString(stringAt(args[1]));
-      return runtime_.allocateString(runtime_.classNameOf(args[1]));
+      if (args[0] === 0) return runtime_.allocateString("null");
+      if (runtime_.isStringHandle(args[0])) return runtime_.allocateString(stringAt(args[0]));
+      return runtime_.allocateString(runtime_.classNameOf(args[0]));
     },
   );
 

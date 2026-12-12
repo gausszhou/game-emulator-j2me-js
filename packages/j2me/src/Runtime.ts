@@ -352,8 +352,9 @@ export class Runtime {
 
   /** 读取套件里的资源（`Class.getResourceAsStream` 用）。 */
   readResource(path: string): Uint8Array | undefined {
-    if (this.jar === null || !this.jar.has(path)) return undefined;
-    return this.jar.read(path);
+    const name = path.startsWith("/") ? path.slice(1) : path;
+    if (this.jar === null || !this.jar.has(name)) return undefined;
+    return this.jar.read(name);
   }
 
   staticKey(className: string, name: string, descriptor: string): string {

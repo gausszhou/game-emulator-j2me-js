@@ -9,6 +9,12 @@
 
 ### Added 新增
 
+- **M6** `DisplayHost.render` 支持 List/Form 的子类（按继承链判断高等级屏幕）
+- **M6** `Class.getResourceAsStream` 修默认包路径（不再拼出 `//file`），SudokuJ2ME 可读题面
+- **M6** `String.valueOf(int/char/boolean/float/double/Object)` 按静态参数索引，补 `(I)` 重载
+- **M6** 字节码描述符中的 `float` 参数按单槽计算
+- **M6** 高等级屏幕（List/Form）不派发 `keyPressed/keyReleased`，避免缺虚方法崩溃
+
 - **M6** long/double 字段的 `getstatic/putstatic/getfield/putfield` 按 high/low 两槽读写
 - **M6** `GameCanvas.paint` 空实现（子类可只用 `getGraphics()` 绘制）
 

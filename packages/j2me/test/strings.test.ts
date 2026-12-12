@@ -183,3 +183,18 @@ describe("StringBuilder（M6，Java 8 字符串拼接）", () => {
     ).toBe(1);
   });
 });
+
+describe("String.valueOf 静态参数（M6）", () => {
+  it("int/char/boolean/float 按静态参数读取", () => {
+    const runtime = new Runtime();
+    const interpreter = new Interpreter(runtime);
+    const text = (descriptor: string, args: number[]): string => {
+      const handle = interpreter.invokeStatic("java/lang/String", "valueOf", descriptor, args) ?? 0;
+      return runtime.stringAt(handle);
+    };
+    expect(text("(I)Ljava/lang/String;", [7])).toBe("7");
+    expect(text("(C)Ljava/lang/String;", [65])).toBe("A");
+    expect(text("(Z)Ljava/lang/String;", [1])).toBe("true");
+    expect(text("(F)Ljava/lang/String;", [1.5])).toBe("1.5");
+  });
+});

@@ -1907,7 +1907,8 @@ function argumentSlots(descriptor: string): number {
       slots += 2;
       index += 1;
     } else if (type === "F") {
-      throw new Error("M1 暂不支持 float 参数");
+      slots += 1;
+      index += 1;
     } else if (type === "L") {
       const end = descriptor.indexOf(";", index);
       if (end < 0) throw new Error(`方法描述符截断：${descriptor}`);

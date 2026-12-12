@@ -34,6 +34,8 @@
 | FlappyPlane（MIT，本地编译 `flappy-plane.jar`） | 52.0 | 默认 SonyEricsson | 菜单 ✅、开局 ✅、管道滚动/得分 ✅、碰撞 ✅、Time left 倒计时 ✅（补丁后完整可玩） |
 | MaxFPS Test（MIT，本地编译） | 52.0 | 默认 SonyEricsson | 运行 ✅，黑底白字显示 `FPS: 1982.33 (0.53 ms)` |
 | HelloME（Apache-2.0，本地编译） | 52.0 | 默认 SonyEricsson | 运行 ✅，Form 标题 `Hello ME`、软键 `Hello`/`Exit` |
+| Shooter（MIT，原 JAR 无 MIDlet 清单，本地补清单） | 48.0 | 默认 SonyEricsson | 运行 ✅，List 菜单 `New Game/Settings/High Scores/Help/About` |
+| SudokuJ2ME（MIT，原 JAR） | 48.0 | 默认 SonyEricsson | 运行 ✅，数独棋盘、题面数字、底部 1–9 计数 |
 
 三款都是 CLDC-1.0 / MIDP-2.0、单 MIDlet `engine.GameMIDlet`、Canvas 自绘、
 无浮点常量、带 MIDI 音乐（16–21 首）与 PNG 资源。

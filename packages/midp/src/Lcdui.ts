@@ -234,8 +234,11 @@ export class DisplayHost {
       }
     }
     const kind = interpreter.runtime.classNameOf(this.current);
-    if (kind === TEXTBOX || kind === ALERT || kind === LIST || kind === FORM) {
-      this.drawHighLevel(interpreter, kind);
+    const highLevel = [TEXTBOX, ALERT, LIST, FORM].find((base) =>
+      this.isSubclassOf(interpreter, kind, base),
+    );
+    if (highLevel) {
+      this.drawHighLevel(interpreter, highLevel);
       this.repaintRequested = false;
       this.drawCommandArea(interpreter);
       this.drawTicker(interpreter);
@@ -246,6 +249,15 @@ export class DisplayHost {
     this.repaintRequested = false;
     this.drawCommandArea(interpreter);
     return true;
+  }
+
+  private isSubclassOf(interpreter: Interpreter, className: string, base: string): boolean {
+    let current: string | null = className;
+    while (current) {
+      if (current === base) return true;
+      current = interpreter.runtime.getClass(current)?.superName ?? null;
+    }
+    return false;
   }
 
   private static gameBit(code: number): number {
@@ -338,7 +350,9 @@ export class DisplayHost {
       this.editFormField(interpreter, state, code);
       return;
     }
-    interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
+    if (interpreter.hasVirtual(this.current, "keyPressed", "(I)V")) {
+      interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
+    }
   }
 
   keyReleased(interpreter: Interpreter, code: number): void {
@@ -352,7 +366,9 @@ export class DisplayHost {
   private dispatchKeyReleased(interpreter: Interpreter, code: number): void {
     this.pressedBits.pressed &= ~DisplayHost.gameBit(code);
     if (this.current !== 0) {
+      if (interpreter.hasVirtual(this.current, "keyReleased", "(I)V")) {
       interpreter.invokeVirtual(this.current, "keyReleased", "(I)V", [code]);
+    }
     }
   }
 
