@@ -49,6 +49,7 @@ const IMAGE_ITEM = "javax/microedition/lcdui/ImageItem";
 const SPACER = "javax/microedition/lcdui/Spacer";
 const TEXT_FIELD = "javax/microedition/lcdui/TextField";
 const CHOICE_GROUP = "javax/microedition/lcdui/ChoiceGroup";
+const GAUGE = "javax/microedition/lcdui/Gauge";
 
 function nativeMethod(
   name: string,
@@ -545,6 +546,21 @@ export class DisplayHost {
             y += 11;
           }
           y += 2;
+        } else if (itemKind === GAUGE) {
+          const label = this.fieldString(interpreter, item, "__label");
+          if (label !== "") {
+            g.setColor(0x666666);
+            g.drawString(label, 4, y, Graphics.TOP | Graphics.LEFT);
+            y += 10;
+          }
+          const max = Math.max(1, interpreter.runtime.getField(item, "__maxValue"));
+          const value = interpreter.runtime.getField(item, "__value");
+          const barWidth = this.width - 8;
+          g.setColor(0xcccccc);
+          g.fillRect(4, y, barWidth, 8);
+          g.setColor(0x3366cc);
+          g.fillRect(4, y, Math.floor((barWidth * value) / max), 8);
+          y += 12;
         } else if (itemKind === SPACER) {
           y += interpreter.runtime.getField(item, "__minHeight");
         } else {
@@ -900,6 +916,18 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       constantField("EXCLUSIVE"),
       constantField("MULTIPLE"),
       constantField("POPUP"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(GAUGE, ITEM, [
+      nativeMethod("<init>", "(Ljava/lang/String;ZII)V"),
+      nativeMethod("getValue", "()I"),
+      nativeMethod("setValue", "(I)V"),
+      nativeMethod("getMaxValue", "()I"),
+      nativeMethod("setMaxValue", "(I)V"),
+      nativeMethod("isInteractive", "()Z"),
     ]),
   );
 
@@ -1482,6 +1510,32 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(CHOICE_GROUP, "getType", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__type"),
+  );
+
+  runtime.registerNative(GAUGE, "<init>", "(Ljava/lang/String;ZII)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__label", args[1]);
+    runtime_.setField(args[0], "__interactive", args[2]);
+    runtime_.setField(args[0], "__maxValue", args[3]);
+    runtime_.setField(args[0], "__value", args[4]);
+    return undefined;
+  });
+  runtime.registerNative(GAUGE, "getValue", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__value"),
+  );
+  runtime.registerNative(GAUGE, "setValue", "(I)V", (runtime_, args) => {
+    const max = runtime_.getField(args[0], "__maxValue");
+    runtime_.setField(args[0], "__value", Math.max(0, Math.min(args[1], max)));
+    return undefined;
+  });
+  runtime.registerNative(GAUGE, "getMaxValue", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__maxValue"),
+  );
+  runtime.registerNative(GAUGE, "setMaxValue", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__maxValue", Math.max(0, args[1]));
+    return undefined;
+  });
+  runtime.registerNative(GAUGE, "isInteractive", "()Z", (runtime_, args) =>
+    runtime_.getField(args[0], "__interactive"),
   );
 
   runtime.registerNative(SPACER, "<init>", "(II)V", (runtime_, args) => {

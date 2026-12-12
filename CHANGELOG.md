@@ -9,6 +9,8 @@
 
 ### Added 新增
 
+- **M3** `Gauge`：交互/非交互、get/setValue（按 maxValue 夹取）、get/setMaxValue、进度条渲染
+
 - **M3** `ChoiceGroup`：EXCLUSIVE/MULTIPLE/POPUP、append/insert/delete、选中项与 selected flags，
   Form 内渲染单选/复选标记
 - **M2** `Throwable.printStackTrace` 现在把类名与消息写到输出回调，真实游戏的静默异常可见

@@ -14,6 +14,7 @@ const ITEM = "javax/microedition/lcdui/Item";
 const STRING_ITEM = "javax/microedition/lcdui/StringItem";
 const TEXT_FIELD = "javax/microedition/lcdui/TextField";
 const CHOICE_GROUP = "javax/microedition/lcdui/ChoiceGroup";
+const GAUGE = "javax/microedition/lcdui/Gauge";
 
 function buildMidlet() {
   return buildClassWithMethods({
@@ -205,6 +206,38 @@ function buildMidlet() {
         ],
       },
       {
+        name: "startGauge",
+        descriptor: "()V",
+        maxStack: 6,
+        maxLocals: 3,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0xbb, 0x00, classIndex(FORM),
+          0x59,
+          0x12, stringConstant("Form"),
+          0xb7, 0x00, methodRefTo(FORM, "<init>", "(Ljava/lang/String;)V"),
+          0x4c,
+          0xbb, 0x00, classIndex(GAUGE),
+          0x59,
+          0x12, stringConstant("HP"),
+          0x03,
+          0x10, 0x64,
+          0x10, 0x28,
+          0xb7, 0x00, methodRefTo(GAUGE, "<init>", "(Ljava/lang/String;ZII)V"),
+          0x4d,
+          0x2b,
+          0x2c,
+          0xb6, 0x00, methodRefTo(FORM, "append", `(L${ITEM};)I`),
+          0x57,
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0x4d,
+          0x2c,
+          0x2b,
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0xb1,
+        ],
+      },
+      {
         name: "destroyApp",
         descriptor: "(Z)V",
         maxStack: 0,
@@ -282,6 +315,16 @@ describe("高层 UI（M3）", () => {
     interpreter.invokeVirtual(group, "setSelectedIndex", "(I)V", [1]);
     expect(interpreter.invokeVirtual(group, "getSelectedIndex", "()I")).toBe(1);
     expect(interpreter.invokeVirtual(group, "isSelected", "(I)Z", [1])).toBe(1);
+    expect(host.render(interpreter)).toBe(true);
+  });
+
+  it("Gauge 取值、夹取与渲染", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startGauge", "()V");
+    const gauge = interpreter.invokeVirtual(host.current, "get", `(I)L${ITEM};`, [0])!;
+    expect(interpreter.invokeVirtual(gauge, "getValue", "()I")).toBe(40);
+    interpreter.invokeVirtual(gauge, "setValue", "(I)V", [150]);
+    expect(interpreter.invokeVirtual(gauge, "getValue", "()I")).toBe(100);
     expect(host.render(interpreter)).toBe(true);
   });
 
