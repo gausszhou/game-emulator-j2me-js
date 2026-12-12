@@ -7,6 +7,7 @@ const MIDLET = "javax/microedition/midlet/MIDlet";
 const DISPLAY = "javax/microedition/lcdui/Display";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
 const GAME_CANVAS = "javax/microedition/lcdui/game/GameCanvas";
+const TILED_LAYER = "javax/microedition/lcdui/game/TiledLayer";
 
 function buildCanvas() {
   return buildClassWithMethods({
@@ -21,6 +22,32 @@ function buildCanvas() {
         code: ({ methodRefTo }) => [0x2a, 0xb7, 0x00, methodRefTo(GAME_CANVAS, "<init>", "()V"), 0xb1],
       },
       { name: "paint", descriptor: "(Ljavax/microedition/lcdui/Graphics;)V", maxStack: 0, maxLocals: 2, code: () => [0xb1] },
+      {
+        name: "tiled",
+        descriptor: "()I",
+        maxStack: 5,
+        maxLocals: 2,
+        code: ({ classIndex, methodRefTo }) => [
+          0xbb, 0x00, classIndex(TILED_LAYER),
+          0x59,
+          0x05,
+          0x05,
+          0x10, 0x10,
+          0x10, 0x10,
+          0xb7, 0x00, methodRefTo(TILED_LAYER, "<init>", "(IIII)V"),
+          0x4c,
+          0x2b,
+          0x03,
+          0x03,
+          0x04,
+          0xb6, 0x00, methodRefTo(TILED_LAYER, "setCell", "(III)V"),
+          0x2b,
+          0x03,
+          0x03,
+          0xb6, 0x00, methodRefTo(TILED_LAYER, "getCell", "(II)I"),
+          0xac,
+        ],
+      },
     ],
   });
 }
@@ -79,5 +106,17 @@ describe("GameCanvas（M4）", () => {
     expect(interpreter.invokeVirtual(host.current, "getKeyStates", "()I")).toBe(0);
     host.keyPressed(interpreter, -5);
     expect(interpreter.invokeVirtual(host.current, "getKeyStates", "()I")).toBe(256);
+  });
+
+  it("TiledLayer 的单元格读写", () => {
+    const runtime = new Runtime();
+    runtime.defineClass(ClassFile.parse(buildCanvas().bytes));
+    const host = new DisplayHost(32, 32);
+    installLcdui(runtime, host);
+    runtime.defineClass(ClassFile.parse(buildMidlet().bytes));
+    const interpreter = new Interpreter(runtime);
+    const midlet = runtime.allocateObject("TestGameMidlet");
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    expect(interpreter.invokeVirtual(host.current, "tiled", "()I")).toBe(1);
   });
 });

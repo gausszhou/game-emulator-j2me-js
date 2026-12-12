@@ -15,6 +15,8 @@ const NATIVE = 0x0100;
 const GAME_CANVAS = "javax/microedition/lcdui/game/GameCanvas";
 const LAYER = "javax/microedition/lcdui/game/Layer";
 const SPRITE = "javax/microedition/lcdui/game/Sprite";
+const TILED_LAYER = "javax/microedition/lcdui/game/TiledLayer";
+const LAYER_MANAGER = "javax/microedition/lcdui/game/LayerManager";
 
 function nativeMethod(name: string, descriptor: string, isStatic = false): MethodInfo {
   return {
@@ -119,6 +121,7 @@ export function installGame(
       nativeMethod("isVisible", "()Z"),
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
+      nativeMethod("paint", "(Ljavax/microedition/lcdui/Graphics;)V"),
     ]),
   );
 
@@ -139,6 +142,48 @@ export function installGame(
       nativeMethod("setRefPixelPosition", "(II)V"),
       nativeMethod("getRefPixelX", "()I"),
       nativeMethod("getRefPixelY", "()I"),
+      nativeMethod("collidesWith", `(L${SPRITE};Z)Z`),
+      nativeMethod("collidesWith", `(L${TILED_LAYER};Z)Z`),
+      nativeMethod("collidesWith", "(Ljavax/microedition/lcdui/Image;Z)Z"),
+      nativeMethod("paint", "(Ljavax/microedition/lcdui/Graphics;)V"),
+    ]),
+  );
+
+  runtime.defineCoreClass(
+    classDef(TILED_LAYER, LAYER, [
+      nativeMethod("<init>", "(IIII)V"),
+      nativeMethod("setStaticTileSet", "(Ljavax/microedition/lcdui/Image;II)V"),
+      nativeMethod("setCell", "(III)V"),
+      nativeMethod("getCell", "(II)I"),
+      nativeMethod("fillCells", "(IIIIII)V"),
+      nativeMethod("createAnimatedTile", "(I)I"),
+      nativeMethod("setAnimatedTile", "(II)V"),
+      nativeMethod("getAnimatedTile", "(I)I"),
+      nativeMethod("getCellWidth", "()I"),
+      nativeMethod("getCellHeight", "()I"),
+      nativeMethod("getColumns", "()I"),
+      nativeMethod("getRows", "()I"),
+      nativeMethod("getWidth", "()I"),
+      nativeMethod("getHeight", "()I"),
+      nativeMethod("paint", "(Ljavax/microedition/lcdui/Graphics;)V"),
+    ]),
+  );
+
+  runtime.defineCoreClass(
+    classDef(LAYER_MANAGER, "java/lang/Object", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("append", `(L${LAYER};)V`),
+      nativeMethod("insert", `(IL${LAYER};)V`),
+      nativeMethod("remove", `(L${LAYER};)V`),
+      nativeMethod("remove", "(I)V"),
+      nativeMethod("getLayerAt", `(I)L${LAYER};`),
+      nativeMethod("getNumberOfLayers", "()I"),
+      nativeMethod("setViewWindow", "(IIII)V"),
+      nativeMethod("getViewX", "()I"),
+      nativeMethod("getViewY", "()I"),
+      nativeMethod("getViewWidth", "()I"),
+      nativeMethod("getViewHeight", "()I"),
+      nativeMethod("paint", "(Ljavax/microedition/lcdui/Graphics;II)V"),
     ]),
   );
 
@@ -292,4 +337,190 @@ export function installGame(
     const sprite = spriteOf(runtime_, args[0]);
     return sprite.y + sprite.refY;
   });
+  const spriteBox = (sprite: SpriteState): [number, number, number, number] => [
+    sprite.x,
+    sprite.y,
+    sprite.frameWidth,
+    sprite.frameHeight,
+  ];
+  runtime.registerNative(SPRITE, "collidesWith", `(L${SPRITE};Z)Z`, (runtime_, args) => {
+    const a = spriteOf(runtime_, args[0]);
+    const b = spriteOf(runtime_, args[1]);
+    if (!a.visible || !b.visible) return 0;
+    const [ax, ay, aw, ah] = spriteBox(a);
+    const [bx, by, bw, bh] = spriteBox(b);
+    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah ? 1 : 0;
+  });
+  runtime.registerNative(SPRITE, "collidesWith", `(L${TILED_LAYER};Z)Z`, (runtime_, args) => {
+    const sprite = spriteOf(runtime_, args[0]);
+    const layer = runtime_.hostAt<{ x: number; y: number; columns: number; rows: number; cellWidth: number; cellHeight: number; cells: number[][] }>(args[1]);
+    const left = Math.floor((sprite.x - layer.x) / layer.cellWidth);
+    const top = Math.floor((sprite.y - layer.y) / layer.cellHeight);
+    const right = Math.floor((sprite.x + sprite.frameWidth - 1 - layer.x) / layer.cellWidth);
+    const bottom = Math.floor((sprite.y + sprite.frameHeight - 1 - layer.y) / layer.cellHeight);
+    for (let row = Math.max(0, top); row <= Math.min(layer.rows - 1, bottom); row += 1) {
+      for (let col = Math.max(0, left); col <= Math.min(layer.columns - 1, right); col += 1) {
+        if ((layer.cells[row]?.[col] ?? 0) !== 0) return 1;
+      }
+    }
+    return 0;
+  });
+  runtime.registerNative(SPRITE, "collidesWith", "(Ljavax/microedition/lcdui/Image;Z)Z", (runtime_, args) => {
+    const sprite = spriteOf(runtime_, args[0]);
+    const image = runtime_.hostAt<Image>(args[1]);
+    return sprite.x < image.width && 0 < sprite.x + sprite.frameWidth &&
+      sprite.y < image.height && 0 < sprite.y + sprite.frameHeight
+      ? 1
+      : 0;
+  });
+  runtime.registerNative(LAYER, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
+  runtime.registerNative(SPRITE, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
+  runtime.registerNative(TILED_LAYER, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
+
+  // ---- TiledLayer ---------------------------------------------------------
+  interface TiledState {
+    x: number;
+    y: number;
+    visible: boolean;
+    columns: number;
+    rows: number;
+    cellWidth: number;
+    cellHeight: number;
+    cells: number[][];
+    animated: Map<number, number>;
+    nextAnimated: number;
+  }
+  const tiledOf = (runtime_: Runtime, handle: number): TiledState =>
+    runtime_.hostAt<TiledState>(handle);
+  runtime.registerNative(TILED_LAYER, "<init>", "(IIII)V", (runtime_, args) => {
+    const columns = Math.max(1, args[1]);
+    const rows = Math.max(1, args[2]);
+    runtime_.setHost(args[0], {
+      x: 0,
+      y: 0,
+      visible: true,
+      columns,
+      rows,
+      cellWidth: Math.max(1, args[3]),
+      cellHeight: Math.max(1, args[4]),
+      cells: Array.from({ length: rows }, () => new Array<number>(columns).fill(0)),
+      animated: new Map(),
+      nextAnimated: -1,
+    } satisfies TiledState);
+    return undefined;
+  });
+  runtime.registerNative(TILED_LAYER, "setStaticTileSet", "(Ljavax/microedition/lcdui/Image;II)V", () => undefined);
+  runtime.registerNative(TILED_LAYER, "setCell", "(III)V", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    if (args[2] >= 0 && args[2] < layer.rows && args[1] >= 0 && args[1] < layer.columns) {
+      layer.cells[args[2]][args[1]] = args[3];
+    }
+    return undefined;
+  });
+  runtime.registerNative(TILED_LAYER, "getCell", "(II)I", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    return layer.cells[args[2]]?.[args[1]] ?? 0;
+  });
+  runtime.registerNative(TILED_LAYER, "fillCells", "(IIIIII)V", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    for (let row = args[2]; row < args[2] + args[4]; row += 1) {
+      for (let col = args[1]; col < args[1] + args[3]; col += 1) {
+        if (row >= 0 && row < layer.rows && col >= 0 && col < layer.columns) {
+          layer.cells[row][col] = args[5];
+        }
+      }
+    }
+    return undefined;
+  });
+  runtime.registerNative(TILED_LAYER, "createAnimatedTile", "(I)I", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    const id = layer.nextAnimated;
+    layer.nextAnimated -= 1;
+    layer.animated.set(id, args[1]);
+    return id;
+  });
+  runtime.registerNative(TILED_LAYER, "setAnimatedTile", "(II)V", (runtime_, args) => {
+    tiledOf(runtime_, args[0]).animated.set(args[1], args[2]);
+    return undefined;
+  });
+  runtime.registerNative(TILED_LAYER, "getAnimatedTile", "(I)I", (runtime_, args) =>
+    tiledOf(runtime_, args[0]).animated.get(args[1]) ?? 0,
+  );
+  runtime.registerNative(TILED_LAYER, "getCellWidth", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).cellWidth);
+  runtime.registerNative(TILED_LAYER, "getCellHeight", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).cellHeight);
+  runtime.registerNative(TILED_LAYER, "getColumns", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).columns);
+  runtime.registerNative(TILED_LAYER, "getRows", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).rows);
+  runtime.registerNative(TILED_LAYER, "getWidth", "()I", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    return layer.columns * layer.cellWidth;
+  });
+  runtime.registerNative(TILED_LAYER, "getHeight", "()I", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    return layer.rows * layer.cellHeight;
+  });
+  runtime.registerNative(TILED_LAYER, "getX", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).x);
+  runtime.registerNative(TILED_LAYER, "getY", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).y);
+  runtime.registerNative(TILED_LAYER, "setPosition", "(II)V", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    layer.x = args[1];
+    layer.y = args[2];
+    return undefined;
+  });
+  runtime.registerNative(TILED_LAYER, "isVisible", "()Z", (runtime_, args) => (tiledOf(runtime_, args[0]).visible ? 1 : 0));
+  runtime.registerNative(TILED_LAYER, "setVisible", "(Z)V", (runtime_, args) => {
+    tiledOf(runtime_, args[0]).visible = args[1] !== 0;
+    return undefined;
+  });
+
+  // ---- LayerManager -------------------------------------------------------
+  interface ManagerState {
+    layers: number[];
+    viewX: number;
+    viewY: number;
+    viewWidth: number;
+    viewHeight: number;
+  }
+  const managerOf = (runtime_: Runtime, handle: number): ManagerState =>
+    runtime_.hostAt<ManagerState>(handle);
+  runtime.registerNative(LAYER_MANAGER, "<init>", "()V", (runtime_, args) => {
+    runtime_.setHost(args[0], { layers: [], viewX: 0, viewY: 0, viewWidth: 0, viewHeight: 0 } satisfies ManagerState);
+    return undefined;
+  });
+  runtime.registerNative(LAYER_MANAGER, "append", `(L${LAYER};)V`, (runtime_, args) => {
+    managerOf(runtime_, args[0]).layers.push(args[1]);
+    return undefined;
+  });
+  runtime.registerNative(LAYER_MANAGER, "insert", `(IL${LAYER};)V`, (runtime_, args) => {
+    managerOf(runtime_, args[0]).layers.splice(args[1], 0, args[2]);
+    return undefined;
+  });
+  runtime.registerNative(LAYER_MANAGER, "remove", `(L${LAYER};)V`, (runtime_, args) => {
+    const state = managerOf(runtime_, args[0]);
+    const index = state.layers.indexOf(args[1]);
+    if (index >= 0) state.layers.splice(index, 1);
+    return undefined;
+  });
+  runtime.registerNative(LAYER_MANAGER, "remove", "(I)V", (runtime_, args) => {
+    managerOf(runtime_, args[0]).layers.splice(args[1], 1);
+    return undefined;
+  });
+  runtime.registerNative(LAYER_MANAGER, "getLayerAt", `(I)L${LAYER};`, (runtime_, args) =>
+    managerOf(runtime_, args[0]).layers[args[1]] ?? 0,
+  );
+  runtime.registerNative(LAYER_MANAGER, "getNumberOfLayers", "()I", (runtime_, args) =>
+    managerOf(runtime_, args[0]).layers.length,
+  );
+  runtime.registerNative(LAYER_MANAGER, "setViewWindow", "(IIII)V", (runtime_, args) => {
+    const state = managerOf(runtime_, args[0]);
+    state.viewX = args[1];
+    state.viewY = args[2];
+    state.viewWidth = args[3];
+    state.viewHeight = args[4];
+    return undefined;
+  });
+  runtime.registerNative(LAYER_MANAGER, "getViewX", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewX);
+  runtime.registerNative(LAYER_MANAGER, "getViewY", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewY);
+  runtime.registerNative(LAYER_MANAGER, "getViewWidth", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewWidth);
+  runtime.registerNative(LAYER_MANAGER, "getViewHeight", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewHeight);
+  runtime.registerNative(LAYER_MANAGER, "paint", "(Ljavax/microedition/lcdui/Graphics;II)V", () => undefined);
 }

@@ -9,6 +9,10 @@
 
 ### Added 新增
 
+- **M4** `LayerManager`：层增删、viewWindow、查询；
+- **M4** `TiledLayer`：单元格、fillCells、动画 tile、尺寸；
+- **M4** `Sprite.collidesWith` 包围盒版（Sprite / TiledLayer / Image）
+
 - **M4** `GameCanvas`：`getKeyStates` 位掩码与 `*_PRESSED` 常量、`flushGraphics`
 - **M4** `Layer` / `Sprite`：位置、可见性、帧序列、参考点、变换；宿主维护按键位
 

@@ -312,10 +312,10 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 ### 4.1 `javax.microedition.lcdui.game` · P0
 
 - [x] `GameCanvas`：`getKeyStates` 位掩码、`flushGraphics`、`UP/DOWN/LEFT/RIGHT/FIRE/GAME_A..D_PRESSED` 常量（真正前后缓冲留待优化）
-- [ ] `LayerManager`：增删层、`viewWindow`、`paint` 顺序、`setViewWindow` 裁剪
+- [x] `LayerManager`：append/insert/remove、getLayerAt、setViewWindow/getView*（paint 顺序待接）
 - [x] `Sprite`：帧序列、`setFrame` / `nextFrame` / `prevFrame`、`defineReferencePixel` / `setRefPixelPosition`、`setTransform` 常量、`setVisible`
-- [ ] `Sprite` 碰撞：`collidesWith(Sprite|TiledLayer|Image, boolean pixelLevel)`
-- [ ] `TiledLayer`：tile 集、地图数组、动画 tile（`setAnimatedTile` / `createAnimatedTile`）、静态/动态绘制
+- [x] `Sprite` 碰撞：`collidesWith(Sprite|TiledLayer|Image, boolean)`（包围盒）
+- [x] `TiledLayer`：单元格读写、fillCells、动画 tile id、setCell/getCell；静态绘制待接
 - [x] `Layer` 基础：位置、`move`、可见性、宽高（`paint` 状态隔离）
 
 ### 4.2 资源与套件 · P0
