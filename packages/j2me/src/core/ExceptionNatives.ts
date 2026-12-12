@@ -38,7 +38,9 @@ export function registerExceptionNatives(runtime: Runtime): void {
     const message = runtime_.getField(args[0], "__message");
     const className = runtime_.classNameOf(args[0]).replace(/\//g, ".");
     const text = message === 0 ? className : `${className}: ${runtime_.stringAt(message)}`;
-    runtime_.writeOut(`${text}\n`);
+    const stack = runtime_.stackTrace();
+    const frames = stack === "" ? "" : stack.split(" <- ").map((frame) => `\n\tat ${frame}`).join("");
+    runtime_.writeOut(`${text}${frames}\n`);
     return undefined;
   });
 }

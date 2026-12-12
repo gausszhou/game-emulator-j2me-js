@@ -312,6 +312,17 @@ export class Runtime {
     return starts;
   }
 
+  private stackProvider: (() => string) | undefined;
+
+  /** 调试用：由解释器注入当前 Java 帧摘要。 */
+  setStackProvider(provider: () => string): void {
+    this.stackProvider = provider;
+  }
+
+  stackTrace(): string {
+    return this.stackProvider?.() ?? "";
+  }
+
   /** 读取套件里的资源（`Class.getResourceAsStream` 用）。 */
   readResource(path: string): Uint8Array | undefined {
     if (this.jar === null || !this.jar.has(path)) return undefined;

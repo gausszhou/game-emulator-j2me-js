@@ -66,6 +66,12 @@ export class Interpreter {
 
   constructor(runtime: Runtime) {
     this.runtime = runtime;
+    runtime.setStackProvider(() =>
+      this.frames
+        .slice(-8)
+        .map((frame) => `${frame.classFile.name}.${frame.method.name}${frame.method.descriptor}@${frame.pc}`)
+        .join(" <- "),
+    );
   }
 
   /** 当前显式调用栈深度（测试与调度器用）。 */
