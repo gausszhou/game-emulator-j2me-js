@@ -9,6 +9,8 @@ import { createUtilClasses } from "./core/UtilClasses.ts";
 import { createBoxedClasses } from "./core/BoxedClasses.ts";
 import { registerBoxedNatives } from "./core/BoxedNatives.ts";
 import { createPrintClasses } from "./core/PrintClasses.ts";
+import { createTextClasses } from "./core/TextClasses.ts";
+import { registerTextNatives } from "./core/TextNatives.ts";
 import { registerPrintNatives } from "./core/PrintNatives.ts";
 import { createThreadClasses } from "./core/ThreadClasses.ts";
 import { registerThreadNatives } from "./core/ThreadNatives.ts";
@@ -84,6 +86,7 @@ export class Runtime {
       ...createThreadClasses(),
       ...createBoxedClasses(),
       ...createPrintClasses(),
+      ...createTextClasses(),
     ]) {
       this.core.set(classFile.name, classFile);
     }
@@ -95,6 +98,7 @@ export class Runtime {
     registerThreadNatives(this);
     registerBoxedNatives(this);
     registerPrintNatives(this);
+    registerTextNatives(this);
   }
 
   defineClass(classFile: ClassFile): void {

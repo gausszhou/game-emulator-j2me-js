@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M2** 字符流：`Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`，
+  按 UTF-8 与 `ByteArrayInputStream` / `ByteArrayOutputStream` 互通；`Writer` 的字符串/字符数组重载
+
 - **M2** `String` 补全：字节/字符数组构造、`equalsIgnoreCase`、`indexOf` / `lastIndexOf` 带起点、
   `startsWith(String,int)`、`replace`、大小写转换、`toCharArray` / `getChars`、`intern`、
   `valueOf(long/char/boolean/float/double/Object)`

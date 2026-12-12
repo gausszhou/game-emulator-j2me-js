@@ -237,7 +237,8 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 - [x] `String` 全量方法：`toCharArray` / `getChars` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase` / `compareTo` / `equalsIgnoreCase` / `replace(char, char)` / `intern` / 字节与字符数组构造；**没有 `split` / `replaceAll`**
 - [x] `StringBuffer`：`append`（String/int/char/long/float/double/boolean/Object/char[] 及区间）、`insert`、`delete` / `deleteCharAt`、`reverse`、`setCharAt` / `setLength` / `capacity`；`StringBuilder` 不提供（CLDC 没有）
-- [ ] `java.io`：`Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`（UTF-8）、`DataInput` / `DataOutput` 全接口；**CLDC 没有 `File` 与 `Buffered*`**，不要多写
+- [x] `java.io`：`Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`（UTF-8），`ByteArrayOutputStream` / `DataOutputStream`；**CLDC 没有 `File` 与 `Buffered*`**
+- [ ] `java.io`：`DataInput` / `DataOutput` 接口本身（目前是具体类上的方法）
 - [x] `java.util`：`Vector` / `Hashtable` / `Stack` / `Random` / `Enumeration` 已实现；`Calendar` / `Date` / `TimeZone` 待补
 - [x] `java.util` 不提供 `ArrayList` / `HashMap`（不是 CLDC API）
 - [ ] `java.lang.ref`：`WeakReference` / `Reference`（先用 JS `WeakRef`，无则退化为强引用并记录）
