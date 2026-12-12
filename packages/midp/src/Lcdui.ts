@@ -41,6 +41,11 @@ const COMMAND_LISTENER = "javax/microedition/lcdui/CommandListener";
 const TEXTBOX = "javax/microedition/lcdui/TextBox";
 const ALERT = "javax/microedition/lcdui/Alert";
 const LIST = "javax/microedition/lcdui/List";
+const FORM = "javax/microedition/lcdui/Form";
+const ITEM = "javax/microedition/lcdui/Item";
+const STRING_ITEM = "javax/microedition/lcdui/StringItem";
+const IMAGE_ITEM = "javax/microedition/lcdui/ImageItem";
+const SPACER = "javax/microedition/lcdui/Spacer";
 
 function nativeMethod(
   name: string,
@@ -188,7 +193,7 @@ export class DisplayHost {
       }
     }
     const kind = interpreter.runtime.classNameOf(this.current);
-    if (kind === TEXTBOX || kind === ALERT || kind === LIST) {
+    if (kind === TEXTBOX || kind === ALERT || kind === LIST || kind === FORM) {
       this.drawHighLevel(interpreter, kind);
       this.repaintRequested = false;
       this.drawCommandArea(interpreter);
@@ -243,6 +248,13 @@ export class DisplayHost {
     }
     if (kind === LIST) {
       this.navigateList(interpreter, code);
+      return;
+    }
+    if (kind === FORM) {
+      const state = interpreter.runtime.hostAt<{ items: number[]; scroll: number }>(this.current);
+      if (code === -1) state.scroll = Math.max(0, state.scroll - 12);
+      else if (code === -2) state.scroll += 12;
+      this.repaintRequested = true;
       return;
     }
     interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
@@ -430,6 +442,52 @@ export class DisplayHost {
       return;
     }
 
+    if (kind === FORM) {
+      const state = interpreter.runtime.hostAt<{ items: number[]; scroll: number }>(this.current);
+      let y = 18 - state.scroll;
+      for (const item of state.items) {
+        const itemKind = interpreter.runtime.classNameOf(item);
+        if (itemKind === STRING_ITEM) {
+          const label = this.fieldString(interpreter, item, "__label");
+          if (label !== "") {
+            g.setColor(0x666666);
+            g.drawString(label, 4, y, Graphics.TOP | Graphics.LEFT);
+            y += 10;
+          }
+          g.setColor(0x000000);
+          for (const line of this.wrapText(this.fieldString(interpreter, item, "__text"), this.width)) {
+            g.drawString(line, 4, y, Graphics.TOP | Graphics.LEFT);
+            y += 10;
+          }
+          y += 2;
+        } else if (itemKind === IMAGE_ITEM) {
+          const image = interpreter.runtime.getField(item, "__image");
+          if (image !== 0) {
+            const picture = interpreter.runtime.hostAt<Image>(image);
+            if (y + picture.height > 14) g.drawImage(picture, Math.floor((this.width - picture.width) / 2), y);
+            y += picture.height + 2;
+          } else {
+            g.setColor(0x666666);
+            g.drawString(
+              this.fieldString(interpreter, item, "__alt"),
+              Math.floor(this.width / 2),
+              y,
+              Graphics.TOP | Graphics.HCENTER,
+            );
+            y += 10;
+          }
+        } else if (itemKind === SPACER) {
+          y += interpreter.runtime.getField(item, "__minHeight");
+        } else {
+          g.setColor(0x000000);
+          g.drawString(this.fieldString(interpreter, item, "__label"), 4, y, Graphics.TOP | Graphics.LEFT);
+          y += 12;
+        }
+        if (y > this.height) break;
+      }
+      return;
+    }
+
     // List
     const state = interpreter.runtime.hostAt<{ items: string[]; selected: number }>(this.current);
     const rowHeight = 14;
@@ -557,6 +615,13 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   ] as const) {
     runtime.setStatic(runtime.staticKey(LIST, name, "I"), value);
   }
+  for (const [name, value] of [
+    ["PLAIN", 0],
+    ["BUTTON", 1],
+    ["HYPERLINK", 2],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(STRING_ITEM, name, "I"), value);
+  }
 
   defineIfMissing(
     runtime,
@@ -613,6 +678,67 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       constantField("EXCLUSIVE"),
       constantField("IMPLICIT"),
       constantField("MULTIPLE"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(ITEM, "java/lang/Object", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("getLabel", "()Ljava/lang/String;"),
+      nativeMethod("setLabel", "(Ljava/lang/String;)V"),
+      nativeMethod("getLayout", "()I"),
+      nativeMethod("setLayout", "(I)V"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(STRING_ITEM, ITEM, [
+      nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;)V"),
+      nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;I)V"),
+      nativeMethod("getText", "()Ljava/lang/String;"),
+      nativeMethod("setText", "(Ljava/lang/String;)V"),
+      nativeMethod("getAppearanceMode", "()I"),
+    ], PUBLIC, [
+      constantField("PLAIN"),
+      constantField("BUTTON"),
+      constantField("HYPERLINK"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(IMAGE_ITEM, ITEM, [
+      nativeMethod("<init>", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;)V"),
+      nativeMethod("getImage", "()Ljavax/microedition/lcdui/Image;"),
+      nativeMethod("setImage", "(Ljavax/microedition/lcdui/Image;)V"),
+      nativeMethod("getAltText", "()Ljava/lang/String;"),
+      nativeMethod("setAltText", "(Ljava/lang/String;)V"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(SPACER, ITEM, [
+      nativeMethod("<init>", "(II)V"),
+      nativeMethod("setMinimumSize", "(II)V"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(FORM, DISPLAYABLE, [
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+      nativeMethod("append", `(L${ITEM};)I`),
+      nativeMethod("append", "(Ljava/lang/String;)I"),
+      nativeMethod("append", "(Ljavax/microedition/lcdui/Image;)I"),
+      nativeMethod("insert", `(I L${ITEM};)V`.replace(" ", "")),
+      nativeMethod("delete", "(I)V"),
+      nativeMethod("deleteAll", "()V"),
+      nativeMethod("size", "()I"),
+      nativeMethod("get", `(I)L${ITEM};`),
+      nativeMethod("set", `(I L${ITEM};)V`.replace(" ", "")),
     ]),
   );
 
@@ -966,6 +1092,151 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(LIST, "getType", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__type"),
   );
+
+  // ---- Item / Form --------------------------------------------------------
+  runtime.registerNative(ITEM, "<init>", "()V", (runtime_, args) => {
+    runtime_.setField(args[0], "__label", 0);
+    runtime_.setField(args[0], "__layout", 0);
+    return undefined;
+  });
+  runtime.registerNative(ITEM, "getLabel", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__label"),
+  );
+  runtime.registerNative(ITEM, "setLabel", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__label", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ITEM, "getLayout", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__layout"),
+  );
+  runtime.registerNative(ITEM, "setLayout", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__layout", args[1]);
+    return undefined;
+  });
+
+  const initStringItem = (runtime_: Runtime, handle: number, label: number, text: number, appearance: number): void => {
+    runtime_.setField(handle, "__label", label);
+    runtime_.setField(handle, "__text", text);
+    runtime_.setField(handle, "__appearance", appearance);
+  };
+  runtime.registerNative(STRING_ITEM, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V", (runtime_, args) => {
+    initStringItem(runtime_, args[0], args[1], args[2], 0);
+    return undefined;
+  });
+  runtime.registerNative(
+    STRING_ITEM,
+    "<init>",
+    "(Ljava/lang/String;Ljava/lang/String;I)V",
+    (runtime_, args) => {
+      initStringItem(runtime_, args[0], args[1], args[2], args[3]);
+      return undefined;
+    },
+  );
+  runtime.registerNative(STRING_ITEM, "getText", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__text"),
+  );
+  runtime.registerNative(STRING_ITEM, "setText", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__text", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(STRING_ITEM, "getAppearanceMode", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__appearance"),
+  );
+
+  runtime.registerNative(
+    IMAGE_ITEM,
+    "<init>",
+    "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;)V",
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__label", args[1]);
+      runtime_.setField(args[0], "__image", args[2]);
+      runtime_.setField(args[0], "__layout", args[3]);
+      runtime_.setField(args[0], "__alt", args[4]);
+      return undefined;
+    },
+  );
+  runtime.registerNative(IMAGE_ITEM, "getImage", "()Ljavax/microedition/lcdui/Image;", (runtime_, args) =>
+    runtime_.getField(args[0], "__image"),
+  );
+  runtime.registerNative(IMAGE_ITEM, "setImage", "(Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__image", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(IMAGE_ITEM, "getAltText", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__alt"),
+  );
+  runtime.registerNative(IMAGE_ITEM, "setAltText", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__alt", args[1]);
+    return undefined;
+  });
+
+  runtime.registerNative(SPACER, "<init>", "(II)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__minWidth", args[1]);
+    runtime_.setField(args[0], "__minHeight", args[2]);
+    return undefined;
+  });
+  runtime.registerNative(SPACER, "setMinimumSize", "(II)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__minWidth", args[1]);
+    runtime_.setField(args[0], "__minHeight", args[2]);
+    return undefined;
+  });
+
+  interface FormState {
+    items: number[];
+    scroll: number;
+  }
+  runtime.registerNative(FORM, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__title", args[1]);
+    runtime_.setHost(args[0], { items: [] as number[], scroll: 0 });
+    return undefined;
+  });
+  runtime.registerNative(FORM, "append", `(L${ITEM};)I`, (runtime_, args) => {
+    const state = runtime_.hostAt<FormState>(args[0]);
+    state.items.push(args[1]);
+    return state.items.length - 1;
+  });
+  runtime.registerNative(FORM, "append", "(Ljava/lang/String;)I", (runtime_, args) => {
+    const state = runtime_.hostAt<FormState>(args[0]);
+    const item = runtime_.allocateObject(STRING_ITEM);
+    initStringItem(runtime_, item, 0, args[1], 0);
+    state.items.push(item);
+    return state.items.length - 1;
+  });
+  runtime.registerNative(FORM, "append", "(Ljavax/microedition/lcdui/Image;)I", (runtime_, args) => {
+    const state = runtime_.hostAt<FormState>(args[0]);
+    const item = runtime_.allocateObject(IMAGE_ITEM);
+    runtime_.setField(item, "__label", 0);
+    runtime_.setField(item, "__image", args[1]);
+    runtime_.setField(item, "__layout", 0);
+    runtime_.setField(item, "__alt", 0);
+    state.items.push(item);
+    return state.items.length - 1;
+  });
+  runtime.registerNative(FORM, "insert", `(IL${ITEM};)V`, (runtime_, args) => {
+    const state = runtime_.hostAt<FormState>(args[0]);
+    state.items.splice(args[1], 0, args[2]);
+    return undefined;
+  });
+  runtime.registerNative(FORM, "delete", "(I)V", (runtime_, args) => {
+    runtime_.hostAt<FormState>(args[0]).items.splice(args[1], 1);
+    return undefined;
+  });
+  runtime.registerNative(FORM, "deleteAll", "()V", (runtime_, args) => {
+    runtime_.hostAt<FormState>(args[0]).items.length = 0;
+    return undefined;
+  });
+  runtime.registerNative(FORM, "size", "()I", (runtime_, args) =>
+    runtime_.hostAt<FormState>(args[0]).items.length,
+  );
+  runtime.registerNative(FORM, "get", `(I)L${ITEM};`, (runtime_, args) => {
+    const state = runtime_.hostAt<FormState>(args[0]);
+    return state.items[args[1]] ?? 0;
+  });
+  runtime.registerNative(FORM, "set", `(I L${ITEM};)V`.replace(" ", ""), (runtime_, args) => {
+    const state = runtime_.hostAt<FormState>(args[0]);
+    state.items[args[1]] = args[2];
+    return undefined;
+  });
 
   // ---- Display ------------------------------------------------------------
   runtime.registerNative(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`, (_runtime, args) => {

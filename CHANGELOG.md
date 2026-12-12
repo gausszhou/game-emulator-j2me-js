@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M3** `Form` 与 `Item`：`append(String/Item/Image)`、`insert/delete/deleteAll/get/set/size`；
+  `StringItem`（PLAIN/BUTTON/HYPERLINK）、`ImageItem`、`Spacer`，宿主纵向排版与滚动
+
 - **M3** 基础高层 Screen：`TextBox`（文本、最大长度、字符输入/退格）、
   `Alert`（模态显示、FIRE 返回原 Displayable）、`List`（append/insert/delete/选择移动）；
   宿主直接渲染，无需 Java `paint`

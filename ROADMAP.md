@@ -269,7 +269,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ### 3.2 Screen 组件 · P1（首批目标全部 Canvas 自绘，可顺延）
 
-- [ ] `Form` 布局：`Item` 首选尺寸、`LAYOUT_*` 指令（`LEFT`/`RIGHT`/`CENTER`/`TOP`/`BOTTOM`/`SHRINK`/`EXPAND`/`NEWLINE`/`2`）、换行与滚动
+- [x] 基础 `Form`：`append(String/Item/Image)`、`StringItem` / `ImageItem` / `Spacer` 渲染与上下滚动
+- [ ] `Form` 完整布局：`Item` 首选尺寸、`LAYOUT_*` 指令（`LEFT`/`RIGHT`/`CENTER`/`TOP`/`BOTTOM`/`SHRINK`/`EXPAND`/`NEWLINE`/`2`）、换行与滚动
 - [ ] Items：`StringItem`、`ImageItem`、`TextField`（`ANY`/`NUMERIC`/`EMAILADDR`/`URL`/`PHONENUMBER`、`constraints`、`setString` 通知）、
       `ChoiceGroup`（`EXCLUSIVE`/`MULTIPLE`/`POPUP`）、`DateField`、`Gauge`（交互式/非交互式）、`Spacer`、`CustomItem`
 - [ ] `List`：`IMPLICIT` / `EXCLUSIVE` / `MULTIPLE`、选择回调、`Command` 规则
