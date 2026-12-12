@@ -235,8 +235,8 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 ### 2.4 核心类库完整 · P0
 
-- [ ] `String` 全量方法（按 CLDC 1.1 javadoc：`toCharArray` / `getChars` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase` / `compareTo` / `replace(char, char)` / `intern`；**没有 `split` / `replaceAll`**）
-- [ ] `StringBuffer` 全量、`StringBuilder` 不提供（CLDC 没有）
+- [x] `String` 全量方法：`toCharArray` / `getChars` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase` / `compareTo` / `equalsIgnoreCase` / `replace(char, char)` / `intern` / 字节与字符数组构造；**没有 `split` / `replaceAll`**
+- [x] `StringBuffer`：`append`（String/int/char/long/float/double/boolean/Object/char[] 及区间）、`insert`、`delete` / `deleteCharAt`、`reverse`、`setCharAt` / `setLength` / `capacity`；`StringBuilder` 不提供（CLDC 没有）
 - [ ] `java.io`：`Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`（UTF-8）、`DataInput` / `DataOutput` 全接口；**CLDC 没有 `File` 与 `Buffered*`**，不要多写
 - [x] `java.util`：`Vector` / `Hashtable` / `Stack` / `Random` / `Enumeration` 已实现；`Calendar` / `Date` / `TimeZone` 待补
 - [x] `java.util` 不提供 `ArrayList` / `HashMap`（不是 CLDC API）

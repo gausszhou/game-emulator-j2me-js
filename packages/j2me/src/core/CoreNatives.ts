@@ -351,4 +351,291 @@ export function registerStringNatives(runtime: Runtime): void {
     runtime_.stringAt(runtime_.getField(args[0], "__value")).length,
   );
 
+
+  // ---- String：构造、查找、大小写、字符数组、valueOf ----------------------
+  const decodeBytes = (values: readonly number[]): string =>
+    new TextDecoder().decode(Uint8Array.from(values, (value) => value & 0xff));
+  const charsOf = (runtime_: Runtime, handle: number): string =>
+    runtime_.arrayAt(handle).values.map((value) => String.fromCharCode(value & 0xffff)).join("");
+  const allocateChars = (runtime_: Runtime, text: string, begin = 0, end = text.length): number => {
+    const handle = runtime_.allocateArray("C", end - begin);
+    const array = runtime_.arrayAt(handle);
+    for (let i = begin; i < end; i += 1) array.values[i - begin] = text.charCodeAt(i);
+    return handle;
+  };
+
+  runtime.registerNative("java/lang/String", "<init>", "([B)V", (runtime_, args) => {
+    runtime_.setStringValue(args[0], decodeBytes(runtime_.arrayAt(args[1]).values));
+    return undefined;
+  });
+  runtime.registerNative("java/lang/String", "<init>", "([BII)V", (runtime_, args) => {
+    const values = runtime_.arrayAt(args[1]).values.slice(args[2], args[2] + args[3]);
+    runtime_.setStringValue(args[0], decodeBytes(values));
+    return undefined;
+  });
+  runtime.registerNative(
+    "java/lang/String",
+    "<init>",
+    "([BLjava/lang/String;)V",
+    (runtime_, args) => {
+      runtime_.setStringValue(args[0], decodeBytes(runtime_.arrayAt(args[1]).values));
+      return undefined;
+    },
+  );
+  runtime.registerNative("java/lang/String", "<init>", "([C)V", (runtime_, args) => {
+    runtime_.setStringValue(args[0], charsOf(runtime_, args[1]));
+    return undefined;
+  });
+  runtime.registerNative("java/lang/String", "<init>", "([CII)V", (runtime_, args) => {
+    const values = runtime_.arrayAt(args[1]).values.slice(args[2], args[2] + args[3]);
+    runtime_.setStringValue(
+      args[0],
+      values.map((value) => String.fromCharCode(value & 0xffff)).join(""),
+    );
+    return undefined;
+  });
+
+  runtime.registerNative(
+    "java/lang/String",
+    "equalsIgnoreCase",
+    "(Ljava/lang/String;)Z",
+    (_runtime, args) =>
+      stringAt(args[0]).toLowerCase() === stringAt(args[1]).toLowerCase() ? 1 : 0,
+  );
+  runtime.registerNative("java/lang/String", "intern", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(stringAt(args[0])),
+  );
+  runtime.registerNative("java/lang/String", "indexOf", "(II)I", (_runtime, args) =>
+    stringAt(args[0]).indexOf(String.fromCharCode(args[1]), args[2]),
+  );
+  runtime.registerNative("java/lang/String", "indexOf", "(Ljava/lang/String;I)I", (_runtime, args) =>
+    stringAt(args[0]).indexOf(stringAt(args[1]), args[2]),
+  );
+  runtime.registerNative("java/lang/String", "lastIndexOf", "(I)I", (_runtime, args) =>
+    stringAt(args[0]).lastIndexOf(String.fromCharCode(args[1])),
+  );
+  runtime.registerNative("java/lang/String", "lastIndexOf", "(Ljava/lang/String;)I", (_runtime, args) =>
+    stringAt(args[0]).lastIndexOf(stringAt(args[1])),
+  );
+  runtime.registerNative("java/lang/String", "lastIndexOf", "(II)I", (_runtime, args) =>
+    stringAt(args[0]).lastIndexOf(String.fromCharCode(args[1]), args[2]),
+  );
+  runtime.registerNative("java/lang/String", "lastIndexOf", "(Ljava/lang/String;I)I", (_runtime, args) =>
+    stringAt(args[0]).lastIndexOf(stringAt(args[1]), args[2]),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "replace",
+    "(CC)Ljava/lang/String;",
+    (runtime_, args) => {
+      const from = String.fromCharCode(args[1]);
+      const to = String.fromCharCode(args[2]);
+      return runtime_.allocateString(stringAt(args[0]).split(from).join(to));
+    },
+  );
+  runtime.registerNative("java/lang/String", "toLowerCase", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(stringAt(args[0]).toLowerCase()),
+  );
+  runtime.registerNative("java/lang/String", "toUpperCase", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(stringAt(args[0]).toUpperCase()),
+  );
+  runtime.registerNative("java/lang/String", "toCharArray", "()[C", (runtime_, args) =>
+    allocateChars(runtime_, stringAt(args[0])),
+  );
+  runtime.registerNative("java/lang/String", "getChars", "(II[CI)V", (runtime_, args) => {
+    const text = stringAt(args[0]);
+    const destination = runtime_.arrayAt(args[3]);
+    for (let i = args[1]; i < args[2]; i += 1) {
+      destination.values[args[4] + i - args[1]] = text.charCodeAt(i);
+    }
+    return undefined;
+  });
+  runtime.registerNative(
+    "java/lang/String",
+    "startsWith",
+    "(Ljava/lang/String;I)Z",
+    (_runtime, args) => (stringAt(args[0]).startsWith(stringAt(args[1]), args[2]) ? 1 : 0),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "valueOf",
+    "(J)Ljava/lang/String;",
+    (runtime_, args) =>
+      runtime_.allocateString(String(args[0] * 4294967296 + (args[1] >>> 0))),
+  );
+  runtime.registerNative("java/lang/String", "valueOf", "(C)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String.fromCharCode(args[1])),
+  );
+  runtime.registerNative("java/lang/String", "valueOf", "(Z)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(args[1] !== 0 ? "true" : "false"),
+  );
+  runtime.registerNative("java/lang/String", "valueOf", "(F)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String(Math.fround(args[1]))),
+  );
+  runtime.registerNative("java/lang/String", "valueOf", "(D)Ljava/lang/String;", (runtime_, args) => {
+    const buffer = new DataView(new ArrayBuffer(8));
+    buffer.setUint32(0, args[1] >>> 0);
+    buffer.setUint32(4, args[2] >>> 0);
+    return runtime_.allocateString(String(buffer.getFloat64(0)));
+  });
+  runtime.registerNative(
+    "java/lang/String",
+    "valueOf",
+    "(Ljava/lang/Object;)Ljava/lang/String;",
+    (runtime_, args) => {
+      if (args[1] === 0) return runtime_.allocateString("null");
+      if (runtime_.isStringHandle(args[1])) return runtime_.allocateString(stringAt(args[1]));
+      return runtime_.allocateString(runtime_.classNameOf(args[1]));
+    },
+  );
+
+  // ---- StringBuffer：容量、插入、删除、反转 ---------------------------------
+  const bufferText = (runtime_: Runtime, handle: number): string =>
+    runtime_.stringAt(runtime_.getField(handle, "__value"));
+  const setBufferText = (runtime_: Runtime, handle: number, text: string): void => {
+    runtime_.setField(handle, "__value", runtime_.allocateString(text));
+  };
+
+  runtime.registerNative("java/lang/StringBuffer", "<init>", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", runtime_.internString(""));
+    return undefined;
+  });
+  const appendText = (runtime_: Runtime, handle: number, text: string): number => {
+    setBufferText(runtime_, handle, bufferText(runtime_, handle) + text);
+    return handle;
+  };
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "(J)Ljava/lang/StringBuffer;",
+    (runtime_, args) =>
+      appendText(runtime_, args[0], String(args[1] * 4294967296 + (args[2] >>> 0))),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "(F)Ljava/lang/StringBuffer;",
+    (runtime_, args) => appendText(runtime_, args[0], String(Math.fround(args[1]))),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "(D)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const buffer = new DataView(new ArrayBuffer(8));
+      buffer.setUint32(0, args[1] >>> 0);
+      buffer.setUint32(4, args[2] >>> 0);
+      return appendText(runtime_, args[0], String(buffer.getFloat64(0)));
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "(Z)Ljava/lang/StringBuffer;",
+    (runtime_, args) => appendText(runtime_, args[0], args[1] !== 0 ? "true" : "false"),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "(Ljava/lang/Object;)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const value = args[1];
+      if (value === 0) return appendText(runtime_, args[0], "null");
+      if (runtime_.isStringHandle(value)) return appendText(runtime_, args[0], stringAt(value));
+      return appendText(runtime_, args[0], runtime_.classNameOf(value));
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "([C)Ljava/lang/StringBuffer;",
+    (runtime_, args) => appendText(runtime_, args[0], charsOf(runtime_, args[1])),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "append",
+    "([CII)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const text = charsOf(runtime_, args[1]).slice(args[2], args[2] + args[3]);
+      return appendText(runtime_, args[0], text);
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(ILjava/lang/String;)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const text = bufferText(runtime_, args[0]);
+      const index = Math.max(0, Math.min(args[1], text.length));
+      setBufferText(runtime_, args[0], text.slice(0, index) + stringAt(args[2]) + text.slice(index));
+      return args[0];
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(IC)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const text = bufferText(runtime_, args[0]);
+      const index = Math.max(0, Math.min(args[1], text.length));
+      const value = String.fromCharCode(args[2]);
+      setBufferText(runtime_, args[0], text.slice(0, index) + value + text.slice(index));
+      return args[0];
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "deleteCharAt",
+    "(I)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const text = bufferText(runtime_, args[0]);
+      setBufferText(runtime_, args[0], text.slice(0, args[1]) + text.slice(args[1] + 1));
+      return args[0];
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "delete",
+    "(II)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const text = bufferText(runtime_, args[0]);
+      const start = Math.max(0, Math.min(args[1], text.length));
+      const end = Math.max(start, Math.min(args[2], text.length));
+      setBufferText(runtime_, args[0], text.slice(0, start) + text.slice(end));
+      return args[0];
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "reverse",
+    "()Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      setBufferText(runtime_, args[0], [...bufferText(runtime_, args[0])].reverse().join(""));
+      return args[0];
+    },
+  );
+  runtime.registerNative("java/lang/StringBuffer", "charAt", "(I)C", (runtime_, args) =>
+    bufferText(runtime_, args[0]).charCodeAt(args[1]),
+  );
+  runtime.registerNative("java/lang/StringBuffer", "setCharAt", "(IC)V", (runtime_, args) => {
+    const text = bufferText(runtime_, args[0]);
+    const index = args[1];
+    setBufferText(
+      runtime_,
+      args[0],
+      text.slice(0, index) + String.fromCharCode(args[2]) + text.slice(index + 1),
+    );
+    return undefined;
+  });
+  runtime.registerNative("java/lang/StringBuffer", "setLength", "(I)V", (runtime_, args) => {
+    const text = bufferText(runtime_, args[0]);
+    const length = Math.max(0, args[1]);
+    setBufferText(runtime_, args[0], text.slice(0, length) + " ".repeat(Math.max(0, length - text.length)));
+    return undefined;
+  });
+  runtime.registerNative("java/lang/StringBuffer", "capacity", "()I", (runtime_, args) =>
+    bufferText(runtime_, args[0]).length,
+  );
+  runtime.registerNative("java/lang/StringBuffer", "ensureCapacity", "(I)V", () => undefined);
+
 }

@@ -9,6 +9,12 @@
 
 ### Added 新增
 
+- **M2** `String` 补全：字节/字符数组构造、`equalsIgnoreCase`、`indexOf` / `lastIndexOf` 带起点、
+  `startsWith(String,int)`、`replace`、大小写转换、`toCharArray` / `getChars`、`intern`、
+  `valueOf(long/char/boolean/float/double/Object)`
+- **M2** `StringBuffer` 补全：`append` 各重载、`insert`、`deleteCharAt` / `delete`、`reverse`、
+  `setCharAt` / `setLength` / `capacity`
+
 - **错误语义** 原生流检测到 null 缓冲区时抛 Java `NullPointerException`（可被 Java catch），
   `ByteArrayInputStream(null)` 构造不再直接中断；真实游戏的缺存档路径因此能正常收尾
 
