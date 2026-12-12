@@ -559,6 +559,60 @@ export function registerStringNatives(runtime: Runtime): void {
       return appendText(runtime_, args[0], runtime_.classNameOf(value));
     },
   );
+  const sbText = (runtime_: Runtime, handle: number): string => bufferText(runtime_, handle);
+  runtime.registerNative("java/lang/StringBuilder", "<init>", "()V", (runtime_, args) => {
+    setBufferText(runtime_, args[0], "");
+    return undefined;
+  });
+  const sbAppend = (runtime_: Runtime, args: readonly number[], text: string): number =>
+    appendText(runtime_, args[0], text);
+  runtime.registerNative(
+    "java/lang/StringBuilder",
+    "append",
+    "(Ljava/lang/String;)Ljava/lang/StringBuilder;",
+    (runtime_, args) => sbAppend(runtime_, args, args[1] === 0 ? "null" : runtime_.stringAt(args[1])),
+  );
+  runtime.registerNative("java/lang/StringBuilder", "append", "(I)Ljava/lang/StringBuilder;", (runtime_, args) =>
+    sbAppend(runtime_, args, String(args[1])),
+  );
+  runtime.registerNative("java/lang/StringBuilder", "append", "(C)Ljava/lang/StringBuilder;", (runtime_, args) =>
+    sbAppend(runtime_, args, String.fromCharCode(args[1])),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuilder",
+    "append",
+    "(J)Ljava/lang/StringBuilder;",
+    (runtime_, args) => sbAppend(runtime_, args, String(args[1] * 4294967296 + (args[2] >>> 0))),
+  );
+  runtime.registerNative("java/lang/StringBuilder", "append", "(F)Ljava/lang/StringBuilder;", (runtime_, args) =>
+    sbAppend(runtime_, args, String(Math.fround(args[1]))),
+  );
+  runtime.registerNative("java/lang/StringBuilder", "append", "(D)Ljava/lang/StringBuilder;", (runtime_, args) => {
+    const buffer = new DataView(new ArrayBuffer(8));
+    buffer.setUint32(0, args[1] >>> 0);
+    buffer.setUint32(4, args[2] >>> 0);
+    return sbAppend(runtime_, args, String(buffer.getFloat64(0)));
+  });
+  runtime.registerNative("java/lang/StringBuilder", "append", "(Z)Ljava/lang/StringBuilder;", (runtime_, args) =>
+    sbAppend(runtime_, args, args[1] !== 0 ? "true" : "false"),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuilder",
+    "append",
+    "(Ljava/lang/Object;)Ljava/lang/StringBuilder;",
+    (runtime_, args) => {
+      const value = args[1];
+      if (value === 0) return sbAppend(runtime_, args, "null");
+      if (runtime_.isStringHandle(value)) return sbAppend(runtime_, args, stringAt(value));
+      return sbAppend(runtime_, args, runtime_.classNameOf(value));
+    },
+  );
+  runtime.registerNative("java/lang/StringBuilder", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(sbText(runtime_, args[0])),
+  );
+  runtime.registerNative("java/lang/StringBuilder", "length", "()I", (runtime_, args) =>
+    sbText(runtime_, args[0]).length,
+  );
   runtime.registerNative(
     "java/lang/StringBuffer",
     "append",

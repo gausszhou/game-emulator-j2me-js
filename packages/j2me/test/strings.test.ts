@@ -157,3 +157,29 @@ describe("StringBuffer 完整方法（M2）", () => {
     ).toBe(1);
   });
 });
+
+describe("StringBuilder（M6，Java 8 字符串拼接）", () => {
+  it("append(String) + append(int) + toString", () => {
+    expect(
+      run(({ classIndex, methodRefTo, stringConstant }) => [
+        0xbb, 0x00, classIndex("java/lang/StringBuilder"),
+        0x59,
+        0xb7, 0x00, methodRefTo("java/lang/StringBuilder", "<init>", "()V"),
+        0x4c,
+        0x2b,
+        0x12, stringConstant("n="),
+        0xb6, 0x00, methodRefTo("java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;"),
+        0x57,
+        0x2b,
+        0x10, 0x07,
+        0xb6, 0x00, methodRefTo("java/lang/StringBuilder", "append", "(I)Ljava/lang/StringBuilder;"),
+        0x57,
+        0x2b,
+        0xb6, 0x00, methodRefTo("java/lang/StringBuilder", "toString", "()Ljava/lang/String;"),
+        0x12, stringConstant("n=7"),
+        0xb6, 0x00, methodRefTo("java/lang/String", "equals", "(Ljava/lang/Object;)Z"),
+        0xac,
+      ], 3, 2),
+    ).toBe(1);
+  });
+});

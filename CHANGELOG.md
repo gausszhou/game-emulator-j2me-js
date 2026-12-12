@@ -9,6 +9,8 @@
 
 ### Added 新增
 
+- **M6** `java/lang/StringBuilder`（Java 8 编译产物拼接字符串必需）：append(String/int/char/long/float/double/boolean/Object)、toString、length
+
 - **M6** 真实 JAR 冒烟（FlappyPlane/MIT）驱动补齐：
   `TiledLayer(IIImageII)`、`Sprite(Sprite)` 构造器，`Graphics.setColor(r,g,b)`，
   `java.util.Timer`/`TimerTask` 最小实现（调度为空实现）
