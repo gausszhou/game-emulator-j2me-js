@@ -11,6 +11,7 @@ import { Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { Surface } from "./Surface.ts";
 import { installGame } from "./Game.ts";
+import { installVendor } from "./Vendor.ts";
 import { installMedia, type AudioOutput } from "./Media.ts";
 import { installRms, type RmsStorage } from "./Rms.ts";
 
@@ -161,6 +162,7 @@ export class DisplayHost {
   /** Command 菜单是否展开，以及当前选中项。 */
   private menuOpen = false;
   private menuIndex = 0;
+  private graphicsHandle = 0;
   /** Alert 关闭后要返回的 Displayable。 */
   returnDisplay = 0;
   onRepaint: (() => void) | undefined;
@@ -244,8 +246,10 @@ export class DisplayHost {
       this.drawTicker(interpreter);
       return true;
     }
-    const handle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
-    interpreter.invokeVirtual(this.current, "paint", `(L${GRAPHICS};)V`, [handle]);
+    if (this.graphicsHandle === 0) {
+      this.graphicsHandle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
+    }
+    interpreter.invokeVirtual(this.current, "paint", `(L${GRAPHICS};)V`, [this.graphicsHandle]);
     this.repaintRequested = false;
     this.drawCommandArea(interpreter);
     return true;
@@ -846,6 +850,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
   defineIfMissing(runtime, canvasClass);
   installGame(runtime, canvasClass, host.pressedBits, host);
+  installVendor(runtime);
 
   for (const [name, value] of CANVAS_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);
@@ -1950,9 +1955,13 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(IMAGE, "isMutable", "()Z", (_runtime, args) =>
     imageOf(args[0]).isMutable() ? 1 : 0,
   );
-  runtime.registerNative(IMAGE, "getGraphics", `()L${GRAPHICS};`, (runtime_, args) =>
-    runtime_.allocateNative(GRAPHICS, imageOf(args[0]).getGraphics()),
-  );
+  runtime.registerNative(IMAGE, "getGraphics", `()L${GRAPHICS};`, (runtime_, args) => {
+    const image = imageOf(args[0]);
+    if (image.graphicsHandle === 0) {
+      image.graphicsHandle = runtime_.allocateNative(GRAPHICS, image.getGraphics());
+    }
+    return image.graphicsHandle;
+  });
 
   // ---- Font ---------------------------------------------------------------
   runtime.registerNative(FONT, "getDefaultFont", `()L${FONT};`, () => host.fontHandle);

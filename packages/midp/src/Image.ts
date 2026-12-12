@@ -14,6 +14,8 @@ export class Image {
   readonly pixels: Uint8ClampedArray;
   private readonly mutable: boolean;
   private graphics: Graphics | null = null;
+  /** 运行时侧缓存的 Graphics 句柄，避免每帧分配。 */
+  graphicsHandle = 0;
 
   private constructor(
     width: number,

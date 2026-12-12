@@ -1,3 +1,4 @@
+export * from "./DeviceProfile.ts";
 /**
  * `@gausszhou/j2me` 的公共出口。
  *

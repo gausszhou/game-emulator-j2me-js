@@ -45,6 +45,12 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 改为只 append 一次且位于底部、跳过菜单直接开局、去掉精灵/管道的每帧重复 append。这些补丁只用于测试，
 不改变模拟器行为；未打补丁的原始 JAR 只能看到背景层。
 
+## 稳定性
+
+- 60 秒加速长跑（约 2340 万条指令 / 2.3 万切片）：堆内存 16–21 MB 间波动，无 OOM、无线程泄漏；
+- 触摸方向键长按 400ms 后以 100ms 间隔重复；
+- `pnpm test` 含真实 JAR 冒烟（`.tmp` 缺失时跳过）。
+
 ## 已知偏差
 
 1. 字体用内置位图字体，字形与真机不同（度量对齐，字形可能不一致）。
@@ -79,7 +85,13 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 `Class.getResourceAsStream`、`long` 双槽与 `System.currentTimeMillis`、
 `DataInputStream.read([B)` / `readUTF`、`Image.createImage(String)`。
 
-### 已知偏差（当前实现）
+### 稳定性
+
+- 60 秒加速长跑（约 2340 万条指令 / 2.3 万切片）：堆内存 16–21 MB 间波动，无 OOM、无线程泄漏；
+- 触摸方向键长按 400ms 后以 100ms 间隔重复；
+- `pnpm test` 含真实 JAR 冒烟（`.tmp` 缺失时跳过）。
+
+## 已知偏差（当前实现）
 
 - RMS 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）；记录库/记录缺失时会按规范
   抛 `RecordStoreNotFoundException` / `InvalidRecordIDException`（原生方法已能抛 Java 异常）；

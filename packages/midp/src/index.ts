@@ -1,3 +1,4 @@
+export * from "./Vendor.ts";
 /**
  * `@gausszhou/midp` 的公共出口。
  *

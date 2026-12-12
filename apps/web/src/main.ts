@@ -391,6 +391,14 @@ async function importGame(name: string, bytes: Uint8Array): Promise<void> {
 }
 
 const pad = requireElement<HTMLElement>("[data-pad]");
+let padRepeat: number | undefined;
+function stopPadRepeat(): void {
+  if (padRepeat !== undefined) {
+    window.clearTimeout(padRepeat);
+    window.clearInterval(padRepeat);
+    padRepeat = undefined;
+  }
+}
 pad.addEventListener("pointerdown", (event) => {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key], button[data-soft]");
   if (!target || !host || !interpreter) return;
@@ -398,14 +406,22 @@ pad.addEventListener("pointerdown", (event) => {
   target.setPointerCapture?.(event.pointerId);
   try {
     const key = target.dataset.key;
-    if (key !== undefined) host.keyPressed(interpreter, Number(key));
-    else if (target.dataset.soft === "left") host.softKeyLeft(interpreter);
+    if (key !== undefined) {
+      host.keyPressed(interpreter, Number(key));
+      stopPadRepeat();
+      padRepeat = window.setTimeout(() => {
+        padRepeat = window.setInterval(() => {
+          if (host && interpreter) host.keyPressed(interpreter, Number(key));
+        }, 100);
+      }, 400);
+    } else if (target.dataset.soft === "left") host.softKeyLeft(interpreter);
     else if (target.dataset.soft === "right") host.softKeyRight(interpreter);
   } catch (error) {
     fail(error);
   }
 });
 pad.addEventListener("pointerup", (event) => {
+  stopPadRepeat();
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
   if (!target || !host || !interpreter) return;
   const key = target.dataset.key;
@@ -417,6 +433,7 @@ pad.addEventListener("pointerup", (event) => {
   }
 });
 pad.addEventListener("pointercancel", (event) => {
+  stopPadRepeat();
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
   if (!target || !host || !interpreter) return;
   const key = target.dataset.key;

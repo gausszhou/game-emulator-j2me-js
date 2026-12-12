@@ -9,6 +9,12 @@
 
 ### Added 新增
 
+- **M6** 设备档案：Sony Ericsson S700 / Nokia 6230 / Samsung SGH-E700，`applyDeviceProfile` 写入平台与屏幕属性
+- **M6** Nokia UI 垫片：`FullCanvas`、`DirectUtils`、`DirectGraphics`（drawImage/翻转旋转）、`UI`
+- **M6** 真实 JAR 冒烟测试：本地存在 `.tmp` 样本时自动加载并跑 200 个切片
+- **M6** 触摸方向键长按重复（400ms 后每 100ms 重复）
+- **M6** 缓存 `Graphics` 句柄，避免每帧分配导致堆增长
+
 - **M6** List 子类支持方向键移动选中项，FIRE/软键触发对应 `Command`
 - **M6** `Image.createImage(Image, x, y, w, h, transform)` 区域截取
 - **M6** `Canvas.getKeyName(int)`
