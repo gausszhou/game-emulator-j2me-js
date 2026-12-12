@@ -364,7 +364,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ### 5.2 音频 · P0
 
-- [ ] `ToneControl.setSequence`（TTL 音序：音符、时长、休止、重复），先对齐 NTT DoCoMo / Nokia 风格语义
+- [x] `ToneControl.setSequence`：TTL 解码（VERSION/TEMPO/RESOLUTION/BLOCK/PLAY_BLOCK/REPEAT/SET_VOLUME/SILENCE），Web Audio 方波合成
 - [x] `WAV`：8/16-bit PCM、单/双声道解码为 Float32；`Manager.createPlayer(InputStream, "audio/x-wav")`
 - [x] `Player` 状态机：`UNREALIZED` / `REALIZED` / `PREFETCHED` / `STARTED`；`realize` / `prefetch` / `start` / `stop` / `deallocate` / `close`
 - [x] `VolumeControl.setLevel` / `getLevel`（0..100，共享 Player 音量）；宿主用 Web Audio 输出，核心只产 PCM（ADR-0010）

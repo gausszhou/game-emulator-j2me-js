@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M5** `decodeTtl`：按 MMAPI 1.2 扩展 BNF 解码 TTL（tempo/resolution/block/repeat/volume/silence），
+  `ToneControl` 常量修正为 VERSION=-2 等规范值；浏览器端按音序调度方波振荡器
+
 - **M5** `RecordEnumeration`：按记录 id 顺序遍历、nextRecord/nextRecordId/hasNextRecord/reset/destroy/rebuild
 - `RecordStore.enumerateRecords` 三个重载、add/removeRecordListener（监听暂不回调）
 

@@ -13,4 +13,4 @@ export { Image } from "./Image.ts";
 export { decodePng, encodePng, PngError } from "./png.ts";
 export { DisplayHost, installLcdui } from "./Lcdui.ts";
 export { type RmsStorage, type PersistedStore } from "./Rms.ts";
-export { installMedia, decodeWav, type AudioOutput } from "./Media.ts";
+export { installMedia, decodeWav, decodeTtl, type AudioOutput, type ToneEvent } from "./Media.ts";

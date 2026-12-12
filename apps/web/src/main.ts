@@ -1,5 +1,5 @@
 import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
-import { DisplayHost, installLcdui, Surface, type AudioOutput, type RmsStorage } from "@gausszhou/midp";
+import { DisplayHost, decodeTtl, installLcdui, Surface, type AudioOutput, type RmsStorage } from "@gausszhou/midp";
 import "./style.css";
 
 /** 默认设备档案：SonyEricsson S700（240×320），首批目标的运行平台。 */
@@ -48,6 +48,7 @@ const localStorageRms: RmsStorage = {
 class BrowserAudio implements AudioOutput {
   private context: AudioContext | undefined;
   private source: AudioBufferSourceNode | undefined;
+  private readonly tones: OscillatorNode[] = [];
 
   private ensure(): AudioContext {
     this.context ??= new AudioContext();
@@ -68,11 +69,38 @@ class BrowserAudio implements AudioOutput {
     this.source = source;
   }
 
-  playTone(_sequence: Uint8Array): void {
-    // TTL 音序暂不合成，避免在没有音量控制时突然出声
+  playTone(sequence: Uint8Array): void {
+    this.stop();
+    const events = decodeTtl(sequence);
+    if (events.length === 0) return;
+    const context = this.ensure();
+    let at = context.currentTime;
+    for (const event of events) {
+      const duration = event.durationMs / 1000;
+      if (event.frequency > 0) {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.type = "square";
+        oscillator.frequency.value = event.frequency;
+        gain.gain.value = Math.max(0, Math.min(100, event.volume)) / 100 * 0.15;
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(at);
+        oscillator.stop(at + duration);
+        this.tones.push(oscillator);
+      }
+      at += duration;
+    }
   }
 
   stop(): void {
+    for (const oscillator of this.tones.splice(0)) {
+      try {
+        oscillator.stop();
+      } catch {
+        // 已停止的振荡器忽略
+      }
+    }
     try {
       this.source?.stop();
     } catch {

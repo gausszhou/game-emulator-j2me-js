@@ -1,6 +1,6 @@
 import { Interpreter, Runtime } from "@gausszhou/j2me";
 import { describe, expect, it } from "vitest";
-import { DisplayHost, installLcdui, type AudioOutput } from "../src/index.ts";
+import { decodeTtl, DisplayHost, installLcdui, type AudioOutput } from "../src/index.ts";
 
 const MANAGER = "javax/microedition/media/Manager";
 const CONTROL = "javax/microedition/media/Control";
@@ -36,6 +36,26 @@ function setup(output: AudioOutput) {
   const interpreter = new Interpreter(runtime);
   return { runtime, interpreter };
 }
+
+describe("ToneControl TTL 解码（M5）", () => {
+  it("解析 TEMPO 与 note-duration，A4 = 440Hz", () => {
+    const events = decodeTtl([-2, 1, -3, 30, 69, 8, -1, 8]);
+    expect(events).toHaveLength(2);
+    expect(events[0].frequency).toBeCloseTo(440, 1);
+    expect(events[0].durationMs).toBeCloseTo(250, 5);
+    expect(events[1].frequency).toBe(0);
+  });
+
+  it("REPEAT 与 PLAY_BLOCK 展开", () => {
+    const repeat = decodeTtl([-3, 30, -9, 3, 60, 8]);
+    expect(repeat).toHaveLength(3);
+    expect(repeat.every((event) => event.frequency > 0)).toBe(true);
+
+    const block = decodeTtl([-3, 30, -5, 0, 60, 8, 62, 8, -6, 0, -7, 0]);
+    expect(block).toHaveLength(2);
+    expect(block[1].frequency).toBeGreaterThan(block[0].frequency);
+  });
+});
 
 describe("Player 状态机与 WAV（M5）", () => {
   it("UNREALIZED → REALIZED → PREFETCHED → STARTED → PREFETCHED", () => {

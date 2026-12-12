@@ -25,6 +25,81 @@ export const PLAYER_STARTED = 400;
 export const PLAYER_CLOSED = 0;
 
 /** 宿主音频输出；浏览器用 Web Audio 实现，测试可注入假实现。 */
+/** TTL 解码后的一个音，`frequency=0` 表示休止。 */
+export interface ToneEvent {
+  frequency: number;
+  durationMs: number;
+  volume: number;
+}
+
+/**
+ * 解码 `ToneControl` 的 TTL 序列（MMAPI 1.2 扩展 BNF）。
+ * 支持 VERSION / TEMPO / RESOLUTION / BLOCK_START / BLOCK_END / PLAY_BLOCK /
+ * SET_VOLUME / REPEAT / SILENCE 与 note-duration 对。
+ */
+export function decodeTtl(sequence: ArrayLike<number>): ToneEvent[] {
+  const bytes = Array.from(sequence, (value) => (value > 127 ? value - 256 : value));
+  const events: ToneEvent[] = [];
+  const blocks = new Map<number, number[]>();
+  let tempo = 120;
+  let resolution = 64;
+  let volume = 100;
+  let index = 0;
+
+  const noteFrequency = (note: number): number => (note < 0 ? 0 : 8.176 * 2 ** (note / 12));
+  const pushNote = (note: number, duration: number): void => {
+    if (duration <= 0) return;
+    const durationMs = (duration * 60 * 1000 * 4) / (resolution * tempo);
+    events.push({ frequency: noteFrequency(note), durationMs, volume });
+  };
+  const playTokens = (tokens: number[]): void => {
+    let at = 0;
+    while (at < tokens.length) {
+      const tag = tokens[at++];
+      if (tag === -8) {
+        volume = Math.max(0, Math.min(100, tokens[at++] ?? volume));
+      } else if (tag === -9) {
+        const multiplier = tokens[at++] ?? 1;
+        const note = tokens[at++] ?? -1;
+        const duration = tokens[at++] ?? 0;
+        for (let repeat = 0; repeat < multiplier; repeat += 1) pushNote(note, duration);
+      } else {
+        pushNote(tag, tokens[at++] ?? 0);
+      }
+    }
+  };
+
+  while (index < bytes.length) {
+    const tag = bytes[index++];
+    if (tag === -2) {
+      index += 1;
+    } else if (tag === -3) {
+      tempo = (bytes[index++] ?? 30) * 4;
+    } else if (tag === -4) {
+      resolution = bytes[index++] ?? 64;
+    } else if (tag === -5) {
+      const blockNumber = bytes[index++] ?? 0;
+      const start = index;
+      while (index < bytes.length && bytes[index] !== -6) index += 1;
+      blocks.set(blockNumber, bytes.slice(start, index));
+      index += 2;
+    } else if (tag === -7) {
+      const block = blocks.get(bytes[index++] ?? 0);
+      if (block) playTokens(block);
+    } else if (tag === -8) {
+      volume = Math.max(0, Math.min(100, bytes[index++] ?? volume));
+    } else if (tag === -9) {
+      const multiplier = bytes[index++] ?? 1;
+      const note = bytes[index++] ?? -1;
+      const duration = bytes[index++] ?? 0;
+      for (let repeat = 0; repeat < multiplier; repeat += 1) pushNote(note, duration);
+    } else {
+      pushNote(tag, bytes[index++] ?? 0);
+    }
+  }
+  return events;
+}
+
 export interface AudioOutput {
   playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void;
   playTone(sequence: Uint8Array): void;
@@ -197,7 +272,16 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     runtime.setStatic(runtime.staticKey(PLAYER, name, "I"), value);
   }
   for (const [name, value] of [
-    ["VERSION", 1],
+    ["VERSION", -2],
+    ["TEMPO", -3],
+    ["RESOLUTION", -4],
+    ["BLOCK_START", -5],
+    ["BLOCK_END", -6],
+    ["PLAY_BLOCK", -7],
+    ["SET_VOLUME", -8],
+    ["REPEAT", -9],
+    ["C4", 60],
+    ["SILENCE", -1],
     ["BLOCKING", 1],
     ["NON_BLOCKING", 0],
   ] as const) {
