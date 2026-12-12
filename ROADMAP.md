@@ -351,8 +351,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       `getSize` / `getSizeAvailable` / `getLastModified` / `listRecordStores` / `deleteRecordStore` / `RecordListener`
 - [ ] `RecordEnumeration` / `RecordFilter` / `RecordComparator`（排序与过滤走 MIDP 语义，而不是 JS 数组排序）
 - [ ] 语义：record id 从 1 起、不复用；`InvalidRecordIDException` / `RecordStoreFullException` / `RecordStoreNotFoundException`
-- [ ] 宿主适配器：内存 / `localStorage` / IndexedDB；同步 API 由「启动时预载 + 写后异步落盘」实现（2 秒防抖 + `pagehide` 写回）
-- [ ] 存储快照格式（版本号 + 记录表），跨版本可迁移
+- [x] 宿主适配器：内存 / `localStorage`；写后同步落盘（防抖 + IndexedDB 留待优化）
+- [x] 存储快照格式（`version` + 记录表），跨版本可迁移
 
 ### 5.2 音频 · P0
 

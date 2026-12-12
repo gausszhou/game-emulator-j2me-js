@@ -1,10 +1,48 @@
 import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
-import { DisplayHost, installLcdui, Surface } from "@gausszhou/midp";
+import { DisplayHost, installLcdui, Surface, type RmsStorage } from "@gausszhou/midp";
 import "./style.css";
 
 /** 默认设备档案：SonyEricsson S700（240×320），首批目标的运行平台。 */
 const SCREEN_WIDTH = 240;
 const SCREEN_HEIGHT = 320;
+
+/** localStorage 里的 RMS 键前缀，避免和其他站点数据冲突。 */
+const RMS_PREFIX = "j2me:rms:";
+
+/** 浏览器端存档：名字 → 可 JSON 序列化的 RecordStore。 */
+const localStorageRms: RmsStorage = {
+  load(name) {
+    try {
+      const raw = localStorage.getItem(RMS_PREFIX + name);
+      return raw === null ? undefined : (JSON.parse(raw) as never);
+    } catch {
+      return undefined;
+    }
+  },
+  save(name, store) {
+    try {
+      localStorage.setItem(RMS_PREFIX + name, JSON.stringify(store));
+    } catch {
+      // 隐私模式或配额满：退化为内存存档
+    }
+  },
+  remove(name) {
+    try {
+      localStorage.removeItem(RMS_PREFIX + name);
+    } catch {
+      // ignore
+    }
+  },
+  list() {
+    try {
+      return Object.keys(localStorage)
+        .filter((key) => key.startsWith(RMS_PREFIX))
+        .map((key) => key.slice(RMS_PREFIX.length));
+    } catch {
+      return [];
+    }
+  },
+};
 
 /** MIDP 的 game action 键码（Canvas.UP 等为负数）。 */
 const KEY_UP = -1;
@@ -129,7 +167,7 @@ function loadJar(name: string, bytes: Uint8Array): void {
 function bootSuite(suite: Suite, name: string, index: number): void {
   try {
     const runtime = new Runtime();
-    const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT);
+    const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms);
     installLcdui(runtime, appHost);
     for (const [key, value] of suite.attributes.entries()) {
       appHost.properties.set(key, value);

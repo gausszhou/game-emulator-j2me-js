@@ -12,3 +12,4 @@ export { Font } from "./Font.ts";
 export { Image } from "./Image.ts";
 export { decodePng, encodePng, PngError } from "./png.ts";
 export { DisplayHost, installLcdui } from "./Lcdui.ts";
+export { type RmsStorage, type PersistedStore } from "./Rms.ts";

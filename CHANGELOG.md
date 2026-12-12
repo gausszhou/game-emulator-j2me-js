@@ -9,6 +9,10 @@
 
 ### Added 新增
 
+- **M5** RMS 持久化：`RmsStorage` 适配器接口（load/save/remove/list），
+  `DisplayHost` 注入宿主存储；Web 端用 `localStorage`（`j2me:rms:` 前缀），刷新不丢存档；
+  快照带 `version` 字段
+
 - **M3** `Form` 与 `Item`：`append(String/Item/Image)`、`insert/delete/deleteAll/get/set/size`；
   `StringItem`（PLAIN/BUTTON/HYPERLINK）、`ImageItem`、`Spacer`，宿主纵向排版与滚动
 

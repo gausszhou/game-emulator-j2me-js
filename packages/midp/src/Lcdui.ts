@@ -10,7 +10,7 @@ import { Font } from "./Font.ts";
 import { Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { Surface } from "./Surface.ts";
-import { installRms } from "./Rms.ts";
+import { installRms, type RmsStorage } from "./Rms.ts";
 
 /**
  * LCDUI 的 VM 绑定（M1.5）。
@@ -134,6 +134,8 @@ export class DisplayHost {
   /** 画软键栏/菜单专用，避免与 Java paint 的裁剪、平移状态互相影响。 */
   readonly uiGraphics: Graphics;
   readonly properties = new Map<string, string>();
+  /** 宿主提供的 RMS 存储；缺省时只看内存。 */
+  readonly storage: RmsStorage | undefined;
 
   current = 0;
   /** 已经收到 showNotify 的 Displayable，用于检测切换。 */
@@ -153,9 +155,10 @@ export class DisplayHost {
   onRepaint: (() => void) | undefined;
   onDestroy: (() => void) | undefined;
 
-  constructor(width = 240, height = 320) {
+  constructor(width = 240, height = 320, storage?: RmsStorage) {
     this.width = width;
     this.height = height;
+    this.storage = storage;
     this.surface = new Surface(width, height);
     this.graphics = new Graphics(this.surface);
     this.uiGraphics = new Graphics(this.surface);
@@ -825,7 +828,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     ]),
   );
 
-  installRms(runtime);
+  installRms(runtime, host.storage);
 
   if (host.displayHandle === 0) {
     host.displayHandle = runtime.allocateNative(DISPLAY, host);

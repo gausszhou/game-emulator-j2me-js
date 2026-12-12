@@ -23,7 +23,25 @@ interface StoreData {
   lastModified: number;
 }
 
+/** 可 JSON 序列化的一份存档，宿主存储适配器只处理这个形状。 */
+export interface PersistedStore {
+  /** 快照格式版本，后续迁移用。 */
+  version?: number;
+  nextId: number;
+  lastModified: number;
+  records: ReadonlyArray<{ id: number; data: number[] }>;
+}
+
+/** 平台存储适配器：浏览器用 localStorage，Node 可用文件系统。 */
+export interface RmsStorage {
+  load(name: string): PersistedStore | undefined;
+  save(name: string, store: PersistedStore): void;
+  remove(name: string): void;
+  list(): string[];
+}
+
 const storesByRuntime = new WeakMap<Runtime, Map<string, StoreData>>();
+const storageByRuntime = new WeakMap<Runtime, RmsStorage>();
 
 function storesOf(runtime: Runtime): Map<string, StoreData> {
   let stores = storesByRuntime.get(runtime);
@@ -32,6 +50,28 @@ function storesOf(runtime: Runtime): Map<string, StoreData> {
     storesByRuntime.set(runtime, stores);
   }
   return stores;
+}
+
+function persist(storage: RmsStorage | undefined, store: StoreData): void {
+  if (!storage) return;
+  storage.save(store.name, {
+    version: 1,
+    nextId: store.nextId,
+    lastModified: store.lastModified,
+    records: [...store.records.entries()].map(([id, data]) => ({ id, data: [...data] })),
+  });
+}
+
+function restore(name: string, persisted: PersistedStore | undefined): StoreData {
+  if (!persisted) {
+    return { name, records: new Map(), nextId: 1, lastModified: Date.now() };
+  }
+  return {
+    name,
+    records: new Map(persisted.records.map(({ id, data }) => [id, Uint8Array.from(data)])),
+    nextId: persisted.nextId,
+    lastModified: persisted.lastModified,
+  };
 }
 
 function nativeMethod(name: string, descriptor: string, isStatic = false): MethodInfo {
@@ -71,8 +111,9 @@ function exceptionClass(name: string, superName: string): ClassFile {
   ]);
 }
 
-export function installRms(runtime: Runtime): void {
+export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   if (runtime.getClass(RECORD_STORE)) return;
+  if (storage) storageByRuntime.set(runtime, storage);
 
   runtime.defineCoreClass(exceptionClass(RS_EXCEPTION, "java/lang/Exception"));
   runtime.defineCoreClass(exceptionClass(RS_NOT_FOUND, RS_EXCEPTION));
@@ -116,12 +157,14 @@ export function installRms(runtime: Runtime): void {
     (runtime_, args) => {
       const name = runtime_.stringAt(args[0]);
       const stores = storesOf(runtime_);
+      const adapter = storageByRuntime.get(runtime_);
       let store = stores.get(name);
       if (!store) {
-        if (args[1] === 0) {
+        const persisted = adapter?.load(name);
+        if (!persisted && args[1] === 0) {
           throwRms(runtime_, RS_NOT_FOUND, `RecordStore 不存在：${name}`);
         }
-        store = { name, records: new Map(), nextId: 1, lastModified: Date.now() };
+        store = restore(name, persisted);
         stores.set(name, store);
       }
       return runtime_.allocateNative(RECORD_STORE, store);
@@ -133,16 +176,23 @@ export function installRms(runtime: Runtime): void {
     "deleteRecordStore",
     "(Ljava/lang/String;)V",
     (runtime_, args) => {
-      storesOf(runtime_).delete(runtime_.stringAt(args[0]));
+      const name = runtime_.stringAt(args[0]);
+      storesOf(runtime_).delete(name);
+      storageByRuntime.get(runtime_)?.remove(name);
       return undefined;
     },
   );
 
   runtime.registerNative(RECORD_STORE, "listRecordStores", "()[Ljava/lang/String;", (runtime_) => {
-    const names = [...storesOf(runtime_).keys()];
-    const array = runtime_.allocateArray("Ljava/lang/String;", names.length);
+    const names = new Set([...storesOf(runtime_).keys(), ...(storageByRuntime.get(runtime_)?.list() ?? [])]);
+    names.delete("");
+    const array = runtime_.allocateArray("Ljava/lang/String;", names.size);
     const values = runtime_.arrayAt(array).values;
-    for (let i = 0; i < names.length; i += 1) values[i] = runtime_.internString(names[i]);
+    let i = 0;
+    for (const name of names) {
+      values[i] = runtime_.internString(name);
+      i += 1;
+    }
     return array;
   });
 
@@ -178,6 +228,7 @@ export function installRms(runtime: Runtime): void {
     store.nextId += 1;
     store.records.set(id, data);
     store.lastModified = Date.now();
+    persist(storageByRuntime.get(runtime_), store);
     return id;
   });
   runtime.registerNative(RECORD_STORE, "setRecord", "(I[BII)V", (runtime_, args) => {
@@ -188,6 +239,7 @@ export function installRms(runtime: Runtime): void {
     const data = Uint8Array.from(source.slice(args[3], args[3] + args[4]), (v) => v & 0xff);
     store.records.set(id, data);
     store.lastModified = Date.now();
+    persist(storageByRuntime.get(runtime_), store);
     return undefined;
   });
   runtime.registerNative(RECORD_STORE, "deleteRecord", "(I)V", (runtime_, args) => {
@@ -196,6 +248,7 @@ export function installRms(runtime: Runtime): void {
       throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     }
     store.lastModified = Date.now();
+    persist(storageByRuntime.get(runtime_), store);
     return undefined;
   });
   runtime.registerNative(RECORD_STORE, "getRecordSize", "(I)I", (runtime_, args) => {
