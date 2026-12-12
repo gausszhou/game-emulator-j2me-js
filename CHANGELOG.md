@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M4** `Graphics.drawRGB`：int 数组整块绘制，支持 scanlength 与 processAlpha
+- **M4** `LayerManager.paint` 按 `setViewWindow` 设置裁剪区，绘制后恢复
+
 - **M2** 事件线程：`DisplayHost.enableEventThread` + `dispatchEvents`，按键先入队再统一分派，
   Web 端每帧先派发事件再跑解释器；测试覆盖入队/分派顺序
 

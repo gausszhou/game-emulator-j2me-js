@@ -297,6 +297,40 @@ export class Graphics {
   }
 
   /**
+   * `drawRGB`：从 int 数组画一块像素，`scanlength` 可大于 `width`。
+   * `processAlpha=false` 时忽略高位 alpha。
+   */
+  drawRGB(
+    data: ArrayLike<number>,
+    offset: number,
+    scanlength: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    processAlpha: boolean,
+  ): void {
+    const target = this.surface.pixels;
+    const surfaceWidth = this.surface.width;
+    for (let row = 0; row < height; row += 1) {
+      const ty = y + row + this.translateY;
+      if (ty < this.clipY || ty >= this.clipY + this.clipHeight) continue;
+      for (let column = 0; column < width; column += 1) {
+        const tx = x + column + this.translateX;
+        if (tx < this.clipX || tx >= this.clipX + this.clipWidth) continue;
+        const argb = data[offset + row * scanlength + column] ?? 0;
+        const alpha = processAlpha ? (argb >>> 24) : 255;
+        if (alpha === 0) continue;
+        const targetIndex = (ty * surfaceWidth + tx) * 4;
+        target[targetIndex] = (argb >>> 16) & 0xff;
+        target[targetIndex + 1] = (argb >>> 8) & 0xff;
+        target[targetIndex + 2] = argb & 0xff;
+        target[targetIndex + 3] = 255;
+      }
+    }
+  }
+
+  /**
    * `drawRegion` 的核心：把 `Image` 的子矩形按 8 种变换画到目标。
    * 变换常量与 MIDP 的 `Sprite.TRANS_*` 一致。
    */

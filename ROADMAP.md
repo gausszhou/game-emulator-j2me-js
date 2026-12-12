@@ -319,6 +319,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] `Sprite` 碰撞：`collidesWith(Sprite|TiledLayer|Image, boolean)`（包围盒）
 - [x] `TiledLayer`：单元格读写、fillCells、动画 tile id、setCell/getCell、按 tileset 绘制
 - [x] `Layer` 基础：位置、`move`、可见性、宽高（`paint` 状态隔离）
+- [x] `Graphics.drawRegion`（8 变换）与 `drawRGB`；`LayerManager.paint` 按 viewWindow 裁剪
 
 ### 4.2 资源与套件 · P0
 

@@ -606,11 +606,25 @@ export function installGame(
   runtime.registerNative(LAYER_MANAGER, "getViewHeight", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewHeight);
   runtime.registerNative(LAYER_MANAGER, "paint", "(Ljavax/microedition/lcdui/Graphics;II)V", (runtime_, args) => {
     const graphics = runtime_.hostAt<Graphics>(args[0]);
-    for (const layerHandle of managerOf(runtime_, args[1]).layers) {
+    const manager = managerOf(runtime_, args[1]);
+    const clipX = graphics.getClipX();
+    const clipY = graphics.getClipY();
+    const clipWidth = graphics.getClipWidth();
+    const clipHeight = graphics.getClipHeight();
+    if (manager.viewWidth > 0 && manager.viewHeight > 0) {
+      graphics.setClip(
+        args[2] + manager.viewX,
+        args[3] + manager.viewY,
+        manager.viewWidth,
+        manager.viewHeight,
+      );
+    }
+    for (const layerHandle of manager.layers) {
       const kind = runtime_.classNameOf(layerHandle);
       if (kind === SPRITE) drawSprite(runtime_, graphics, spriteOf(runtime_, layerHandle), args[2], args[3]);
       else if (kind === TILED_LAYER) drawTiled(runtime_, graphics, tiledOf(runtime_, layerHandle), args[2], args[3]);
     }
+    graphics.setClip(clipX, clipY, clipWidth, clipHeight);
     return undefined;
   });
 }

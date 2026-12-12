@@ -33,6 +33,21 @@ describe("Graphics.drawRegion（M4）", () => {
     expect(pixel(surface, 1, 2)).toEqual([0, 0, 255]);
   });
 
+  it("drawRGB 按扫描行绘制，支持忽略 alpha", () => {
+    const surface = new Surface(3, 2);
+    const graphics = new Graphics(surface);
+    graphics.drawRGB([0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff], 0, 2, 0, 0, 2, 2, true);
+    expect(pixel(surface, 0, 0)).toEqual([255, 0, 0]);
+    expect(pixel(surface, 1, 0)).toEqual([0, 255, 0]);
+    expect(pixel(surface, 0, 1)).toEqual([0, 0, 255]);
+    expect(pixel(surface, 2, 0)).toEqual([0, 0, 0]);
+
+    const opaque = new Surface(1, 1);
+    const other = new Graphics(opaque);
+    other.drawRGB([0x00112233], 0, 1, 0, 0, 1, 1, false);
+    expect(pixel(opaque, 0, 0)).toEqual([0x11, 0x22, 0x33]);
+  });
+
   it("TRANS_MIRROR 水平翻转", () => {
     const surface = new Surface(2, 2);
     const graphics = new Graphics(surface);
