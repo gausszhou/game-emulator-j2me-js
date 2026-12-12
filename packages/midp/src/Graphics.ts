@@ -296,6 +296,67 @@ export class Graphics {
     }
   }
 
+  /**
+   * `drawRegion` 的核心：把 `Image` 的子矩形按 8 种变换画到目标。
+   * 变换常量与 MIDP 的 `Sprite.TRANS_*` 一致。
+   */
+  drawRegion(
+    image: Image,
+    srcX: number,
+    srcY: number,
+    width: number,
+    height: number,
+    transform: number,
+    x: number,
+    y: number,
+    anchor = Graphics.TOP | Graphics.LEFT,
+  ): void {
+    const rotated = transform === 5 || transform === 6 || transform === 4 || transform === 7;
+    const outWidth = rotated ? height : width;
+    const outHeight = rotated ? width : height;
+    let deviceX = x + this.translateX;
+    let deviceY = y + this.translateY;
+    if ((anchor & Graphics.HCENTER) !== 0) deviceX -= Math.floor(outWidth / 2);
+    else if ((anchor & Graphics.RIGHT) !== 0) deviceX -= outWidth;
+    if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(outHeight / 2);
+    else if ((anchor & Graphics.BOTTOM) !== 0) deviceY -= outHeight;
+
+    const source = image.pixels;
+    const target = this.surface.pixels;
+    const surfaceWidth = this.surface.width;
+    for (let dy = 0; dy < outHeight; dy += 1) {
+      const ty = deviceY + dy;
+      if (ty < this.clipY || ty >= this.clipY + this.clipHeight) continue;
+      for (let dx = 0; dx < outWidth; dx += 1) {
+        const tx = deviceX + dx;
+        if (tx < this.clipX || tx >= this.clipX + this.clipWidth) continue;
+        let sx = dx;
+        let sy = dy;
+        switch (transform) {
+          case 2: sx = width - 1 - dx; break; // MIRROR
+          case 3: sx = width - 1 - dx; sy = height - 1 - dy; break; // ROT180
+          case 1: sy = height - 1 - dy; break; // MIRROR_ROT180
+          case 5: sx = dy; sy = height - 1 - dx; break; // ROT90
+          case 6: sx = width - 1 - dy; sy = dx; break; // ROT270
+          case 7: sx = dy; sy = dx; break; // MIRROR_ROT90
+          case 4: sx = width - 1 - dy; sy = height - 1 - dx; break; // MIRROR_ROT270
+          default: break;
+        }
+        const sourceX = srcX + sx;
+        const sourceY = srcY + sy;
+        if (sourceX < 0 || sourceY < 0 || sourceX >= image.width || sourceY >= image.height) continue;
+        const sourceIndex = (sourceY * image.width + sourceX) * 4;
+        const alpha = source[sourceIndex + 3];
+        if (alpha === 0) continue;
+        const targetIndex = (ty * surfaceWidth + tx) * 4;
+        target[targetIndex] = source[sourceIndex];
+        target[targetIndex + 1] = source[sourceIndex + 1];
+        target[targetIndex + 2] = source[sourceIndex + 2];
+        target[targetIndex + 3] = 255;
+      }
+    }
+  }
+
   private drawGlyph(code: number, x: number, y: number): void {
     const glyph = this.font.glyph(code);
     const height = this.font.glyphHeight;

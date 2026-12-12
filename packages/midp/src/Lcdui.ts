@@ -995,6 +995,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("drawChar", "(CIII)V"),
       nativeMethod("drawImage", `(L${IMAGE};II)V`),
       nativeMethod("drawImage", `(L${IMAGE};III)V`),
+      nativeMethod("drawRegion", `(L${IMAGE};IIIIIIII)V`),
       nativeMethod("setClip", "(IIII)V"),
       nativeMethod("clipRect", "(IIII)V"),
       nativeMethod("translate", "(II)V"),

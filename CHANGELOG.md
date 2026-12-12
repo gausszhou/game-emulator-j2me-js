@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M4** `Graphics.drawRegion`：8 种变换的子区域绘制（TRANS_NONE/MIRROR/ROT90/180/270 等）
+- **M4** `Sprite.paint`、`TiledLayer.paint`、`LayerManager.paint` 真正按层/帧/tile 绘制
+
 - **M4** `LayerManager`：层增删、viewWindow、查询；
 - **M4** `TiledLayer`：单元格、fillCells、动画 tile、尺寸；
 - **M4** `Sprite.collidesWith` 包围盒版（Sprite / TiledLayer / Image）

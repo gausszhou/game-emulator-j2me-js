@@ -1,4 +1,5 @@
 import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/j2me";
+import { Graphics } from "./Graphics.ts";
 import type { Image } from "./Image.ts";
 
 /**
@@ -374,8 +375,16 @@ export function installGame(
       : 0;
   });
   runtime.registerNative(LAYER, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
-  runtime.registerNative(SPRITE, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
-  runtime.registerNative(TILED_LAYER, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
+  runtime.registerNative(SPRITE, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", (runtime_, args) => {
+    const graphics = runtime_.hostAt<Graphics>(args[0]);
+    drawSprite(runtime_, graphics, spriteOf(runtime_, args[1]), 0, 0);
+    return undefined;
+  });
+  runtime.registerNative(TILED_LAYER, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", (runtime_, args) => {
+    const graphics = runtime_.hostAt<Graphics>(args[0]);
+    drawTiled(runtime_, graphics, tiledOf(runtime_, args[1]), 0, 0);
+    return undefined;
+  });
 
   // ---- TiledLayer ---------------------------------------------------------
   interface TiledState {
@@ -389,6 +398,10 @@ export function installGame(
     cells: number[][];
     animated: Map<number, number>;
     nextAnimated: number;
+    tileset: number;
+    tileColumns: number;
+    tileWidth: number;
+    tileHeight: number;
   }
   const tiledOf = (runtime_: Runtime, handle: number): TiledState =>
     runtime_.hostAt<TiledState>(handle);
@@ -406,10 +419,22 @@ export function installGame(
       cells: Array.from({ length: rows }, () => new Array<number>(columns).fill(0)),
       animated: new Map(),
       nextAnimated: -1,
+      tileset: 0,
+      tileColumns: 1,
+      tileWidth: 0,
+      tileHeight: 0,
     } satisfies TiledState);
     return undefined;
   });
-  runtime.registerNative(TILED_LAYER, "setStaticTileSet", "(Ljavax/microedition/lcdui/Image;II)V", () => undefined);
+  runtime.registerNative(TILED_LAYER, "setStaticTileSet", "(Ljavax/microedition/lcdui/Image;II)V", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    const image = runtime_.hostAt<Image>(args[1]);
+    layer.tileset = args[1];
+    layer.tileWidth = Math.max(1, args[2]);
+    layer.tileHeight = Math.max(1, args[3]);
+    layer.tileColumns = Math.max(1, Math.floor(image.width / layer.tileWidth));
+    return undefined;
+  });
   runtime.registerNative(TILED_LAYER, "setCell", "(III)V", (runtime_, args) => {
     const layer = tiledOf(runtime_, args[0]);
     if (args[2] >= 0 && args[2] < layer.rows && args[1] >= 0 && args[1] < layer.columns) {
@@ -472,6 +497,63 @@ export function installGame(
     return undefined;
   });
 
+  function drawSprite(
+    runtime_: Runtime,
+    graphics: Graphics,
+    sprite: SpriteState,
+    offsetX: number,
+    offsetY: number,
+  ): void {
+    if (!sprite.visible || sprite.image === 0) return;
+    const image = runtime_.hostAt<Image>(sprite.image);
+    const column = sprite.frame % Math.max(1, sprite.columns);
+    const row = Math.floor(sprite.frame / Math.max(1, sprite.columns));
+    graphics.drawRegion(
+      image,
+      column * sprite.frameWidth,
+      row * sprite.frameHeight,
+      sprite.frameWidth,
+      sprite.frameHeight,
+      sprite.transform,
+      sprite.x - offsetX,
+      sprite.y - offsetY,
+      Graphics.TOP | Graphics.LEFT,
+    );
+  }
+
+  function drawTiled(
+    runtime_: Runtime,
+    graphics: Graphics,
+    layer: TiledState,
+    offsetX: number,
+    offsetY: number,
+  ): void {
+    if (!layer.visible || layer.tileset === 0) return;
+    const image = runtime_.hostAt<Image>(layer.tileset);
+    for (let row = 0; row < layer.rows; row += 1) {
+      for (let column = 0; column < layer.columns; column += 1) {
+        let tile = layer.cells[row]?.[column] ?? 0;
+        if (tile === 0) continue;
+        if (tile < 0) tile = layer.animated.get(tile) ?? 0;
+        if (tile === 0) continue;
+        const index = tile - 1;
+        const sx = (index % layer.tileColumns) * layer.tileWidth;
+        const sy = Math.floor(index / layer.tileColumns) * layer.tileHeight;
+        graphics.drawRegion(
+          image,
+          sx,
+          sy,
+          layer.tileWidth,
+          layer.tileHeight,
+          0,
+          layer.x + column * layer.cellWidth - offsetX,
+          layer.y + row * layer.cellHeight - offsetY,
+          Graphics.TOP | Graphics.LEFT,
+        );
+      }
+    }
+  }
+
   // ---- LayerManager -------------------------------------------------------
   interface ManagerState {
     layers: number[];
@@ -522,5 +604,13 @@ export function installGame(
   runtime.registerNative(LAYER_MANAGER, "getViewY", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewY);
   runtime.registerNative(LAYER_MANAGER, "getViewWidth", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewWidth);
   runtime.registerNative(LAYER_MANAGER, "getViewHeight", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewHeight);
-  runtime.registerNative(LAYER_MANAGER, "paint", "(Ljavax/microedition/lcdui/Graphics;II)V", () => undefined);
+  runtime.registerNative(LAYER_MANAGER, "paint", "(Ljavax/microedition/lcdui/Graphics;II)V", (runtime_, args) => {
+    const graphics = runtime_.hostAt<Graphics>(args[0]);
+    for (const layerHandle of managerOf(runtime_, args[1]).layers) {
+      const kind = runtime_.classNameOf(layerHandle);
+      if (kind === SPRITE) drawSprite(runtime_, graphics, spriteOf(runtime_, layerHandle), args[2], args[3]);
+      else if (kind === TILED_LAYER) drawTiled(runtime_, graphics, tiledOf(runtime_, layerHandle), args[2], args[3]);
+    }
+    return undefined;
+  });
 }
