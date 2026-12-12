@@ -60,7 +60,7 @@
 | 样本 | 结果 | 说明 |
 |---|---|---|
 | 彩虹城堡 1 | 失败 | RMS 为空配置，进入游戏代码后 `q.d()` 数组越界 |
-| 彩虹城堡 2 | ✅ 标题画面 | 纹理背景 + "RAINBOW CASTLE" + logo；游戏线程已能启动，当前卡在线程内 `DataInputStream.readUTF` 读空流 |
+| 彩虹城堡 2 | ✅ 标题画面 | 纹理背景 + "RAINBOW CASTLE" + logo；游戏线程已启动，缺 `config`/`member` 存档时 NPE 被游戏自己捕获，线程正常结束 |
 | 彩虹城堡 3 | ✅ 首帧 | 黑色过场 + 小字；180 个调度切片无异常 |
 
 截图只写入 `.tmp/shots/`（含商业素材，不入库）。已修掉的问题：MIDlet 包名、
@@ -72,8 +72,9 @@
 
 - RMS 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）；记录库/记录缺失时会按规范
   抛 `RecordStoreNotFoundException` / `InvalidRecordIDException`（原生方法已能抛 Java 异常）；
-- 真实 JAR 在首次启动时没有存档记录：彩虹城堡 2 的游戏线程打开 `config` 记录库后读到空记录，
-  原生 `ByteArrayInputStream` 收到 null 数组而中断，需要先有初始存档（M5 再处理默认数据）；
+- 真实 JAR 在首次启动时没有存档记录：彩虹城堡 2 打开 `config` / `member` 记录库失败后，
+  `ad.c` 捕获并返回 null，随后 `DataInputStream.readUTF` 抛 `NullPointerException`；
+  原生流已改为抛 **Java NPE**（而不是 JS 错误），游戏能捕获并结束线程。要继续进入游戏需要初始存档（M5）；
 - `Thread.start()` 已能让 `run()` 在 `runSlice` 中执行，`sleep` / `isAlive` / `interrupt` /
   `join` 有基本语义；事件线程尚未引入，`join` 只在 `runSlice` 内阻塞；
 - `System.gc()` 与 `Runtime.freeMemory/totalMemory/maxMemory` 是固定值占位；

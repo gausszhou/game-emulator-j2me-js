@@ -99,3 +99,47 @@ describe("ByteArrayOutputStream / DataOutputStream（M2）", () => {
     expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(1);
   });
 });
+
+describe("流原生方法的 Java 异常", () => {
+  it("ByteArrayInputStream(null) 读出 NPE，可被 Java catch", () => {
+    const built = buildClassWithMethods({
+      methods: [
+        {
+          name: "run",
+          descriptor: "()I",
+          maxStack: 3,
+          maxLocals: 4,
+          exceptions: [
+            {
+              startPc: 0,
+              endPc: 23,
+              handlerPc: 25,
+              catchType: "java/lang/NullPointerException",
+            },
+          ],
+          code: ({ classIndex, methodRefTo }) => [
+            0xbb, 0x00, classIndex("java/io/ByteArrayInputStream"),
+            0x59,
+            0x01,
+            0xb7, 0x00, methodRefTo("java/io/ByteArrayInputStream", "<init>", "([B)V"),
+            0x4c,
+            0xbb, 0x00, classIndex("java/io/DataInputStream"),
+            0x59,
+            0x2b,
+            0xb7, 0x00, methodRefTo("java/io/DataInputStream", "<init>", "(Ljava/io/InputStream;)V"),
+            0x4d,
+            0x2c,
+            0xb6, 0x00, methodRefTo("java/io/DataInputStream", "readUTF", "()Ljava/lang/String;"),
+            0x57,
+            0x03,
+            0xac,
+            0x4e,
+            0x04,
+            0xac,
+          ],
+        },
+      ],
+    });
+    expect(load(built).invokeStatic("TestClass", "run", "()I")).toBe(1);
+  });
+});

@@ -1,6 +1,15 @@
-import type { Runtime } from "../Runtime.ts";
+import { JavaException, type Runtime } from "../Runtime.ts";
 
 /** ByteArrayInputStream 的读取状态存在对象字段里，原生方法直接读写。 */
+const NPE = "java/lang/NullPointerException";
+
+/** 原生层检测到空引用时抛 Java NPE，让 Java 代码的 catch 能接住。 */
+function throwNpe(runtime: Runtime, message: string): never {
+  const handle = runtime.allocateObject(NPE);
+  runtime.setField(handle, "__message", runtime.internString(message));
+  throw new JavaException(handle);
+}
+
 function streamState(runtime: Runtime, handle: number): {
   values: number[];
   offset: number;
@@ -8,7 +17,7 @@ function streamState(runtime: Runtime, handle: number): {
   position: number;
 } {
   const bytesHandle = runtime.getField(handle, "__bytes");
-  if (bytesHandle === 0) throw new Error("流没有字节数组");
+  if (bytesHandle === 0) throwNpe(runtime, "ByteArrayInputStream 的缓冲区为 null");
   const array = runtime.arrayAt(bytesHandle);
   return {
     values: array.values,
@@ -32,7 +41,7 @@ function readByte(runtime: Runtime, handle: number): number {
 
 function dataInputOf(runtime: Runtime, handle: number): number {
   const input = runtime.getField(handle, "__in");
-  if (input === 0) throw new Error("DataInputStream 没有底层流");
+  if (input === 0) throwNpe(runtime, "DataInputStream 没有底层流");
   return input;
 }
 
@@ -92,10 +101,10 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/OutputStream", "close", "()V", () => undefined);
 
   runtime.registerNative("java/io/ByteArrayInputStream", "<init>", "([B)V", (runtime_, args) => {
-    const array = runtime_.arrayAt(args[1]);
+    const length = args[1] === 0 ? 0 : runtime_.arrayAt(args[1]).values.length;
     runtime_.setField(args[0], "__bytes", args[1]);
     runtime_.setField(args[0], "__offset", 0);
-    runtime_.setField(args[0], "__count", array.values.length);
+    runtime_.setField(args[0], "__count", length);
     runtime_.setField(args[0], "__position", 0);
     return undefined;
   });

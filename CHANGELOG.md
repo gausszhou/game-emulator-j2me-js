@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **错误语义** 原生流检测到 null 缓冲区时抛 Java `NullPointerException`（可被 Java catch），
+  `ByteArrayInputStream(null)` 构造不再直接中断；真实游戏的缺存档路径因此能正常收尾
+
 - **M2** float/double：常量（`ldc` tag 4 / `ldc2_w` tag 6）、load/store、算术、比较、
   与 int/long 的转换、`freturn` / `dreturn`；`Math` 的 `sqrt` / `ceil` / `floor` /
   三角函数 / `abs` / `max` / `min` / `random`（ADR-0008）
