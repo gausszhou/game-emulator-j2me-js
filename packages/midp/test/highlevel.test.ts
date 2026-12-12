@@ -13,6 +13,7 @@ const FORM = "javax/microedition/lcdui/Form";
 const ITEM = "javax/microedition/lcdui/Item";
 const STRING_ITEM = "javax/microedition/lcdui/StringItem";
 const TEXT_FIELD = "javax/microedition/lcdui/TextField";
+const CHOICE_GROUP = "javax/microedition/lcdui/ChoiceGroup";
 
 function buildMidlet() {
   return buildClassWithMethods({
@@ -164,6 +165,46 @@ function buildMidlet() {
         ],
       },
       {
+        name: "startChoice",
+        descriptor: "()V",
+        maxStack: 6,
+        maxLocals: 3,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0xbb, 0x00, classIndex(FORM),
+          0x59,
+          0x12, stringConstant("Form"),
+          0xb7, 0x00, methodRefTo(FORM, "<init>", "(Ljava/lang/String;)V"),
+          0x4c,
+          0xbb, 0x00, classIndex(CHOICE_GROUP),
+          0x59,
+          0x12, stringConstant("Pick"),
+          0x04,
+          0xb7, 0x00, methodRefTo(CHOICE_GROUP, "<init>", "(Ljava/lang/String;I)V"),
+          0x4d,
+          0x2c,
+          0x12, stringConstant("One"),
+          0x01,
+          0xb6, 0x00, methodRefTo(CHOICE_GROUP, "append", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I"),
+          0x57,
+          0x2c,
+          0x12, stringConstant("Two"),
+          0x01,
+          0xb6, 0x00, methodRefTo(CHOICE_GROUP, "append", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I"),
+          0x57,
+          0x2b,
+          0x2c,
+          0xb6, 0x00, methodRefTo(FORM, "append", `(L${ITEM};)I`),
+          0x57,
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0x4d,
+          0x2c,
+          0x2b,
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0xb1,
+        ],
+      },
+      {
         name: "destroyApp",
         descriptor: "(Z)V",
         maxStack: 0,
@@ -231,6 +272,17 @@ describe("高层 UI（M3）", () => {
     const item = interpreter.invokeVirtual(host.current, "get", `(I)L${ITEM};`, [0])!;
     const text = interpreter.invokeVirtual(item, "getString", "()Ljava/lang/String;")!;
     expect(interpreter.runtime.stringAt(text)).toBe("AB");
+  });
+
+  it("ChoiceGroup EXCLUSIVE 选择与渲染", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startChoice", "()V");
+    const group = interpreter.invokeVirtual(host.current, "get", `(I)L${ITEM};`, [0])!;
+    expect(interpreter.invokeVirtual(group, "size", "()I")).toBe(2);
+    interpreter.invokeVirtual(group, "setSelectedIndex", "(I)V", [1]);
+    expect(interpreter.invokeVirtual(group, "getSelectedIndex", "()I")).toBe(1);
+    expect(interpreter.invokeVirtual(group, "isSelected", "(I)Z", [1])).toBe(1);
+    expect(host.render(interpreter)).toBe(true);
   });
 
   it("List 方向键移动选中项", () => {

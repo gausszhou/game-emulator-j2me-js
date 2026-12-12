@@ -34,5 +34,11 @@ export function registerExceptionNatives(runtime: Runtime): void {
     if (message === 0) return runtime_.internString(className);
     return runtime_.allocateString(`${className}: ${runtime_.stringAt(message)}`);
   });
-  runtime.registerNative("java/lang/Throwable", "printStackTrace", "()V", () => undefined);
+  runtime.registerNative("java/lang/Throwable", "printStackTrace", "()V", (runtime_, args) => {
+    const message = runtime_.getField(args[0], "__message");
+    const className = runtime_.classNameOf(args[0]).replace(/\//g, ".");
+    const text = message === 0 ? className : `${className}: ${runtime_.stringAt(message)}`;
+    runtime_.writeOut(`${text}\n`);
+    return undefined;
+  });
 }

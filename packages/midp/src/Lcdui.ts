@@ -48,6 +48,7 @@ const STRING_ITEM = "javax/microedition/lcdui/StringItem";
 const IMAGE_ITEM = "javax/microedition/lcdui/ImageItem";
 const SPACER = "javax/microedition/lcdui/Spacer";
 const TEXT_FIELD = "javax/microedition/lcdui/TextField";
+const CHOICE_GROUP = "javax/microedition/lcdui/ChoiceGroup";
 
 function nativeMethod(
   name: string,
@@ -265,7 +266,10 @@ export class DisplayHost {
       if (code === -1 || code === -2) {
         const fields = state.items
           .map((item, index) => ({ item, index }))
-          .filter(({ item }) => interpreter.runtime.classNameOf(item) === TEXT_FIELD);
+          .filter(({ item }) => {
+            const kind = interpreter.runtime.classNameOf(item);
+            return kind === TEXT_FIELD || kind === CHOICE_GROUP;
+          });
         if (fields.length > 0) {
           const current = Math.max(0, fields.findIndex(({ index }) => index === state.focus));
           const next = Math.max(0, Math.min(fields.length - 1, current + (code === -1 ? -1 : 1)));
@@ -522,6 +526,25 @@ export class DisplayHost {
             g.drawString("_", 4 + [...text].length * 5, y, Graphics.TOP | Graphics.LEFT);
           }
           y += 14;
+        } else if (itemKind === CHOICE_GROUP) {
+          const label = this.fieldString(interpreter, item, "__label");
+          if (label !== "") {
+            g.setColor(0x666666);
+            g.drawString(label, 4, y, Graphics.TOP | Graphics.LEFT);
+            y += 10;
+          }
+          const choice = interpreter.runtime.hostAt<{ items: string[]; selected: number; flags: boolean[] }>(
+            item,
+          );
+          const type = interpreter.runtime.getField(item, "__type");
+          for (let i = 0; i < choice.items.length; i += 1) {
+            const chosen = type === 2 ? choice.flags[i] : i === choice.selected;
+            g.setColor(0x000000);
+            g.drawString(type === 1 ? (chosen ? "(*)" : "( )") : chosen ? "[x]" : "[ ]", 6, y, Graphics.TOP | Graphics.LEFT);
+            g.drawString(choice.items[i], 30, y, Graphics.TOP | Graphics.LEFT);
+            y += 11;
+          }
+          y += 2;
         } else if (itemKind === SPACER) {
           y += interpreter.runtime.getField(item, "__minHeight");
         } else {
@@ -560,7 +583,24 @@ export class DisplayHost {
   ): void {
     const runtime = interpreter.runtime;
     const handle = state.focus >= 0 ? state.items[state.focus] : 0;
-    if (handle === 0 || runtime.classNameOf(handle) !== TEXT_FIELD) return;
+    if (handle === 0) return;
+    if (runtime.classNameOf(handle) === CHOICE_GROUP) {
+      const stateChoice = runtime.hostAt<{ items: string[]; selected: number; flags: boolean[] }>(handle);
+      const type = runtime.getField(handle, "__type");
+      if (code === -5 || code === 10 || code === 13) {
+        if (type === 2) stateChoice.flags[stateChoice.selected] = !stateChoice.flags[stateChoice.selected];
+        else stateChoice.flags = stateChoice.items.map((_, index) => index === stateChoice.selected);
+        this.repaintRequested = true;
+      } else if (code === -1 || code === -2) {
+        stateChoice.selected = Math.max(
+          0,
+          Math.min(stateChoice.selected + (code === -1 ? -1 : 1), stateChoice.items.length - 1),
+        );
+        this.repaintRequested = true;
+      }
+      return;
+    }
+    if (runtime.classNameOf(handle) !== TEXT_FIELD) return;
     if ((runtime.getField(handle, "__constraints") & 0x20000) !== 0) return;
     const text = this.fieldString(interpreter, handle, "__text");
     const max = runtime.getField(handle, "__maxSize");
@@ -690,6 +730,13 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     ["HYPERLINK", 2],
   ] as const) {
     runtime.setStatic(runtime.staticKey(STRING_ITEM, name, "I"), value);
+  }
+  for (const [name, value] of [
+    ["EXCLUSIVE", 1],
+    ["MULTIPLE", 2],
+    ["POPUP", 3],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(CHOICE_GROUP, name, "I"), value);
   }
   for (const [name, value] of [
     ["ANY", 0],
@@ -829,6 +876,30 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       constantField("INITIAL_CAPS_WORD"),
       constantField("INITIAL_CAPS_SENTENCE"),
       constantField("CONSTRAINT_MASK"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(CHOICE_GROUP, ITEM, [
+      nativeMethod("<init>", "(Ljava/lang/String;I)V"),
+      nativeMethod("append", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I"),
+      nativeMethod("insert", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
+      nativeMethod("delete", "(I)V"),
+      nativeMethod("deleteAll", "()V"),
+      nativeMethod("size", "()I"),
+      nativeMethod("getString", "(I)Ljava/lang/String;"),
+      nativeMethod("setString", "(ILjava/lang/String;)V"),
+      nativeMethod("getSelectedIndex", "()I"),
+      nativeMethod("setSelectedIndex", "(I)V"),
+      nativeMethod("isSelected", "(I)Z"),
+      nativeMethod("setSelectedFlags", "([Z)V"),
+      nativeMethod("getSelectedFlags", "([Z)I"),
+      nativeMethod("getType", "()I"),
+    ], PUBLIC, [
+      constantField("EXCLUSIVE"),
+      constantField("MULTIPLE"),
+      constantField("POPUP"),
     ]),
   );
 
@@ -1322,6 +1393,96 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.setField(args[0], "__constraints", args[1]);
     return undefined;
   });
+
+  interface ChoiceState {
+    items: string[];
+    selected: number;
+    flags: boolean[];
+  }
+  runtime.registerNative(CHOICE_GROUP, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__label", args[1]);
+    runtime_.setField(args[0], "__type", args[2]);
+    runtime_.setHost(args[0], { items: [], selected: 0, flags: [] } satisfies ChoiceState);
+    return undefined;
+  });
+  runtime.registerNative(
+    CHOICE_GROUP,
+    "append",
+    "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I",
+    (runtime_, args) => {
+      const state = runtime_.hostAt<ChoiceState>(args[0]);
+      state.items.push(args[1] === 0 ? "" : runtime_.stringAt(args[1]));
+      state.flags.push(false);
+      return state.items.length - 1;
+    },
+  );
+  runtime.registerNative(
+    CHOICE_GROUP,
+    "insert",
+    "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V",
+    (runtime_, args) => {
+      const state = runtime_.hostAt<ChoiceState>(args[0]);
+      state.items.splice(args[1], 0, args[2] === 0 ? "" : runtime_.stringAt(args[2]));
+      state.flags.splice(args[1], 0, false);
+      return undefined;
+    },
+  );
+  runtime.registerNative(CHOICE_GROUP, "delete", "(I)V", (runtime_, args) => {
+    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    state.items.splice(args[1], 1);
+    state.flags.splice(args[1], 1);
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "deleteAll", "()V", (runtime_, args) => {
+    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    state.items.length = 0;
+    state.flags.length = 0;
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "size", "()I", (runtime_, args) =>
+    runtime_.hostAt<ChoiceState>(args[0]).items.length,
+  );
+  runtime.registerNative(CHOICE_GROUP, "getString", "(I)Ljava/lang/String;", (runtime_, args) => {
+    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    return runtime_.allocateString(state.items[args[1]] ?? "");
+  });
+  runtime.registerNative(CHOICE_GROUP, "setString", "(ILjava/lang/String;)V", (runtime_, args) => {
+    runtime_.hostAt<ChoiceState>(args[0]).items[args[1]] = runtime_.stringAt(args[2]);
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "getSelectedIndex", "()I", (runtime_, args) =>
+    runtime_.hostAt<ChoiceState>(args[0]).selected,
+  );
+  runtime.registerNative(CHOICE_GROUP, "setSelectedIndex", "(I)V", (runtime_, args) => {
+    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    state.selected = Math.max(0, Math.min(args[1], Math.max(0, state.items.length - 1)));
+    state.flags = state.flags.map((_, index) => index === state.selected);
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "isSelected", "(I)Z", (runtime_, args) =>
+    runtime_.hostAt<ChoiceState>(args[0]).flags[args[1]] ? 1 : 0,
+  );
+  runtime.registerNative(CHOICE_GROUP, "setSelectedFlags", "([Z)V", (runtime_, args) => {
+    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    const array = runtime_.arrayAt(args[1]);
+    state.flags = state.flags.map((_, index) => (array.values[index] ?? 0) !== 0);
+    const first = state.flags.findIndex(Boolean);
+    if (first >= 0) state.selected = first;
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "getSelectedFlags", "([Z)I", (runtime_, args) => {
+    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    const array = runtime_.arrayAt(args[1]);
+    let count = 0;
+    for (let i = 0; i < array.values.length; i += 1) {
+      array.values[i] = state.flags[i] ? 1 : 0;
+      if (state.flags[i]) count += 1;
+    }
+    return count;
+  });
+  runtime.registerNative(CHOICE_GROUP, "getType", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__type"),
+  );
 
   runtime.registerNative(SPACER, "<init>", "(II)V", (runtime_, args) => {
     runtime_.setField(args[0], "__minWidth", args[1]);

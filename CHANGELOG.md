@@ -9,6 +9,10 @@
 
 ### Added 新增
 
+- **M3** `ChoiceGroup`：EXCLUSIVE/MULTIPLE/POPUP、append/insert/delete、选中项与 selected flags，
+  Form 内渲染单选/复选标记
+- **M2** `Throwable.printStackTrace` 现在把类名与消息写到输出回调，真实游戏的静默异常可见
+
 - **M3** `TextField`：约束常量、密码/只读、最大长度、Form 内焦点切换与字符输入
 
 - **M2** `String([BII,String)` 构造；`DataInputStream.readFully([BII)` / `readLong` / `readChar`

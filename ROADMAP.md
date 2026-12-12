@@ -272,7 +272,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] 基础 `Form`：`append(String/Item/Image)`、`StringItem` / `ImageItem` / `Spacer` 渲染与上下滚动
 - [ ] `Form` 完整布局：`Item` 首选尺寸、`LAYOUT_*` 指令（`LEFT`/`RIGHT`/`CENTER`/`TOP`/`BOTTOM`/`SHRINK`/`EXPAND`/`NEWLINE`/`2`）、换行与滚动
 - [x] `TextField`：`ANY`/`EMAILADDR`/`NUMERIC`/`PHONENUMBER`/`URL`/`DECIMAL`、`PASSWORD`/`UNEDITABLE`、最大长度、输入回写
-- [ ] Items：`ChoiceGroup`（`EXCLUSIVE`/`MULTIPLE`/`POPUP`）、`DateField`、`Gauge`、`CustomItem`；`StringItem`、`ImageItem` 已实现
+- [x] `ChoiceGroup`：`EXCLUSIVE` / `MULTIPLE` / `POPUP` 常量与 append/insert/delete/选中项/flags
+- [ ] Items：`DateField`、`Gauge`、`CustomItem`
 - [ ] Items：
       `ChoiceGroup`（`EXCLUSIVE`/`MULTIPLE`/`POPUP`）、`DateField`、`Gauge`（交互式/非交互式）、`Spacer`、`CustomItem`
 - [ ] `List`：`IMPLICIT` / `EXCLUSIVE` / `MULTIPLE`、选择回调、`Command` 规则
