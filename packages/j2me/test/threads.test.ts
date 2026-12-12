@@ -202,3 +202,23 @@ describe("Runnable 线程", () => {
     expect(runtime.getStatic(runtime.staticKey("MyRunnable", "flag", "I"))).toBe(1);
   });
 });
+
+describe("Timer 调度（M6）", () => {
+  it("按到期时间顺序触发，单次任务移除，周期任务顺延", () => {
+    const runtime = new Runtime();
+    const now = Date.now();
+    runtime.scheduleTimer(1, 10, 0, 0);
+    runtime.scheduleTimer(2, 20, 5, 50);
+    expect(runtime.dueTimerTasks(now)).toEqual([10]);
+    expect(runtime.dueTimerTasks(now + 5)).toEqual([20]);
+    expect(runtime.dueTimerTasks(now + 54)).toEqual([]);
+    expect(runtime.dueTimerTasks(now + 55)).toEqual([20]);
+  });
+
+  it("cancel 移除该 Timer 的全部任务", () => {
+    const runtime = new Runtime();
+    runtime.scheduleTimer(7, 10, 0, 10);
+    runtime.cancelTimer(7);
+    expect(runtime.dueTimerTasks(Date.now() + 1000)).toEqual([]);
+  });
+});

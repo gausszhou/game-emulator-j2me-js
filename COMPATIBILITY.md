@@ -31,14 +31,14 @@
 | 彩虹城堡1-七彩宝石篇（`a0d153bc06d8`） | 45.3 | SonyEricssonS700 | 标题画面 ✅，加载循环未推进（M6） |
 | 彩虹城堡2-魔界双星篇（`2d871f9ccb28`） | 48.0 | SonyEricssonS700i | 启动即缺 RMS 记录（M6） |
 | 彩虹城堡3-命运的征程（`f432cba0fa78`） | 48.0 | SonyEricssonW900i | 静态画面（M6） |
-| FlappyPlane（MIT，本地编译 `flappy-plane.jar`） | 52.0 | 默认 SonyEricsson | 菜单 ✅、开局 ✅（GET READY / 飞机 / 分数 HUD）；管道未出现（样本重复 append） |
+| FlappyPlane（MIT，本地编译 `flappy-plane.jar`） | 52.0 | 默认 SonyEricsson | 菜单 ✅、开局 ✅（GET READY 消失、飞机、分数 HUD、Time left 倒计时 30→29）；管道未出现（样本逻辑） |
 
 三款都是 CLDC-1.0 / MIDP-2.0、单 MIDlet `engine.GameMIDlet`、Canvas 自绘、
 无浮点常量、带 MIDI 音乐（16–21 首）与 PNG 资源。
 
 FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处冒烟补丁：
 补 `paint()` 空实现（原工程无法通过编译）、删除缺失的 mp3 音效、把 `background`
-改为只 append 一次且位于底部、跳过菜单直接开局（原源码每帧重复 append 精灵层）。这些补丁只用于测试，
+改为只 append 一次且位于底部、跳过菜单直接开局、去掉精灵/管道的每帧重复 append。这些补丁只用于测试，
 不改变模拟器行为；未打补丁的原始 JAR 只能看到背景层。
 
 ## 已知偏差

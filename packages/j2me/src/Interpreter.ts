@@ -215,6 +215,13 @@ export class Interpreter {
    * 宿主每个动画帧调用一次，`Thread.start()` 的 run 会在这里真正跑起来。
    */
   runSlice(budget: number = INSTRUCTION_BUDGET): number {
+    for (const task of this.runtime.dueTimerTasks(Date.now())) {
+      try {
+        this.invokeVirtual(task, "run", "()V");
+      } catch {
+        // 定时任务异常不影响其余线程
+      }
+    }
     let executed = 0;
     while (executed < budget) {
       this.drainThreadStarts();

@@ -45,9 +45,18 @@ export function registerCoreNatives(runtime: Runtime): void {
     },
   );
   runtime.registerNative("java/util/Timer", "<init>", "()V", () => undefined);
-  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;J)V", () => undefined);
-  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;JJ)V", () => undefined);
-  runtime.registerNative("java/util/Timer", "cancel", "()V", () => undefined);
+  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;J)V", (runtime_, args) => {
+    runtime_.scheduleTimer(args[0], args[1], args[2], 0);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;JJ)V", (runtime_, args) => {
+    runtime_.scheduleTimer(args[0], args[1], args[2], args[3]);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Timer", "cancel", "()V", (runtime_, args) => {
+    runtime_.cancelTimer(args[0]);
+    return undefined;
+  });
   runtime.registerNative("java/lang/Object", "hashCode", "()I", (_runtime, args) => args[0] | 0);
   runtime.registerNative(
     "java/lang/Object",

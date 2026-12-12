@@ -71,6 +71,7 @@ export class Runtime {
   private outputHandler: ((text: string) => void) | undefined;
   private jar: Jar | null = null;
   private threadStarts: number[] = [];
+  private readonly timerEntries: { timer: number; task: number; due: number; period: number }[] = [];
   private readonly statics = new Map<string, number>();
   private readonly heap: Array<HeapObject | HeapArray | HeapString | null> = [
     null,
@@ -146,6 +147,32 @@ export class Runtime {
       throw new Error(`找不到原生方法：${key}`);
     }
     return fn(this, args);
+  }
+
+  scheduleTimer(timer: number, task: number, delayMs: number, periodMs: number): void {
+    this.timerEntries.push({ timer, task, due: Date.now() + Math.max(0, delayMs), period: periodMs });
+  }
+
+  cancelTimer(timer: number): void {
+    for (let i = this.timerEntries.length - 1; i >= 0; i -= 1) {
+      if (this.timerEntries[i]!.timer === timer) this.timerEntries.splice(i, 1);
+    }
+  }
+
+  /** 取出到期的定时任务；周期任务顺延，单次任务移除。 */
+  dueTimerTasks(now: number): number[] {
+    const due: { task: number; due: number }[] = [];
+    for (let i = this.timerEntries.length - 1; i >= 0; i -= 1) {
+      const entry = this.timerEntries[i]!;
+      if (entry.due > now) continue;
+      due.push({ task: entry.task, due: entry.due });
+      if (entry.period > 0) {
+        entry.due += entry.period * Math.max(1, Math.floor((now - entry.due) / entry.period) + 1);
+      } else {
+        this.timerEntries.splice(i, 1);
+      }
+    }
+    return due.sort((a, b) => a.due - b.due).map((entry) => entry.task);
   }
 
   requireClass(name: string): ClassFile {
