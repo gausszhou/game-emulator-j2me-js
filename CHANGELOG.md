@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M4** `GameCanvas`：`getKeyStates` 位掩码与 `*_PRESSED` 常量、`flushGraphics`
+- **M4** `Layer` / `Sprite`：位置、可见性、帧序列、参考点、变换；宿主维护按键位
+
 - **M3** `Gauge`：交互/非交互、get/setValue（按 maxValue 夹取）、get/setMaxValue、进度条渲染
 
 - **M3** `ChoiceGroup`：EXCLUSIVE/MULTIPLE/POPUP、append/insert/delete、选中项与 selected flags，

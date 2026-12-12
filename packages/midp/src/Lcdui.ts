@@ -10,6 +10,7 @@ import { Font } from "./Font.ts";
 import { Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { Surface } from "./Surface.ts";
+import { installGame } from "./Game.ts";
 import { installMedia, type AudioOutput } from "./Media.ts";
 import { installRms, type RmsStorage } from "./Rms.ts";
 
@@ -142,6 +143,8 @@ export class DisplayHost {
   readonly storage: RmsStorage | undefined;
   /** 宿主音频输出；缺省时静音。 */
   readonly audio: AudioOutput | undefined;
+  /** GameCanvas 的按键位图（Canvas.*_PRESSED）。 */
+  readonly pressedBits = { pressed: 0 };
 
   current = 0;
   /** 已经收到 showNotify 的 Displayable，用于检测切换。 */
@@ -216,7 +219,19 @@ export class DisplayHost {
     return true;
   }
 
+  private static gameBit(code: number): number {
+    switch (code) {
+      case -1: return 2; // UP_PRESSED
+      case -2: return 64; // DOWN_PRESSED
+      case -3: return 4; // LEFT_PRESSED
+      case -4: return 32; // RIGHT_PRESSED
+      case -5: return 256; // FIRE_PRESSED
+      default: return 0;
+    }
+  }
+
   keyPressed(interpreter: Interpreter, code: number): void {
+    this.pressedBits.pressed |= DisplayHost.gameBit(code);
     if (this.menuOpen) {
       const commands = this.commands.get(this.current) ?? [];
       if (code === -1) {
@@ -290,6 +305,7 @@ export class DisplayHost {
   }
 
   keyReleased(interpreter: Interpreter, code: number): void {
+    this.pressedBits.pressed &= ~DisplayHost.gameBit(code);
     if (this.current !== 0) {
       interpreter.invokeVirtual(this.current, "keyReleased", "(I)V", [code]);
     }
@@ -706,19 +722,18 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     ]),
   );
 
-  defineIfMissing(
-    runtime,
-    classDef(CANVAS, DISPLAYABLE, [
-      nativeMethod("<init>", "()V"),
-      abstractMethod("paint", `(L${GRAPHICS};)V`),
-      nativeMethod("repaint", "()V"),
-      nativeMethod("serviceRepaints", "()V"),
-      nativeMethod("keyPressed", "(I)V", false, PROTECTED),
-      nativeMethod("keyReleased", "(I)V", false, PROTECTED),
-      nativeMethod("getGameAction", "(I)I"),
-      nativeMethod("setFullScreenMode", "(Z)V"),
-    ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name))),
-  );
+  const canvasClass = classDef(CANVAS, DISPLAYABLE, [
+    nativeMethod("<init>", "()V"),
+    abstractMethod("paint", `(L${GRAPHICS};)V`),
+    nativeMethod("repaint", "()V"),
+    nativeMethod("serviceRepaints", "()V"),
+    nativeMethod("keyPressed", "(I)V", false, PROTECTED),
+    nativeMethod("keyReleased", "(I)V", false, PROTECTED),
+    nativeMethod("getGameAction", "(I)I"),
+    nativeMethod("setFullScreenMode", "(Z)V"),
+  ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
+  defineIfMissing(runtime, canvasClass);
+  installGame(runtime, canvasClass, host.pressedBits);
 
   for (const [name, value] of CANVAS_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);

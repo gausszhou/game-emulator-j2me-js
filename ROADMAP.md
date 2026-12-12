@@ -311,12 +311,12 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ### 4.1 `javax.microedition.lcdui.game` · P0
 
-- [ ] `GameCanvas`：`getKeyStates`（非阻塞位掩码）、`flushGraphics`（前后缓冲交换语义）、`setFullScreenMode`、按键与 `paint` 的线程边界
+- [x] `GameCanvas`：`getKeyStates` 位掩码、`flushGraphics`、`UP/DOWN/LEFT/RIGHT/FIRE/GAME_A..D_PRESSED` 常量（真正前后缓冲留待优化）
 - [ ] `LayerManager`：增删层、`viewWindow`、`paint` 顺序、`setViewWindow` 裁剪
-- [ ] `Sprite`：帧序列、`setFrame` / `nextFrame` / `prevFrame`、`defineReferencePixel` / `setRefPixelPosition`、
-      `setTransform`（7 种）、`collidesWith(Sprite|TiledLayer|Image, boolean pixelLevel)`、`setVisible`
+- [x] `Sprite`：帧序列、`setFrame` / `nextFrame` / `prevFrame`、`defineReferencePixel` / `setRefPixelPosition`、`setTransform` 常量、`setVisible`
+- [ ] `Sprite` 碰撞：`collidesWith(Sprite|TiledLayer|Image, boolean pixelLevel)`
 - [ ] `TiledLayer`：tile 集、地图数组、动画 tile（`setAnimatedTile` / `createAnimatedTile`）、静态/动态绘制
-- [ ] `Layer` 抽象与 `paint` 的 `Graphics` 状态隔离
+- [x] `Layer` 基础：位置、`move`、可见性、宽高（`paint` 状态隔离）
 
 ### 4.2 资源与套件 · P0
 
