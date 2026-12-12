@@ -135,6 +135,8 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.defineCoreClass(
     classDef(RECORD_STORE, "java/lang/Object", [
       nativeMethod("openRecordStore", `(Ljava/lang/String;Z)L${RECORD_STORE};`, true),
+      nativeMethod("openRecordStore", `(Ljava/lang/String;ZIZ)L${RECORD_STORE};`, true),
+      nativeMethod("openRecordStore", `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L${RECORD_STORE};`, true),
       nativeMethod("deleteRecordStore", "(Ljava/lang/String;)V", true),
       nativeMethod("listRecordStores", "()[Ljava/lang/String;", true),
       nativeMethod("closeRecordStore", "()V"),
@@ -177,25 +179,37 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
 
   const storeOf = (handle: number): StoreData => runtime.hostAt<StoreData>(handle);
 
+  const openStore = (runtime_: Runtime, name: string, create: boolean): number => {
+    const stores = storesOf(runtime_);
+    const adapter = storageByRuntime.get(runtime_);
+    let store = stores.get(name);
+    if (!store) {
+      const persisted = adapter?.load(name);
+      if (!persisted && !create) {
+        throwRms(runtime_, RS_NOT_FOUND, `RecordStore 不存在：${name}`);
+      }
+      store = restore(name, persisted);
+      stores.set(name, store);
+    }
+    return runtime_.allocateNative(RECORD_STORE, store);
+  };
   runtime.registerNative(
     RECORD_STORE,
     "openRecordStore",
     `(Ljava/lang/String;Z)L${RECORD_STORE};`,
-    (runtime_, args) => {
-      const name = runtime_.stringAt(args[0]);
-      const stores = storesOf(runtime_);
-      const adapter = storageByRuntime.get(runtime_);
-      let store = stores.get(name);
-      if (!store) {
-        const persisted = adapter?.load(name);
-        if (!persisted && args[1] === 0) {
-          throwRms(runtime_, RS_NOT_FOUND, `RecordStore 不存在：${name}`);
-        }
-        store = restore(name, persisted);
-        stores.set(name, store);
-      }
-      return runtime_.allocateNative(RECORD_STORE, store);
-    },
+    (runtime_, args) => openStore(runtime_, runtime_.stringAt(args[0]), args[1] !== 0),
+  );
+  runtime.registerNative(
+    RECORD_STORE,
+    "openRecordStore",
+    `(Ljava/lang/String;ZIZ)L${RECORD_STORE};`,
+    (runtime_, args) => openStore(runtime_, runtime_.stringAt(args[0]), args[1] !== 0),
+  );
+  runtime.registerNative(
+    RECORD_STORE,
+    "openRecordStore",
+    `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L${RECORD_STORE};`,
+    (runtime_, args) => openStore(runtime_, runtime_.stringAt(args[0]), false),
   );
 
   runtime.registerNative(

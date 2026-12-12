@@ -48,6 +48,22 @@ describe("RMS 持久化（M5）", () => {
     expect(second.arrayAt(record!).values).toEqual([1, 2, 3]);
   });
 
+  it("四参数 openRecordStore 等价于 createIfNecessary", () => {
+    const storage = memoryStorage();
+    const runtime = newRuntime(storage);
+    const interpreter = new Interpreter(runtime);
+    const store = interpreter.invokeStatic(
+      RECORD_STORE,
+      "openRecordStore",
+      `(Ljava/lang/String;ZIZ)L${RECORD_STORE};`,
+      [runtime.internString("verify"), 1, 0, 1],
+    )!;
+    const bytes = runtime.allocateArray("B", 4);
+    runtime.arrayAt(bytes).values.splice(0, 4, 9, 8, 7, 6);
+    expect(interpreter.invokeVirtual(store, "addRecord", "([BII)I", [bytes, 0, 4])).toBe(1);
+    expect(interpreter.invokeVirtual(store, "getNumRecords", "()I")).toBe(1);
+  });
+
   it("RecordEnumeration 按 id 顺序遍历记录", () => {
     const runtime = newRuntime(memoryStorage());
     const store = open(runtime, "items", true);
