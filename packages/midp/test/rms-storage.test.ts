@@ -48,6 +48,28 @@ describe("RMS 持久化（M5）", () => {
     expect(second.arrayAt(record!).values).toEqual([1, 2, 3]);
   });
 
+  it("RecordEnumeration 按 id 顺序遍历记录", () => {
+    const runtime = newRuntime(memoryStorage());
+    const store = open(runtime, "items", true);
+    const interpreter = new Interpreter(runtime);
+    for (const value of [7, 8]) {
+      const bytes = runtime.allocateArray("B", 1);
+      runtime.arrayAt(bytes).values[0] = value;
+      interpreter.invokeVirtual(store, "addRecord", "([BII)I", [bytes, 0, 1]);
+    }
+    const enumeration = interpreter.invokeVirtual(
+      store,
+      "enumerateRecords",
+      "()Ljavax/microedition/rms/RecordEnumeration;",
+    )!;
+    expect(interpreter.invokeVirtual(enumeration, "numRecords", "()I")).toBe(2);
+    expect(interpreter.invokeVirtual(enumeration, "nextRecordId", "()I")).toBe(1);
+    expect(runtime.arrayAt(interpreter.invokeVirtual(enumeration, "nextRecord", "()[B")!).values).toEqual([7]);
+    expect(interpreter.invokeVirtual(enumeration, "hasNextRecord", "()Z")).toBe(1);
+    interpreter.invokeVirtual(enumeration, "reset", "()V");
+    expect(interpreter.invokeVirtual(enumeration, "nextRecordId", "()I")).toBe(1);
+  });
+
   it("deleteRecordStore 同时清掉宿主存储", () => {
     const storage = memoryStorage();
     const runtime = newRuntime(storage);

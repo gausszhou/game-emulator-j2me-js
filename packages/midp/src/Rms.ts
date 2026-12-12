@@ -15,6 +15,11 @@ const RS_EXCEPTION = "javax/microedition/rms/RecordStoreException";
 const RS_NOT_FOUND = "javax/microedition/rms/RecordStoreNotFoundException";
 const RS_FULL = "javax/microedition/rms/RecordStoreFullException";
 const RS_BAD_ID = "javax/microedition/rms/InvalidRecordIDException";
+const RECORD_ENUMERATION = "javax/microedition/rms/RecordEnumeration";
+const RECORD_FILTER = "javax/microedition/rms/RecordFilter";
+const RECORD_COMPARATOR = "javax/microedition/rms/RecordComparator";
+const RECORD_LISTENER = "javax/microedition/rms/RecordListener";
+const RECORD_ENUMERATION_IMPL = "javax/microedition/rms/BasicRecordEnumeration";
 
 interface StoreData {
   readonly name: string;
@@ -145,6 +150,28 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
       nativeMethod("getSizeAvailable", "()I"),
       nativeMethod("getNextRecordID", "()I"),
       nativeMethod("getLastModified", "()J"),
+      nativeMethod("enumerateRecords", `(L${RECORD_FILTER};L${RECORD_COMPARATOR};Z)L${RECORD_ENUMERATION};`),
+      nativeMethod("enumerateRecords", `([BL${RECORD_FILTER};L${RECORD_COMPARATOR};Z)L${RECORD_ENUMERATION};`),
+      nativeMethod("enumerateRecords", `()L${RECORD_ENUMERATION};`),
+      nativeMethod("addRecordListener", `(L${RECORD_LISTENER};)V`),
+      nativeMethod("removeRecordListener", `(L${RECORD_LISTENER};)V`),
+    ]),
+  );
+
+  for (const iface of [RECORD_ENUMERATION, RECORD_FILTER, RECORD_COMPARATOR, RECORD_LISTENER]) {
+    runtime.defineCoreClass(classDef(iface, "java/lang/Object", []));
+  }
+  runtime.defineCoreClass(
+    classDef(RECORD_ENUMERATION_IMPL, "java/lang/Object", [
+      nativeMethod("numRecords", "()I"),
+      nativeMethod("nextRecord", "()[B"),
+      nativeMethod("nextRecordId", "()I"),
+      nativeMethod("hasNextRecord", "()Z"),
+      nativeMethod("reset", "()V"),
+      nativeMethod("destroy", "()V"),
+      nativeMethod("isKeptUpdated", "()Z"),
+      nativeMethod("keepUpdated", "(Z)V"),
+      nativeMethod("rebuild", "()V"),
     ]),
   );
 
@@ -269,6 +296,80 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.registerNative(RECORD_STORE, "getNextRecordID", "()I", (_runtime, args) =>
     storeOf(args[0]).nextId,
   );
+  interface EnumerationState {
+    ids: number[];
+    index: number;
+    store: StoreData;
+    destroyed: boolean;
+  }
+  const enumOf = (runtime_: Runtime, handle: number): EnumerationState =>
+    runtime_.hostAt<EnumerationState>(handle);
+  const createEnumeration = (runtime_: Runtime, storeHandle: number): number => {
+    const store = storeOf(storeHandle);
+    const handle = runtime_.allocateObject(RECORD_ENUMERATION_IMPL);
+    runtime_.setHost(handle, {
+      ids: [...store.records.keys()].sort((a, b) => a - b),
+      index: 0,
+      store,
+      destroyed: false,
+    } satisfies EnumerationState);
+    return handle;
+  };
+  runtime.registerNative(
+    RECORD_STORE,
+    "enumerateRecords",
+    `(L${RECORD_FILTER};L${RECORD_COMPARATOR};Z)L${RECORD_ENUMERATION};`,
+    (runtime_, args) => createEnumeration(runtime_, args[0]),
+  );
+  runtime.registerNative(
+    RECORD_STORE,
+    "enumerateRecords",
+    `([BL${RECORD_FILTER};L${RECORD_COMPARATOR};Z)L${RECORD_ENUMERATION};`,
+    (runtime_, args) => createEnumeration(runtime_, args[0]),
+  );
+  runtime.registerNative(RECORD_STORE, "enumerateRecords", `()L${RECORD_ENUMERATION};`, (runtime_, args) =>
+    createEnumeration(runtime_, args[0]),
+  );
+  runtime.registerNative(RECORD_STORE, "addRecordListener", `(L${RECORD_LISTENER};)V`, () => undefined);
+  runtime.registerNative(RECORD_STORE, "removeRecordListener", `(L${RECORD_LISTENER};)V`, () => undefined);
+
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "numRecords", "()I", (runtime_, args) =>
+    enumOf(runtime_, args[0]).ids.length,
+  );
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "hasNextRecord", "()Z", (runtime_, args) => {
+    const state = enumOf(runtime_, args[0]);
+    return !state.destroyed && state.index < state.ids.length ? 1 : 0;
+  });
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "nextRecordId", "()I", (runtime_, args) => {
+    const state = enumOf(runtime_, args[0]);
+    if (state.index >= state.ids.length) throwRms(runtime_, RS_BAD_ID, "没有更多记录");
+    return state.ids[state.index];
+  });
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "nextRecord", "()[B", (runtime_, args) => {
+    const state = enumOf(runtime_, args[0]);
+    if (state.index >= state.ids.length) throwRms(runtime_, RS_BAD_ID, "没有更多记录");
+    const data = state.store.records.get(state.ids[state.index++]);
+    const array = runtime_.allocateArray("B", data?.length ?? 0);
+    if (data) runtime_.arrayAt(array).values.splice(0, data.length, ...data);
+    return array;
+  });
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "reset", "()V", (runtime_, args) => {
+    enumOf(runtime_, args[0]).index = 0;
+    return undefined;
+  });
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "destroy", "()V", (runtime_, args) => {
+    enumOf(runtime_, args[0]).destroyed = true;
+    return undefined;
+  });
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "isKeptUpdated", "()Z", () => 0);
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "keepUpdated", "(Z)V", () => undefined);
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "rebuild", "()V", (runtime_, args) => {
+    const state = enumOf(runtime_, args[0]);
+    state.ids = [...state.store.records.keys()].sort((a, b) => a - b);
+    state.index = 0;
+    return undefined;
+  });
+
   runtime.registerNative(RECORD_STORE, "getLastModified", "()J", (_runtime, args) =>
     storeOf(args[0]).lastModified | 0,
   );

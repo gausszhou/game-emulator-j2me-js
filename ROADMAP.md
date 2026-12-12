@@ -356,7 +356,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 - [ ] `RecordStore` 全 API：`open` / `close` / `addRecord` / `getRecord` / `setRecord` / `deleteRecord` / `getNumRecords` /
       `getSize` / `getSizeAvailable` / `getLastModified` / `listRecordStores` / `deleteRecordStore` / `RecordListener`
-- [ ] `RecordEnumeration` / `RecordFilter` / `RecordComparator`（排序与过滤走 MIDP 语义，而不是 JS 数组排序）
+- [x] `RecordEnumeration`：numRecords / nextRecord / nextRecordId / hasNextRecord / reset / destroy / rebuild
+- [ ] `RecordFilter` / `RecordComparator` 回调过滤与排序（当前忽略，按 id 顺序）
 - [ ] 语义：record id 从 1 起、不复用；`InvalidRecordIDException` / `RecordStoreFullException` / `RecordStoreNotFoundException`
 - [x] 宿主适配器：内存 / `localStorage`；写后同步落盘（防抖 + IndexedDB 留待优化）
 - [x] 存储快照格式（`version` + 记录表），跨版本可迁移

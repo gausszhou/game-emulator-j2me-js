@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M5** `RecordEnumeration`：按记录 id 顺序遍历、nextRecord/nextRecordId/hasNextRecord/reset/destroy/rebuild
+- `RecordStore.enumerateRecords` 三个重载、add/removeRecordListener（监听暂不回调）
+
 - **M4** `Graphics.drawRGB`：int 数组整块绘制，支持 scanlength 与 processAlpha
 - **M4** `LayerManager.paint` 按 `setViewWindow` 设置裁剪区，绘制后恢复
 
