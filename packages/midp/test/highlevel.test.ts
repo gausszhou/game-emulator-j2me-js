@@ -16,6 +16,7 @@ const TEXT_FIELD = "javax/microedition/lcdui/TextField";
 const CHOICE_GROUP = "javax/microedition/lcdui/ChoiceGroup";
 const GAUGE = "javax/microedition/lcdui/Gauge";
 const DATE_FIELD = "javax/microedition/lcdui/DateField";
+const TICKER = "javax/microedition/lcdui/Ticker";
 
 function buildMidlet() {
   return buildClassWithMethods({
@@ -282,6 +283,34 @@ function buildMidlet() {
         ],
       },
       {
+        name: "startTicker",
+        descriptor: "()V",
+        maxStack: 5,
+        maxLocals: 3,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0xbb, 0x00, classIndex(FORM),
+          0x59,
+          0x12, stringConstant("Form"),
+          0xb7, 0x00, methodRefTo(FORM, "<init>", "(Ljava/lang/String;)V"),
+          0x4c,
+          0xbb, 0x00, classIndex(TICKER),
+          0x59,
+          0x12, stringConstant("跑马灯"),
+          0xb7, 0x00, methodRefTo(TICKER, "<init>", "(Ljava/lang/String;)V"),
+          0x4d,
+          0x2b,
+          0x2c,
+          0xb6, 0x00, methodRefTo(FORM, "setTicker", `(L${TICKER};)V`),
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0x4d,
+          0x2c,
+          0x2b,
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0xb1,
+        ],
+      },
+      {
         name: "destroyApp",
         descriptor: "(Z)V",
         maxStack: 0,
@@ -380,6 +409,18 @@ describe("高层 UI（M3）", () => {
     interpreter.invokeVirtual(field, "setDate", "(Ljava/util/Date;)V", [date]);
     const got = interpreter.invokeVirtual(field, "getDate", "()Ljava/util/Date;")!;
     expect(interpreter.invokeVirtual(got, "getTime", "()J")).toBe(0);
+    expect(host.render(interpreter)).toBe(true);
+  });
+
+  it("Ticker 挂到 Displayable 并渲染", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startTicker", "()V");
+    const ticker = interpreter.invokeVirtual(host.current, "getTicker", `()L${TICKER};`)!;
+    expect(
+      interpreter.runtime.stringAt(
+        interpreter.invokeVirtual(ticker, "getString", "()Ljava/lang/String;")!,
+      ),
+    ).toBe("跑马灯");
     expect(host.render(interpreter)).toBe(true);
   });
 

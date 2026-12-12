@@ -9,6 +9,8 @@
 
 ### Added 新增
 
+- **M3** `Ticker`：构造/get/setString、`Displayable.setTicker/getTicker`、顶部文本条渲染
+
 - **M3** `DateField`：DATE / TIME / DATE_TIME、get/setDate、ISO 日期渲染
 
 - **M4** `Graphics.drawRegion`：8 种变换的子区域绘制（TRANS_NONE/MIRROR/ROT90/180/270 等）

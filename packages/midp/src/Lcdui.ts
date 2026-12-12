@@ -52,6 +52,7 @@ const TEXT_FIELD = "javax/microedition/lcdui/TextField";
 const CHOICE_GROUP = "javax/microedition/lcdui/ChoiceGroup";
 const GAUGE = "javax/microedition/lcdui/Gauge";
 const DATE_FIELD = "javax/microedition/lcdui/DateField";
+const TICKER = "javax/microedition/lcdui/Ticker";
 
 function nativeMethod(
   name: string,
@@ -211,6 +212,7 @@ export class DisplayHost {
       this.drawHighLevel(interpreter, kind);
       this.repaintRequested = false;
       this.drawCommandArea(interpreter);
+      this.drawTicker(interpreter);
       return true;
     }
     const handle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
@@ -355,6 +357,18 @@ export class DisplayHost {
     }
     this.destroyed = true;
     this.onDestroy?.();
+  }
+
+  private drawTicker(interpreter: Interpreter): void {
+    const ticker = interpreter.runtime.getField(this.current, "__ticker");
+    if (ticker === 0) return;
+    const text = this.fieldString(interpreter, ticker, "__text");
+    if (text === "") return;
+    const g = this.uiGraphics;
+    g.setColor(0x333333);
+    g.fillRect(0, 0, this.width, 10);
+    g.setColor(0xffffff);
+    g.drawString(text, 2, 2, Graphics.TOP | Graphics.LEFT);
   }
 
   private commandLabel(interpreter: Interpreter, command: number): string {
@@ -735,6 +749,8 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
       nativeMethod("setTitle", "(Ljava/lang/String;)V"),
+      nativeMethod("setTicker", `(L${TICKER};)V`),
+      nativeMethod("getTicker", `()L${TICKER};`),
       nativeMethod("showNotify", "()V", false, PROTECTED),
       nativeMethod("hideNotify", "()V", false, PROTECTED),
       nativeMethod("getTitle", "()Ljava/lang/String;"),
@@ -816,6 +832,15 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   ] as const) {
     runtime.setStatic(runtime.staticKey(TEXT_FIELD, name, "I"), value);
   }
+
+  defineIfMissing(
+    runtime,
+    classDef(TICKER, "java/lang/Object", [
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+      nativeMethod("getString", "()Ljava/lang/String;"),
+      nativeMethod("setString", "(Ljava/lang/String;)V"),
+    ]),
+  );
 
   defineIfMissing(
     runtime,
@@ -1149,6 +1174,25 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(DISPLAYABLE, "getTitle", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.getField(args[0], "__title"),
   );
+  runtime.registerNative(DISPLAYABLE, "setTicker", `(L${TICKER};)V`, (runtime_, args) => {
+    runtime_.setField(args[0], "__ticker", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(DISPLAYABLE, "getTicker", `()L${TICKER};`, (runtime_, args) =>
+    runtime_.getField(args[0], "__ticker"),
+  );
+
+  runtime.registerNative(TICKER, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__text", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(TICKER, "getString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__text"),
+  );
+  runtime.registerNative(TICKER, "setString", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__text", args[1]);
+    return undefined;
+  });
   runtime.registerNative(DISPLAYABLE, "isShown", "()Z", (_runtime, args) =>
     host.current === args[0] ? 1 : 0,
   );
