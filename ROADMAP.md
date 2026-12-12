@@ -357,9 +357,9 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 ### 5.2 音频 · P0
 
 - [ ] `ToneControl.setSequence`（TTL 音序：音符、时长、休止、重复），先对齐 NTT DoCoMo / Nokia 风格语义
-- [ ] `WAV`：8 kHz、8 bit、单声道 PCM（MIDP 2.0 规定：只要提供采样声音就必须支持它）；`Manager.createPlayer(InputStream, "audio/x-wav")`
-- [ ] `Player` 状态机：`UNREALIZED` / `REALIZED` / `PREFETCHED` / `STARTED`；`realize` / `prefetch` / `start` / `stop` / `deallocate`
-- [ ] `VolumeControl.setLevel`；宿主用 Web Audio（AudioWorklet 可选）输出，核心只产 PCM 事件
+- [x] `WAV`：8/16-bit PCM、单/双声道解码为 Float32；`Manager.createPlayer(InputStream, "audio/x-wav")`
+- [x] `Player` 状态机：`UNREALIZED` / `REALIZED` / `PREFETCHED` / `STARTED`；`realize` / `prefetch` / `start` / `stop` / `deallocate` / `close`
+- [x] `VolumeControl.setLevel` / `getLevel`（0..100，共享 Player 音量）；宿主用 Web Audio 输出，核心只产 PCM（ADR-0010）
 - [ ] `PlayerListener` 回调走事件队列，不重入
 
 ### 5.3 MIDI · P1

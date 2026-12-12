@@ -1,0 +1,337 @@
+import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/j2me";
+
+/**
+ * MIDP 2.0 的最小 media 实现（M5）。
+ *
+ * 只处理首批目标用到的 `audio/x-wav` 与 `audio/x-tone-seq`：
+ * `Manager.createPlayer(InputStream, type)` → 状态机 → `start()` 时把
+ * 解析后的 PCM（或 TTL 字节）交给宿主 `AudioOutput`。
+ * 音频解码/播放属于宿主能力，核心库仍然零 DOM。
+ */
+const PUBLIC = 0x0001;
+const STATIC = 0x0008;
+const NATIVE = 0x0100;
+
+const MANAGER = "javax/microedition/media/Manager";
+const PLAYER = "javax/microedition/media/Player";
+const CONTROL = "javax/microedition/media/Control";
+const VOLUME = "javax/microedition/media/control/VolumeControl";
+const TONE = "javax/microedition/media/control/ToneControl";
+
+export const PLAYER_UNREALIZED = 100;
+export const PLAYER_REALIZED = 200;
+export const PLAYER_PREFETCHED = 300;
+export const PLAYER_STARTED = 400;
+export const PLAYER_CLOSED = 0;
+
+/** 宿主音频输出；浏览器用 Web Audio 实现，测试可注入假实现。 */
+export interface AudioOutput {
+  playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void;
+  playTone(sequence: Uint8Array): void;
+  stop(): void;
+}
+
+interface PlayerState {
+  state: number;
+  type: string;
+  data: Uint8Array;
+  volume: number;
+  loop: boolean;
+}
+
+interface WavData {
+  samples: Float32Array;
+  sampleRate: number;
+  channels: number;
+}
+
+/** 解析 8/16-bit PCM WAV；无法识别时返回 undefined。 */
+export function decodeWav(bytes: Uint8Array): WavData | undefined {
+  if (bytes.length < 44) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = String.fromCharCode(...bytes.subarray(0, 4));
+  if (tag !== "RIFF" || String.fromCharCode(...bytes.subarray(8, 12)) !== "WAVE") return undefined;
+  let offset = 12;
+  let channels = 1;
+  let sampleRate = 8000;
+  let bits = 8;
+  let dataOffset = -1;
+  let dataLength = 0;
+  while (offset + 8 <= bytes.length) {
+    const id = String.fromCharCode(...bytes.subarray(offset, offset + 4));
+    const size = view.getUint32(offset + 4, true);
+    if (id === "fmt ") {
+      channels = view.getUint16(offset + 10, true);
+      sampleRate = view.getUint32(offset + 12, true);
+      bits = view.getUint16(offset + 22, true);
+    } else if (id === "data") {
+      dataOffset = offset + 8;
+      dataLength = Math.min(size, bytes.length - dataOffset);
+      break;
+    }
+    offset += 8 + size + (size & 1);
+  }
+  if (dataOffset < 0 || dataLength === 0 || (bits !== 8 && bits !== 16)) return undefined;
+  const frames = dataLength / (channels * (bits / 8));
+  const samples = new Float32Array(frames);
+  for (let i = 0; i < frames; i += 1) {
+    let sum = 0;
+    for (let c = 0; c < channels; c += 1) {
+      const at = dataOffset + (i * channels + c) * (bits / 8);
+      sum += bits === 8 ? (view.getUint8(at) - 128) / 128 : view.getInt16(at, true) / 32768;
+    }
+    samples[i] = sum / channels;
+  }
+  return { samples, sampleRate, channels };
+}
+
+function nativeMethod(name: string, descriptor: string, isStatic = false): MethodInfo {
+  return {
+    access: PUBLIC | NATIVE | (isStatic ? STATIC : 0),
+    name,
+    descriptor,
+    attributes: [],
+    code: null,
+  };
+}
+
+function classDef(
+  name: string,
+  superName: string,
+  methods: MethodInfo[],
+  fields: string[] = [],
+): ClassFile {
+  return new ClassFile(name, new Uint8Array(0), {
+    minor: 0,
+    major: 48,
+    accessFlags: PUBLIC,
+    superName,
+    interfaces: [],
+    fields: fields.map((field) => ({
+      access: PUBLIC | STATIC | 0x0010 | 0x0008,
+      name: field,
+      descriptor: "I",
+      attributes: [],
+    })),
+    methods,
+    attributes: [],
+    constantPool: new ConstantPool([]),
+  });
+}
+
+/** 从 InputStream（ByteArrayInputStream / DataInputStream）读出全部剩余字节。 */
+function streamBytes(runtime: Runtime, stream: number): Uint8Array {
+  let current = stream;
+  if (runtime.classNameOf(current) === "java/io/DataInputStream") {
+    current = runtime.getField(current, "__in");
+  }
+  if (current === 0 || runtime.classNameOf(current) !== "java/io/ByteArrayInputStream") {
+    return new Uint8Array(0);
+  }
+  const bytesHandle = runtime.getField(current, "__bytes");
+  if (bytesHandle === 0) return new Uint8Array(0);
+  const values = runtime.arrayAt(bytesHandle).values;
+  const offset = runtime.getField(current, "__offset");
+  const count = runtime.getField(current, "__count");
+  const position = runtime.getField(current, "__position");
+  return Uint8Array.from(values.slice(offset + position, offset + count), (value) => value & 0xff);
+}
+
+export function installMedia(runtime: Runtime, output?: AudioOutput): void {
+  if (runtime.getClass(PLAYER)) return;
+
+  runtime.defineCoreClass(
+    classDef(CONTROL, "java/lang/Object", []),
+  );
+  runtime.defineCoreClass(
+    classDef(VOLUME, CONTROL, [
+      nativeMethod("setLevel", "(I)V"),
+      nativeMethod("getLevel", "()I"),
+    ]),
+  );
+  runtime.defineCoreClass(
+    classDef(TONE, CONTROL, [
+      nativeMethod("setSequence", "([B)V"),
+      nativeMethod("getSequence", "()[B"),
+    ], ["VERSION", "BLOCKING", "NON_BLOCKING"]),
+  );
+  runtime.defineCoreClass(
+    classDef(PLAYER, "java/lang/Object", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("getState", "()I"),
+      nativeMethod("realize", "()V"),
+      nativeMethod("prefetch", "()V"),
+      nativeMethod("start", "()V"),
+      nativeMethod("stop", "()V"),
+      nativeMethod("deallocate", "()V"),
+      nativeMethod("close", "()V"),
+      nativeMethod("getControl", "(Ljava/lang/String;)Ljavax/microedition/media/Control;"),
+      nativeMethod("getControls", "()[Ljavax/microedition/media/Control;"),
+      nativeMethod("setLoopCount", "(I)V"),
+    ], [
+      "UNREALIZED",
+      "REALIZED",
+      "PREFETCHED",
+      "STARTED",
+      "CLOSED",
+    ]),
+  );
+  runtime.defineCoreClass(
+    classDef(MANAGER, "java/lang/Object", [
+      nativeMethod(
+        "createPlayer",
+        "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/media/Player;",
+        true,
+      ),
+      nativeMethod("createPlayer", "(Ljava/lang/String;)Ljavax/microedition/media/Player;", true),
+    ]),
+  );
+
+  for (const [name, value] of [
+    ["UNREALIZED", PLAYER_UNREALIZED],
+    ["REALIZED", PLAYER_REALIZED],
+    ["PREFETCHED", PLAYER_PREFETCHED],
+    ["STARTED", PLAYER_STARTED],
+    ["CLOSED", PLAYER_CLOSED],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(PLAYER, name, "I"), value);
+  }
+  for (const [name, value] of [
+    ["VERSION", 1],
+    ["BLOCKING", 1],
+    ["NON_BLOCKING", 0],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(TONE, name, "I"), value);
+  }
+
+  const playerOf = (runtime_: Runtime, handle: number): PlayerState =>
+    runtime_.hostAt<PlayerState>(handle);
+  const createPlayer = (runtime_: Runtime, data: Uint8Array, type: string): number =>
+    runtime_.allocateNative(PLAYER, {
+      state: PLAYER_UNREALIZED,
+      type,
+      data,
+      volume: 50,
+      loop: false,
+    } satisfies PlayerState);
+
+  runtime.registerNative(
+    MANAGER,
+    "createPlayer",
+    "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/media/Player;",
+    (runtime_, args) =>
+      createPlayer(runtime_, streamBytes(runtime_, args[0]), runtime_.stringAt(args[1])),
+  );
+  runtime.registerNative(
+    MANAGER,
+    "createPlayer",
+    "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
+    (runtime_) =>
+      runtime_.allocateNative(PLAYER, {
+        state: PLAYER_UNREALIZED,
+        type: "audio/x-wav",
+        data: new Uint8Array(0),
+        volume: 50,
+        loop: false,
+      } satisfies PlayerState),
+  );
+
+  runtime.registerNative(PLAYER, "<init>", "()V", () => undefined);
+  runtime.registerNative(PLAYER, "getState", "()I", (runtime_, args) =>
+    playerOf(runtime_, args[0]).state,
+  );
+  runtime.registerNative(PLAYER, "realize", "()V", (runtime_, args) => {
+    const player = playerOf(runtime_, args[0]);
+    if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
+    return undefined;
+  });
+  runtime.registerNative(PLAYER, "prefetch", "()V", (runtime_, args) => {
+    const player = playerOf(runtime_, args[0]);
+    if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
+    return undefined;
+  });
+  runtime.registerNative(PLAYER, "start", "()V", (runtime_, args) => {
+    const player = playerOf(runtime_, args[0]);
+    if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
+    if (player.state !== PLAYER_PREFETCHED) return undefined;
+    player.state = PLAYER_STARTED;
+    if (player.type.includes("tone")) {
+      output?.playTone(player.data);
+    } else if (player.type.includes("wav")) {
+      const wav = decodeWav(player.data);
+      if (wav) output?.playPcm(wav.samples, wav.sampleRate, player.loop);
+    }
+    return undefined;
+  });
+  runtime.registerNative(PLAYER, "stop", "()V", (runtime_, args) => {
+    const player = playerOf(runtime_, args[0]);
+    if (player.state === PLAYER_STARTED) {
+      player.state = PLAYER_PREFETCHED;
+      output?.stop();
+    }
+    return undefined;
+  });
+  runtime.registerNative(PLAYER, "deallocate", "()V", (runtime_, args) => {
+    const player = playerOf(runtime_, args[0]);
+    output?.stop();
+    if (player.state === PLAYER_REALIZED || player.state === PLAYER_PREFETCHED || player.state === PLAYER_STARTED) {
+      player.state = PLAYER_UNREALIZED;
+    }
+    return undefined;
+  });
+  runtime.registerNative(PLAYER, "close", "()V", (runtime_, args) => {
+    const player = playerOf(runtime_, args[0]);
+    output?.stop();
+    player.state = PLAYER_CLOSED;
+    return undefined;
+  });
+  runtime.registerNative(
+    PLAYER,
+    "getControl",
+    "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+    (runtime_, args) => {
+      const player = playerOf(runtime_, args[0]);
+      const name = runtime_.stringAt(args[1]);
+      if (name === "VolumeControl") {
+        return runtime_.allocateNative(VOLUME, { player });
+      }
+      if (name === "ToneControl") {
+        return runtime_.allocateNative(TONE, { player, sequence: 0 });
+      }
+      return 0;
+    },
+  );
+  runtime.registerNative(
+    PLAYER,
+    "getControls",
+    "()[Ljavax/microedition/media/Control;",
+    (runtime_, args) => {
+      const array = runtime_.allocateArray("Ljavax/microedition/media/Control;", 1);
+      runtime_.arrayAt(array).values[0] = runtime_.allocateNative(VOLUME, {
+        player: playerOf(runtime_, args[0]),
+      });
+      return array;
+    },
+  );
+  runtime.registerNative(PLAYER, "setLoopCount", "(I)V", (runtime_, args) => {
+    playerOf(runtime_, args[0]).loop = args[1] === -1 || args[1] > 1;
+    return undefined;
+  });
+
+  runtime.registerNative(VOLUME, "setLevel", "(I)V", (runtime_, args) => {
+    const target = runtime_.hostAt<{ player: PlayerState }>(args[0]);
+    target.player.volume = Math.max(0, Math.min(100, args[1]));
+    return undefined;
+  });
+  runtime.registerNative(VOLUME, "getLevel", "()I", (runtime_, args) =>
+    runtime_.hostAt<{ player: PlayerState }>(args[0]).player.volume,
+  );
+
+  runtime.registerNative(TONE, "setSequence", "([B)V", (runtime_, args) => {
+    runtime_.hostAt<{ sequence: number }>(args[0]).sequence = args[1];
+    return undefined;
+  });
+  runtime.registerNative(TONE, "getSequence", "()[B", (runtime_, args) =>
+    runtime_.hostAt<{ sequence: number }>(args[0]).sequence,
+  );
+}

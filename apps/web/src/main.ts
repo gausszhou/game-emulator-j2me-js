@@ -1,5 +1,5 @@
 import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
-import { DisplayHost, installLcdui, Surface, type RmsStorage } from "@gausszhou/midp";
+import { DisplayHost, installLcdui, Surface, type AudioOutput, type RmsStorage } from "@gausszhou/midp";
 import "./style.css";
 
 /** 默认设备档案：SonyEricsson S700（240×320），首批目标的运行平台。 */
@@ -43,6 +43,44 @@ const localStorageRms: RmsStorage = {
     }
   },
 };
+
+/** 浏览器端音频输出：首次播放时才创建 AudioContext（受自动播放策略限制）。 */
+class BrowserAudio implements AudioOutput {
+  private context: AudioContext | undefined;
+  private source: AudioBufferSourceNode | undefined;
+
+  private ensure(): AudioContext {
+    this.context ??= new AudioContext();
+    if (this.context.state === "suspended") void this.context.resume();
+    return this.context;
+  }
+
+  playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void {
+    this.stop();
+    const context = this.ensure();
+    const buffer = context.createBuffer(1, samples.length, sampleRate);
+    buffer.getChannelData(0).set(samples);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = loop;
+    source.connect(context.destination);
+    source.start();
+    this.source = source;
+  }
+
+  playTone(_sequence: Uint8Array): void {
+    // TTL 音序暂不合成，避免在没有音量控制时突然出声
+  }
+
+  stop(): void {
+    try {
+      this.source?.stop();
+    } catch {
+      // 已停止的 source 会抛 InvalidStateError，忽略
+    }
+    this.source = undefined;
+  }
+}
 
 /** MIDP 的 game action 键码（Canvas.UP 等为负数）。 */
 const KEY_UP = -1;
@@ -167,7 +205,7 @@ function loadJar(name: string, bytes: Uint8Array): void {
 function bootSuite(suite: Suite, name: string, index: number): void {
   try {
     const runtime = new Runtime();
-    const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms);
+    const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, new BrowserAudio());
     installLcdui(runtime, appHost);
     for (const [key, value] of suite.attributes.entries()) {
       appHost.properties.set(key, value);

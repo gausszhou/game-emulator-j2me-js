@@ -9,6 +9,10 @@
 
 ### Added 新增
 
+- **M5** 音频：`Manager.createPlayer(InputStream,type)`、`Player` 状态机、
+  `VolumeControl`；WAV（8/16-bit PCM、单/双声道）解码为 Float32，
+  浏览器端经 Web Audio 播放（ADR-0010）
+
 - **M5** RMS 持久化：`RmsStorage` 适配器接口（load/save/remove/list），
   `DisplayHost` 注入宿主存储；Web 端用 `localStorage`（`j2me:rms:` 前缀），刷新不丢存档；
   快照带 `version` 字段
