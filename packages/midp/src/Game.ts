@@ -94,6 +94,7 @@ export function installGame(
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Z)V"),
       nativeMethod("getKeyStates", "()I"),
+      nativeMethod("paint", "(Ljavax/microedition/lcdui/Graphics;)V"),
       nativeMethod("getGraphics", "()Ljavax/microedition/lcdui/Graphics;"),
       nativeMethod("flushGraphics", "()V"),
     ], [
@@ -218,6 +219,7 @@ export function installGame(
   runtime.registerNative(GAME_CANVAS, "<init>", "()V", () => undefined);
   runtime.registerNative(GAME_CANVAS, "<init>", "(Z)V", () => undefined);
   runtime.registerNative(GAME_CANVAS, "getKeyStates", "()I", () => keyState.pressed);
+  runtime.registerNative(GAME_CANVAS, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
   runtime.registerNative(
     GAME_CANVAS,
     "getGraphics",

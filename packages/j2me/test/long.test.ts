@@ -132,3 +132,68 @@ describe("long 语义（M2 起步）", () => {
     expect(value).toBeGreaterThan(0);
   });
 });
+
+describe("long 静态/实例字段（M6）", () => {
+  it("putstatic/getstatic 保存 high/low 两个槽", () => {
+    expect(
+      run(
+        buildClassWithMethods({
+          fields: [{ name: "value", descriptor: "J", access: 0x0009 }],
+          methods: [
+            {
+              name: "run",
+              descriptor: "()I",
+              maxStack: 2,
+              maxLocals: 0,
+              code: ({ fieldRefTo }) => [
+                0x0a,
+                0xb3, 0x00, fieldRefTo("TestClass", "value", "J"),
+                0xb2, 0x00, fieldRefTo("TestClass", "value", "J"),
+                0x88,
+                0xac,
+              ],
+            },
+          ],
+        }),
+      ),
+    ).toBe(1);
+  });
+
+  it("putfield/getfield 保存 high/low 两个槽", () => {
+    const interpreter = load(
+      buildClassWithMethods({
+        fields: [{ name: "value", descriptor: "J" }],
+        methods: [
+          {
+            name: "<init>",
+            descriptor: "(J)V",
+            maxStack: 3,
+            maxLocals: 3,
+            code: ({ fieldRefTo, methodRefTo }) => [
+              0x2a,
+              0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"),
+              0x2a,
+              0x1f,
+              0xb5, 0x00, fieldRefTo("TestClass", "value", "J"),
+              0xb1,
+            ],
+          },
+          {
+            name: "get",
+            descriptor: "()I",
+            maxStack: 2,
+            maxLocals: 1,
+            code: ({ fieldRefTo }) => [
+              0x2a,
+              0xb4, 0x00, fieldRefTo("TestClass", "value", "J"),
+              0x88,
+              0xac,
+            ],
+          },
+        ],
+      }),
+    );
+    const handle = interpreter.newInstance("TestClass", "(J)V", [0, 1]);
+    expect(interpreter.invokeVirtual(handle, "get", "()I")).toBe(1);
+  });
+});

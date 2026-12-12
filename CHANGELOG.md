@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M6** long/double 字段的 `getstatic/putstatic/getfield/putfield` 按 high/low 两槽读写
+- **M6** `GameCanvas.paint` 空实现（子类可只用 `getGraphics()` 绘制）
+
 - **M6** `java.util.Timer/TimerTask` 真实调度：按 `dueTimerTasks` 在 `runSlice` 触发，支持单次/周期任务与 cancel
 
 - **M6** `java/lang/StringBuilder`（Java 8 编译产物拼接字符串必需）：append(String/int/char/long/float/double/boolean/Object)、toString、length

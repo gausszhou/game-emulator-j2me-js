@@ -834,7 +834,11 @@ export class Interpreter {
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const field = this.resolveField(frame, index);
         this.ensureInitialized(this.runtime.requireClass(field.className));
-        stack.push(this.runtime.getStatic(field.key));
+        if (field.descriptor === "J" || field.descriptor === "D") {
+          this.pushLong(stack, this.runtime.getStatic(field.key), this.runtime.getStatic(`${field.key}$lo`));
+        } else {
+          stack.push(this.runtime.getStatic(field.key));
+        }
         frame.pc = pc + 3;
         return;
       }
@@ -843,7 +847,14 @@ export class Interpreter {
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const field = this.resolveField(frame, index);
         this.ensureInitialized(this.runtime.requireClass(field.className));
-        this.runtime.setStatic(field.key, stack.pop() ?? 0);
+        if (field.descriptor === "J" || field.descriptor === "D") {
+          const low = stack.pop() ?? 0;
+          const high = stack.pop() ?? 0;
+          this.runtime.setStatic(field.key, high);
+          this.runtime.setStatic(`${field.key}$lo`, low);
+        } else {
+          this.runtime.setStatic(field.key, stack.pop() ?? 0);
+        }
         frame.pc = pc + 3;
         return;
       }
@@ -855,7 +866,12 @@ export class Interpreter {
         if (receiver === 0) {
           throw new Error(this.context(frame, "空指针：getfield"));
         }
-        stack.push(this.runtime.getField(receiver, `${field.name}:${field.descriptor}`));
+        const key = `${field.name}:${field.descriptor}`;
+        if (field.descriptor === "J" || field.descriptor === "D") {
+          this.pushLong(stack, this.runtime.getField(receiver, key), this.runtime.getField(receiver, `${key}$lo`));
+        } else {
+          stack.push(this.runtime.getField(receiver, key));
+        }
         frame.pc = pc + 3;
         return;
       }
@@ -863,12 +879,21 @@ export class Interpreter {
       case 0xb5: { // putfield
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const field = this.resolveField(frame, index);
-        const value = stack.pop() ?? 0;
+        const key = `${field.name}:${field.descriptor}`;
+        let value: number;
+        let low: number | undefined;
+        if (field.descriptor === "J" || field.descriptor === "D") {
+          low = stack.pop() ?? 0;
+          value = stack.pop() ?? 0;
+        } else {
+          value = stack.pop() ?? 0;
+        }
         const receiver = stack.pop() ?? 0;
         if (receiver === 0) {
           throw new Error(this.context(frame, "空指针：putfield"));
         }
-        this.runtime.setField(receiver, `${field.name}:${field.descriptor}`, value);
+        this.runtime.setField(receiver, key, value);
+        if (low !== undefined) this.runtime.setField(receiver, `${key}$lo`, low);
         frame.pc = pc + 3;
         return;
       }
