@@ -9,6 +9,10 @@
 
 ### Added 新增
 
+- **M3** 基础高层 Screen：`TextBox`（文本、最大长度、字符输入/退格）、
+  `Alert`（模态显示、FIRE 返回原 Displayable）、`List`（append/insert/delete/选择移动）；
+  宿主直接渲染，无需 Java `paint`
+
 - **M3** `Canvas.getGameAction(int)`：方向键（-1..-5）与数字键 2/4/6/8/5/7/9/*/# 映射；
   `Canvas.UP` / `DOWN` / `LEFT` / `RIGHT` / `FIRE` / `GAME_A..D` / `KEY_NUM*` 静态常量
 

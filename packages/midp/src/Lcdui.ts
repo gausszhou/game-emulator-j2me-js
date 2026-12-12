@@ -38,6 +38,9 @@ const IMAGE = "javax/microedition/lcdui/Image";
 const FONT = "javax/microedition/lcdui/Font";
 const COMMAND = "javax/microedition/lcdui/Command";
 const COMMAND_LISTENER = "javax/microedition/lcdui/CommandListener";
+const TEXTBOX = "javax/microedition/lcdui/TextBox";
+const ALERT = "javax/microedition/lcdui/Alert";
+const LIST = "javax/microedition/lcdui/List";
 
 function nativeMethod(
   name: string,
@@ -140,6 +143,8 @@ export class DisplayHost {
   /** Command 菜单是否展开，以及当前选中项。 */
   private menuOpen = false;
   private menuIndex = 0;
+  /** Alert 关闭后要返回的 Displayable。 */
+  returnDisplay = 0;
   onRepaint: (() => void) | undefined;
   onDestroy: (() => void) | undefined;
 
@@ -182,6 +187,13 @@ export class DisplayHost {
         interpreter.invokeVirtual(this.shown, "showNotify", "()V");
       }
     }
+    const kind = interpreter.runtime.classNameOf(this.current);
+    if (kind === TEXTBOX || kind === ALERT || kind === LIST) {
+      this.drawHighLevel(interpreter, kind);
+      this.repaintRequested = false;
+      this.drawCommandArea(interpreter);
+      return true;
+    }
     const handle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
     interpreter.invokeVirtual(this.current, "paint", `(L${GRAPHICS};)V`, [handle]);
     this.repaintRequested = false;
@@ -215,9 +227,25 @@ export class DisplayHost {
         return;
       }
     }
-    if (this.current !== 0) {
-      interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
+    if (this.current === 0) return;
+    const kind = interpreter.runtime.classNameOf(this.current);
+    if (kind === TEXTBOX) {
+      this.editTextBox(interpreter, code);
+      return;
     }
+    if (kind === ALERT) {
+      if (code === -5 || code === 10 || code === 13 || code === -3) {
+        this.current = this.returnDisplay;
+        this.returnDisplay = 0;
+        this.repaintRequested = true;
+      }
+      return;
+    }
+    if (kind === LIST) {
+      this.navigateList(interpreter, code);
+      return;
+    }
+    interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
   }
 
   keyReleased(interpreter: Interpreter, code: number): void {
@@ -340,6 +368,112 @@ export class DisplayHost {
     }
   }
 
+  private fieldString(interpreter: Interpreter, handle: number, field: string): string {
+    const value = interpreter.runtime.getField(handle, field);
+    return value === 0 ? "" : interpreter.runtime.stringAt(value);
+  }
+
+  private wrapText(text: string, width: number): string[] {
+    const lines: string[] = [];
+    const max = Math.max(1, Math.floor((width - 8) / 5));
+    for (const paragraph of text.split("\n")) {
+      if (paragraph.length === 0) {
+        lines.push("");
+        continue;
+      }
+      for (let i = 0; i < paragraph.length; i += max) {
+        lines.push(paragraph.slice(i, i + max));
+      }
+    }
+    return lines;
+  }
+
+  private drawHighLevel(interpreter: Interpreter, kind: string): void {
+    const g = this.uiGraphics;
+    g.clear(0xffffff);
+    g.setColor(0x222222);
+    g.fillRect(0, 0, this.width, 14);
+    g.setColor(0xffffff);
+    g.drawString(this.fieldString(interpreter, this.current, "__title"), 4, 3, Graphics.TOP | Graphics.LEFT);
+
+    if (kind === TEXTBOX) {
+      g.setColor(0x000000);
+      const text = this.fieldString(interpreter, this.current, "__text");
+      const lines = this.wrapText(text, this.width);
+      let y = 22;
+      for (const line of lines) {
+        g.drawString(line, 4, y, Graphics.TOP | Graphics.LEFT);
+        y += 10;
+      }
+      const last = lines[lines.length - 1] ?? "";
+      g.drawString("_", 4 + last.length * 5, y - 10, Graphics.TOP | Graphics.LEFT);
+      g.setColor(0x666666);
+      g.drawString(
+        `${[...text].length}/${interpreter.runtime.getField(this.current, "__maxSize")}`,
+        this.width - 4,
+        this.height - 12,
+        Graphics.TOP | Graphics.RIGHT,
+      );
+      return;
+    }
+
+    if (kind === ALERT) {
+      g.setColor(0x000000);
+      const lines = this.wrapText(this.fieldString(interpreter, this.current, "__text"), this.width);
+      let y = Math.floor(this.height / 2) - lines.length * 5;
+      for (const line of lines) {
+        g.drawString(line, Math.floor(this.width / 2), y, Graphics.TOP | Graphics.HCENTER);
+        y += 10;
+      }
+      g.setColor(0x666666);
+      g.drawString("按 FIRE 关闭", this.width / 2, this.height - 16, Graphics.TOP | Graphics.HCENTER);
+      return;
+    }
+
+    // List
+    const state = interpreter.runtime.hostAt<{ items: string[]; selected: number }>(this.current);
+    const rowHeight = 14;
+    const rows = Math.max(1, Math.floor((this.height - 20) / rowHeight));
+    const first = Math.max(0, Math.min(state.selected - rows + 1, Math.max(0, state.items.length - rows)));
+    g.setColor(0x000000);
+    for (let i = first; i < Math.min(state.items.length, first + rows); i += 1) {
+      const top = 18 + (i - first) * rowHeight;
+      if (i === state.selected) {
+        g.setColor(0x3366cc);
+        g.fillRect(0, top - 1, this.width, rowHeight);
+        g.setColor(0xffffff);
+      } else {
+        g.setColor(0x000000);
+      }
+      g.drawString(state.items[i], 4, top + 3, Graphics.TOP | Graphics.LEFT);
+    }
+  }
+
+  private editTextBox(interpreter: Interpreter, code: number): void {
+    const runtime = interpreter.runtime;
+    const handle = this.current;
+    const text = this.fieldString(interpreter, handle, "__text");
+    const max = runtime.getField(handle, "__maxSize");
+    let next = text;
+    if (code === 8 || code === 127) {
+      next = [...text].slice(0, -1).join("");
+    } else if (code >= 32 && code <= 0xffff) {
+      if ([...text].length < max) next = text + String.fromCharCode(code);
+    } else {
+      return;
+    }
+    runtime.setField(handle, "__text", runtime.allocateString(next));
+    this.repaintRequested = true;
+  }
+
+  private navigateList(interpreter: Interpreter, code: number): void {
+    const state = interpreter.runtime.hostAt<{ items: string[]; selected: number }>(this.current);
+    if (code === -1) state.selected = Math.max(0, state.selected - 1);
+    else if (code === -2) state.selected = Math.min(state.items.length - 1, state.selected + 1);
+    else return;
+    this.repaintRequested = true;
+  }
+
   addCommand(displayable: number, command: number): void {
     const list = this.commands.get(displayable) ?? [];
     list.push(command);
@@ -406,6 +540,81 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   for (const [name, value] of CANVAS_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);
   }
+  for (const [name, value] of [
+    ["FOREVER", -1],
+    ["TYPE_INFO", 1],
+    ["TYPE_WARNING", 2],
+    ["TYPE_ERROR", 3],
+    ["TYPE_ALARM", 4],
+    ["TYPE_CONFIRMATION", 5],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(ALERT, name, "I"), value);
+  }
+  for (const [name, value] of [
+    ["EXCLUSIVE", 1],
+    ["IMPLICIT", 2],
+    ["MULTIPLE", 3],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(LIST, name, "I"), value);
+  }
+
+  defineIfMissing(
+    runtime,
+    classDef(TEXTBOX, DISPLAYABLE, [
+      nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;II)V"),
+      nativeMethod("getString", "()Ljava/lang/String;"),
+      nativeMethod("setString", "(Ljava/lang/String;)V"),
+      nativeMethod("getCaretPosition", "()I"),
+      nativeMethod("setConstraints", "(I)V"),
+      nativeMethod("getConstraints", "()I"),
+      nativeMethod("setMaxSize", "(I)V"),
+      nativeMethod("getMaxSize", "()I"),
+      nativeMethod("size", "()I"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(ALERT, DISPLAYABLE, [
+      nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;I)V"),
+      nativeMethod("getString", "()Ljava/lang/String;"),
+      nativeMethod("setString", "(Ljava/lang/String;)V"),
+      nativeMethod("getTimeout", "()I"),
+      nativeMethod("setTimeout", "(I)V"),
+      nativeMethod("getType", "()I"),
+    ], PUBLIC, [
+      constantField("FOREVER"),
+      constantField("TYPE_INFO"),
+      constantField("TYPE_WARNING"),
+      constantField("TYPE_ERROR"),
+      constantField("TYPE_ALARM"),
+      constantField("TYPE_CONFIRMATION"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(LIST, DISPLAYABLE, [
+      nativeMethod("<init>", "(Ljava/lang/String;I)V"),
+      nativeMethod("append", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I"),
+      nativeMethod("append", "(Ljava/lang/String;)I"),
+      nativeMethod("insert", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
+      nativeMethod("delete", "(I)V"),
+      nativeMethod("deleteAll", "()V"),
+      nativeMethod("size", "()I"),
+      nativeMethod("getString", "(I)Ljava/lang/String;"),
+      nativeMethod("setString", "(ILjava/lang/String;)V"),
+      nativeMethod("getSelectedIndex", "()I"),
+      nativeMethod("setSelectedIndex", "(I)V"),
+      nativeMethod("getSelectedFlags", "([Z)I"),
+      nativeMethod("setSelectedFlags", "([Z)V"),
+      nativeMethod("getType", "()I"),
+    ], PUBLIC, [
+      constantField("EXCLUSIVE"),
+      constantField("IMPLICIT"),
+      constantField("MULTIPLE"),
+    ]),
+  );
 
   defineIfMissing(
     runtime,
@@ -605,12 +814,168 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(CANVAS, "keyReleased", "(I)V", () => undefined);
   runtime.registerNative(CANVAS, "setFullScreenMode", "(Z)V", () => undefined);
 
+  // ---- TextBox / Alert / List ---------------------------------------------
+  runtime.registerNative(TEXTBOX, "<init>", "(Ljava/lang/String;Ljava/lang/String;II)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__title", args[1]);
+    runtime_.setField(args[0], "__text", args[2]);
+    runtime_.setField(args[0], "__maxSize", args[3]);
+    runtime_.setField(args[0], "__constraints", args[4]);
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "getString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__text"),
+  );
+  runtime.registerNative(TEXTBOX, "setString", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__text", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "getCaretPosition", "()I", (runtime_, args) => {
+    const text = runtime_.getField(args[0], "__text");
+    return text === 0 ? 0 : [...runtime_.stringAt(text)].length;
+  });
+  runtime.registerNative(TEXTBOX, "setConstraints", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__constraints", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "getConstraints", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__constraints"),
+  );
+  runtime.registerNative(TEXTBOX, "setMaxSize", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__maxSize", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "getMaxSize", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__maxSize"),
+  );
+  runtime.registerNative(TEXTBOX, "size", "()I", (runtime_, args) => {
+    const text = runtime_.getField(args[0], "__text");
+    return text === 0 ? 0 : [...runtime_.stringAt(text)].length;
+  });
+
+  runtime.registerNative(
+    ALERT,
+    "<init>",
+    "(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;I)V",
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__title", args[1]);
+      runtime_.setField(args[0], "__text", args[2]);
+      runtime_.setField(args[0], "__timeout", 2000);
+      runtime_.setField(args[0], "__type", args[4]);
+      return undefined;
+    },
+  );
+  runtime.registerNative(ALERT, "getString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.getField(args[0], "__text"),
+  );
+  runtime.registerNative(ALERT, "setString", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__text", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ALERT, "getTimeout", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__timeout"),
+  );
+  runtime.registerNative(ALERT, "setTimeout", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__timeout", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ALERT, "getType", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__type"),
+  );
+
+  runtime.registerNative(LIST, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__title", args[1]);
+    runtime_.setField(args[0], "__type", args[2]);
+    runtime_.setHost(args[0], { items: [] as string[], selected: 0 });
+    return undefined;
+  });
+  runtime.registerNative(
+    LIST,
+    "append",
+    "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I",
+    (runtime_, args) => {
+      const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+      state.items.push(args[1] === 0 ? "" : runtime_.stringAt(args[1]));
+      return state.items.length - 1;
+    },
+  );
+  runtime.registerNative(LIST, "append", "(Ljava/lang/String;)I", (runtime_, args) => {
+    const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+    state.items.push(runtime_.stringAt(args[1]));
+    return state.items.length - 1;
+  });
+  runtime.registerNative(
+    LIST,
+    "insert",
+    "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V",
+    (runtime_, args) => {
+      const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+      state.items.splice(args[1], 0, args[2] === 0 ? "" : runtime_.stringAt(args[2]));
+      return undefined;
+    },
+  );
+  runtime.registerNative(LIST, "delete", "(I)V", (runtime_, args) => {
+    const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+    state.items.splice(args[1], 1);
+    state.selected = Math.min(state.selected, Math.max(0, state.items.length - 1));
+    return undefined;
+  });
+  runtime.registerNative(LIST, "deleteAll", "()V", (runtime_, args) => {
+    const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+    state.items.length = 0;
+    state.selected = 0;
+    return undefined;
+  });
+  runtime.registerNative(LIST, "size", "()I", (runtime_, args) =>
+    runtime_.hostAt<{ items: string[] }>(args[0]).items.length,
+  );
+  runtime.registerNative(LIST, "getString", "(I)Ljava/lang/String;", (runtime_, args) => {
+    const state = runtime_.hostAt<{ items: string[] }>(args[0]);
+    return runtime_.allocateString(state.items[args[1]] ?? "");
+  });
+  runtime.registerNative(LIST, "setString", "(ILjava/lang/String;)V", (runtime_, args) => {
+    const state = runtime_.hostAt<{ items: string[] }>(args[0]);
+    state.items[args[1]] = runtime_.stringAt(args[2]);
+    return undefined;
+  });
+  runtime.registerNative(LIST, "getSelectedIndex", "()I", (runtime_, args) =>
+    runtime_.hostAt<{ selected: number }>(args[0]).selected,
+  );
+  runtime.registerNative(LIST, "setSelectedIndex", "(I)V", (runtime_, args) => {
+    const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+    state.selected = Math.max(0, Math.min(args[1], Math.max(0, state.items.length - 1)));
+    return undefined;
+  });
+  runtime.registerNative(LIST, "getSelectedFlags", "([Z)I", (runtime_, args) => {
+    const state = runtime_.hostAt<{ selected: number }>(args[0]);
+    const array = runtime_.arrayAt(args[1]);
+    for (let i = 0; i < array.values.length; i += 1) array.values[i] = i === state.selected ? 1 : 0;
+    return 1;
+  });
+  runtime.registerNative(LIST, "setSelectedFlags", "([Z)V", (runtime_, args) => {
+    const state = runtime_.hostAt<{ selected: number }>(args[0]);
+    const array = runtime_.arrayAt(args[1]);
+    for (let i = 0; i < array.values.length; i += 1) {
+      if (array.values[i] !== 0) {
+        state.selected = i;
+        return undefined;
+      }
+    }
+    state.selected = 0;
+    return undefined;
+  });
+  runtime.registerNative(LIST, "getType", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__type"),
+  );
+
   // ---- Display ------------------------------------------------------------
   runtime.registerNative(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`, (_runtime, args) => {
     host.midlet = args[0];
     return host.displayHandle;
   });
-  runtime.registerNative(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`, (_runtime, args) => {
+  runtime.registerNative(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`, (runtime_, args) => {
+    if (runtime_.classNameOf(args[1]) === ALERT && host.current !== args[1]) {
+      host.returnDisplay = host.current;
+    }
     host.current = args[1];
     host.repaintRequested = true;
     host.onRepaint?.();

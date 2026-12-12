@@ -264,7 +264,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [ ] 重绘合并：`repaint` 合帧、`serviceRepaints` 阻塞到本次 paint 完成、`Display.callSerially`
 - [x] `Canvas.getGameAction(int)` 与 `Canvas.UP` / `DOWN` / `LEFT` / `RIGHT` / `FIRE` / `GAME_A..D` / `KEY_NUM0..9` / `KEY_STAR` / `KEY_POUND` 常量（方向键与数字键映射）
 - [ ] 输入分发：`keyRepeated`、`Command` 优先级与 `EXIT`/`BACK`/`OK`/`CANCEL`/`HELP`/`ITEM` 类型的完整规则
-- [ ] `Ticker` 滚动；`Alert` 超时与模态语义；`AlertType` 音效挂接（先静音，M5 接音）
+- [x] 基础 Screen：`TextBox` 文本编辑/最大长度、`Alert` 模态与 FIRE 关闭、`List` 条目增删与方向键选择（宿主直接渲染）
+- [ ] `Ticker` 滚动；`Alert` 超时；`AlertType` 音效挂接（先静音，M5 接音）
 
 ### 3.2 Screen 组件 · P1（首批目标全部 Canvas 自绘，可顺延）
 

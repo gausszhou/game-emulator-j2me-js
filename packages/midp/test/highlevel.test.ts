@@ -1,0 +1,154 @@
+import { ClassFile, Interpreter, Runtime } from "@gausszhou/j2me";
+import { describe, expect, it } from "vitest";
+import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
+import { DisplayHost, installLcdui } from "../src/index.ts";
+
+const MIDLET = "javax/microedition/midlet/MIDlet";
+const DISPLAY = "javax/microedition/lcdui/Display";
+const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
+const TEXTBOX = "javax/microedition/lcdui/TextBox";
+const ALERT = "javax/microedition/lcdui/Alert";
+const LIST = "javax/microedition/lcdui/List";
+
+function buildMidlet() {
+  return buildClassWithMethods({
+    name: "TestMidlet",
+    superClass: MIDLET,
+    methods: [
+      {
+        name: "<init>",
+        descriptor: "()V",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ methodRefTo }) => [0x2a, 0xb7, 0x00, methodRefTo(MIDLET, "<init>", "()V"), 0xb1],
+      },
+      {
+        name: "startApp",
+        descriptor: "()V",
+        maxStack: 5,
+        maxLocals: 3,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0xbb, 0x00, classIndex(TEXTBOX),
+          0x59,
+          0x12, stringConstant("Title"),
+          0x12, stringConstant("ab"),
+          0x10, 0x14,
+          0x03,
+          0xb7, 0x00, methodRefTo(TEXTBOX, "<init>", "(Ljava/lang/String;Ljava/lang/String;II)V"),
+          0x4c,
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0x4d,
+          0x2c,
+          0x2b,
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0xb1,
+        ],
+      },
+      {
+        name: "showAlert",
+        descriptor: "()V",
+        maxStack: 6,
+        maxLocals: 2,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0xbb, 0x00, classIndex(ALERT),
+          0x59,
+          0x12, stringConstant("警告"),
+          0x12, stringConstant("出错了"),
+          0x01,
+          0x07,
+          0xb7, 0x00, methodRefTo(ALERT, "<init>", "(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;I)V"),
+          0x4c,
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0x4d,
+          0x2c,
+          0x2b,
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0xb1,
+        ],
+      },
+      {
+        name: "startList",
+        descriptor: "()V",
+        maxStack: 4,
+        maxLocals: 3,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0xbb, 0x00, classIndex(LIST),
+          0x59,
+          0x12, stringConstant("Menu"),
+          0x05,
+          0xb7, 0x00, methodRefTo(LIST, "<init>", "(Ljava/lang/String;I)V"),
+          0x4c,
+          0x2b,
+          0x12, stringConstant("One"),
+          0xb6, 0x00, methodRefTo(LIST, "append", "(Ljava/lang/String;)I"),
+          0x57,
+          0x2b,
+          0x12, stringConstant("Two"),
+          0xb6, 0x00, methodRefTo(LIST, "append", "(Ljava/lang/String;)I"),
+          0x57,
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0x4d,
+          0x2c,
+          0x2b,
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0xb1,
+        ],
+      },
+      {
+        name: "destroyApp",
+        descriptor: "(Z)V",
+        maxStack: 0,
+        maxLocals: 2,
+        code: () => [0xb1],
+      },
+    ],
+  });
+}
+
+function setup() {
+  const runtime = new Runtime();
+  runtime.defineClass(ClassFile.parse(buildMidlet().bytes));
+  const host = new DisplayHost(32, 32);
+  installLcdui(runtime, host);
+  const interpreter = new Interpreter(runtime);
+  const midlet = runtime.allocateObject("TestMidlet");
+  return { runtime, host, interpreter, midlet };
+}
+
+describe("高层 UI（M3）", () => {
+  it("TextBox 显示文本、接收字符并回写", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    expect(interpreter.runtime.classNameOf(host.current)).toBe(TEXTBOX);
+    expect(host.render(interpreter)).toBe(true);
+    expect(host.surface.pixels[0]).toBe(0x22);
+
+    host.keyPressed(interpreter, 65);
+    const value = interpreter.invokeVirtual(host.current, "getString", "()Ljava/lang/String;");
+    expect(interpreter.runtime.stringAt(value!)).toBe("abA");
+    expect(interpreter.invokeVirtual(host.current, "size", "()I")).toBe(3);
+  });
+
+  it("Alert 显示后按 FIRE 回到原 Displayable", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    interpreter.invokeVirtual(midlet, "showAlert", "()V");
+    expect(interpreter.runtime.classNameOf(host.current)).toBe(ALERT);
+    expect(host.render(interpreter)).toBe(true);
+
+    host.keyPressed(interpreter, -5);
+    expect(interpreter.runtime.classNameOf(host.current)).toBe(TEXTBOX);
+  });
+
+  it("List 方向键移动选中项", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startList", "()V");
+    expect(interpreter.invokeVirtual(host.current, "getSelectedIndex", "()I")).toBe(0);
+    host.keyPressed(interpreter, -2);
+    expect(interpreter.invokeVirtual(host.current, "getSelectedIndex", "()I")).toBe(1);
+    expect(host.render(interpreter)).toBe(true);
+  });
+});
