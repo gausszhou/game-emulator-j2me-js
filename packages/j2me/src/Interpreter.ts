@@ -11,6 +11,9 @@ import { JavaException, type HeapArray, type Runtime } from "./Runtime.ts";
  */
 export const INSTRUCTION_BUDGET = 10_000;
 
+/** IEEE-754 位转换的共享缓冲区（单线程、同步使用）。 */
+const BITS = new DataView(new ArrayBuffer(8));
+
 /** 单次 `invokeStatic` 的步数上限，防止测试里的死循环卡死进程。 */
 const MAX_STEPS = 1_000_000;
 
@@ -360,6 +363,47 @@ export class Interpreter {
     return [high, low];
   }
 
+  private doubleFromSlots(high: number, low: number): number {
+    BITS.setUint32(0, high >>> 0);
+    BITS.setUint32(4, low >>> 0);
+    return BITS.getFloat64(0);
+  }
+
+  private pushDouble(stack: number[], value: number): void {
+    BITS.setFloat64(0, value);
+    stack.push(BITS.getUint32(0) | 0);
+    stack.push(BITS.getUint32(4) | 0);
+  }
+
+  private popDouble(stack: number[]): [number, number] {
+    return this.popLong(stack);
+  }
+
+  private longFromNumber(value: number): [number, number] {
+    const high = Math.floor(value / 4294967296);
+    const low = value % 4294967296;
+    return [high | 0, low >>> 0];
+  }
+
+  private intFromNumber(value: number): number {
+    if (Number.isNaN(value)) return 0;
+    if (value >= 2147483647) return 2147483647;
+    if (value <= -2147483648) return -2147483648;
+    return Math.trunc(value) | 0;
+  }
+
+  /** double 的调用帧返回值：高 32 位先入栈，低 32 位在栈顶。 */
+  private finishFrameDouble(high: number, low: number): void {
+    this.frames.pop();
+    const caller = this.frames.at(-1);
+    if (caller) {
+      caller.stack.push(high | 0);
+      caller.stack.push(low | 0);
+    } else {
+      this.lastReturn = low | 0;
+    }
+  }
+
   private pushNativeResult(
     stack: number[],
     descriptor: string,
@@ -372,6 +416,14 @@ export class Interpreter {
         Math.floor(result / 4294967296),
         result >>> 0,
       );
+      return;
+    }
+    if (returnType === "D") {
+      this.pushDouble(stack, result);
+      return;
+    }
+    if (returnType === "F") {
+      stack.push(Math.fround(result));
       return;
     }
     stack.push(result);
@@ -1091,6 +1143,287 @@ export class Interpreter {
         return;
       }
 
+      // float / double ---------------------------------------------------
+      case 0x0b: // fconst_0
+      case 0x0c: // fconst_1
+      case 0x0d: { // fconst_2
+        stack.push(opcode - 0x0b);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x0e: // dconst_0
+        this.pushDouble(stack, 0);
+        frame.pc = pc + 1;
+        return;
+
+      case 0x0f: // dconst_1
+        this.pushDouble(stack, 1);
+        frame.pc = pc + 1;
+        return;
+
+      case 0x17: { // fload
+        stack.push(Math.fround(locals[code[pc + 1]] ?? 0));
+        frame.pc = pc + 2;
+        return;
+      }
+
+      case 0x18: { // dload
+        const index = code[pc + 1];
+        this.pushDouble(stack, this.doubleFromSlots(locals[index] ?? 0, locals[index + 1] ?? 0));
+        frame.pc = pc + 2;
+        return;
+      }
+
+      case 0x22:
+      case 0x23:
+      case 0x24:
+      case 0x25: { // fload_0..3
+        stack.push(Math.fround(locals[opcode - 0x22] ?? 0));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x26:
+      case 0x27:
+      case 0x28:
+      case 0x29: { // dload_0..3
+        const index = opcode - 0x26;
+        this.pushDouble(stack, this.doubleFromSlots(locals[index] ?? 0, locals[index + 1] ?? 0));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x38: { // fstore
+        frame.locals[code[pc + 1]] = Math.fround(stack.pop() ?? 0);
+        frame.pc = pc + 2;
+        return;
+      }
+
+      case 0x39: { // dstore
+        const index = code[pc + 1];
+        const [high, low] = this.popDouble(stack);
+        frame.locals[index] = high;
+        frame.locals[index + 1] = low;
+        frame.pc = pc + 2;
+        return;
+      }
+
+      case 0x43:
+      case 0x44:
+      case 0x45:
+      case 0x46: // fstore_0..3
+        frame.locals[opcode - 0x43] = Math.fround(stack.pop() ?? 0);
+        frame.pc = pc + 1;
+        return;
+
+      case 0x47:
+      case 0x48:
+      case 0x49:
+      case 0x4a: { // dstore_0..3
+        const index = opcode - 0x47;
+        const [high, low] = this.popDouble(stack);
+        frame.locals[index] = high;
+        frame.locals[index + 1] = low;
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x62: { // fadd
+        const b = stack.pop() ?? 0;
+        const a = stack.pop() ?? 0;
+        stack.push(Math.fround(a + b));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x63: { // dadd
+        const [bHigh, bLow] = this.popDouble(stack);
+        const [aHigh, aLow] = this.popDouble(stack);
+        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) + this.doubleFromSlots(bHigh, bLow));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x66: { // fsub
+        const b = stack.pop() ?? 0;
+        const a = stack.pop() ?? 0;
+        stack.push(Math.fround(a - b));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x67: { // dsub
+        const [bHigh, bLow] = this.popDouble(stack);
+        const [aHigh, aLow] = this.popDouble(stack);
+        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) - this.doubleFromSlots(bHigh, bLow));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x6a: { // fmul
+        const b = stack.pop() ?? 0;
+        const a = stack.pop() ?? 0;
+        stack.push(Math.fround(a * b));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x6b: { // dmul
+        const [bHigh, bLow] = this.popDouble(stack);
+        const [aHigh, aLow] = this.popDouble(stack);
+        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) * this.doubleFromSlots(bHigh, bLow));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x6e: { // fdiv
+        const b = stack.pop() ?? 0;
+        const a = stack.pop() ?? 0;
+        stack.push(Math.fround(a / b));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x6f: { // ddiv
+        const [bHigh, bLow] = this.popDouble(stack);
+        const [aHigh, aLow] = this.popDouble(stack);
+        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) / this.doubleFromSlots(bHigh, bLow));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x72: { // frem
+        const b = stack.pop() ?? 0;
+        const a = stack.pop() ?? 0;
+        stack.push(Math.fround(a % b));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x73: { // drem
+        const [bHigh, bLow] = this.popDouble(stack);
+        const [aHigh, aLow] = this.popDouble(stack);
+        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) % this.doubleFromSlots(bHigh, bLow));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x76: // fneg
+        stack.push(Math.fround(-(stack.pop() ?? 0)));
+        frame.pc = pc + 1;
+        return;
+
+      case 0x77: { // dneg
+        const [high, low] = this.popDouble(stack);
+        this.pushDouble(stack, -this.doubleFromSlots(high, low));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x86: // i2f
+        stack.push(Math.fround(stack.pop() ?? 0));
+        frame.pc = pc + 1;
+        return;
+
+      case 0x87: { // i2d
+        this.pushDouble(stack, stack.pop() ?? 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x89: { // l2f
+        const [high, low] = this.popLong(stack);
+        stack.push(Math.fround(high * 4294967296 + (low >>> 0)));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x8a: { // l2d
+        const [high, low] = this.popLong(stack);
+        this.pushDouble(stack, high * 4294967296 + (low >>> 0));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x8b: // f2i
+        stack.push(this.intFromNumber(stack.pop() ?? 0));
+        frame.pc = pc + 1;
+        return;
+
+      case 0x8c: { // f2l
+        const [high, low] = this.longFromNumber(stack.pop() ?? 0);
+        this.pushLong(stack, high, low);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x8d: { // f2d
+        this.pushDouble(stack, stack.pop() ?? 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x8e: { // d2i
+        const [high, low] = this.popDouble(stack);
+        stack.push(this.intFromNumber(this.doubleFromSlots(high, low)));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x8f: { // d2l
+        const [high, low] = this.popDouble(stack);
+        const [outHigh, outLow] = this.longFromNumber(this.doubleFromSlots(high, low));
+        this.pushLong(stack, outHigh, outLow);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x90: { // d2f
+        const [high, low] = this.popDouble(stack);
+        stack.push(Math.fround(this.doubleFromSlots(high, low)));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x95:
+      case 0x96: { // fcmpl / fcmpg
+        const b = stack.pop() ?? 0;
+        const a = stack.pop() ?? 0;
+        if (Number.isNaN(a) || Number.isNaN(b)) {
+          stack.push(opcode === 0x95 ? -1 : 1);
+        } else {
+          stack.push(a < b ? -1 : a > b ? 1 : 0);
+        }
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x97:
+      case 0x98: { // dcmpl / dcmpg
+        const [bHigh, bLow] = this.popDouble(stack);
+        const [aHigh, aLow] = this.popDouble(stack);
+        const a = this.doubleFromSlots(aHigh, aLow);
+        const b = this.doubleFromSlots(bHigh, bLow);
+        if (Number.isNaN(a) || Number.isNaN(b)) {
+          stack.push(opcode === 0x97 ? -1 : 1);
+        } else {
+          stack.push(a < b ? -1 : a > b ? 1 : 0);
+        }
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0xae: // freturn
+        this.finishFrame(Math.fround(stack.pop() ?? 0));
+        return;
+
+      case 0xaf: { // dreturn
+        const [high, low] = this.popDouble(stack);
+        this.finishFrameDouble(high, low);
+        return;
+      }
+
       case 0x09: { // lconst_0
         this.pushLong(stack, 0, 0);
         frame.pc = pc + 1;
@@ -1106,8 +1439,8 @@ export class Interpreter {
       case 0x14: { // ldc2_w
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const entry = frame.classFile.constantPool.entry(index);
-        if (entry.tag !== 5) {
-          throw new Error(this.context(frame, "ldc2_w 只支持 long 常量"));
+        if (entry.tag !== 5 && entry.tag !== 6) {
+          throw new Error(this.context(frame, "ldc2_w 只支持 long / double 常量"));
         }
         this.pushLong(stack, entry.high ?? 0, entry.low ?? 0);
         frame.pc = pc + 3;
@@ -1308,6 +1641,10 @@ export class Interpreter {
     const entry = frame.classFile.constantPool.entry(index);
     if (entry.tag === 3 && entry.value !== undefined) {
       return entry.value | 0;
+    }
+    if (entry.tag === 4 && entry.value !== undefined) {
+      BITS.setUint32(0, entry.value);
+      return BITS.getFloat32(0);
     }
     if (entry.tag === 8 && entry.stringIndex !== undefined) {
       return this.runtime.internString(frame.classFile.constantPool.utf8(entry.stringIndex));

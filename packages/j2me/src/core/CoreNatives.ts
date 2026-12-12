@@ -93,6 +93,64 @@ export function registerCoreNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Math", "min", "(II)I", (_runtime, args) =>
     Math.min(args[0] | 0, args[1] | 0),
   );
+
+  const bits = new DataView(new ArrayBuffer(8));
+  const doubleAt = (args: readonly number[], index: number): number => {
+    bits.setUint32(0, args[index] >>> 0);
+    bits.setUint32(4, args[index + 1] >>> 0);
+    return bits.getFloat64(0);
+  };
+  const longAt = (args: readonly number[], index: number): number =>
+    args[index] * 4294967296 + (args[index + 1] >>> 0);
+
+  runtime.registerNative("java/lang/Math", "abs", "(J)J", (_runtime, args) =>
+    Math.abs(longAt(args, 0)),
+  );
+  runtime.registerNative("java/lang/Math", "abs", "(F)F", (_runtime, args) =>
+    Math.abs(args[0]),
+  );
+  runtime.registerNative("java/lang/Math", "abs", "(D)D", (_runtime, args) =>
+    Math.abs(doubleAt(args, 0)),
+  );
+  runtime.registerNative("java/lang/Math", "max", "(JJ)J", (_runtime, args) =>
+    Math.max(longAt(args, 0), longAt(args, 2)),
+  );
+  runtime.registerNative("java/lang/Math", "max", "(FF)F", (_runtime, args) =>
+    Math.max(args[0], args[1]),
+  );
+  runtime.registerNative("java/lang/Math", "max", "(DD)D", (_runtime, args) =>
+    Math.max(doubleAt(args, 0), doubleAt(args, 2)),
+  );
+  runtime.registerNative("java/lang/Math", "min", "(JJ)J", (_runtime, args) =>
+    Math.min(longAt(args, 0), longAt(args, 2)),
+  );
+  runtime.registerNative("java/lang/Math", "min", "(FF)F", (_runtime, args) =>
+    Math.min(args[0], args[1]),
+  );
+  runtime.registerNative("java/lang/Math", "min", "(DD)D", (_runtime, args) =>
+    Math.min(doubleAt(args, 0), doubleAt(args, 2)),
+  );
+
+  const unaryDouble = (name: string, fn: (value: number) => number): void => {
+    runtime.registerNative("java/lang/Math", name, "(D)D", (_runtime, args) =>
+      fn(doubleAt(args, 0)),
+    );
+  };
+  unaryDouble("sqrt", Math.sqrt);
+  unaryDouble("ceil", Math.ceil);
+  unaryDouble("floor", Math.floor);
+  unaryDouble("sin", Math.sin);
+  unaryDouble("cos", Math.cos);
+  unaryDouble("tan", Math.tan);
+  unaryDouble("asin", Math.asin);
+  unaryDouble("acos", Math.acos);
+  unaryDouble("atan", Math.atan);
+  unaryDouble("toRadians", (value) => (value * Math.PI) / 180);
+  unaryDouble("toDegrees", (value) => (value * 180) / Math.PI);
+  runtime.registerNative("java/lang/Math", "atan2", "(DD)D", (_runtime, args) =>
+    Math.atan2(doubleAt(args, 0), doubleAt(args, 2)),
+  );
+  runtime.registerNative("java/lang/Math", "random", "()D", () => Math.random());
 }
 
 /** Java `String.trim()` 的语义：去掉首尾 ≤ U+0020 的字符。 */

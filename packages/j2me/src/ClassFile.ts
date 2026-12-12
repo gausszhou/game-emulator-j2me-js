@@ -27,7 +27,7 @@ export interface ConstantEntry {
   readonly classIndex?: number;
   readonly nameAndTypeIndex?: number;
   readonly value?: number;
-  /** tag 5（Long）的高 32 位与低 32 位。 */
+  /** tag 5（Long）/ tag 6（Double）的高 32 位与低 32 位。 */
   readonly high?: number;
   readonly low?: number;
 }
@@ -477,8 +477,9 @@ function parseClassBytes(bytes: Uint8Array): ParsedClassData {
         break;
       }
       case 6: {
-        reader.skip(8);
-        entries[i] = { tag };
+        const high = reader.u4();
+        const low = reader.u4();
+        entries[i] = { tag, high, low };
         i += 1; // Double 占两个槽位
         break;
       }

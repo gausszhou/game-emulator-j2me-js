@@ -123,7 +123,9 @@ type CpEntry =
   | { tag: 0 }
   | { tag: 1; text: string }
   | { tag: 3; value: number }
+  | { tag: 4; value: number }
   | { tag: 5; high: number; low: number }
+  | { tag: 6; high: number; low: number }
   | { tag: 7; nameIndex: number }
   | { tag: 8; stringIndex: number }
   | { tag: 9; classIndex: number; nameAndTypeIndex: number }
@@ -146,6 +148,8 @@ export interface BuiltMethodContext {
   stringConstant(text: string): number;
   intConstant(value: number): number;
   longConstant(high: number, low: number): number;
+  floatConstant(value: number): number;
+  doubleConstant(high: number, low: number): number;
 }
 
 export interface BuiltMethodSpec {
@@ -235,6 +239,19 @@ export function buildClassWithMethods(
     return entries.length - 1;
   };
 
+  const floatConstant = (value: number): number => {
+    const buffer = new DataView(new ArrayBuffer(4));
+    buffer.setFloat32(0, value);
+    entries.push({ tag: 4, value: buffer.getUint32(0) });
+    return entries.length;
+  };
+
+  const doubleConstant = (high: number, low: number): number => {
+    entries.push({ tag: 6, high: high | 0, low: low | 0 });
+    entries.push({ tag: 0 }); // double 占两个常量池槽位
+    return entries.length - 1;
+  };
+
   const nameAndTypeIndex = (name: string, descriptor: string): number => {
     const nameIndex = addUtf8(name);
     const descriptorIndex = addUtf8(descriptor);
@@ -310,6 +327,8 @@ export function buildClassWithMethods(
     stringConstant,
     intConstant,
     longConstant,
+    floatConstant,
+    doubleConstant,
   };
 
   // 先把所有方法体生成出来（它们可能新增常量池条目），再序列化。
@@ -355,6 +374,15 @@ export function buildClassWithMethods(
       case 3:
         writer.u1(3);
         writer.u4(entry.value >>> 0);
+        break;
+      case 4:
+        writer.u1(4);
+        writer.u4(entry.value >>> 0);
+        break;
+      case 6:
+        writer.u1(6);
+        writer.u4(entry.high >>> 0);
+        writer.u4(entry.low >>> 0);
         break;
       case 5:
         writer.u1(5);
