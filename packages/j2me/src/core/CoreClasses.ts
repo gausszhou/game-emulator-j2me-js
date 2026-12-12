@@ -100,6 +100,7 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("<init>", "([B)V", false),
       nativeMethod("<init>", "([BII)V", false),
       nativeMethod("<init>", "([BLjava/lang/String;)V", false),
+      nativeMethod("<init>", "([BIILjava/lang/String;)V", false),
       nativeMethod("<init>", "([C)V", false),
       nativeMethod("<init>", "([CII)V", false),
       nativeMethod("length", "()I", false),

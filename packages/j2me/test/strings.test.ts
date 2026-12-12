@@ -31,6 +31,26 @@ describe("String 完整方法（M2）", () => {
     ).toBe(1);
   });
 
+  it("new String([BII,String) 支持区间与字符集", () => {
+    expect(
+      run(({ classIndex, methodRefTo, stringConstant }) => [
+        0x12, stringConstant("Hi 中"),
+        0xb6, 0x00, methodRefTo("java/lang/String", "getBytes", "()[B"),
+        0x4c,
+        0xbb, 0x00, classIndex("java/lang/String"),
+        0x59,
+        0x2b,
+        0x04,
+        0x05,
+        0x12, stringConstant("UTF-8"),
+        0xb7, 0x00, methodRefTo("java/lang/String", "<init>", "([BIILjava/lang/String;)V"),
+        0x12, stringConstant("i "),
+        0xb6, 0x00, methodRefTo("java/lang/String", "equals", "(Ljava/lang/Object;)Z"),
+        0xac,
+      ], 4, 2),
+    ).toBe(1);
+  });
+
   it("equalsIgnoreCase", () => {
     expect(
       run(({ methodRefTo, stringConstant }) => [

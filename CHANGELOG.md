@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M2** `String([BII,String)` 构造；`DataInputStream.readFully([BII)` / `readLong` / `readChar`
+- **M6** 真实游戏《彩虹城堡 1》从启动崩溃推进到显示工作室 splash 画面
+
 - **M5** 音频：`Manager.createPlayer(InputStream,type)`、`Player` 状态机、
   `VolumeControl`；WAV（8/16-bit PCM、单/双声道）解码为 Float32，
   浏览器端经 Web Audio 播放（ADR-0010）

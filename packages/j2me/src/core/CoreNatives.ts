@@ -382,6 +382,16 @@ export function registerStringNatives(runtime: Runtime): void {
       return undefined;
     },
   );
+  runtime.registerNative(
+    "java/lang/String",
+    "<init>",
+    "([BIILjava/lang/String;)V",
+    (runtime_, args) => {
+      const values = runtime_.arrayAt(args[1]).values.slice(args[2], args[2] + args[3]);
+      runtime_.setStringValue(args[0], decodeBytes(values));
+      return undefined;
+    },
+  );
   runtime.registerNative("java/lang/String", "<init>", "([C)V", (runtime_, args) => {
     runtime_.setStringValue(args[0], charsOf(runtime_, args[1]));
     return undefined;

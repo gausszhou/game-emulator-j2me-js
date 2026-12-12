@@ -340,6 +340,33 @@ export function registerIoNatives(runtime: Runtime): void {
     }
     return undefined;
   });
+  runtime.registerNative("java/io/DataInputStream", "readFully", "([BII)V", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const array = runtime_.arrayAt(args[1]);
+    for (let i = 0; i < args[3]; i += 1) {
+      const value = readByte(runtime_, input);
+      if (value < 0) throw new Error("DataInputStream.readFully：流结束");
+      array.values[args[2] + i] = value;
+    }
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataInputStream", "readLong", "()J", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    let value = 0;
+    for (let i = 0; i < 8; i += 1) {
+      const byte = readByte(runtime_, input);
+      if (byte < 0) throw new Error("DataInputStream.readLong：流结束");
+      value = value * 256 + byte;
+    }
+    return value;
+  });
+  runtime.registerNative("java/io/DataInputStream", "readChar", "()C", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const high = readByte(runtime_, input);
+    const low = readByte(runtime_, input);
+    if (high < 0 || low < 0) throw new Error("DataInputStream.readChar：流结束");
+    return (high << 8) | low;
+  });
   runtime.registerNative("java/io/DataInputStream", "skipBytes", "(I)I", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
     const state = streamState(runtime_, input);

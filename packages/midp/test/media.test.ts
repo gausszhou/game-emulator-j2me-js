@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { DisplayHost, installLcdui, type AudioOutput } from "../src/index.ts";
 
 const MANAGER = "javax/microedition/media/Manager";
-const PLAYER = "javax/microedition/media/Player";
 const CONTROL = "javax/microedition/media/Control";
 
 function buildWav(samples: number[]): Uint8Array {
