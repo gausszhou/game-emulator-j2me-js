@@ -228,7 +228,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [ ] `Object.wait` / `notify` / `notifyAll` 的协作实现；`InterruptedException` 语义
 - [x] 基础调度器：`Thread.start()` 的 `run()` 进入独立帧栈，`runSlice(budget)` 轮转执行；
       `new Thread(Runnable)` 会转去执行 `runnable.run()`
-- [ ] 系统事件线程：处理输入、`paint`、`CommandListener`、`callSerially`
+- [x] 系统事件线程：输入与 `callSerially` 统一入队，`dispatchEvents` 每拍分派（`paint` 由宿主渲染循环驱动）
 - [x] 单帧预算：`runSlice` 按字节码预算挂起/让出，宿主每帧推进
 - [x] 线程状态：`sleep` 定时唤醒、`isAlive`、`interrupt` 唤醒、`join` 等待目标结束
       （在 `runSlice` 内生效；宿主同步入口里的 join 仍是立即返回的占位）

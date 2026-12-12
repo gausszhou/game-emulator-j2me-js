@@ -178,6 +178,32 @@ export class DisplayHost {
 
   private readonly serialQueue: number[] = [];
 
+  private readonly eventQueue: Array<{ code: number; pressed: boolean }> = [];
+
+  private eventThread = false;
+
+  /** 打开后按键先入队，由宿主每拍调用 `dispatchEvents` 统一分派。 */
+  enableEventThread(): void {
+    this.eventThread = true;
+  }
+
+  /**
+   * 处理排队事件：按键 → `keyPressed`/`keyReleased`，再执行 `callSerially`。
+   * 返回本拍处理的事件数。事件线程与渲染分离，避免在绘制中重入 Java。
+   */
+  dispatchEvents(interpreter: Interpreter): number {
+    let count = 0;
+    while (this.eventQueue.length > 0 && count < 64) {
+      const event = this.eventQueue.shift();
+      if (!event) break;
+      if (event.pressed) this.dispatchKeyPressed(interpreter, event.code);
+      else this.dispatchKeyReleased(interpreter, event.code);
+      count += 1;
+    }
+    count += this.dispatchSerial(interpreter);
+    return count;
+  }
+
   /** `Display.callSerially`：排队到宿主下一拍执行。 */
   callSerially(runnable: number): void {
     this.serialQueue.push(runnable);
@@ -234,6 +260,14 @@ export class DisplayHost {
   }
 
   keyPressed(interpreter: Interpreter, code: number): void {
+    if (this.eventThread) {
+      this.eventQueue.push({ code, pressed: true });
+      return;
+    }
+    this.dispatchKeyPressed(interpreter, code);
+  }
+
+  private dispatchKeyPressed(interpreter: Interpreter, code: number): void {
     this.pressedBits.pressed |= DisplayHost.gameBit(code);
     if (this.menuOpen) {
       const commands = this.commands.get(this.current) ?? [];
@@ -308,6 +342,14 @@ export class DisplayHost {
   }
 
   keyReleased(interpreter: Interpreter, code: number): void {
+    if (this.eventThread) {
+      this.eventQueue.push({ code, pressed: false });
+      return;
+    }
+    this.dispatchKeyReleased(interpreter, code);
+  }
+
+  private dispatchKeyReleased(interpreter: Interpreter, code: number): void {
     this.pressedBits.pressed &= ~DisplayHost.gameBit(code);
     if (this.current !== 0) {
       interpreter.invokeVirtual(this.current, "keyReleased", "(I)V", [code]);

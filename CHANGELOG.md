@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M2** 事件线程：`DisplayHost.enableEventThread` + `dispatchEvents`，按键先入队再统一分派，
+  Web 端每帧先派发事件再跑解释器；测试覆盖入队/分派顺序
+
 - **M3** `Ticker`：构造/get/setString、`Displayable.setTicker/getTicker`、顶部文本条渲染
 
 - **M3** `DateField`：DATE / TIME / DATE_TIME、get/setDate、ISO 日期渲染

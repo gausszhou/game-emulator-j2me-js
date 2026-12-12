@@ -206,6 +206,7 @@ function bootSuite(suite: Suite, name: string, index: number): void {
   try {
     const runtime = new Runtime();
     const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, new BrowserAudio());
+    appHost.enableEventThread();
     installLcdui(runtime, appHost);
     for (const [key, value] of suite.attributes.entries()) {
       appHost.properties.set(key, value);
@@ -235,7 +236,7 @@ function frame(): void {
 
   // 协作调度：先跑 callSerially，再让 Thread 与主线程轮流推进。
   try {
-    host.dispatchSerial(interpreter);
+    host.dispatchEvents(interpreter);
     interpreter.runSlice();
   } catch (error) {
     fail(error);

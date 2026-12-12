@@ -302,6 +302,17 @@ describe("LCDUI 绑定", () => {
     expect(interpreter.invokeVirtual(host.current, "lastKey", "()I")).toBe(42);
   });
 
+  it("事件线程模式先入队，dispatchEvents 统一分派", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    host.enableEventThread();
+
+    host.keyPressed(interpreter, 42);
+    expect(interpreter.invokeVirtual(host.current, "lastKey", "()I")).toBe(0);
+    expect(host.dispatchEvents(interpreter)).toBe(1);
+    expect(interpreter.invokeVirtual(host.current, "lastKey", "()I")).toBe(42);
+  });
+
   it("getGameAction 把方向键与数字键映射为动作", () => {
     const { host, interpreter, midlet } = setup();
     interpreter.invokeVirtual(midlet, "startApp", "()V");
