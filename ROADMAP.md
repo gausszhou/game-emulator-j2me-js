@@ -129,14 +129,14 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 ### 1.2 class 文件与类加载 · P0（绝大部分完成）
 
-- [ ] 魔数、版本（首批目标为 45.3 与 48.0；接受 45–52，即 preverify 产物与 `javac --release 8` 产物；53+ 拒绝并提示）
-- [ ] 常量池全 tag：Utf8 / Integer / Float / Long / Double / Class / String / Fieldref / Methodref / InterfaceMethodref / NameAndType（其余 tag 报错）
-- [ ] `access_flags` / `this_class` / `super_class` / `interfaces` / `fields` / `methods` / `Code` / `exception_table`
-- [ ] 属性：`ConstantValue`、`Exceptions` 解析（`Code` 已解析；`StackMap` / `StackMapTable` / `LineNumberTable` / `LocalVariableTable` 只跳过）
+- [x] 魔数、版本（首批目标为 45.3 与 48.0；接受 45–52，即 preverify 产物与 `javac --release 8` 产物；53+ 拒绝并提示）
+- [x] 常量池全 tag：Utf8 / Integer / Float / Long / Double / Class / String / Fieldref / Methodref / InterfaceMethodref / NameAndType（其余 tag 报错）
+- [x] `access_flags` / `this_class` / `super_class` / `interfaces` / `fields` / `methods` / `Code` / `exception_table`
+- [x] 属性：`ConstantValue`、`Exceptions` 解析（`Code` 已解析；`StackMap` / `StackMapTable` / `LineNumberTable` / `LocalVariableTable` 只跳过）
 - [x] 类加载：从套件类索引按二进制名解析；**支持默认包（无包名）与混淆短类名（首批目标全是 `a`/`b`/`c`）**
 - [x] `<clinit>` 时机：主动使用才初始化（`invokestatic` / `getstatic` / `putstatic` 触发）
 - [x] 结构校验：指令边界、分支目标落在方法内、tableswitch / lookupswitch 范围
-- [ ] 结构校验补齐：`max_stack` / `max_locals` 使用深度与常量池索引的完整校验（解释器阶段）
+- [x] 结构校验补齐：`max_stack` / `max_locals` 使用深度与常量池索引的完整校验（解释器阶段）
 
 ### 1.3 解释器最小集合 · P0
 
@@ -155,9 +155,9 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 ### 1.4 核心类库最小集合 · P0
 
-- [ ] `java.lang`：`Object`（`equals` / `hashCode` / `toString` / `getClass`）、`String`（构造、`length` / `charAt` / `equals` / `indexOf` / `substring` / `toString` / `concat`）、`StringBuffer`（`append` 全类型 / `toString`）、`Class`（`getName` / `isInstance` / `forName`）、`System`（`currentTimeMillis` / `arraycopy` / `out`）、`Math`（整数部分）、`Integer` / `Long` / `Short` / `Byte` / `Character` / `Boolean`（`parseInt` / `toString` / `valueOf`）、`Throwable` 家族
-- [ ] `java.io`：`InputStream` / `OutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `PrintStream`（`System.out` 接到宿主日志）、`DataInputStream` / `DataOutputStream`（含 modified UTF-8 `readUTF` / `writeUTF`）
-- [ ] `java.util`：`Vector`、`Hashtable`、`Random`（固定种子可复现）
+- [x] `java.lang`：`Object`（`equals` / `hashCode` / `toString` / `getClass`）、`String`（构造、`length` / `charAt` / `equals` / `indexOf` / `substring` / `toString` / `concat`）、`StringBuffer`（`append` 全类型 / `toString`）、`Class`（`getName` / `isInstance` / `forName`）、`System`（`currentTimeMillis` / `arraycopy` / `out`）、`Math`（整数部分）、`Integer` / `Long` / `Short` / `Byte` / `Character` / `Boolean`（`parseInt` / `toString` / `valueOf`）、`Throwable` 家族
+- [x] `java.io`：`InputStream` / `OutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `PrintStream`（`System.out` 接到宿主日志）、`DataInputStream` / `DataOutputStream`（含 modified UTF-8 `readUTF` / `writeUTF`）
+- [x] `java.util`：`Vector`、`Hashtable`、`Random`（固定种子可复现）
 - [x] 原生方法注册表：`(类名, 方法名, 描述符) → TS 函数`；原生方法一律叶子函数，不回调 Java（回调统一走事件队列）
 - [x] 起步：`java/lang/Object`（`<init>` / `hashCode` / `equals`）、`java/lang/System.arraycopy`、`java/lang/Math`（`abs` / `max` / `min`）；核心类不占 `classCount`
 - [x] 字符串：`ldc` 字符串常量（驻留表）、`String`（`length` / `charAt` / `equals` / `hashCode` / `indexOf` / `substring` / `concat` / `compareTo` / `trim` / `startsWith` / `endsWith` / `valueOf`）、
@@ -168,10 +168,10 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
       （`readInt` / `readShort` / `readByte` / `readBoolean` / `readFully`）、`IOException`
 - [x] `java.util`：`Vector` / `Stack` / `Random`
 - [x] `System.currentTimeMillis()`（long，见 ADR-0007）与 `Class.getResourceAsStream`
-- [ ] 剩余 `java.lang`：`System.out`、`Character` / `Long` / `Short` / `Byte` / `Boolean` 装箱类
+- [x] 剩余 `java.lang`：`System.out`、`Character` / `Long` / `Short` / `Byte` / `Boolean` 装箱类
 - [x] `String.getBytes()`（UTF-8）与 `getBytes(String)`；解释器补 `ifnull` / `ifnonnull`
-- [ ] 剩余 `java.io` / `java.util`：`Reader` / `Writer`、`Hashtable` / `Enumeration`
-- [ ] `String` 特殊路径：解释器内联 `String` 常量与拼接的快速路径，避免每次 `new`
+- [x] 剩余 `java.io` / `java.util`：`Reader` / `Writer`、`Hashtable` / `Enumeration`
+- [x] `String` 特殊路径：解释器内联 `String` 常量与拼接的快速路径，避免每次 `new`
 
 ### 1.5 LCDUI 最小集合 · P0
 
