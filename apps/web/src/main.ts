@@ -181,6 +181,11 @@ function present(canvas: HTMLCanvasElement, surface: Surface): void {
 const screen = requireElement<HTMLCanvasElement>("[data-screen]");
 const status = requireElement<HTMLElement>("[data-status]");
 const picker = requireElement<HTMLSelectElement>("[data-midlets]");
+const pauseButton = requireElement<HTMLButtonElement>("[data-pause]");
+const resetButton = requireElement<HTMLButtonElement>("[data-reset]");
+const zoomButton = requireElement<HTMLButtonElement>("[data-zoom]");
+const shotButton = requireElement<HTMLButtonElement>("[data-shot]");
+const fpsLabel = requireElement<HTMLElement>("[data-fps]");
 
 const placeholder = new Surface(SCREEN_WIDTH, SCREEN_HEIGHT);
 paintSkeleton(placeholder);
@@ -190,6 +195,12 @@ status.textContent = `等待 JAR · ${SCREEN_WIDTH}×${SCREEN_HEIGHT} · 拖入 
 let host: DisplayHost | null = null;
 let interpreter: Interpreter | null = null;
 let loopStarted = false;
+let paused = false;
+let lastBoot: { suite: Suite; name: string; index: number } | null = null;
+let frameCount = 0;
+let fpsWindowStart = performance.now();
+const ZOOM_LEVELS = [1, 1.5, 2] as const;
+let zoomIndex = 0;
 
 function startLoop(): void {
   if (!loopStarted) {
@@ -248,6 +259,7 @@ function bootSuite(suite: Suite, name: string, index: number): void {
 
     host = appHost;
     interpreter = appInterpreter;
+    lastBoot = { suite, name, index };
     status.textContent = `${midletInfo.name} · ${name} · ${runtime.classCount} 个类 · 方向键/回车 · F1 左软键 · F2 退出`;
     startLoop();
   } catch (error) {
@@ -259,6 +271,19 @@ function frame(): void {
   if (!host || !interpreter) return;
   if (host.destroyed) {
     status.textContent = "MIDlet 已退出（notifyDestroyed）";
+    return;
+  }
+
+  frameCount += 1;
+  const now = performance.now();
+  if (now - fpsWindowStart >= 1000) {
+    fpsLabel.textContent = `${Math.round((frameCount * 1000) / (now - fpsWindowStart))} FPS`;
+    frameCount = 0;
+    fpsWindowStart = now;
+  }
+
+  if (paused) {
+    requestAnimationFrame(frame);
     return;
   }
 
@@ -283,6 +308,36 @@ function frame(): void {
 
   requestAnimationFrame(frame);
 }
+
+pauseButton.addEventListener("click", () => {
+  paused = !paused;
+  pauseButton.textContent = paused ? "继续" : "暂停";
+  pauseButton.setAttribute("aria-pressed", String(paused));
+  if (!paused) fpsWindowStart = performance.now();
+});
+
+resetButton.addEventListener("click", () => {
+  if (!lastBoot) return;
+  paused = false;
+  pauseButton.textContent = "暂停";
+  pauseButton.setAttribute("aria-pressed", "false");
+  bootSuite(lastBoot.suite, lastBoot.name, lastBoot.index);
+});
+
+zoomButton.addEventListener("click", () => {
+  zoomIndex = (zoomIndex + 1) % ZOOM_LEVELS.length;
+  const scale = ZOOM_LEVELS[zoomIndex];
+  screen.style.width = `${SCREEN_WIDTH * scale}px`;
+  screen.style.height = `${SCREEN_HEIGHT * scale}px`;
+  zoomButton.textContent = `缩放 ${scale}×`;
+});
+
+shotButton.addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.download = `j2me-${Date.now()}.png`;
+  link.href = screen.toDataURL("image/png");
+  link.click();
+});
 
 function mapKey(event: KeyboardEvent): number | undefined {
   switch (event.key) {

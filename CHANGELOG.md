@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M7** 播放控制：暂停/继续、重置当前 MIDlet、FPS 面板、1×/1.5×/2× 缩放、PNG 截图下载
+- **M7** 包体实测：Web 产物 gzip 45.5 KB（远低于 800 KB 预算）
+
 - **M7** 文档刷新：README 里程碑/兼容性摘要/截图/ADR 链接，新增 `docs/adr/README.md` 索引，
   COMPATIBILITY 更新为 M5 现状与三款样本的真实状态
 
