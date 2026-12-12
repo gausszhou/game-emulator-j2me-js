@@ -50,6 +50,7 @@ src/
 pnpm --filter @gausszhou/j2me typecheck
 pnpm --filter @gausszhou/j2me build
 pnpm test            # 根目录，跑全部包的 Vitest
+pnpm bench           # 五类解释器基准（数字见根 README）
 ```
 
 ## 设计约束

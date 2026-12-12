@@ -15,6 +15,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench": "node scripts/bench.mjs",
     "build:test-jars": "node scripts/build-test-jars.mjs",
     "build:demo": "node scripts/build-demo-jar.mjs",
     "goldens": "node scripts/render-goldens.mjs",

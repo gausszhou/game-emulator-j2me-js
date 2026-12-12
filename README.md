@@ -37,6 +37,7 @@ pnpm install
 pnpm dev         # 开发服务器（apps/web）→ http://localhost:1648
 pnpm typecheck   # 三个包的类型检查
 pnpm test        # 单元测试（Vitest）
+pnpm bench       # 解释器基准（五类负载）
 pnpm inspect     # 检视 .tmp/roms 里的 JAR（不启动 VM）
 pnpm build       # 两个库的类型产物 + web 静态站点
 pnpm preview     # 预览 web 构建产物（端口同为 1648）
@@ -95,6 +96,20 @@ scripts/                 # 仓库级脚本（测试 JAR 构建）
 - **RGBA surface + 内置位图字体**：绘制结果逐像素确定，goldens 才能复现。见 [ADR-0005](./docs/adr/0005-rgba-surface-bitmap-fonts.md)。
 - **数值语义**：`int` 32 位回绕、`long` 用 `BigInt`、`float` 逐运算 `Math.fround`。见 [ADR-0006](./docs/adr/0006-numeric-semantics.md)。
 - **默认设备档案**：SonyEricsson S700（240×320），首批目标由 KEmulator 以该档案运行。
+
+## 性能基线
+
+`pnpm bench` 现场生成字节码并测量五类负载（Node 24 / 单线程，数字随机器浮动）：
+
+| 负载 | 吞吐 |
+|---|---|
+| 整数循环（约 9 条指令/轮） | ≈ 7.0×10⁶ 轮/秒 |
+| 对象字段自增（虚方法调用） | ≈ 8.6×10⁵ 次/秒 |
+| 数组写入 + 求和 | ≈ 2.9×10⁶ 次/秒 |
+| `StringBuffer` 拼接 | ≈ 8.5×10⁵ 次/秒 |
+| 异常抛出 / 捕获 | ≈ 6.6×10⁵ 次/秒 |
+
+超过 M2 的 5×10⁶ 条简单字节码/秒目标；脚本同时校验基准代码的返回值。
 
 ## 文档
 

@@ -9,6 +9,10 @@
 
 ### Added 新增
 
+- **M2** `java.util.Hashtable` / `Enumeration`：String 键按内容、其余按句柄；`keys` / `elements`
+- **M2** `java.io.ByteArrayOutputStream` / `DataOutputStream`：`writeInt` / `writeUTF` 等，与 `DataInputStream` 互通
+- **M2 基准** `scripts/bench.mjs`：整数循环、虚调用、数组、StringBuffer、异常路径五类，附返回值校验与 README 数字
+
 - **M1.1** `Jar`：ZIP EOCD / 中央目录 / 本地头，store 与 deflate，CRC32 校验，拒绝 zip64 与加密条目
 - **M1.1** `inflateRaw`：自实现 DEFLATE（stored / 固定 Huffman / 动态 Huffman），不引三方依赖
 - **M1.1** `Attributes`：manifest / JAD 的 RFC 822 续行、UTF-8、大小写不敏感键

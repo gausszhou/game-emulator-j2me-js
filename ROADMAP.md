@@ -238,14 +238,15 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [ ] `String` 全量方法（按 CLDC 1.1 javadoc：`toCharArray` / `getChars` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase` / `compareTo` / `replace(char, char)` / `intern`；**没有 `split` / `replaceAll`**）
 - [ ] `StringBuffer` 全量、`StringBuilder` 不提供（CLDC 没有）
 - [ ] `java.io`：`Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`（UTF-8）、`DataInput` / `DataOutput` 全接口；**CLDC 没有 `File` 与 `Buffered*`**，不要多写
-- [ ] `java.util`：按 CLDC 1.1 补齐 `Vector` / `Hashtable` / `Stack` / `Random` / `Calendar` / `Date` / `TimeZone` / `Enumeration`；不提供 `ArrayList` / `HashMap`（不是 CLDC API）
+- [x] `java.util`：`Vector` / `Hashtable` / `Stack` / `Random` / `Enumeration` 已实现；`Calendar` / `Date` / `TimeZone` 待补
+- [x] `java.util` 不提供 `ArrayList` / `HashMap`（不是 CLDC API）
 - [ ] `java.lang.ref`：`WeakReference` / `Reference`（先用 JS `WeakRef`，无则退化为强引用并记录）
 - [ ] 系统属性：`microedition.platform` / `microedition.profiles` / `microedition.configuration` / `microedition.locale` / `microedition.encoding` / `file.separator`
 
 ### 2.5 性能基线 · P1
 
-- [ ] `scripts/bench.mjs`：算术循环、方法调用、数组、字符串拼接、异常路径五类基准
-- [ ] 首次测量并写入 README；目标 ≥ 5×10⁶ 条简单字节码/秒（Node 24、单线程），未达标先优化再进 M3
+- [x] `scripts/bench.mjs`：算术循环、方法调用、数组、字符串拼接、异常路径五类基准
+- [x] 首次测量并写入 README：≈ 7.0×10⁶ 轮整数循环/秒（Node 24、单线程），已超过 5×10⁶ 目标
 
 **验收**：`test/java` 下的语义套件全部通过（每个用例是一个编译好的小类，覆盖指令、异常、线程、字符串、集合）；
 benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
