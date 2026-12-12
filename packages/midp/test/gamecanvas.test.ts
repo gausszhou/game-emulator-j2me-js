@@ -8,6 +8,9 @@ const DISPLAY = "javax/microedition/lcdui/Display";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
 const GAME_CANVAS = "javax/microedition/lcdui/game/GameCanvas";
 const TILED_LAYER = "javax/microedition/lcdui/game/TiledLayer";
+const LAYER = "javax/microedition/lcdui/game/Layer";
+const LAYER_MANAGER = "javax/microedition/lcdui/game/LayerManager";
+const IMAGE = "javax/microedition/lcdui/Image";
 
 function buildCanvas() {
   return buildClassWithMethods({
@@ -118,5 +121,21 @@ describe("GameCanvas（M4）", () => {
     const midlet = runtime.allocateObject("TestGameMidlet");
     interpreter.invokeVirtual(midlet, "startApp", "()V");
     expect(interpreter.invokeVirtual(host.current, "tiled", "()I")).toBe(1);
+  });
+});
+
+describe("LayerManager.insert", () => {
+  it("参数顺序为 (Layer, int)，插入后可按索引取回", () => {
+    const runtime = new Runtime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    const interpreter = new Interpreter(runtime);
+    interpreter.invokeStatic(IMAGE, "createImage", "(II)Ljavax/microedition/lcdui/Image;", [2, 2]);
+    const tiled = runtime.allocateObject(TILED_LAYER);
+    interpreter.invokeVirtual(tiled, "<init>", "(IIII)V", [1, 1, 2, 2]);
+    const manager = runtime.allocateObject(LAYER_MANAGER);
+    interpreter.invokeVirtual(manager, "<init>", "()V", []);
+    interpreter.invokeVirtual(manager, "insert", `(L${LAYER};I)V`, [tiled, 0]);
+    expect(interpreter.invokeVirtual(manager, "getLayerAt", `(I)L${LAYER};`, [0])).toBe(tiled);
   });
 });

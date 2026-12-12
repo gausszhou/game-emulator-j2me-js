@@ -189,7 +189,7 @@ export function installGame(
     classDef(LAYER_MANAGER, "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("append", `(L${LAYER};)V`),
-      nativeMethod("insert", `(IL${LAYER};)V`),
+      nativeMethod("insert", `(L${LAYER};I)V`),
       nativeMethod("remove", `(L${LAYER};)V`),
       nativeMethod("remove", "(I)V"),
       nativeMethod("getLayerAt", `(I)L${LAYER};`),
@@ -643,8 +643,8 @@ export function installGame(
     managerOf(runtime_, args[0]).layers.push(args[1]);
     return undefined;
   });
-  runtime.registerNative(LAYER_MANAGER, "insert", `(IL${LAYER};)V`, (runtime_, args) => {
-    managerOf(runtime_, args[0]).layers.splice(args[1], 0, args[2]);
+  runtime.registerNative(LAYER_MANAGER, "insert", `(L${LAYER};I)V`, (runtime_, args) => {
+    managerOf(runtime_, args[0]).layers.splice(args[2], 0, args[1]);
     return undefined;
   });
   runtime.registerNative(LAYER_MANAGER, "remove", `(L${LAYER};)V`, (runtime_, args) => {

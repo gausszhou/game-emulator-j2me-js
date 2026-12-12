@@ -350,6 +350,15 @@ export class DisplayHost {
       this.editFormField(interpreter, state, code);
       return;
     }
+    const currentKind = interpreter.runtime.classNameOf(this.current);
+    const highLevel = [LIST, FORM, TEXTBOX, ALERT].find((base) =>
+      this.isSubclassOf(interpreter, currentKind, base),
+    );
+    if (highLevel === LIST) {
+      this.navigateList(interpreter, code);
+      return;
+    }
+    if (highLevel !== undefined) return;
     if (interpreter.hasVirtual(this.current, "keyPressed", "(I)V")) {
       interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
     }
@@ -764,7 +773,12 @@ export class DisplayHost {
     const state = interpreter.runtime.hostAt<{ items: string[]; selected: number }>(this.current);
     if (code === -1) state.selected = Math.max(0, state.selected - 1);
     else if (code === -2) state.selected = Math.min(state.items.length - 1, state.selected + 1);
-    else return;
+    else if (code === -5 || code === -6 || code === -7) {
+      const commands = this.commands.get(this.current) ?? [];
+      const command = code === -6 ? commands[0] : commands[commands.length - 1];
+      if (command !== undefined) this.invokeCommand(interpreter, command);
+      return;
+    } else return;
     this.repaintRequested = true;
   }
 
@@ -827,6 +841,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     nativeMethod("keyPressed", "(I)V", false, PROTECTED),
     nativeMethod("keyReleased", "(I)V", false, PROTECTED),
     nativeMethod("getGameAction", "(I)I"),
+    nativeMethod("getKeyName", "(I)Ljava/lang/String;"),
     nativeMethod("setFullScreenMode", "(Z)V"),
   ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
   defineIfMissing(runtime, canvasClass);
@@ -1144,6 +1159,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("createImage", `(II)L${IMAGE};`, true),
       nativeMethod("createImage", `([BII)L${IMAGE};`, true),
       nativeMethod("createImage", `(Ljava/lang/String;)L${IMAGE};`, true),
+      nativeMethod("createImage", `(L${IMAGE};IIIII)L${IMAGE};`, true),
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
       nativeMethod("isMutable", "()Z"),
@@ -1312,6 +1328,15 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       case 35: return 12; // GAME_D（#）
       default: return 0;
     }
+  });
+  runtime.registerNative(CANVAS, "getKeyName", "(I)Ljava/lang/String;", (runtime_, args) => {
+    const code = args[1];
+    const names: Record<number, string> = {
+      [-1]: "UP", [-2]: "DOWN", [-3]: "LEFT", [-4]: "RIGHT", [-5]: "FIRE",
+      42: "*", 35: "#",
+    };
+    const name = names[code] ?? (code >= 48 && code <= 57 ? String.fromCharCode(code) : "");
+    return runtime_.internString(name);
   });
   runtime.registerNative(CANVAS, "keyPressed", "(I)V", () => undefined);
   runtime.registerNative(CANVAS, "keyReleased", "(I)V", () => undefined);
@@ -1892,6 +1917,22 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return runtime_.allocateNative(IMAGE, Image.createImage(bytes));
   });
 
+  runtime.registerNative(
+    IMAGE,
+    "createImage",
+    `(L${IMAGE};IIIII)L${IMAGE};`,
+    (runtime_, args) => {
+      const source = imageOf(args[0]);
+      const width = args[3];
+      const height = args[4];
+      const transform = args[5];
+      const image = Image.createImage(width, height);
+      image
+        .getGraphics()
+        .drawRegion(source, args[1], args[2], width, height, transform, 0, 0, Graphics.TOP | Graphics.LEFT);
+      return runtime_.allocateNative(IMAGE, image);
+    },
+  );
   runtime.registerNative(IMAGE, "createImage", `(II)L${IMAGE};`, (runtime_, args) => {
     const image = Image.createImage(args[0], args[1]);
     return runtime_.allocateNative(IMAGE, image);

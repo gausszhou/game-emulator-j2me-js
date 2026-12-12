@@ -9,6 +9,11 @@
 
 ### Added 新增
 
+- **M6** List 子类支持方向键移动选中项，FIRE/软键触发对应 `Command`
+- **M6** `Image.createImage(Image, x, y, w, h, transform)` 区域截取
+- **M6** `Canvas.getKeyName(int)`
+- **M6** `LayerManager.insert(Layer, int)` 修正为 MIDP 的参数顺序
+
 - **M6** `DisplayHost.render` 支持 List/Form 的子类（按继承链判断高等级屏幕）
 - **M6** `Class.getResourceAsStream` 修默认包路径（不再拼出 `//file`），SudokuJ2ME 可读题面
 - **M6** `String.valueOf(int/char/boolean/float/double/Object)` 按静态参数索引，补 `(I)` 重载
