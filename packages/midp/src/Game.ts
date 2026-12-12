@@ -1,5 +1,6 @@
 import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/j2me";
 import { Graphics } from "./Graphics.ts";
+import { Surface } from "./Surface.ts";
 import type { Image } from "./Image.ts";
 
 /**
@@ -73,17 +74,27 @@ interface SpriteState {
   refY: number;
 }
 
+export interface GameCanvasHost {
+  readonly width: number;
+  readonly height: number;
+  readonly surface: Surface;
+  repaintRequested: boolean;
+}
+
 export function installGame(
   runtime: Runtime,
   canvasClass: ClassFile,
   keyState: { pressed: number },
+  host: GameCanvasHost,
 ): void {
   if (runtime.getClass(GAME_CANVAS)) return;
 
   runtime.defineCoreClass(
     classDef(GAME_CANVAS, canvasClass.name, [
       nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Z)V"),
       nativeMethod("getKeyStates", "()I"),
+      nativeMethod("getGraphics", "()Ljavax/microedition/lcdui/Graphics;"),
       nativeMethod("flushGraphics", "()V"),
     ], [
       "UP_PRESSED",
@@ -191,9 +202,32 @@ export function installGame(
   const spriteOf = (runtime_: Runtime, handle: number): SpriteState =>
     runtime_.hostAt<SpriteState>(handle);
 
+  const offscreen = new Map<number, Surface>();
+  const surfaceFor = (handle: number): Surface => {
+    let surface = offscreen.get(handle);
+    if (!surface) {
+      surface = new Surface(host.width, host.height);
+      offscreen.set(handle, surface);
+    }
+    return surface;
+  };
+
   runtime.registerNative(GAME_CANVAS, "<init>", "()V", () => undefined);
+  runtime.registerNative(GAME_CANVAS, "<init>", "(Z)V", () => undefined);
   runtime.registerNative(GAME_CANVAS, "getKeyStates", "()I", () => keyState.pressed);
-  runtime.registerNative(GAME_CANVAS, "flushGraphics", "()V", () => undefined);
+  runtime.registerNative(
+    GAME_CANVAS,
+    "getGraphics",
+    "()Ljavax/microedition/lcdui/Graphics;",
+    (runtime_, args) => runtime_.allocateNative("javax/microedition/lcdui/Graphics", new Graphics(surfaceFor(args[0]))),
+  );
+  runtime.registerNative(GAME_CANVAS, "flushGraphics", "()V", (_runtime, args) => {
+    const source = surfaceFor(args[0]).pixels;
+    const target = host.surface.pixels;
+    for (let i = 0; i < target.length; i += 1) target[i] = source[i] ?? 0;
+    host.repaintRequested = true;
+    return undefined;
+  });
 
   runtime.registerNative(LAYER, "<init>", "()V", (runtime_, args) => {
     runtime_.setHost(args[0], {

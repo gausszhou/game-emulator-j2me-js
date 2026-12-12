@@ -814,7 +814,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     nativeMethod("setFullScreenMode", "(Z)V"),
   ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
   defineIfMissing(runtime, canvasClass);
-  installGame(runtime, canvasClass, host.pressedBits);
+  installGame(runtime, canvasClass, host.pressedBits, host);
 
   for (const [name, value] of CANVAS_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);

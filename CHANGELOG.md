@@ -9,6 +9,8 @@
 
 ### Added 新增
 
+- **M4** `GameCanvas`：补 `(Z)V` 构造器、`getGraphics()` 离屏 surface、`flushGraphics()` 拷贝到宿主画面
+
 - **M6 诊断** `Throwable.printStackTrace` 现在附带 Java 帧（类.方法@pc），真实游戏的静默异常可直接定位调用链
 
 - **M7** 验收：Pages 部署成功（HTTP 200，含游戏库/触控按键），CI 全绿

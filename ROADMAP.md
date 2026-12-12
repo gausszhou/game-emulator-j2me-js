@@ -313,7 +313,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ### 4.1 `javax.microedition.lcdui.game` · P0
 
-- [x] `GameCanvas`：`getKeyStates` 位掩码、`flushGraphics`、`UP/DOWN/LEFT/RIGHT/FIRE/GAME_A..D_PRESSED` 常量（真正前后缓冲留待优化）
+- [x] `GameCanvas`：`getKeyStates` 位掩码、`getGraphics` 离屏绘制、`flushGraphics` 拷贝上屏、`(Z)V` 构造器、`*_PRESSED` 常量
 - [x] `LayerManager`：append/insert/remove、getLayerAt、setViewWindow/getView*，按层顺序绘制
 - [x] `Sprite`：帧序列、`setFrame` / `nextFrame` / `prevFrame`、`defineReferencePixel` / `setRefPixelPosition`、`setTransform` 常量、`setVisible`
 - [x] `Sprite` 碰撞：`collidesWith(Sprite|TiledLayer|Image, boolean)`（包围盒）
