@@ -31,7 +31,7 @@
 | 彩虹城堡1-七彩宝石篇（`a0d153bc06d8`） | 45.3 | SonyEricssonS700 | 标题画面 ✅，加载循环未推进（M6） |
 | 彩虹城堡2-魔界双星篇（`2d871f9ccb28`） | 48.0 | SonyEricssonS700i | 启动即缺 RMS 记录（M6） |
 | 彩虹城堡3-命运的征程（`f432cba0fa78`） | 48.0 | SonyEricssonW900i | 静态画面（M6） |
-| FlappyPlane（MIT，本地编译 `flappy-plane.jar`） | 52.0 | 默认 SonyEricsson | 菜单 ✅、开局 ✅（GET READY 消失、飞机、分数 HUD、Time left 倒计时 30→29）；管道未出现（样本逻辑） |
+| FlappyPlane（MIT，本地编译 `flappy-plane.jar`） | 52.0 | 默认 SonyEricsson | 菜单 ✅、开局 ✅、管道滚动/得分 ✅、碰撞 ✅、Time left 倒计时 ✅（补丁后完整可玩） |
 
 三款都是 CLDC-1.0 / MIDP-2.0、单 MIDlet `engine.GameMIDlet`、Canvas 自绘、
 无浮点常量、带 MIDI 音乐（16–21 首）与 PNG 资源。
