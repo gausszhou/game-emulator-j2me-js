@@ -274,7 +274,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] `TextField`：`ANY`/`EMAILADDR`/`NUMERIC`/`PHONENUMBER`/`URL`/`DECIMAL`、`PASSWORD`/`UNEDITABLE`、最大长度、输入回写
 - [x] `ChoiceGroup`：`EXCLUSIVE` / `MULTIPLE` / `POPUP` 常量与 append/insert/delete/选中项/flags
 - [x] `Gauge`：交互/非交互、value/maxValue 夹取、进度条渲染
-- [ ] Items：`DateField`、`CustomItem`
+- [x] `DateField`：DATE/TIME/DATE_TIME、get/setDate(Date)、格式化渲染
+- [ ] `CustomItem`
 - [ ] Items：
       `ChoiceGroup`（`EXCLUSIVE`/`MULTIPLE`/`POPUP`）、`DateField`、`Gauge`（交互式/非交互式）、`Spacer`、`CustomItem`
 - [ ] `List`：`IMPLICIT` / `EXCLUSIVE` / `MULTIPLE`、选择回调、`Command` 规则

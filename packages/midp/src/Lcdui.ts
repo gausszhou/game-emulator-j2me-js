@@ -51,6 +51,7 @@ const SPACER = "javax/microedition/lcdui/Spacer";
 const TEXT_FIELD = "javax/microedition/lcdui/TextField";
 const CHOICE_GROUP = "javax/microedition/lcdui/ChoiceGroup";
 const GAUGE = "javax/microedition/lcdui/Gauge";
+const DATE_FIELD = "javax/microedition/lcdui/DateField";
 
 function nativeMethod(
   name: string,
@@ -562,6 +563,28 @@ export class DisplayHost {
             y += 11;
           }
           y += 2;
+        } else if (itemKind === DATE_FIELD) {
+          const label = this.fieldString(interpreter, item, "__label");
+          if (label !== "") {
+            g.setColor(0x666666);
+            g.drawString(label, 4, y, Graphics.TOP | Graphics.LEFT);
+            y += 10;
+          }
+          const mode = interpreter.runtime.getField(item, "__mode");
+          const dateHandle = interpreter.runtime.getField(item, "__date");
+          let text = "--";
+          if (dateHandle !== 0) {
+            const millis =
+              interpreter.runtime.getField(dateHandle, "__hi") * 4294967296 +
+              (interpreter.runtime.getField(dateHandle, "__lo") >>> 0);
+            const date = new Date(millis);
+            const day = date.toISOString().slice(0, 10);
+            const time = date.toISOString().slice(11, 16);
+            text = mode === 1 ? day : mode === 2 ? time : `${day} ${time}`;
+          }
+          g.setColor(0x000000);
+          g.drawString(text, 4, y, Graphics.TOP | Graphics.LEFT);
+          y += 12;
         } else if (itemKind === GAUGE) {
           const label = this.fieldString(interpreter, item, "__label");
           if (label !== "") {
@@ -763,6 +786,13 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime.setStatic(runtime.staticKey(STRING_ITEM, name, "I"), value);
   }
   for (const [name, value] of [
+    ["DATE", 1],
+    ["TIME", 2],
+    ["DATE_TIME", 3],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(DATE_FIELD, name, "I"), value);
+  }
+  for (const [name, value] of [
     ["EXCLUSIVE", 1],
     ["MULTIPLE", 2],
     ["POPUP", 3],
@@ -931,6 +961,19 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       constantField("EXCLUSIVE"),
       constantField("MULTIPLE"),
       constantField("POPUP"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(DATE_FIELD, ITEM, [
+      nativeMethod("<init>", "(Ljava/lang/String;I)V"),
+      nativeMethod("getDate", "()Ljava/util/Date;"),
+      nativeMethod("setDate", "(Ljava/util/Date;)V"),
+    ], PUBLIC, [
+      constantField("DATE"),
+      constantField("TIME"),
+      constantField("DATE_TIME"),
     ]),
   );
 
@@ -1527,6 +1570,20 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(CHOICE_GROUP, "getType", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__type"),
   );
+
+  runtime.registerNative(DATE_FIELD, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__label", args[1]);
+    runtime_.setField(args[0], "__mode", args[2]);
+    runtime_.setField(args[0], "__date", 0);
+    return undefined;
+  });
+  runtime.registerNative(DATE_FIELD, "getDate", "()Ljava/util/Date;", (runtime_, args) =>
+    runtime_.getField(args[0], "__date"),
+  );
+  runtime.registerNative(DATE_FIELD, "setDate", "(Ljava/util/Date;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__date", args[1]);
+    return undefined;
+  });
 
   runtime.registerNative(GAUGE, "<init>", "(Ljava/lang/String;ZII)V", (runtime_, args) => {
     runtime_.setField(args[0], "__label", args[1]);

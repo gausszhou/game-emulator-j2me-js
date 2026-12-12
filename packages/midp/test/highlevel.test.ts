@@ -15,6 +15,7 @@ const STRING_ITEM = "javax/microedition/lcdui/StringItem";
 const TEXT_FIELD = "javax/microedition/lcdui/TextField";
 const CHOICE_GROUP = "javax/microedition/lcdui/ChoiceGroup";
 const GAUGE = "javax/microedition/lcdui/Gauge";
+const DATE_FIELD = "javax/microedition/lcdui/DateField";
 
 function buildMidlet() {
   return buildClassWithMethods({
@@ -238,6 +239,49 @@ function buildMidlet() {
         ],
       },
       {
+        name: "startDateField",
+        descriptor: "()V",
+        maxStack: 5,
+        maxLocals: 3,
+        code: ({ classIndex, methodRefTo, stringConstant }) => [
+          0xbb, 0x00, classIndex(FORM),
+          0x59,
+          0x12, stringConstant("Form"),
+          0xb7, 0x00, methodRefTo(FORM, "<init>", "(Ljava/lang/String;)V"),
+          0x4c,
+          0xbb, 0x00, classIndex(DATE_FIELD),
+          0x59,
+          0x12, stringConstant("When"),
+          0x04,
+          0xb7, 0x00, methodRefTo(DATE_FIELD, "<init>", "(Ljava/lang/String;I)V"),
+          0x4d,
+          0x2b,
+          0x2c,
+          0xb6, 0x00, methodRefTo(FORM, "append", `(L${ITEM};)I`),
+          0x57,
+          0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0x4d,
+          0x2c,
+          0x2b,
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0xb1,
+        ],
+      },
+      {
+        name: "epochDate",
+        descriptor: "()Ljava/util/Date;",
+        maxStack: 4,
+        maxLocals: 1,
+        code: ({ classIndex, longConstant, methodRefTo }) => [
+          0xbb, 0x00, classIndex("java/util/Date"),
+          0x59,
+          0x14, 0x00, longConstant(0, 0),
+          0xb7, 0x00, methodRefTo("java/util/Date", "<init>", "(J)V"),
+          0xb0,
+        ],
+      },
+      {
         name: "destroyApp",
         descriptor: "(Z)V",
         maxStack: 0,
@@ -325,6 +369,17 @@ describe("高层 UI（M3）", () => {
     expect(interpreter.invokeVirtual(gauge, "getValue", "()I")).toBe(40);
     interpreter.invokeVirtual(gauge, "setValue", "(I)V", [150]);
     expect(interpreter.invokeVirtual(gauge, "getValue", "()I")).toBe(100);
+    expect(host.render(interpreter)).toBe(true);
+  });
+
+  it("DateField 设置与读取 Date", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startDateField", "()V");
+    const field = interpreter.invokeVirtual(host.current, "get", `(I)L${ITEM};`, [0])!;
+    const date = interpreter.invokeVirtual(midlet, "epochDate", "()Ljava/util/Date;")!;
+    interpreter.invokeVirtual(field, "setDate", "(Ljava/util/Date;)V", [date]);
+    const got = interpreter.invokeVirtual(field, "getDate", "()Ljava/util/Date;")!;
+    expect(interpreter.invokeVirtual(got, "getTime", "()J")).toBe(0);
     expect(host.render(interpreter)).toBe(true);
   });
 
