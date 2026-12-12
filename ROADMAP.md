@@ -207,11 +207,11 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] long 家族：`ldc2_w`、`lload`/`lstore`、算术、位运算、移位、`lcmp`、`l2i`/`i2l`、`lreturn`（ADR-0007）
 - [x] 常用整数指令：`iand`/`ior`/`ixor`、`ishl`/`ishr`/`iushr`、`i2b`/`i2c`/`i2s`、`dup*` / `swap`
 - [x] 原生方法抛 Java 异常：`JavaException` 携带异常对象，解释器查找异常表并跳转处理
-- [ ] 剩余 CLDC 字节码（除 `jsr` / `ret`）：float/double 家族、`pop2`、
-      `lcmp` / `fcmpl` / `fcmpg` / `dcmpl` / `dcmpg`、`i2l` / `i2f` 等转换、`tableswitch` 边界、`monitorenter` / `monitorexit`
+- [x] float/double 家族：常量、load/store、算术、`fcmpl` / `fcmpg` / `dcmpl` / `dcmpg`、
+      与 int/long 的转换、`freturn` / `dreturn`（ADR-0008）
+- [ ] 剩余 CLDC 字节码（除 `jsr` / `ret`）：`pop2`、`tableswitch` 边界、`monitorenter` / `monitorexit`
 - [ ] 整数语义：32 位回绕、除法截断与 `ArithmeticException`、移位掩码、`char` 16 位、数组越界 / 空指针 / 类型转换异常语义
-- [x] `long` 用 hi/lo 双槽（ADR-0007）；`float`/`double` 语义放到本节末尾，
-      首批三个目标无浮点常量，可以等整型/long 稳定后再补
+- [x] `long` 用 hi/lo 双槽（ADR-0007）；`float` 单槽 + `Math.fround`，`double` 用 hi/lo 位模式（ADR-0008）
 - [ ] 热点快速路径：`iload|istore` 小索引、`iinc`、`if_icmp*`、`getfield` 槽位缓存；避免每次分派都做字符串查找
 
 ### 2.2 异常与回溯 · P0
@@ -447,6 +447,8 @@ M6 依赖真实 JAR 反馈，最后做；M7 收尾。
 | [0004](docs/adr/0004-trust-preverified-structural-check.md) | 校验与安全：信任 preverified，只做结构校验；JAR 只读、无网络、无 eval | ✅ 已记录 |
 | [0005](docs/adr/0005-rgba-surface-bitmap-fonts.md) | 渲染与字体：核心 RGBA surface + 内置位图字体 | ✅ 已记录 |
 | [0006](docs/adr/0006-numeric-semantics.md) | 数值：`long` = BigInt，`float` = `Math.fround` 逐运算 | ✅ 已记录 |
+| [0007](docs/adr/0007-long-representation-hi-lo.md) | long 改为 hi/lo 双槽，覆盖 0006 的 BigInt 方案 | ✅ 已接受 |
+| [0008](docs/adr/0008-float-double-representation.md) | float 单槽 fround；double 双槽 IEEE 位模式 | ✅ 已接受 |
 
 ---
 

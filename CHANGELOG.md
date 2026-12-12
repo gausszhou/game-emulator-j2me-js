@@ -9,6 +9,10 @@
 
 ### Added 新增
 
+- **M2** float/double：常量（`ldc` tag 4 / `ldc2_w` tag 6）、load/store、算术、比较、
+  与 int/long 的转换、`freturn` / `dreturn`；`Math` 的 `sqrt` / `ceil` / `floor` /
+  三角函数 / `abs` / `max` / `min` / `random`（ADR-0008）
+
 - **M2** `java.util.Hashtable` / `Enumeration`：String 键按内容、其余按句柄；`keys` / `elements`
 - **M2** `java.io.ByteArrayOutputStream` / `DataOutputStream`：`writeInt` / `writeUTF` 等，与 `DataInputStream` 互通
 - **M2 基准** `scripts/bench.mjs`：整数循环、虚调用、数组、StringBuffer、异常路径五类，附返回值校验与 README 数字
