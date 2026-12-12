@@ -5,7 +5,7 @@
 
 ![内置 hello-canvas 演示](docs/images/demo.png)
 
-> 当前进度：**M0–M5 已完成主干，M6 真实游戏调试中，M7 发布工程进行中**。
+> 当前进度：**M0–M5、M7 已完成，M6 真实游戏调试中**。
 > 页面默认加载内置 `hello-canvas`（无商业内容），支持拖放 JAR、`?jar=` 远程地址、
 > 多 MIDlet 选择、IndexedDB 游戏库、暂停/重置/缩放/截图、RMS 存档。
 > 路线图与剩余项见 [ROADMAP.md](./ROADMAP.md)。
@@ -23,7 +23,7 @@
 | M4 | ✅ | `lcdui.game`：GameCanvas、Layer、Sprite、TiledLayer、LayerManager、drawRegion/drawRGB |
 | M5 | ✅ | RMS 持久化与枚举、Player 状态机、WAV、TTL 音序 |
 | M6 | 🚧 | 真实游戏：标题画面已跑通，部分游戏卡在资源加载/存档 |
-| M7 | 🚧 | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算 |
+| M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（gzip 46.9 KB） |
 
 ## 包结构
 

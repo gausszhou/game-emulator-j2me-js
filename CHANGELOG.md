@@ -9,6 +9,8 @@
 
 ### Added 新增
 
+- **M7** 验收：Pages 部署成功（HTTP 200，含游戏库/触控按键），CI 全绿
+
 - **M7** 移动端：虚拟方向键 + FIRE + 软键（Pointer Events），`pointer: coarse` 下显示；
   横屏时屏幕与按键并排；画布 `touch-action: none`
 
