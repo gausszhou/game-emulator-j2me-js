@@ -58,6 +58,33 @@ function decodeModifiedUtf8(bytes: readonly number[]): string {
   return result;
 }
 
+interface ByteSink {
+  bytes: number[];
+}
+
+function sinkOf(runtime: Runtime, handle: number): ByteSink {
+  return runtime.hostAt<ByteSink>(handle);
+}
+
+function targetSink(runtime: Runtime, output: number): ByteSink {
+  return runtime.hostAt<ByteSink>(output);
+}
+
+function encodeModifiedUtf8(text: string): number[] {
+  const bytes: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x0001 && code <= 0x007f) {
+      bytes.push(code);
+    } else if (code <= 0x07ff) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    }
+  }
+  return bytes;
+}
+
 export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/InputStream", "<init>", "()V", () => undefined);
   runtime.registerNative("java/io/InputStream", "close", "()V", () => undefined);
@@ -111,6 +138,110 @@ export function registerIoNatives(runtime: Runtime): void {
     runtime_.setField(args[0], "__in", args[1]);
     return undefined;
   });
+  runtime.registerNative("java/io/ByteArrayOutputStream", "<init>", "()V", (runtime_, args) => {
+    runtime_.setHost(args[0], { bytes: [] });
+    return undefined;
+  });
+  runtime.registerNative("java/io/ByteArrayOutputStream", "write", "(I)V", (runtime_, args) => {
+    sinkOf(runtime_, args[0]).bytes.push(args[1] & 0xff);
+    return undefined;
+  });
+  runtime.registerNative("java/io/ByteArrayOutputStream", "write", "([BII)V", (runtime_, args) => {
+    const values = runtime_.arrayAt(args[1]).values;
+    const sink = sinkOf(runtime_, args[0]);
+    for (let i = 0; i < args[3]; i += 1) sink.bytes.push((values[args[2] + i] ?? 0) & 0xff);
+    return undefined;
+  });
+  runtime.registerNative("java/io/ByteArrayOutputStream", "toByteArray", "()[B", (runtime_, args) => {
+    const sink = sinkOf(runtime_, args[0]);
+    const array = runtime_.allocateArray("B", sink.bytes.length);
+    runtime_.arrayAt(array).values.splice(0, sink.bytes.length, ...sink.bytes);
+    return array;
+  });
+  runtime.registerNative("java/io/ByteArrayOutputStream", "reset", "()V", (runtime_, args) => {
+    sinkOf(runtime_, args[0]).bytes.length = 0;
+    return undefined;
+  });
+  runtime.registerNative("java/io/ByteArrayOutputStream", "size", "()I", (runtime_, args) =>
+    sinkOf(runtime_, args[0]).bytes.length,
+  );
+  runtime.registerNative("java/io/ByteArrayOutputStream", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(
+      sinkOf(runtime_, args[0]).bytes.map((byte) => String.fromCharCode(byte)).join(""),
+    ),
+  );
+  runtime.registerNative("java/io/ByteArrayOutputStream", "close", "()V", () => undefined);
+
+  runtime.registerNative("java/io/DataOutputStream", "<init>", "(Ljava/io/OutputStream;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__out", args[1]);
+    return undefined;
+  });
+  const outputOf = (runtime_: Runtime, handle: number): ByteSink =>
+    targetSink(runtime_, runtime_.getField(handle, "__out"));
+  runtime.registerNative("java/io/DataOutputStream", "write", "(I)V", (runtime_, args) => {
+    outputOf(runtime_, args[0]).bytes.push(args[1] & 0xff);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "write", "([BII)V", (runtime_, args) => {
+    const output = outputOf(runtime_, args[0]);
+    const values = runtime_.arrayAt(args[1]).values;
+    for (let i = 0; i < args[3]; i += 1) output.bytes.push((values[args[2] + i] ?? 0) & 0xff);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeBoolean", "(Z)V", (runtime_, args) => {
+    outputOf(runtime_, args[0]).bytes.push(args[1] !== 0 ? 1 : 0);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeByte", "(I)V", (runtime_, args) => {
+    outputOf(runtime_, args[0]).bytes.push(args[1] & 0xff);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeShort", "(I)V", (runtime_, args) => {
+    const value = args[1];
+    outputOf(runtime_, args[0]).bytes.push((value >> 8) & 0xff, value & 0xff);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeChar", "(I)V", (runtime_, args) => {
+    const value = args[1];
+    outputOf(runtime_, args[0]).bytes.push((value >> 8) & 0xff, value & 0xff);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeInt", "(I)V", (runtime_, args) => {
+    const value = args[1];
+    outputOf(runtime_, args[0]).bytes.push(
+      (value >>> 24) & 0xff,
+      (value >>> 16) & 0xff,
+      (value >>> 8) & 0xff,
+      value & 0xff,
+    );
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeLong", "(J)V", (runtime_, args) => {
+    const output = outputOf(runtime_, args[0]);
+    const high = args[1];
+    const low = args[2];
+    for (const word of [high, low]) {
+      output.bytes.push(
+        (word >>> 24) & 0xff,
+        (word >>> 16) & 0xff,
+        (word >>> 8) & 0xff,
+        word & 0xff,
+      );
+    }
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeUTF", "(Ljava/lang/String;)V", (runtime_, args) => {
+    const bytes = encodeModifiedUtf8(runtime_.stringAt(args[1]));
+    const output = outputOf(runtime_, args[0]);
+    output.bytes.push((bytes.length >> 8) & 0xff, bytes.length & 0xff, ...bytes);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "size", "()I", (runtime_, args) =>
+    outputOf(runtime_, args[0]).bytes.length,
+  );
+  runtime.registerNative("java/io/DataOutputStream", "flush", "()V", () => undefined);
+  runtime.registerNative("java/io/DataOutputStream", "close", "()V", () => undefined);
+
   runtime.registerNative("java/io/DataInputStream", "read", "()I", (runtime_, args) =>
     readByte(runtime_, dataInputOf(runtime_, args[0])),
   );

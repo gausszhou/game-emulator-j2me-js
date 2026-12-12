@@ -37,6 +37,33 @@ export function createIoClasses(): ClassFile[] {
       nativeMethod("close", "()V"),
     ]),
 
+    coreClass("java/io/ByteArrayOutputStream", "java/io/OutputStream", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("write", "(I)V"),
+      nativeMethod("write", "([BII)V"),
+      nativeMethod("toByteArray", "()[B"),
+      nativeMethod("reset", "()V"),
+      nativeMethod("size", "()I"),
+      nativeMethod("toString", "()Ljava/lang/String;"),
+      nativeMethod("close", "()V"),
+    ]),
+
+    coreClass("java/io/DataOutputStream", "java/io/OutputStream", [
+      nativeMethod("<init>", "(Ljava/io/OutputStream;)V"),
+      nativeMethod("write", "(I)V"),
+      nativeMethod("write", "([BII)V"),
+      nativeMethod("writeBoolean", "(Z)V"),
+      nativeMethod("writeByte", "(I)V"),
+      nativeMethod("writeShort", "(I)V"),
+      nativeMethod("writeChar", "(I)V"),
+      nativeMethod("writeInt", "(I)V"),
+      nativeMethod("writeLong", "(J)V"),
+      nativeMethod("writeUTF", "(Ljava/lang/String;)V"),
+      nativeMethod("size", "()I"),
+      nativeMethod("flush", "()V"),
+      nativeMethod("close", "()V"),
+    ]),
+
     coreClass("java/io/DataInputStream", "java/io/InputStream", [
       nativeMethod("<init>", "(Ljava/io/InputStream;)V"),
       nativeMethod("read", "()I"),

@@ -13,6 +13,19 @@ function nextState(state: number): number {
   return (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
 }
 
+function tableOf(runtime: Runtime, handle: number): Map<string, number> {
+  return runtime.hostAt<Map<string, number>>(handle);
+}
+
+/** String 键按内容归一，其余按对象句柄（不做 Java equals 回调）。 */
+function keyOf(runtime: Runtime, handle: number): string {
+  return runtime.isStringHandle(handle) ? `s:${runtime.stringAt(handle)}` : `h:${handle}`;
+}
+
+function enumerationOf(runtime: Runtime, items: number[]): number {
+  return runtime.allocateNative("java/util/Enumeration", { items, index: 0 });
+}
+
 export function registerUtilNatives(runtime: Runtime): void {
   runtime.registerNative("java/util/Vector", "<init>", "()V", (runtime_, args) => {
     runtime_.setHost(args[0], []);
@@ -85,6 +98,74 @@ export function registerUtilNatives(runtime: Runtime): void {
   const seed = (runtime_: Runtime, handle: number, value: number): void => {
     runtime_.setHost(handle, { state: value & 0x7fffffff });
   };
+  runtime.registerNative("java/util/Hashtable", "<init>", "()V", (runtime_, args) => {
+    runtime_.setHost(args[0], new Map<string, number>());
+    return undefined;
+  });
+  runtime.registerNative("java/util/Hashtable", "<init>", "(I)V", (runtime_, args) => {
+    runtime_.setHost(args[0], new Map<string, number>());
+    return undefined;
+  });
+  runtime.registerNative(
+    "java/util/Hashtable",
+    "put",
+    "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+    (runtime_, args) => {
+      const table = tableOf(runtime_, args[0]);
+      const key = keyOf(runtime_, args[1]);
+      const previous = table.get(key) ?? 0;
+      table.set(key, args[2]);
+      return previous;
+    },
+  );
+  runtime.registerNative("java/util/Hashtable", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", (runtime_, args) =>
+    tableOf(runtime_, args[0]).get(keyOf(runtime_, args[1])) ?? 0,
+  );
+  runtime.registerNative("java/util/Hashtable", "remove", "(Ljava/lang/Object;)Ljava/lang/Object;", (runtime_, args) => {
+    const table = tableOf(runtime_, args[0]);
+    const key = keyOf(runtime_, args[1]);
+    const previous = table.get(key) ?? 0;
+    table.delete(key);
+    return previous;
+  });
+  runtime.registerNative("java/util/Hashtable", "containsKey", "(Ljava/lang/Object;)Z", (runtime_, args) =>
+    tableOf(runtime_, args[0]).has(keyOf(runtime_, args[1])) ? 1 : 0,
+  );
+  runtime.registerNative("java/util/Hashtable", "contains", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    const needle = args[1];
+    for (const value of tableOf(runtime_, args[0]).values()) if (value === needle) return 1;
+    return 0;
+  });
+  runtime.registerNative("java/util/Hashtable", "size", "()I", (runtime_, args) => tableOf(runtime_, args[0]).size);
+  runtime.registerNative("java/util/Hashtable", "isEmpty", "()Z", (runtime_, args) =>
+    tableOf(runtime_, args[0]).size === 0 ? 1 : 0,
+  );
+  runtime.registerNative("java/util/Hashtable", "clear", "()V", (runtime_, args) => {
+    tableOf(runtime_, args[0]).clear();
+    return undefined;
+  });
+  runtime.registerNative("java/util/Hashtable", "keys", "()Ljava/util/Enumeration;", (runtime_, args) => {
+    const items: number[] = [];
+    for (const key of tableOf(runtime_, args[0]).keys()) {
+      items.push(key.startsWith("s:") ? runtime_.internString(key.slice(2)) : Number(key.slice(2)));
+    }
+    return enumerationOf(runtime_, items);
+  });
+  runtime.registerNative("java/util/Hashtable", "elements", "()Ljava/util/Enumeration;", (runtime_, args) =>
+    enumerationOf(runtime_, [...tableOf(runtime_, args[0]).values()]),
+  );
+
+  runtime.registerNative("java/util/Enumeration", "hasMoreElements", "()Z", (runtime_, args) =>
+    runtime_.hostAt<{ items: number[]; index: number }>(args[0]).index <
+    runtime_.hostAt<{ items: number[] }>(args[0]).items.length
+      ? 1
+      : 0,
+  );
+  runtime.registerNative("java/util/Enumeration", "nextElement", "()Ljava/lang/Object;", (runtime_, args) => {
+    const enumeration = runtime_.hostAt<{ items: number[]; index: number }>(args[0]);
+    return enumeration.items[enumeration.index++] ?? 0;
+  });
+
   runtime.registerNative("java/util/Random", "<init>", "()V", (runtime_, args) => {
     seed(runtime_, args[0], 0x1234abcd);
     return undefined;
