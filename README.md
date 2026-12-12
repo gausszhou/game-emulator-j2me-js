@@ -19,6 +19,14 @@
 | `@gausszhou/j2me-web` | `apps/web` | 浏览器宿主：JAR 拖放、Canvas 缩放、键盘/触屏映射、Web Audio、IndexedDB 持久化 |
 
 依赖方向只能是 `apps/web → packages/midp → packages/j2me`。
+
+各包的详细说明与 API 示例：
+
+- [`packages/j2me/README.md`](./packages/j2me/README.md)：JAR/class、解释器、核心类库、线程
+- [`packages/midp/README.md`](./packages/midp/README.md)：MIDlet、LCDUI、PNG、RMS
+
+推送到 `main` 后，[`deploy.yml`](./.github/workflows/deploy.yml) 会自动把 `apps/web`
+发布到 GitHub Pages（`https://<user>.github.io/game-emulator-j2me-js/`）。
 两个库的 tsconfig **不含 DOM lib**：`document` / `window` / `AudioContext` 一旦出现在库里，`pnpm typecheck` 会直接报错——这条边界由编译器保证，不靠约定。
 
 ## 快速开始
@@ -32,6 +40,7 @@ pnpm test        # 单元测试（Vitest）
 pnpm inspect     # 检视 .tmp/roms 里的 JAR（不启动 VM）
 pnpm build       # 两个库的类型产物 + web 静态站点
 pnpm preview     # 预览 web 构建产物（端口同为 1648）
+pnpm build:pages # 构建 GitHub Pages 版本（base = /game-emulator-j2me-js/）
 ```
 
 开发服务器端口是 **1648**（默认值，可在 `apps/web/vite.config.ts` 修改），两个仓库可以同时开。

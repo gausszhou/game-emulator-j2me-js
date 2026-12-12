@@ -1,0 +1,82 @@
+# @gausszhou/midp
+
+J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canvas` / `Graphics` /
+`Image` / `Font` / `Command`）、PNG 编解码与内存版 RMS。和核心包一样不依赖 DOM，
+渲染只写一块 RGBA `Surface`，输入、缩放和音频由浏览器宿主负责。
+
+## 能力
+
+| 模块 | 内容 |
+|---|---|
+| MIDlet | `MIDlet` 生命周期、`Display.getDisplay` / `setCurrent`、`notifyDestroyed`、JAD/manifest 属性 |
+| LCDUI | `Displayable`、`Canvas`（`paint` / 按键 / `showNotify` / `hideNotify`）、`Graphics`（矩形、线、三角形、文字、图片、裁剪、alpha）、`Font`（内置 5×7 点阵）、`Image`（可变 / PNG / 离屏 `getGraphics`）、`Command` 与软键 |
+| PNG | 8 位非隔行颜色类型 0/2/3/4/6，zlib + Adler-32，滤波 0–4；编码用于 golden |
+| RMS | 内存版 `RecordStore`（open / add / get / set / delete / size / list），缺失时抛规范异常 |
+| 事件 | `Display.callSerially` 队列；`keyPressed` / `keyReleased` 由宿主注入 |
+
+## 快速使用
+
+```ts
+import { Interpreter, Runtime, Suite } from "@gausszhou/j2me";
+import { DisplayHost, installLcdui } from "@gausszhou/midp";
+
+const runtime = new Runtime();
+const host = new DisplayHost(240, 320); // 默认 S700 尺寸
+installLcdui(runtime, host);            // 注册 MIDP 类与原生方法
+
+runtime.loadSuite(Suite.fromJar(jar));
+const vm = new Interpreter(runtime);
+const midlet = vm.newInstance(suite.midlets[0].className, "()V");
+vm.invokeVirtual(midlet, "startApp", "()V");
+
+host.render(vm);                        // 首次 showNotify + paint
+host.keyPressed(vm, -5);                // FIRE
+host.render(vm);                        // 重绘
+
+// 游戏线程：每帧推进
+vm.runSlice();
+host.dispatchSerial(vm);
+host.render(vm);
+```
+
+浏览器宿主在 [`apps/web`](../../apps/web) 里：拖放 JAR、多 MIDlet 选择、键盘/触屏映射、
+`requestAnimationFrame` 里 `dispatchSerial → runSlice → render`。
+
+## 目录
+
+```
+src/
+├── Lcdui.ts        # MIDlet / Display / Canvas / Graphics / Font / Image 的类定义与原生绑定
+├── Graphics.ts     # RGBA 绘制（裁剪、alpha、文字、图片）
+├── Font.ts         # 内置 5×7 点阵字体
+├── Image.ts        # 可变图像与 PNG 图像
+├── png.ts          # PNG 解码 / 编码
+├── Surface.ts      # 宿主渲染目标
+├── Rms.ts          # 内存版 RecordStore
+├── Displayable.ts / Canvas.ts / Display.ts   # 宿主侧骨架
+└── font/           # 点阵字形表
+```
+
+## 开发
+
+```bash
+pnpm --filter @gausszhou/midp typecheck
+pnpm --filter @gausszhou/midp build
+pnpm test
+pnpm goldens          # 重新生成 hello-canvas golden
+pnpm dev              # 浏览器宿主 http://localhost:1648
+```
+
+## 已知限制
+
+- 图形只支持整数平移/裁剪与 alpha 混合，没有旋转、缩放、`drawRegion` 的变换矩阵；
+- 字体只有 5×7 ASCII（拉丁字母、数字与常用符号），中文会显示为占位；
+- RMS 只在内存中，刷新页面丢失；`RecordStore` 同步 API，没有监听器；
+- `javax.microedition.lcdui.game`、`media`、`io`（Connector）尚未实现；
+- `TextBox` / `List` / `Alert` / `Form` 等高层 UI 与 `Command` 菜单渲染还未补齐。
+
+## 相关文档
+
+- [ROADMAP.md](../../ROADMAP.md)：里程碑与验收标准
+- [COMPATIBILITY.md](../../COMPATIBILITY.md)：真实 JAR 兼容性与偏差
+- [ADR-0005](../../docs/adr/0005-rgba-surface-and-fonts.md)：RGBA surface 与字体策略

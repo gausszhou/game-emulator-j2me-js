@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "pnpm --filter @gausszhou/j2me-web dev",
     "build": "pnpm -r build",
+    "build:pages": "pnpm --filter @gausszhou/j2me-web build:pages",
     "preview": "pnpm --filter @gausszhou/j2me-web preview",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",

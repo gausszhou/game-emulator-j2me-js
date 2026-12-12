@@ -392,7 +392,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ## 阶段 7：工程化与发布（规模 M）
 
-- [ ] GitHub Pages 自动部署（沿用 gb-js 的 `deploy.yml`，base 设为仓库名）
+- [x] GitHub Pages 自动部署：`.github/workflows/deploy.yml`（`build:pages`，base 为仓库名）
 - [ ] 内置演示 JAR（自编译、带源码、无商业内容）+ `?jar=` 参数
 - [ ] 游戏库：IndexedDB 多游戏、导入/导出、删除、最近游玩
 - [ ] 播放控制：暂停/继续、重置、FPS 面板、缩放模式、截图
