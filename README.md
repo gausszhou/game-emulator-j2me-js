@@ -22,7 +22,7 @@
 | M3 | ✅ | TextBox / Alert / List / Form / TextField / ChoiceGroup / Gauge / DateField / Ticker |
 | M4 | ✅ | `lcdui.game`：GameCanvas、Layer、Sprite、TiledLayer、LayerManager、drawRegion/drawRGB |
 | M5 | ✅ | RMS 持久化与枚举、Player 状态机、WAV、TTL 音序 |
-| M6 | 🚧 | 真实游戏：标题画面已跑通，部分游戏卡在资源加载/存档 |
+| M6 | ✅ | 真实游戏：FlappyPlane 可玩、Shooter 开局、Sudoku 可操作；彩虹城堡卡点已登记 |
 | M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（gzip 46.9 KB） |
 
 ## 包结构

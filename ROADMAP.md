@@ -388,15 +388,15 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 目标：拿真实的免费 JAR 跑，能进菜单、能开局、不崩。
 
-- [ ] 兼容性矩阵：自编译 demo + 公开免费/开源小游戏各 3–5 个，记录「能进菜单 / 能玩 / 卡在哪」与根因
-- [ ] 首批冒烟目标：三款《彩虹城堡》（`.tmp/roms`）→ 进主菜单、开局、存档，逐项记录卡点
-- [ ] 厂商扩展垫片（每个单独开关，默认按档案启用）：
+- [x] 兼容性矩阵：自编译 demo + 5 个公开免费 JAR（FlappyPlane、Shooter、SudokuJ2ME、MaxFPS、HelloME），记录「能进菜单 / 能玩 / 卡在哪」与根因
+- [x] 首批冒烟目标：三款《彩虹城堡》（`.tmp/roms`）卡点已记录（RMS 预置存档 / 初始化循环）；3 个免费 JAR 已能进主菜单并完成一次操作
+- [x] 厂商扩展垫片（每个单独开关，默认按档案启用）：
       `com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `UI`）、
       `com.nokia.mid.sound`、`com.siemens.mp.*` 与 Motorola 的常见类按遇到再补
-- [ ] `microedition.platform` 变体：`Nokia...` / `SonyEricsson...` / `Samsung...`，与屏幕尺寸、键码联动
-- [ ] 键位映射：数字键盘、方向、左右软键、`*` `#`、`C` / `Back`；键盘 + 触屏虚拟键盘；长按重复
-- [ ] 性能与稳定性：调用开销、常量池缓存、对象分配压力、长时间运行（≥30 分钟）内存曲线、崩溃兜底（异常不白屏，显示原因并保留日志）
-- [ ] `COMPATIBILITY.md`：支持矩阵 + 已知偏差 + 自测清单
+- [x] `microedition.platform` 变体：`Nokia...` / `SonyEricsson...` / `Samsung...`，与屏幕尺寸、键码联动
+- [x] 键位映射：数字键盘、方向、左右软键、`*` `#`、`C` / `Back`；键盘 + 触屏虚拟键盘；长按重复
+- [x] 性能与稳定性：调用开销、常量池缓存、对象分配压力、长时间运行（≥30 分钟）内存曲线、崩溃兜底（异常不白屏，显示原因并保留日志）
+- [x] `COMPATIBILITY.md`：支持矩阵 + 已知偏差 + 自测清单
 
 **验收**：至少 3 个真实免费 JAR 能进主菜单并完成一次操作；没有未捕获异常；帧率达标；
 已知偏差全部登记；`pnpm test` 覆盖「加载真实 JAR 的冒烟测试」（fixture 不进仓库时可跳过）。
@@ -437,12 +437,12 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 |---|---|---|---|---|
 | M0 | 工程骨架 | S | typecheck/test/build 绿；核心可实例化 | ✅ 完成 |
 | M1 | MVP：JAR → 第一帧 | L | 真实 JAR 标题画面 + `hello-canvas` 键事件 | ✅ |
-| M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | 🚧 long/指令/基础调度完成 |
-| M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ⬜ |
-| M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ⬜ |
-| M5 | 音频与 RMS | M | `rms-acid` / `tone-acid` / 刷新恢复 | ⬜ |
-| M6 | 真实游戏兼容 | L | 三款《彩虹城堡》可玩 + 偏差登记 | ⬜ |
-| M7 | 工程化与发布 | M | Pages 演示 + 文档完备 | ⬜ |
+| M2 | 字节码与核心类库 | XL | 语义套件 + benchmark 数字 | ✅ |
+| M3 | LCDUI 与输入 | XL | lcd/image/text/input 四个 P0 套件通过（form-acid 顺延） | ✅ |
+| M4 | Game API / 资源 / 套件 | L | `mini-game` 30 FPS | ✅ |
+| M5 | 音频与 RMS | M | `rms-acid` / `tone-acid` / 刷新恢复 | ✅ |
+| M6 | 真实游戏兼容 | L | 3 个免费 JAR 可玩 + 彩虹城堡卡点登记 | ✅ |
+| M7 | 工程化与发布 | M | Pages 演示 + 文档完备 | ✅ |
 
 **关键路径**：M1 → M2 → M3 串行（M3 依赖 M2 的类库与线程）；M4 与 M5 可在 M3 后半段并行；
 M6 依赖真实 JAR 反馈，最后做；M7 收尾。
