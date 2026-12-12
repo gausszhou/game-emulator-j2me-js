@@ -1816,12 +1816,27 @@ export class Interpreter {
       return this.runtime.invokeNative(className, name, descriptor, args);
     } catch (error) {
       if (error instanceof JavaException) {
+        this.captureStack(error.handle, frame.pc);
         this.throwException(error.handle, frame.pc);
         return undefined;
       }
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(this.context(frame, `${message}（原生 ${className}.${name}）`));
     }
+  }
+
+  /** 在异常第一次冒泡时记录 Java 帧，供 `printStackTrace` 还原调用链。 */
+  private captureStack(handle: number, callerPc: number): void {
+    if (this.runtime.getField(handle, "__stack") !== 0) return;
+    const frames = this.frames
+      .slice()
+      .reverse()
+      .map((item, index) => {
+        const pc = index === 0 ? callerPc : item.pc;
+        return `${item.classFile.name}.${item.method.name}${item.method.descriptor}@${pc}`;
+      })
+      .join("\n\tat ");
+    this.runtime.setField(handle, "__stack", this.runtime.internString(frames));
   }
 
   private context(frame: Frame, message: string): string {
