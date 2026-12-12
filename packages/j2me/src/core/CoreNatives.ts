@@ -44,6 +44,10 @@ export function registerCoreNatives(runtime: Runtime): void {
       return handle;
     },
   );
+  runtime.registerNative("java/util/Timer", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;J)V", () => undefined);
+  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;JJ)V", () => undefined);
+  runtime.registerNative("java/util/Timer", "cancel", "()V", () => undefined);
   runtime.registerNative("java/lang/Object", "hashCode", "()I", (_runtime, args) => args[0] | 0);
   runtime.registerNative(
     "java/lang/Object",

@@ -140,7 +140,9 @@ export function installGame(
   runtime.defineCoreClass(
     classDef(SPRITE, LAYER, [
       nativeMethod("<init>", "(Ljavax/microedition/lcdui/Image;)V"),
+      nativeMethod("<init>", `(L${SPRITE};)V`),
       nativeMethod("<init>", "(Ljavax/microedition/lcdui/Image;II)V"),
+      nativeMethod("<init>", `(L${SPRITE};)V`),
       nativeMethod("getRawFrameCount", "()I"),
       nativeMethod("getFrame", "()I"),
       nativeMethod("setFrame", "(I)V"),
@@ -164,6 +166,7 @@ export function installGame(
   runtime.defineCoreClass(
     classDef(TILED_LAYER, LAYER, [
       nativeMethod("<init>", "(IIII)V"),
+      nativeMethod("<init>", "(IILjavax/microedition/lcdui/Image;II)V"),
       nativeMethod("setStaticTileSet", "(Ljavax/microedition/lcdui/Image;II)V"),
       nativeMethod("setCell", "(III)V"),
       nativeMethod("getCell", "(II)I"),
@@ -305,6 +308,11 @@ export function installGame(
     initSprite(runtime_, args[0], args[1], args[2], args[3]);
     return undefined;
   });
+  runtime.registerNative(SPRITE, "<init>", `(L${SPRITE};)V`, (runtime_, args) => {
+    const source = spriteOf(runtime_, args[1]);
+    runtime_.setHost(args[0], { ...source, sequence: [...source.sequence] } satisfies SpriteState);
+    return undefined;
+  });
   runtime.registerNative(SPRITE, "getRawFrameCount", "()I", (runtime_, args) => {
     const sprite = spriteOf(runtime_, args[0]);
     if (sprite.sequence.length > 0) return sprite.sequence.length;
@@ -410,13 +418,11 @@ export function installGame(
   });
   runtime.registerNative(LAYER, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
   runtime.registerNative(SPRITE, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", (runtime_, args) => {
-    const graphics = runtime_.hostAt<Graphics>(args[0]);
-    drawSprite(runtime_, graphics, spriteOf(runtime_, args[1]), 0, 0);
+    drawSprite(runtime_, runtime_.hostAt<Graphics>(args[1]), spriteOf(runtime_, args[0]), 0, 0);
     return undefined;
   });
   runtime.registerNative(TILED_LAYER, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", (runtime_, args) => {
-    const graphics = runtime_.hostAt<Graphics>(args[0]);
-    drawTiled(runtime_, graphics, tiledOf(runtime_, args[1]), 0, 0);
+    drawTiled(runtime_, runtime_.hostAt<Graphics>(args[1]), tiledOf(runtime_, args[0]), 0, 0);
     return undefined;
   });
 
@@ -460,6 +466,35 @@ export function installGame(
     } satisfies TiledState);
     return undefined;
   });
+  runtime.registerNative(
+    TILED_LAYER,
+    "<init>",
+    `(IILjavax/microedition/lcdui/Image;II)V`,
+    (runtime_, args) => {
+      const columns = Math.max(1, args[1]);
+      const rows = Math.max(1, args[2]);
+      const image = runtime_.hostAt<Image>(args[3]);
+      const tileWidth = Math.max(1, args[4]);
+      const tileHeight = Math.max(1, args[5]);
+      runtime_.setHost(args[0], {
+        x: 0,
+        y: 0,
+        visible: true,
+        columns,
+        rows,
+        cellWidth: tileWidth,
+        cellHeight: tileHeight,
+        cells: Array.from({ length: rows }, () => new Array<number>(columns).fill(0)),
+        animated: new Map(),
+        nextAnimated: -1,
+        tileset: args[3],
+        tileColumns: Math.max(1, Math.floor(image.width / tileWidth)),
+        tileWidth,
+        tileHeight,
+      } satisfies TiledState);
+      return undefined;
+    },
+  );
   runtime.registerNative(TILED_LAYER, "setStaticTileSet", "(Ljavax/microedition/lcdui/Image;II)V", (runtime_, args) => {
     const layer = tiledOf(runtime_, args[0]);
     const image = runtime_.hostAt<Image>(args[1]);
@@ -639,8 +674,8 @@ export function installGame(
   runtime.registerNative(LAYER_MANAGER, "getViewWidth", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewWidth);
   runtime.registerNative(LAYER_MANAGER, "getViewHeight", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewHeight);
   runtime.registerNative(LAYER_MANAGER, "paint", "(Ljavax/microedition/lcdui/Graphics;II)V", (runtime_, args) => {
-    const graphics = runtime_.hostAt<Graphics>(args[0]);
-    const manager = managerOf(runtime_, args[1]);
+    const graphics = runtime_.hostAt<Graphics>(args[1]);
+    const manager = managerOf(runtime_, args[0]);
     const clipX = graphics.getClipX();
     const clipY = graphics.getClipY();
     const clipWidth = graphics.getClipWidth();

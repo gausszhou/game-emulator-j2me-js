@@ -9,6 +9,11 @@
 
 ### Added 新增
 
+- **M6** 真实 JAR 冒烟（FlappyPlane/MIT）驱动补齐：
+  `TiledLayer(IIImageII)`、`Sprite(Sprite)` 构造器，`Graphics.setColor(r,g,b)`，
+  `java.util.Timer`/`TimerTask` 最小实现（调度为空实现）
+- **M6** 修正 `LayerManager.paint` / `Sprite.paint` / `TiledLayer.paint` 的接收者参数顺序（原先把 `this` 当成了 `Graphics`）
+
 - **M4** `GameCanvas`：补 `(Z)V` 构造器、`getGraphics()` 离屏 surface、`flushGraphics()` 拷贝到宿主画面
 
 - **M6 诊断** `Throwable.printStackTrace` 现在附带 Java 帧（类.方法@pc），真实游戏的静默异常可直接定位调用链

@@ -27,6 +27,7 @@ function enumerationOf(runtime: Runtime, items: number[]): number {
 }
 
 export function registerUtilNatives(runtime: Runtime): void {
+  runtime.registerNative("java/util/TimerTask", "<init>", "()V", () => undefined);
   runtime.registerNative("java/util/Vector", "<init>", "()V", (runtime_, args) => {
     runtime_.setHost(args[0], []);
     return undefined;

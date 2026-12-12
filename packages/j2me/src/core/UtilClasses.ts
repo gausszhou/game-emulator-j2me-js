@@ -4,6 +4,16 @@ import { ABSTRACT, PUBLIC, coreClass, nativeMethod } from "./CoreClasses.ts";
 /** `java.util` 的最小集合（M1.4）：Vector / Stack / Random。 */
 export function createUtilClasses(): ClassFile[] {
   return [
+    coreClass("java/util/TimerTask", "java/lang/Object", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("run", "()V"),
+    ], ABSTRACT),
+    coreClass("java/util/Timer", "java/lang/Object", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("schedule", "(Ljava/util/TimerTask;J)V"),
+      nativeMethod("schedule", "(Ljava/util/TimerTask;JJ)V"),
+      nativeMethod("cancel", "()V"),
+    ]),
     coreClass("java/util/Vector", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(I)V"),

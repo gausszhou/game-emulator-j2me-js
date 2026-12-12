@@ -1096,6 +1096,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime,
     classDef(GRAPHICS, "java/lang/Object", [
       nativeMethod("setColor", "(I)V"),
+      nativeMethod("setColor", "(III)V"),
       nativeMethod("getColor", "()I"),
       nativeMethod("fillRect", "(IIII)V"),
       nativeMethod("drawRect", "(IIII)V"),
@@ -1790,6 +1791,10 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
 
   // ---- Graphics -----------------------------------------------------------
+  runtime.registerNative(GRAPHICS, "setColor", "(III)V", (_runtime, args) => {
+    graphicsOf(args[0]).setColor((args[1] << 16) | (args[2] << 8) | args[3]);
+    return undefined;
+  });
   runtime.registerNative(GRAPHICS, "setColor", "(I)V", (_runtime, args) => {
     graphicsOf(args[0]).setColor(args[1]);
     return undefined;
