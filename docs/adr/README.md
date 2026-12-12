@@ -1,0 +1,22 @@
+# 架构决策记录（ADR）
+
+一条决策一个文件，先写 ADR 再改代码。已被取代的结论保留原文，在文首注明被哪一条修订。
+
+| 编号 | 决策 | 状态 |
+|---|---|---|
+| [ADR-0001](./0001-scope-cldc11-midp20.md) | 范围：CLDC 1.1 + MIDP 2.0，不做 M3G | 接受 |
+| [ADR-0002](./0002-ts-interpreter-native-classlib.md) | 架构：自研 TS 解释器 + TS 原生类库 | 接受 |
+| [ADR-0003](./0003-explicit-stack-cooperative-scheduling.md) | 线程模型：显式调用栈 + 协作调度 | 接受 |
+| [ADR-0004](./0004-trust-preverified-structural-check.md) | 校验与安全：信任 preverified，只做结构校验 | 接受 |
+| [ADR-0005](./0005-rgba-surface-bitmap-fonts.md) | 渲染与字体：核心 RGBA surface + 内置位图字体 | 接受 |
+| [ADR-0006](./0006-numeric-semantics.md) | 数值：int 32 位、long 用 BigInt、float 逐运算 fround | 部分被 ADR-0007 / 0008 修订 |
+| [ADR-0007](./0007-long-representation-hi-lo.md) | `long` 用 hi/lo 双槽表示 | 接受（修订 0006） |
+| [ADR-0008](./0008-float-double-representation.md) | `float` / `double` 的槽位表示 | 接受（修订 0006） |
+| [ADR-0009](./0009-rms-persistence.md) | RMS 持久化交给宿主存储适配器 | 接受 |
+| [ADR-0010](./0010-media-audio-output.md) | media 解码在核心，播放交给宿主 `AudioOutput` | 接受 |
+
+## 写作约定
+
+- 文件名：`NNNN-短横线英文.md`，编号递增，不复用；
+- 结构：背景、决策、后果（含被否决的备选方案）；
+- 代码与测试必须能指向具体 ADR；修改既有决策时新增 ADR，而不是原地重写历史。

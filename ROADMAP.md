@@ -406,11 +406,11 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 ## 阶段 7：工程化与发布（规模 M）
 
 - [x] GitHub Pages 自动部署：`.github/workflows/deploy.yml`（`build:pages`，base 为仓库名）
-- [ ] 内置演示 JAR（自编译、带源码、无商业内容）+ `?jar=` 参数
+- [x] 内置演示 JAR（`pnpm build:demo` 用 TS class 生成器产出，无商业内容）+ `?jar=` 参数
 - [ ] 游戏库：IndexedDB 多游戏、导入/导出、删除、最近游玩
 - [ ] 播放控制：暂停/继续、重置、FPS 面板、缩放模式、截图
 - [ ] 无障碍与移动端：触屏按键布局、横屏适配、`touch-action: none`
-- [ ] 文档完备：README（架构/快速开始/设计要点）、CONTEXT、COMPATIBILITY、CHANGELOG（Keep a Changelog）、ADR 索引
+- [x] 文档完备：README（架构/快速开始/设计要点/截图）、CONTEXT、COMPATIBILITY、CHANGELOG、ADR 索引（`docs/adr/README.md`）
 - [ ] 包体预算：core + midp gzip 后 ≤ 800 KB（不含字体与 goldens），超出要解释
 
 **验收**：Pages 可玩演示；CI 全绿；新克隆仓库 `pnpm install && pnpm test` 一次通过；

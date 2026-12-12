@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M7** 文档刷新：README 里程碑/兼容性摘要/截图/ADR 链接，新增 `docs/adr/README.md` 索引，
+  COMPATIBILITY 更新为 M5 现状与三款样本的真实状态
+
 - **M5** `decodeTtl`：按 MMAPI 1.2 扩展 BNF 解码 TTL（tempo/resolution/block/repeat/volume/silence），
   `ToneControl` 常量修正为 VERSION=-2 等规范值；浏览器端按音序调度方波振荡器
 

@@ -7,17 +7,18 @@
 
 ## 支持范围
 
-当前处于 **M0（工程骨架）**：还不能加载任何 JAR，下面的矩阵是 M6 的目标。
+当前主干到 **M5**（RMS 与 media），M6 在做真实游戏对照。
 
 | 能力 | 状态 |
 |---|---|
-| JAR / JAD 解析、MIDlet 列表 | 规划中（M1） |
-| class 文件解析、字节码解释器 | 规划中（M1–M2） |
-| LCDUI：Canvas / Graphics / Image / Font | 规划中（M1 / M3） |
-| LCDUI：Form / List / Alert 等高级组件 | 规划中（M3，P1） |
-| `lcdui.game`（Sprite / TiledLayer / GameCanvas） | 规划中（M4） |
-| RMS（`RecordStore`） | 规划中（M5） |
-| media：Tone / WAV / MIDI | 规划中（M5，MIDI 为 P1） |
+| JAR / JAD 解析、MIDlet 列表 | ✅ |
+| class 文件解析、字节码解释器、线程与事件队列 | ✅ |
+| LCDUI：Canvas / Graphics / Image / Font | ✅（PNG 基线、drawRegion/drawRGB） |
+| LCDUI：Form / List / Alert / TextBox / TextField / ChoiceGroup / Gauge / DateField / Ticker | ✅ |
+| `lcdui.game`（GameCanvas / Sprite / TiledLayer / LayerManager） | ✅（碰撞为包围盒） |
+| RMS（`RecordStore` / `RecordEnumeration`） | ✅（过滤器与比较器未回调） |
+| media：Tone（TTL）/ WAV | ✅ |
+| media：MIDI / 视频 | ❌ 未实现，`getControl("MIDIControl")` 返回 null |
 | `Connector` / `HttpConnection` | 不实现，调用立即抛 `IOException` |
 | M3G / 厂商 3D / 蓝牙 / FileConnection | 不做（v1） |
 
@@ -27,9 +28,9 @@
 
 | 样本 | 类版本 | 平台档案 | 状态 |
 |---|---|---|---|
-| 彩虹城堡1-七彩宝石篇（`a0d153bc06d8`） | 45.3 | SonyEricssonS700 | 未开始 |
-| 彩虹城堡2-魔界双星篇（`2d871f9ccb28`） | 48.0 | SonyEricssonS700i | 未开始 |
-| 彩虹城堡3-命运的征程（`f432cba0fa78`） | 48.0 | SonyEricssonW900i | 未开始 |
+| 彩虹城堡1-七彩宝石篇（`a0d153bc06d8`） | 45.3 | SonyEricssonS700 | 标题画面 ✅，加载循环未推进（M6） |
+| 彩虹城堡2-魔界双星篇（`2d871f9ccb28`） | 48.0 | SonyEricssonS700i | 启动即缺 RMS 记录（M6） |
+| 彩虹城堡3-命运的征程（`f432cba0fa78`） | 48.0 | SonyEricssonW900i | 静态画面（M6） |
 
 三款都是 CLDC-1.0 / MIDP-2.0、单 MIDlet `engine.GameMIDlet`、Canvas 自绘、
 无浮点常量、带 MIDI 音乐（16–21 首）与 PNG 资源。
@@ -37,8 +38,8 @@
 ## 已知偏差
 
 1. 字体用内置位图字体，字形与真机不同（度量对齐，字形可能不一致）。
-2. `long` 走 `BigInt`，极端密集的 long 运算比真机慢。
-3. 音频合成与设备声音芯片不同，MIDI 音色为近似。
+2. `long` 用 hi/lo 双槽与 `DataView` 组合运算，语义对齐 JVM 栈，极端密集的 long 运算比真机慢。
+3. TTL 用 Web Audio 方波合成，与设备声音芯片音色不同；MIDI 未实现。
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
 5. 无 JSR-75/82/120/135 完整能力，`Connector` 只保留形状、调用立即失败。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
