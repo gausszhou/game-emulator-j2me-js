@@ -166,6 +166,218 @@ export function registerUtilNatives(runtime: Runtime): void {
     return enumeration.items[enumeration.index++] ?? 0;
   });
 
+
+  // ---- Date / TimeZone / Calendar -----------------------------------------
+  const DAY_MS = 86_400_000;
+  const dateTime = (runtime_: Runtime, handle: number): number =>
+    runtime_.getField(handle, "__hi") * 4294967296 + (runtime_.getField(handle, "__lo") >>> 0);
+  const setDateTime = (runtime_: Runtime, handle: number, value: number): void => {
+    runtime_.setField(handle, "__hi", Math.floor(value / 4294967296) | 0);
+    runtime_.setField(handle, "__lo", (value % 4294967296) >>> 0);
+  };
+  const allocateDate = (runtime_: Runtime, value: number): number => {
+    const handle = runtime_.allocateObject("java/util/Date");
+    setDateTime(runtime_, handle, value);
+    return handle;
+  };
+
+  runtime.registerNative("java/util/Date", "<init>", "()V", (runtime_, args) => {
+    setDateTime(runtime_, args[0], Date.now());
+    return undefined;
+  });
+  runtime.registerNative("java/util/Date", "<init>", "(J)V", (runtime_, args) => {
+    setDateTime(runtime_, args[0], args[1] * 4294967296 + (args[2] >>> 0));
+    return undefined;
+  });
+  runtime.registerNative("java/util/Date", "getTime", "()J", (runtime_, args) =>
+    dateTime(runtime_, args[0]),
+  );
+  runtime.registerNative("java/util/Date", "setTime", "(J)V", (runtime_, args) => {
+    setDateTime(runtime_, args[0], args[1] * 4294967296 + (args[2] >>> 0));
+    return undefined;
+  });
+  runtime.registerNative("java/util/Date", "equals", "(Ljava/lang/Object;)Z", (runtime_, args) =>
+    args[1] !== 0 && runtime_.classNameOf(args[1]) === "java/util/Date" &&
+    dateTime(runtime_, args[0]) === dateTime(runtime_, args[1])
+      ? 1
+      : 0,
+  );
+  runtime.registerNative("java/util/Date", "hashCode", "()I", (runtime_, args) =>
+    (dateTime(runtime_, args[0]) ^ Math.floor(dateTime(runtime_, args[0]) / 4294967296)) | 0,
+  );
+  runtime.registerNative("java/util/Date", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(new Date(dateTime(runtime_, args[0])).toISOString()),
+  );
+
+  interface ZoneState {
+    id: string;
+    offset: number; // 分钟
+  }
+  const zoneOf = (runtime_: Runtime, handle: number): ZoneState =>
+    runtime_.hostAt<ZoneState>(handle);
+  const zoneIds = new Map<string, number>([
+    ["UTC", 0],
+    ["GMT", 0],
+    ["Asia/Shanghai", 480],
+    ["Asia/Tokyo", 540],
+    ["America/New_York", -300],
+    ["Europe/London", 0],
+  ]);
+  const makeZone = (runtime_: Runtime, id: string): number =>
+    runtime_.allocateNative("java/util/TimeZone", {
+      id,
+      offset: zoneIds.get(id) ?? 0,
+    });
+  runtime.registerNative("java/util/TimeZone", "getDefault", "()Ljava/util/TimeZone;", (runtime_) =>
+    makeZone(runtime_, "UTC"),
+  );
+  runtime.registerNative(
+    "java/util/TimeZone",
+    "getTimeZone",
+    "(Ljava/lang/String;)Ljava/util/TimeZone;",
+    (runtime_, args) => makeZone(runtime_, runtime_.stringAt(args[0])),
+  );
+  runtime.registerNative("java/util/TimeZone", "getID", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(zoneOf(runtime_, args[0]).id),
+  );
+  runtime.registerNative("java/util/TimeZone", "getRawOffset", "()I", (runtime_, args) =>
+    zoneOf(runtime_, args[0]).offset * 60_000,
+  );
+  runtime.registerNative("java/util/TimeZone", "setRawOffset", "(I)V", (runtime_, args) => {
+    zoneOf(runtime_, args[0]).offset = Math.trunc(args[1] / 60_000);
+    return undefined;
+  });
+  runtime.registerNative("java/util/TimeZone", "getOffset", "(IIIIII)I", (runtime_, args) =>
+    zoneOf(runtime_, args[0]).offset * 60_000,
+  );
+
+  interface CalendarState {
+    time: number;
+    offset: number; // 分钟
+  }
+  const calendarOf = (runtime_: Runtime, handle: number): CalendarState =>
+    runtime_.hostAt<CalendarState>(handle);
+  const initialCalendar = (runtime_: Runtime, offset: number): number => {
+    const handle = runtime_.allocateObject("java/util/Calendar");
+    runtime_.setHost(handle, { time: Date.now(), offset });
+    return handle;
+  };
+  runtime.registerNative("java/util/Calendar", "getInstance", "()Ljava/util/Calendar;", (runtime_) =>
+    initialCalendar(runtime_, 0),
+  );
+  runtime.registerNative(
+    "java/util/Calendar",
+    "getInstance",
+    "(Ljava/util/TimeZone;)Ljava/util/Calendar;",
+    (runtime_, args) => initialCalendar(runtime_, zoneOf(runtime_, args[0]).offset),
+  );
+
+  /** 把“墙上时间”的 UTC 字段转成 epoch。 */
+  const wallTime = (
+    year: number,
+    month: number,
+    day: number,
+    hour: number,
+    minute: number,
+    second: number,
+    ms: number,
+    offset: number,
+  ): number =>
+    Date.UTC(year, month, day, hour, minute, second, ms) - offset * 60_000;
+
+  runtime.registerNative("java/util/Calendar", "get", "(I)I", (runtime_, args) => {
+    const state = calendarOf(runtime_, args[0]);
+    const d = new Date(state.time + state.offset * 60_000);
+    const year = d.getUTCFullYear();
+    switch (args[1]) {
+      case 0: return 1; // ERA
+      case 1: return year;
+      case 2: return d.getUTCMonth();
+      case 3: {
+        const start = Date.UTC(year, 0, 1);
+        return Math.floor((Date.UTC(year, d.getUTCMonth(), d.getUTCDate()) - start) / DAY_MS / 7) + 1;
+      }
+      case 4: return Math.floor((d.getUTCDate() - 1) / 7) + 1;
+      case 5: return d.getUTCDate();
+      case 6:
+        return Math.floor(
+          (Date.UTC(year, d.getUTCMonth(), d.getUTCDate()) - Date.UTC(year, 0, 1)) / DAY_MS,
+        ) + 1;
+      case 7: return d.getUTCDay() + 1;
+      case 8: return Math.floor((d.getUTCDate() - 1) / 7) + 1;
+      case 9: return d.getUTCHours() < 12 ? 0 : 1;
+      case 10: return d.getUTCHours() % 12;
+      case 11: return d.getUTCHours();
+      case 12: return d.getUTCMinutes();
+      case 13: return d.getUTCSeconds();
+      case 14: return d.getUTCMilliseconds();
+      case 15: return state.offset * 60_000;
+      case 16: return 0;
+      default: return 0;
+    }
+  });
+  runtime.registerNative("java/util/Calendar", "set", "(II)V", (runtime_, args) => {
+    const state = calendarOf(runtime_, args[0]);
+    const d = new Date(state.time + state.offset * 60_000);
+    let year = d.getUTCFullYear();
+    let month = d.getUTCMonth();
+    let day = d.getUTCDate();
+    let hour = d.getUTCHours();
+    let minute = d.getUTCMinutes();
+    let second = d.getUTCSeconds();
+    let ms = d.getUTCMilliseconds();
+    switch (args[1]) {
+      case 1: year = args[2]; break;
+      case 2: month = args[2]; break;
+      case 5: day = args[2]; break;
+      case 11: hour = args[2]; break;
+      case 12: minute = args[2]; break;
+      case 13: second = args[2]; break;
+      case 14: ms = args[2]; break;
+      default: break;
+    }
+    state.time = wallTime(year, month, day, hour, minute, second, ms, state.offset);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Calendar", "add", "(II)V", (runtime_, args) => {
+    const state = calendarOf(runtime_, args[0]);
+    const d = new Date(state.time + state.offset * 60_000);
+    switch (args[1]) {
+      case 1: d.setUTCFullYear(d.getUTCFullYear() + args[2]); break;
+      case 2: d.setUTCMonth(d.getUTCMonth() + args[2]); break;
+      case 5:
+      case 7: d.setUTCDate(d.getUTCDate() + args[2]); break;
+      case 10:
+      case 11: d.setUTCHours(d.getUTCHours() + args[2]); break;
+      case 12: d.setUTCMinutes(d.getUTCMinutes() + args[2]); break;
+      case 13: d.setUTCSeconds(d.getUTCSeconds() + args[2]); break;
+      case 14: d.setUTCMilliseconds(d.getUTCMilliseconds() + args[2]); break;
+      default: break;
+    }
+    state.time = d.getTime();
+    return undefined;
+  });
+  runtime.registerNative("java/util/Calendar", "getTime", "()Ljava/util/Date;", (runtime_, args) =>
+    allocateDate(runtime_, calendarOf(runtime_, args[0]).time),
+  );
+  runtime.registerNative("java/util/Calendar", "setTime", "(Ljava/util/Date;)V", (runtime_, args) => {
+    calendarOf(runtime_, args[0]).time = dateTime(runtime_, args[1]);
+    return undefined;
+  });
+  runtime.registerNative(
+    "java/util/Calendar",
+    "getTimeZone",
+    "()Ljava/util/TimeZone;",
+    (runtime_, args) => {
+      const state = calendarOf(runtime_, args[0]);
+      return makeZone(runtime_, state.offset === 480 ? "Asia/Shanghai" : "UTC");
+    },
+  );
+  runtime.registerNative("java/util/Calendar", "setTimeZone", "(Ljava/util/TimeZone;)V", (runtime_, args) => {
+    calendarOf(runtime_, args[0]).offset = zoneOf(runtime_, args[1]).offset;
+    return undefined;
+  });
+
   runtime.registerNative("java/util/Random", "<init>", "()V", (runtime_, args) => {
     seed(runtime_, args[0], 0x1234abcd);
     return undefined;

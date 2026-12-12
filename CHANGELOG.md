@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **M2** `java.util.Date` / `Calendar` / `TimeZone`：epoch 毫秒、字段 get/set/add、
+  `getInstance(TimeZone)`、UTC 默认时区与常用时区表
+
 - **M2** 字符流：`Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`，
   按 UTF-8 与 `ByteArrayInputStream` / `ByteArrayOutputStream` 互通；`Writer` 的字符串/字符数组重载
 

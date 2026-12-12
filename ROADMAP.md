@@ -239,7 +239,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] `StringBuffer`：`append`（String/int/char/long/float/double/boolean/Object/char[] 及区间）、`insert`、`delete` / `deleteCharAt`、`reverse`、`setCharAt` / `setLength` / `capacity`；`StringBuilder` 不提供（CLDC 没有）
 - [x] `java.io`：`Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`（UTF-8），`ByteArrayOutputStream` / `DataOutputStream`；**CLDC 没有 `File` 与 `Buffered*`**
 - [ ] `java.io`：`DataInput` / `DataOutput` 接口本身（目前是具体类上的方法）
-- [x] `java.util`：`Vector` / `Hashtable` / `Stack` / `Random` / `Enumeration` 已实现；`Calendar` / `Date` / `TimeZone` 待补
+- [x] `java.util`：`Vector` / `Hashtable` / `Stack` / `Random` / `Enumeration` / `Date` / `Calendar` / `TimeZone`
 - [x] `java.util` 不提供 `ArrayList` / `HashMap`（不是 CLDC API）
 - [ ] `java.lang.ref`：`WeakReference` / `Reference`（先用 JS `WeakRef`，无则退化为强引用并记录）
 - [ ] 系统属性：`microedition.platform` / `microedition.profiles` / `microedition.configuration` / `microedition.locale` / `microedition.encoding` / `file.separator`
