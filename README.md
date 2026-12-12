@@ -7,7 +7,7 @@
 
 > 当前进度：**M0–M5 已完成主干，M6 真实游戏调试中，M7 发布工程进行中**。
 > 页面默认加载内置 `hello-canvas`（无商业内容），支持拖放 JAR、`?jar=` 远程地址、
-> 多 MIDlet 选择、键盘与软键映射、RMS 存档。
+> 多 MIDlet 选择、IndexedDB 游戏库、暂停/重置/缩放/截图、RMS 存档。
 > 路线图与剩余项见 [ROADMAP.md](./ROADMAP.md)。
 
 本仓库不附带任何商业 JAR。测试用的 JAR 放在 `.tmp/roms/`（已 gitignore），由使用者自行提供。

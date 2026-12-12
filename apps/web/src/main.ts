@@ -1,5 +1,6 @@
 import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
 import { DisplayHost, decodeTtl, installLcdui, Surface, type AudioOutput, type RmsStorage } from "@gausszhou/midp";
+import { getGame, listGames, saveGame, deleteGame, touchGame } from "./library.ts";
 import "./style.css";
 
 /** 默认设备档案：SonyEricsson S700（240×320），首批目标的运行平台。 */
@@ -186,6 +187,8 @@ const resetButton = requireElement<HTMLButtonElement>("[data-reset]");
 const zoomButton = requireElement<HTMLButtonElement>("[data-zoom]");
 const shotButton = requireElement<HTMLButtonElement>("[data-shot]");
 const fpsLabel = requireElement<HTMLElement>("[data-fps]");
+const libraryList = requireElement<HTMLElement>("[data-library]");
+const libraryEmpty = requireElement<HTMLElement>("[data-library-empty]");
 
 const placeholder = new Surface(SCREEN_WIDTH, SCREEN_HEIGHT);
 paintSkeleton(placeholder);
@@ -339,6 +342,83 @@ shotButton.addEventListener("click", () => {
   link.click();
 });
 
+async function refreshLibrary(): Promise<void> {
+  try {
+    const games = await listGames();
+    libraryList.replaceChildren(
+      ...games.map((game) => {
+        const item = document.createElement("li");
+        const play = document.createElement("button");
+        play.type = "button";
+        play.dataset.play = game.id;
+        play.textContent = game.name;
+        const exportButton = document.createElement("button");
+        exportButton.type = "button";
+        exportButton.dataset.export = game.id;
+        exportButton.textContent = "导出";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.dataset.remove = game.id;
+        remove.textContent = "删除";
+        item.append(play, exportButton, remove);
+        return item;
+      }),
+    );
+    libraryEmpty.hidden = games.length > 0;
+  } catch (error) {
+    console.warn("游戏库不可用", error);
+    libraryEmpty.textContent = "当前浏览器不支持 IndexedDB，游戏不会被保存";
+  }
+}
+
+function download(name: string, bytes: Uint8Array): void {
+  const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: "application/java-archive" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name.endsWith(".jar") ? name : `${name}.jar`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function importGame(name: string, bytes: Uint8Array): Promise<void> {
+  try {
+    await saveGame(name, bytes);
+    await refreshLibrary();
+  } catch (error) {
+    console.warn("保存到游戏库失败", error);
+  }
+  loadJar(name, bytes);
+}
+
+libraryList.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const playId = target.dataset.play;
+  const exportId = target.dataset.export;
+  const removeId = target.dataset.remove;
+  if (playId) {
+    getGame(playId)
+      .then(async (game) => {
+        if (!game) return;
+        await touchGame(playId);
+        loadJar(game.name, game.bytes);
+        await refreshLibrary();
+      })
+      .catch(fail);
+  } else if (exportId) {
+    getGame(exportId)
+      .then((game) => {
+        if (game) download(game.name, game.bytes);
+      })
+      .catch(fail);
+  } else if (removeId) {
+    deleteGame(removeId)
+      .then(refreshLibrary)
+      .catch(fail);
+  }
+});
+
+void refreshLibrary();
+
 function mapKey(event: KeyboardEvent): number | undefined {
   switch (event.key) {
     case "ArrowUp":
@@ -416,7 +496,7 @@ window.addEventListener("drop", (event) => {
   if (!file) return;
   file
     .arrayBuffer()
-    .then((buffer) => loadJar(file.name, new Uint8Array(buffer)))
+    .then((buffer) => importGame(file.name, new Uint8Array(buffer)))
     .catch(fail);
 });
 
@@ -431,7 +511,7 @@ filePicker.addEventListener("change", () => {
   if (!file) return;
   file
     .arrayBuffer()
-    .then((buffer) => loadJar(file.name, new Uint8Array(buffer)))
+    .then((buffer) => importGame(file.name, new Uint8Array(buffer)))
     .catch(fail);
 });
 
