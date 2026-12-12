@@ -293,27 +293,4 @@ export function registerStringNatives(runtime: Runtime): void {
     runtime_.stringAt(runtime_.getField(args[0], "__value")).length,
   );
 
-  runtime.registerNative("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", (_runtime, args) => {
-    const text = stringAt(args[0]).trim();
-    if (!/^[+-]?\d+$/.test(text)) {
-      throw new Error(`Integer.parseInt：不是合法整数 “${text}”`);
-    }
-    return Number.parseInt(text, 10) | 0;
-  });
-  runtime.registerNative(
-    "java/lang/Integer",
-    "parseInt",
-    "(Ljava/lang/String;I)I",
-    (_runtime, args) => {
-      const text = stringAt(args[0]).trim();
-      const radix = args[1];
-      if (!/^[+-]?[0-9a-zA-Z]+$/.test(text)) {
-        throw new Error(`Integer.parseInt：不是合法整数 “${text}”`);
-      }
-      return Number.parseInt(text, radix) | 0;
-    },
-  );
-  runtime.registerNative("java/lang/Integer", "toString", "(I)Ljava/lang/String;", (runtime_, args) =>
-    runtime_.allocateString(String(args[1] | 0)),
-  );
 }

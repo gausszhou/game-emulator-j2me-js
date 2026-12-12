@@ -157,8 +157,9 @@ function frame(): void {
     return;
   }
 
-  // 协作调度：让 Thread.start() 的 run 与主线程轮流推进。
+  // 协作调度：先跑 callSerially，再让 Thread 与主线程轮流推进。
   try {
+    host.dispatchSerial(interpreter);
     interpreter.runSlice();
   } catch (error) {
     fail(error);

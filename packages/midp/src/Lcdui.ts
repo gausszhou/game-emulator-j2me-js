@@ -110,6 +110,25 @@ export class DisplayHost {
     this.graphics = new Graphics(this.surface);
   }
 
+  private readonly serialQueue: number[] = [];
+
+  /** `Display.callSerially`：排队到宿主下一拍执行。 */
+  callSerially(runnable: number): void {
+    this.serialQueue.push(runnable);
+  }
+
+  /** 执行排队的 callSerially 回调；返回执行个数。 */
+  dispatchSerial(interpreter: Interpreter): number {
+    let count = 0;
+    while (this.serialQueue.length > 0 && count < 256) {
+      const runnable = this.serialQueue.shift();
+      if (runnable === undefined) break;
+      interpreter.invokeVirtual(runnable, "run", "()V");
+      count += 1;
+    }
+    return count;
+  }
+
   /** 执行一次 Java 的 `Canvas.paint(Graphics)`；返回是否真的画了。 */
   render(interpreter: Interpreter): boolean {
     if (this.current === 0) return false;
@@ -241,6 +260,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getCurrent", `()L${DISPLAYABLE};`),
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
+      nativeMethod("callSerially", "(Ljava/lang/Runnable;)V"),
     ]),
   );
 
@@ -429,6 +449,10 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(DISPLAY, "getCurrent", `()L${DISPLAYABLE};`, () => host.current);
   runtime.registerNative(DISPLAY, "getWidth", "()I", () => host.width);
   runtime.registerNative(DISPLAY, "getHeight", "()I", () => host.height);
+  runtime.registerNative(DISPLAY, "callSerially", "(Ljava/lang/Runnable;)V", (_runtime, args) => {
+    host.callSerially(args[1] ?? args[0]);
+    return undefined;
+  });
 
   // ---- Graphics -----------------------------------------------------------
   runtime.registerNative(GRAPHICS, "setColor", "(I)V", (_runtime, args) => {

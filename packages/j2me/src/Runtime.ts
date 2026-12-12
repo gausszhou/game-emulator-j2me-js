@@ -6,6 +6,10 @@ import { registerExceptionNatives } from "./core/ExceptionNatives.ts";
 import { createIoClasses } from "./core/IoClasses.ts";
 import { registerIoNatives } from "./core/IoNatives.ts";
 import { createUtilClasses } from "./core/UtilClasses.ts";
+import { createBoxedClasses } from "./core/BoxedClasses.ts";
+import { registerBoxedNatives } from "./core/BoxedNatives.ts";
+import { createPrintClasses } from "./core/PrintClasses.ts";
+import { registerPrintNatives } from "./core/PrintNatives.ts";
 import { createThreadClasses } from "./core/ThreadClasses.ts";
 import { registerThreadNatives } from "./core/ThreadNatives.ts";
 import { registerUtilNatives } from "./core/UtilNatives.ts";
@@ -54,6 +58,15 @@ export class Runtime {
   private readonly classes = new Map<string, ClassFile>();
   private readonly core = new Map<string, ClassFile>();
   private readonly natives = new Map<string, NativeFunction>();
+  private readonly systemProperties = new Map<string, string>([
+    ["microedition.platform", "j2me-emulator"],
+    ["microedition.encoding", "UTF-8"],
+    ["microedition.configuration", "CLDC-1.1"],
+    ["microedition.profiles", "MIDP-2.0"],
+    ["microedition.locale", "zh-CN"],
+    ["line.separator", "\n"],
+  ]);
+  private outputHandler: ((text: string) => void) | undefined;
   private jar: Jar | null = null;
   private threadStarts: number[] = [];
   private readonly statics = new Map<string, number>();
@@ -69,6 +82,8 @@ export class Runtime {
       ...createIoClasses(),
       ...createUtilClasses(),
       ...createThreadClasses(),
+      ...createBoxedClasses(),
+      ...createPrintClasses(),
     ]) {
       this.core.set(classFile.name, classFile);
     }
@@ -78,6 +93,8 @@ export class Runtime {
     registerIoNatives(this);
     registerUtilNatives(this);
     registerThreadNatives(this);
+    registerBoxedNatives(this);
+    registerPrintNatives(this);
   }
 
   defineClass(classFile: ClassFile): void {
@@ -260,6 +277,24 @@ export class Runtime {
     for (const name of suite.classes.names()) {
       this.defineClass(suite.classes.get(name));
     }
+  }
+
+  /** 设置系统属性（宿主可用 MIDlet 属性覆盖）。 */
+  setSystemProperty(name: string, value: string): void {
+    this.systemProperties.set(name, value);
+  }
+
+  systemProperty(name: string): string | undefined {
+    return this.systemProperties.get(name);
+  }
+
+  /** `System.out` / `PrintStream` 的输出回调；缺省丢弃。 */
+  setOutputHandler(handler: (text: string) => void): void {
+    this.outputHandler = handler;
+  }
+
+  writeOut(text: string): void {
+    this.outputHandler?.(text);
   }
 
   /** 线程 start() 请求：解释器在下一个调度点处理。 */

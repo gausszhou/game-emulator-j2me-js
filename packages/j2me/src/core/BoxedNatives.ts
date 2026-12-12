@@ -1,0 +1,160 @@
+import type { Runtime } from "../Runtime.ts";
+
+const LONG_BASE = 4294967296;
+
+function longValueOf(runtime: Runtime, handle: number): number {
+  return (
+    runtime.getField(handle, "__valueHi") * LONG_BASE +
+    (runtime.getField(handle, "__value") >>> 0)
+  );
+}
+
+function parseInteger(text: string, radix: number): number {
+  const value = Number.parseInt(text.trim(), radix);
+  if (Number.isNaN(value)) throw new Error(`不是合法整数：“${text}”`);
+  return value;
+}
+
+export function registerBoxedNatives(runtime: Runtime): void {
+  // Boolean ---------------------------------------------------------------
+  runtime.registerNative("java/lang/Boolean", "<init>", "(Z)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", args[1] !== 0 ? 1 : 0);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Boolean", "booleanValue", "()Z", (runtime_, args) =>
+    runtime_.getField(args[0], "__value") !== 0 ? 1 : 0,
+  );
+  runtime.registerNative("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", (runtime_, args) => {
+    const handle = runtime_.allocateObject("java/lang/Boolean");
+    runtime_.setField(handle, "__value", args[0] !== 0 ? 1 : 0);
+    return handle;
+  });
+  runtime.registerNative("java/lang/Boolean", "parseBoolean", "(Ljava/lang/String;)Z", (runtime_, args) =>
+    runtime_.stringAt(args[0]).trim().toLowerCase() === "true" ? 1 : 0,
+  );
+  runtime.registerNative("java/lang/Boolean", "toString", "(Z)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(args[0] !== 0 ? "true" : "false"),
+  );
+  runtime.registerNative("java/lang/Boolean", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(runtime_.getField(args[0], "__value") !== 0 ? "true" : "false"),
+  );
+
+  // Character -------------------------------------------------------------
+  runtime.registerNative("java/lang/Character", "<init>", "(C)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", args[1]);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Character", "charValue", "()C", (runtime_, args) =>
+    runtime_.getField(args[0], "__value"),
+  );
+  const charCheck = (name: string, test: (code: number) => boolean): void => {
+    runtime.registerNative("java/lang/Character", name, "(C)Z", (_runtime, args) =>
+      test(args[0]) ? 1 : 0,
+    );
+  };
+  charCheck("isDigit", (code) => code >= 0x30 && code <= 0x39);
+  charCheck("isLetter", (code) =>
+    (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a),
+  );
+  charCheck("isUpperCase", (code) => code >= 0x41 && code <= 0x5a);
+  charCheck("isLowerCase", (code) => code >= 0x61 && code <= 0x7a);
+  runtime.registerNative("java/lang/Character", "toUpperCase", "(C)C", (_runtime, args) =>
+    args[0] >= 0x61 && args[0] <= 0x7a ? args[0] - 0x20 : args[0],
+  );
+  runtime.registerNative("java/lang/Character", "toLowerCase", "(C)C", (_runtime, args) =>
+    args[0] >= 0x41 && args[0] <= 0x5a ? args[0] + 0x20 : args[0],
+  );
+  runtime.registerNative("java/lang/Character", "digit", "(CI)I", (_runtime, args) => {
+    const code = args[0];
+    const radix = args[1];
+    const value = code >= 0x30 && code <= 0x39 ? code - 0x30 : -1;
+    return value >= 0 && value < radix ? value : -1;
+  });
+  runtime.registerNative("java/lang/Character", "toString", "(C)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String.fromCharCode(args[0])),
+  );
+
+  // Byte / Short ----------------------------------------------------------
+  runtime.registerNative("java/lang/Byte", "<init>", "(B)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", (args[1] << 24) >> 24);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Byte", "byteValue", "()B", (runtime_, args) =>
+    (runtime_.getField(args[0], "__value") << 24) >> 24,
+  );
+  runtime.registerNative("java/lang/Byte", "parseByte", "(Ljava/lang/String;)B", (runtime_, args) =>
+    (parseInteger(runtime_.stringAt(args[0]), 10) << 24) >> 24,
+  );
+  runtime.registerNative("java/lang/Byte", "toString", "(B)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String((args[0] << 24) >> 24)),
+  );
+
+  runtime.registerNative("java/lang/Short", "<init>", "(S)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", (args[1] << 16) >> 16);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Short", "shortValue", "()S", (runtime_, args) =>
+    (runtime_.getField(args[0], "__value") << 16) >> 16,
+  );
+  runtime.registerNative("java/lang/Short", "parseShort", "(Ljava/lang/String;)S", (runtime_, args) =>
+    (parseInteger(runtime_.stringAt(args[0]), 10) << 16) >> 16,
+  );
+  runtime.registerNative("java/lang/Short", "toString", "(S)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String((args[0] << 16) >> 16)),
+  );
+
+  // Long ------------------------------------------------------------------
+  runtime.registerNative("java/lang/Long", "<init>", "(J)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__valueHi", args[1]);
+    runtime_.setField(args[0], "__value", args[2]);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Long", "longValue", "()J", (runtime_, args) =>
+    longValueOf(runtime_, args[0]),
+  );
+  runtime.registerNative("java/lang/Long", "intValue", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__value"),
+  );
+  runtime.registerNative("java/lang/Long", "parseLong", "(Ljava/lang/String;)J", (runtime_, args) =>
+    parseInteger(runtime_.stringAt(args[0]), 10),
+  );
+  runtime.registerNative("java/lang/Long", "parseLong", "(Ljava/lang/String;I)J", (runtime_, args) =>
+    parseInteger(runtime_.stringAt(args[0]), args[1]),
+  );
+  runtime.registerNative("java/lang/Long", "toString", "(J)Ljava/lang/String;", (runtime_, args) => {
+    const value = args[0] * LONG_BASE + (args[1] >>> 0);
+    return runtime_.allocateString(String(value));
+  });
+  runtime.registerNative("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", (runtime_, args) => {
+    const handle = runtime_.allocateObject("java/lang/Long");
+    runtime_.setField(handle, "__valueHi", args[0]);
+    runtime_.setField(handle, "__value", args[1]);
+    return handle;
+  });
+
+  // Integer ---------------------------------------------------------------
+  runtime.registerNative("java/lang/Integer", "<init>", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", args[1]);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Integer", "intValue", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__value"),
+  );
+  runtime.registerNative("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", (runtime_, args) => {
+    const handle = runtime_.allocateObject("java/lang/Integer");
+    runtime_.setField(handle, "__value", args[0]);
+    return handle;
+  });
+  runtime.registerNative("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", (runtime_, args) =>
+    parseInteger(runtime_.stringAt(args[0]), 10),
+  );
+  runtime.registerNative("java/lang/Integer", "parseInt", "(Ljava/lang/String;I)I", (runtime_, args) =>
+    parseInteger(runtime_.stringAt(args[0]), args[1]),
+  );
+  runtime.registerNative("java/lang/Integer", "toString", "(I)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String(args[0] | 0)),
+  );
+  runtime.registerNative("java/lang/Integer", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String(runtime_.getField(args[0], "__value") | 0)),
+  );
+}

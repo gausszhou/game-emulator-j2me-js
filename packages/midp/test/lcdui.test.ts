@@ -348,3 +348,46 @@ describe("Displayable 生命周期", () => {
     expect(runtime.getField(second, "shown:I")).toBe(1);
   });
 });
+
+describe("Display.callSerially", () => {
+  it("排队的 Runnable 在 dispatchSerial 时执行", () => {
+    const built = buildClassWithMethods({
+      name: "QueuedTask",
+      superClass: "java/lang/Object",
+      fields: [{ name: "flag", descriptor: "I", access: 0x0009 }],
+      methods: [
+        {
+          name: "<init>",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ methodRefTo }) => [
+            0x2a,
+            0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"),
+            0xb1,
+          ],
+        },
+        {
+          name: "run",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ fieldRef }) => [0x04, 0xb3, 0x00, fieldRef("flag", "I"), 0xb1],
+        },
+      ],
+    });
+
+    const runtime = new Runtime();
+    const host = new DisplayHost(16, 16);
+    installLcdui(runtime, host);
+    runtime.defineClass(ClassFile.parse(built.bytes));
+    const interpreter = new Interpreter(runtime);
+    const task = interpreter.newInstance("QueuedTask", "()V");
+    const display = runtime.allocateNative(DISPLAY, host);
+
+    interpreter.invokeVirtual(display, "callSerially", "(Ljava/lang/Runnable;)V", [task]);
+    expect(runtime.getStatic(runtime.staticKey("QueuedTask", "flag", "I"))).toBe(0);
+    expect(host.dispatchSerial(interpreter)).toBe(1);
+    expect(runtime.getStatic(runtime.staticKey("QueuedTask", "flag", "I"))).toBe(1);
+  });
+});

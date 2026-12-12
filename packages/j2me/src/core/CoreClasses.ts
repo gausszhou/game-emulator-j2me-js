@@ -1,4 +1,4 @@
-import { ClassFile, ConstantPool, type MethodInfo } from "../ClassFile.ts";
+import { ClassFile, ConstantPool, type FieldInfo, type MethodInfo } from "../ClassFile.ts";
 
 /**
  * 核心类库的「原生类」：J2ME 不把 java.lang 打进 JAR，由实现提供。
@@ -32,6 +32,7 @@ export function coreClass(
   superName: string | null,
   methods: MethodInfo[],
   accessFlags = PUBLIC,
+  fields: readonly FieldInfo[] = [],
 ): ClassFile {
   return new ClassFile(name, new Uint8Array(0), {
     minor: 0,
@@ -39,7 +40,7 @@ export function coreClass(
     accessFlags,
     superName,
     interfaces: [],
-    fields: [],
+    fields: [...fields],
     methods,
     attributes: [],
     constantPool: new ConstantPool([]),
@@ -62,6 +63,9 @@ export function createCoreClasses(): ClassFile[] {
       ),
       nativeMethod("currentTimeMillis", "()J", true),
       nativeMethod("gc", "()V", true),
+      nativeMethod("getProperty", "(Ljava/lang/String;)Ljava/lang/String;", true),
+    ], 0x0001, [
+      { access: 0x0009, name: "out", descriptor: "Ljava/io/PrintStream;", attributes: [] },
     ]),
     coreClass("java/lang/Math", "java/lang/Object", [
       nativeMethod("abs", "(I)I", true),
@@ -109,11 +113,6 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("getName", "()Ljava/lang/String;"),
       nativeMethod("toString", "()Ljava/lang/String;"),
       nativeMethod("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
-    ]),
-    coreClass("java/lang/Integer", "java/lang/Object", [
-      nativeMethod("parseInt", "(Ljava/lang/String;)I", true),
-      nativeMethod("parseInt", "(Ljava/lang/String;I)I", true),
-      nativeMethod("toString", "(I)Ljava/lang/String;", true),
     ]),
   ];
 }
