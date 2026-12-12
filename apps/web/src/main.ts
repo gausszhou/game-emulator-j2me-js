@@ -390,6 +390,41 @@ async function importGame(name: string, bytes: Uint8Array): Promise<void> {
   loadJar(name, bytes);
 }
 
+const pad = requireElement<HTMLElement>("[data-pad]");
+pad.addEventListener("pointerdown", (event) => {
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key], button[data-soft]");
+  if (!target || !host || !interpreter) return;
+  event.preventDefault();
+  target.setPointerCapture?.(event.pointerId);
+  try {
+    const key = target.dataset.key;
+    if (key !== undefined) host.keyPressed(interpreter, Number(key));
+    else if (target.dataset.soft === "left") host.softKeyLeft(interpreter);
+    else if (target.dataset.soft === "right") host.softKeyRight(interpreter);
+  } catch (error) {
+    fail(error);
+  }
+});
+pad.addEventListener("pointerup", (event) => {
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
+  if (!target || !host || !interpreter) return;
+  const key = target.dataset.key;
+  if (key === undefined) return;
+  try {
+    host.keyReleased(interpreter, Number(key));
+  } catch (error) {
+    fail(error);
+  }
+});
+pad.addEventListener("pointercancel", (event) => {
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
+  if (!target || !host || !interpreter) return;
+  const key = target.dataset.key;
+  if (key === undefined) return;
+  host.keyReleased(interpreter, Number(key));
+});
+pad.addEventListener("contextmenu", (event) => event.preventDefault());
+
 libraryList.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   const playId = target.dataset.play;
@@ -505,7 +540,9 @@ filePicker.type = "file";
 filePicker.accept = ".jar";
 filePicker.style.display = "none";
 document.body.append(filePicker);
-screen.addEventListener("click", () => filePicker.click());
+screen.addEventListener("click", () => {
+  if (!host) filePicker.click();
+});
 filePicker.addEventListener("change", () => {
   const file = filePicker.files?.[0];
   if (!file) return;

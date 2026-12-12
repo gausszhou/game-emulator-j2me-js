@@ -70,6 +70,7 @@ body {
 
 .phone__screen canvas {
   display: block;
+  touch-action: none;
   width: 300px;
   height: 400px;
   border-radius: 8px;
@@ -144,6 +145,74 @@ body {
   margin: 0;
   font-size: 11px;
   color: var(--muted);
+}
+
+.app__pad {
+  display: none;
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(3, 48px);
+  gap: 6px;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+}
+
+.pad__key {
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  background: #18211e;
+  border: 1px solid #2a3732;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.pad__key:active {
+  background: var(--accent);
+  color: #06110d;
+}
+
+.pad__up { grid-area: 1 / 2; }
+.pad__left { grid-area: 2 / 1; }
+.pad__fire { grid-area: 2 / 2; }
+.pad__right { grid-area: 2 / 3; }
+.pad__down { grid-area: 3 / 2; }
+.pad__soft { grid-area: 3 / 1 / 4 / 2; align-self: end; font-size: 12px; }
+.pad__soft[data-soft="right"] { grid-area: 3 / 3 / 4 / 4; }
+
+/* 触屏设备才显示虚拟按键；桌面仍用键盘。 */
+@media (pointer: coarse) {
+  .app__pad {
+    display: grid;
+  }
+}
+
+/* 横屏：手机屏幕与按键并排，屏幕按高度收缩。 */
+@media (orientation: landscape) and (max-height: 560px) {
+  .app {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .app__header,
+  .app__footer,
+  .app__library,
+  .app__controls {
+    flex-basis: 100%;
+  }
+
+  .phone__screen canvas {
+    width: 210px;
+    height: 280px;
+  }
+
+  .app__pad {
+    display: grid;
+  }
 }
 
 .app__controls {

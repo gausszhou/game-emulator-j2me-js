@@ -409,7 +409,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] 内置演示 JAR（`pnpm build:demo` 用 TS class 生成器产出，无商业内容）+ `?jar=` 参数
 - [x] 游戏库：IndexedDB 多游戏、导入/导出、删除、最近游玩（按 lastPlayed 排序）
 - [x] 播放控制：暂停/继续、重置、FPS 面板、1×/1.5×/2× 缩放、PNG 截图
-- [ ] 无障碍与移动端：触屏按键布局、横屏适配、`touch-action: none`
+- [x] 无障碍与移动端：触屏方向键/FIRE/软键、横屏并排布局、`touch-action: none` 与 `pointer` 事件
 - [x] 文档完备：README（架构/快速开始/设计要点/截图）、CONTEXT、COMPATIBILITY、CHANGELOG、ADR 索引（`docs/adr/README.md`）
 - [x] 包体预算：core + midp + 宿主打包后 gzip **45.5 KB**（≤ 800 KB；`apps/web/dist` 实测）
 
