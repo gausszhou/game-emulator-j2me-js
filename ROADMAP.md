@@ -95,7 +95,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] pnpm workspace：根 `package.json`、`pnpm-workspace.yaml`（catalog）、`tsconfig.base.json`、`vitest.config.ts`
 - [x] `packages/j2me`：`src/index.ts` 公共出口；`tsconfig` 不含 DOM lib
 - [x] `packages/midp`：依赖 `@gausszhou/j2me`；同样无 DOM lib
-- [x] `apps/web`：Vite 宿主，dev 端口固定（建议 4292，避开 gb-js 的 4291，写进 README）
+- [x] `apps/web`：Vite 宿主，dev 端口固定为 1648，写进 README
 - [x] 骨架类：`Jar` / `ClassFile` / `Interpreter` / `Scheduler` / `Runtime` 与 `Display` / `Canvas` / `Surface` 空实现
 - [x] `CONTEXT.md` 术语表：MIDlet / MIDlet 套件（suite）/ JAD / JAR / Displayable / Canvas / GameCanvas / RMS / 设备档案 / 宿主
 - [x] `README.md`、`CHANGELOG.md`、`COMPATIBILITY.md`、`docs/ClassFile.md`、`docs/MIDP.md` 骨架
@@ -106,7 +106,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 `packages/*` 的 tsconfig 一旦引用 DOM 就编译失败（故意加一行验证一次）。
 
 > 状态：**已完成**（2026-12-11）。`pnpm install` / `typecheck` / `test` / `build` 全绿；
-> dev 服务器在 `http://localhost:4292` 正常响应；DOM 边界用 `document.body` 探针验证过
+> dev 服务器在 `http://localhost:1648` 正常响应；DOM 边界用 `document.body` 探针验证过
 > （编译失败后移除）；10 条单测通过。ADR 0001–0006 见 [docs/adr](./docs/adr/)。
 
 ---

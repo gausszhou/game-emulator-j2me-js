@@ -8,8 +8,8 @@ import { defineConfig } from "vite";
  */
 const PAGES_BASE = "/game-emulator-j2me-js/";
 
-/** 开发服务器端口：避开 gb-js 的 4291，可以两个模拟器同时开。 */
-const DEV_PORT = 4292;
+/** 开发服务器端口（与其它模拟器错开，默认 1648）。 */
+const DEV_PORT = 1648;
 
 export default defineConfig(({ mode }) => ({
   base: mode === "pages" ? PAGES_BASE : "/",
