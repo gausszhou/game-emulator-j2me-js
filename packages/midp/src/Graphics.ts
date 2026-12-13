@@ -290,6 +290,11 @@ export class Graphics {
     else if ((anchor & Graphics.BOTTOM) !== 0) deviceY -= this.font.getHeight();
     else if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(this.font.getHeight() / 2);
 
+    const painter = Font.getTextPainter();
+    if (painter) {
+      painter.paint(this.surface, text, deviceX, deviceY, this.color, this.font);
+      return;
+    }
     const advance = this.font.charWidth("A");
     for (let i = 0; i < text.length; i += 1) {
       this.drawGlyph(text.charCodeAt(i), deviceX + i * advance, deviceY);

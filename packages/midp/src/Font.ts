@@ -1,3 +1,16 @@
+export interface TextPainter {
+  measure(text: string, font: Font): number;
+  height(font: Font): number;
+  paint(
+    buffer: { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray },
+    text: string,
+    x: number,
+    y: number,
+    rgb: number,
+    font: Font,
+  ): void;
+}
+
 import {
   CLASSIC_5X7_GLYPHS,
   CLASSIC_5X7_GLYPH_HEIGHT,
@@ -25,6 +38,16 @@ export class Font {
   static readonly SIZE_LARGE = 16;
 
   private static readonly DEFAULT = new Font();
+  private static painter: TextPainter | null = null;
+
+  /** 宿主可注入真正的字形渲染器（Web 用 Canvas2D 系统字体，支持中文）。 */
+  static setTextPainter(painter: TextPainter | null): void {
+    Font.painter = painter;
+  }
+
+  static getTextPainter(): TextPainter | null {
+    return Font.painter;
+  }
 
   static getDefaultFont(): Font {
     return Font.DEFAULT;
@@ -34,9 +57,14 @@ export class Font {
     return Font.DEFAULT;
   }
 
+  /** 内置点阵的字号：painter 自己也以它为基准，避免互相递归。 */
+  get baseHeight(): number {
+    return 8;
+  }
+
   /** 一行的高度（含行距）。 */
   getHeight(): number {
-    return 8;
+    return Font.painter?.height(this) ?? this.baseHeight;
   }
 
   getBaselinePosition(): number {
@@ -44,6 +72,7 @@ export class Font {
   }
 
   stringWidth(text: string): number {
+    if (Font.painter) return Math.ceil(Font.painter.measure(text, this));
     return text.length * this.charWidth("A");
   }
 
@@ -53,7 +82,7 @@ export class Font {
 
   /** 某个字符的 5 列点阵字节（超出 0–255 的按 8 位截断）。 */
   glyph(code: number): Uint8Array {
-    const base = (code & 0xff) * CLASSIC_5X7_GLYPH_WIDTH;
+    const base = (code >= 0 && code <= 0xff ? code : 63) * CLASSIC_5X7_GLYPH_WIDTH;
     return CLASSIC_5X7_GLYPHS.subarray(
       base,
       base + CLASSIC_5X7_GLYPH_WIDTH,

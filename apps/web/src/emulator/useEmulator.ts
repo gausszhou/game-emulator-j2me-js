@@ -1,6 +1,7 @@
 import { computed, ref, type Ref } from "vue";
 import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
-import { DisplayHost, installLcdui, Surface } from "@gausszhou/midp";
+import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/midp";
+import { createCanvasTextPainter } from "./textPainter.ts";
 import {
   actionCode,
   actionSpecial,
@@ -153,6 +154,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         interpreter = null;
       }
       const runtime = new Runtime();
+      Font.setTextPainter(createCanvasTextPainter());
       const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, new BrowserAudio());
       appHost.enableEventThread();
       installLcdui(runtime, appHost);
@@ -164,7 +166,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       const appInterpreter = new Interpreter(runtime);
       const midletInfo = suite.midlets[index];
       const midlet = appInterpreter.newInstance(midletInfo.className, "()V");
-      appInterpreter.invokeVirtual(midlet, "startApp", "()V");
+      appInterpreter.beginVirtual(midlet, "startApp", "()V");
 
       host = appHost;
       interpreter = appInterpreter;
