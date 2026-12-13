@@ -233,6 +233,7 @@ function onWindowDrop(event: DragEvent): void {
           type="button"
           :aria-label="libraryOpen ? '收起游戏库' : '游戏库'"
           :aria-expanded="libraryOpen"
+          :aria-pressed="libraryOpen"
           title="游戏库"
           @click="libraryOpen = !libraryOpen; keymapOpen = false"
         >
@@ -241,6 +242,7 @@ function onWindowDrop(event: DragEvent): void {
         <button
           type="button"
           :aria-expanded="keymapOpen"
+          :aria-pressed="keymapOpen"
           aria-label="按键映射"
           title="按键映射"
           @click="keymapOpen = !keymapOpen; libraryOpen = false"
