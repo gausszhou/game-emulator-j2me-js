@@ -1,5 +1,7 @@
 export interface TextPainter {
   measure(text: string, font: Font): number;
+  /** 单个字符的步进宽度；必须与 measure 一致，否则逐字绘制的游戏会错位。 */
+  charWidth(character: string | number, font: Font): number;
   height(font: Font): number;
   paint(
     buffer: { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray },
@@ -76,7 +78,8 @@ export class Font {
     return text.length * this.charWidth("A");
   }
 
-  charWidth(_character: string | number): number {
+  charWidth(character: string | number): number {
+    if (Font.painter) return Font.painter.charWidth(character, this);
     return CLASSIC_5X7_GLYPH_WIDTH + 1;
   }
 
