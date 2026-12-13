@@ -10,6 +10,14 @@
         <ellipse cx="0.5" cy="0.5" rx="0.5" ry="0.44" />
       </clipPath>
 
+      <clipPath id="btn-key-rect" clipPathUnits="objectBoundingBox">
+        <path d="M 0.16 0 H 0.84 Q 1 0 1 0.16 V 0.84 Q 1 1 0.84 1 H 0.16 Q 0 1 0 0.84 V 0.16 Q 0 0 0.16 0 Z" />
+      </clipPath>
+
+      <clipPath id="btn-oval" clipPathUnits="objectBoundingBox">
+        <ellipse cx="0.5" cy="0.5" rx="0.5" ry="0.5" />
+      </clipPath>
+
       <clipPath id="btn-round-rect" clipPathUnits="objectBoundingBox">
         <path d="M 0.2 0 H 0.8 Q 1 0 1 0.2 V 0.8 Q 1 1 0.8 1 H 0.2 Q 0 1 0 0.8 V 0.2 Q 0 0 0.2 0 Z" />
       </clipPath>

@@ -8,12 +8,11 @@ export interface ThemeDefinition {
 }
 
 export const THEMES: readonly ThemeDefinition[] = [
-  { id: "ngage", label: "N-Gage", brand: "N-GAGE" },
-  { id: "rgnano", label: "RG Nano", brand: "RG NANO" },
   { id: "nokia216", label: "经典", brand: "NOKIA" },
+  { id: "ngage", label: "N-Gage", brand: "N-GAGE" },
 ];
 
-export const DEFAULT_THEME = "ngage";
+export const DEFAULT_THEME = "nokia216";
 
 export function findTheme(id: string | null | undefined): ThemeDefinition | undefined {
   return THEMES.find((theme) => theme.id === id);

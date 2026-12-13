@@ -31,7 +31,7 @@
 |---|---|---|
 | `@gausszhou/j2me` | `packages/j2me` | 无头核心：ZIP/JAR、class 文件、字节码解释器、核心类库、线程与调度。**零 DOM 依赖**，可在 Node 中直接实例化 |
 | `@gausszhou/midp` | `packages/midp` | MIDP 层：MIDlet 生命周期、LCDUI、`lcdui.game`、RMS、`media`。同样零 DOM，渲染只写 RGBA surface |
-| `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：JAR 拖放、手机主题、游戏库、手柄/触屏、Web Audio、localStorage RMS 存档 |
+| `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：JAR 拖放、手机主题、游戏库、键盘/手柄映射、触屏、Web Audio、localStorage RMS 存档 |
 
 依赖方向只能是 `apps/web → packages/midp → packages/j2me`。
 
@@ -44,11 +44,13 @@
 
 | 输入 | 映射 |
 |---|---|
-| 键盘 | 方向键、回车/空格确认、`F1` 左软键、`F2` 右软键/退出 |
+| 键盘/手柄 | 工具栏 ⌨ 打开映射面板，可把任意手机按键绑定到键盘按键或手柄按钮；配置自动保存 |
+| 默认键盘 | 方向键/WASD、回车/空格确认、`F1` 左软键、`F2` 右软键、`C` 呼叫、`V` 挂断、`P` 暂停 |
+| 默认手柄 | 十字键/左摇杆移动，A/Y 确认，X/L1 左软键，B/R1 右软键，LT/RT 呼叫/挂断，Start 暂停 |
 | 触屏 | 虚拟方向键、FIRE、左右软键；方向键长按 400ms 后连发 |
-| 手柄（标准布局） | 十字键/左摇杆移动，A/Y 确认，X/L1 左软键，B/R1 右软键，Start 暂停 |
+| 显示 | 工具栏图片按钮开关机身贴图；虚线方框按钮开关「显示响应区域」，用半透明高亮核对 SVG 命中形状 |
 | 移动端 | 流体画布、横屏并排、安全区适配、全屏按钮、禁用双击缩放 |
-| 主题 | 默认 N-Gage；可切换 RG Nano / 经典（Nokia 216）；选择记忆在 localStorage，`?theme=` 可直达 |
+| 主题 | 默认经典（Nokia 216），可切换 N-Gage；经典按键为 SVG 绝对定位；选择记忆在 localStorage，`?theme=` 可直达 |
 
 ## 快速开始
 

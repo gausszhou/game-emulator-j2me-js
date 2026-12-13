@@ -80,17 +80,17 @@
 }
 
 .device[data-theme="ngage"] .device__soft .key:nth-child(1) {
-  left: 19%;
-  top: 72%;
-  width: 11%;
-  height: 11%;
+  left: 17%;
+  top: 73%;
+  width: 7.5%;
+  height: 9%;
 }
 
 .device[data-theme="ngage"] .device__soft .key:nth-child(2) {
-  left: 67%;
-  top: 72%;
-  width: 17%;
-  height: 11%;
+  left: 75%;
+  top: 73.5%;
+  width: 9.5%;
+  height: 8.5%;
 }
 
 .device[data-theme="ngage"] .device__soft .key:nth-child(3) {

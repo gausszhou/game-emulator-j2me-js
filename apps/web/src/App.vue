@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ButtonShapes from "./components/ButtonShapes.vue";
+import SvgButtons from "./components/SvgButtons.vue";
+import KeymapPanel from "./components/KeymapPanel.vue";
+import ToolIcon from "./components/ToolIcon.vue";
 import ThemeFrame from "./components/ThemeFrame.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { DEFAULT_THEME, THEMES, findTheme } from "./layouts/index.ts";
@@ -11,19 +14,44 @@ const THEME_KEY = "j2me:theme";
 const canvas = ref<HTMLCanvasElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const libraryOpen = ref(new URLSearchParams(window.location.search).has("library"));
+const keymapOpen = ref(new URLSearchParams(window.location.search).has("keymap"));
+const showHits = ref(
+  new URLSearchParams(window.location.search).has("hits") ||
+    localStorage.getItem("j2me:show-hits") === "1",
+);
+const showSkin = ref(
+  !new URLSearchParams(window.location.search).has("noskin") &&
+    localStorage.getItem("j2me:show-skin") !== "0",
+);
+
+watch(
+  showSkin,
+  (visible) => {
+    document.documentElement.classList.toggle("no-skin", !visible);
+    localStorage.setItem("j2me:show-skin", visible ? "1" : "0");
+  },
+  { immediate: true },
+);
+
+watch(
+  showHits,
+  (visible) => {
+    document.documentElement.classList.toggle("show-hits", visible);
+    localStorage.setItem("j2me:show-hits", visible ? "1" : "0");
+  },
+  { immediate: true },
+);
 const capture = new URLSearchParams(window.location.search).has("capture");
 
 const {
   status,
   paused,
   fps,
-  fullscreen,
   fullscreenAvailable,
   zoom,
   gamepadConnected,
   midlets,
   selectedMidlet,
-  canvasStyle,
   start,
   dispose,
   togglePause,
@@ -62,8 +90,7 @@ function readTheme(): string {
 }
 
 const brand = computed(() => findTheme(theme.value)?.brand ?? "J2ME");
-const fullscreenIcon = computed(() => (fullscreen.value ? "⤢" : "⛶"));
-const pauseIcon = computed(() => (paused.value ? "▶" : "⏸"));
+const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
 
 watch(theme, (value) => {
   try {
@@ -100,43 +127,41 @@ function stopRepeat(): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
-  const target = (event.target as HTMLElement).closest<HTMLButtonElement>(
-    "button[data-key], button[data-soft], button[data-action]",
-  );
+  const target = (event.target as Element).closest<Element>("[data-key], [data-soft], [data-action]");
   if (!target) return;
   event.preventDefault();
-  target.setPointerCapture?.(event.pointerId);
-  if (target.dataset.action === "pause") {
+  (target as Element & { setPointerCapture?: (id: number) => void }).setPointerCapture?.(event.pointerId);
+  if (target.getAttribute("data-action") === "pause") {
     togglePause();
     return;
   }
-  const key = target.dataset.key;
+  const key = target.getAttribute("data-key") ?? undefined;
   if (key !== undefined) {
     keyDown(Number(key));
     stopRepeat();
     repeatTimer = window.setTimeout(() => {
       repeatTimer = window.setInterval(() => keyDown(Number(key)), 100);
     }, 400);
-  } else if (target.dataset.soft === "left") {
+  } else if (target.getAttribute("data-soft") === "left") {
     softKeyLeft();
-  } else if (target.dataset.soft === "right") {
+  } else if (target.getAttribute("data-soft") === "right") {
     softKeyRight();
   }
 }
 
 function onPointerUp(event: PointerEvent): void {
   stopRepeat();
-  const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
+  const target = (event.target as Element).closest("[data-key]");
   if (!target) return;
-  const key = target.dataset.key;
+  const key = target.getAttribute("data-key") ?? undefined;
   if (key !== undefined) keyUp(Number(key));
 }
 
 function onPointerCancel(event: PointerEvent): void {
   stopRepeat();
-  const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
+  const target = (event.target as Element).closest("[data-key]");
   if (!target) return;
-  const key = target.dataset.key;
+  const key = target.getAttribute("data-key") ?? undefined;
   if (key !== undefined) keyUp(Number(key));
 }
 
@@ -195,7 +220,6 @@ function onWindowDrop(event: DragEvent): void {
 <template>
   <main class="app" :class="{ 'app--capture': capture, 'app--library': libraryOpen }">
     <header class="toolbar">
-      <span class="toolbar__brand">J2ME</span>
       <div class="toolbar__actions">
         <select v-model="theme" class="toolbar__theme" aria-label="手机主题">
           <option v-for="option in THEMES" :key="option.id" :value="option.id">{{ option.label }}</option>
@@ -205,27 +229,53 @@ function onWindowDrop(event: DragEvent): void {
           :aria-label="libraryOpen ? '收起游戏库' : '游戏库'"
           :aria-expanded="libraryOpen"
           title="游戏库"
-          @click="libraryOpen = !libraryOpen"
+          @click="libraryOpen = !libraryOpen; keymapOpen = false"
         >
-          {{ libraryOpen ? "▾" : "▤" }}
+          <ToolIcon name="library" />
+        </button>
+        <button
+          type="button"
+          :aria-expanded="keymapOpen"
+          aria-label="按键映射"
+          title="按键映射"
+          @click="keymapOpen = !keymapOpen; libraryOpen = false"
+        >
+          <ToolIcon name="keyboard" />
+        </button>
+        <button
+          type="button"
+          :aria-pressed="showSkin"
+          :aria-label="showSkin ? '隐藏机身图片' : '显示机身图片'"
+          :title="showSkin ? '隐藏机身图片' : '显示机身图片'"
+          @click="showSkin = !showSkin"
+        >
+          <ToolIcon name="skin" />
+        </button>
+        <button
+          type="button"
+          :aria-pressed="showHits"
+          aria-label="显示按键响应区域"
+          title="显示按键响应区域"
+          @click="showHits = !showHits"
+        >
+          <ToolIcon name="hits" />
         </button>
         <button type="button" :aria-label="paused ? '继续' : '暂停'" title="暂停" @click="togglePause">
-          {{ pauseIcon }}
+          <ToolIcon :name="paused ? 'play' : 'pause'" />
         </button>
-        <button type="button" aria-label="重置" title="重置" @click="reset">↻</button>
+        <button type="button" aria-label="重置" title="重置" @click="reset"><ToolIcon name="reset" /></button>
         <button type="button" aria-label="缩放" title="缩放" @click="cycleZoom">{{ zoom }}×</button>
-        <button type="button" aria-label="截图" title="截图" @click="screenshot">◉</button>
+        <button type="button" aria-label="截图" title="截图" @click="screenshot"><ToolIcon name="camera" /></button>
         <button v-if="fullscreenAvailable" type="button" aria-label="全屏" title="全屏" @click="toggleFullscreen">
-          {{ fullscreenIcon }}
+          <ToolIcon name="fullscreen" />
         </button>
-        <span class="toolbar__fps" title="FPS">{{ fps }}</span>
-        <span class="toolbar__pad" :data-connected="gamepadConnected">🎮</span>
       </div>
     </header>
 
     <section
       class="device"
       :data-theme="theme"
+      :style="deviceStyle"
       aria-label="手机"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
@@ -234,6 +284,7 @@ function onWindowDrop(event: DragEvent): void {
     >
       <ThemeFrame :theme="theme" />
       <ButtonShapes />
+      <SvgButtons v-if="theme === 'nokia216'" />
       <span class="device__brand">{{ brand }}</span>
 
       <div class="device__dpad" aria-label="方向键">
@@ -245,7 +296,7 @@ function onWindowDrop(event: DragEvent): void {
       </div>
 
       <div class="device__screen">
-        <canvas ref="canvas" :style="canvasStyle" width="240" height="320" @click="pickFile" />
+        <canvas ref="canvas" width="240" height="320" @click="pickFile" />
       </div>
 
       <button type="button" class="key key--menu" data-action="pause" aria-label="暂停">MENU</button>
@@ -278,6 +329,9 @@ function onWindowDrop(event: DragEvent): void {
     </section>
 
     <p class="status" aria-live="polite">{{ status }}</p>
+    <p class="debug">
+      FPS {{ fps }} · 屏幕 240×320 · 缩放 {{ zoom }}× · 手柄{{ gamepadConnected ? "已连接" : "未连接" }}
+    </p>
 
     <div v-if="libraryOpen" class="library-backdrop" @click="libraryOpen = false" />
 
@@ -307,6 +361,8 @@ function onWindowDrop(event: DragEvent): void {
     >
       <option v-for="(name, index) in midlets" :key="index" :value="index">{{ name }}</option>
     </select>
+
+    <KeymapPanel v-model:show-hits="showHits" :open="keymapOpen" @close="keymapOpen = false" />
 
     <input ref="fileInput" type="file" accept=".jar" hidden @change="onFileChange" />
   </main>

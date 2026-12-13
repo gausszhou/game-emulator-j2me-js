@@ -6,9 +6,8 @@
 | 文件 | 布局 |
 |---|---|
 | `frames.ts` | 各主题的 SVG `viewBox` + 轮廓 path（纯矢量，不嵌入参考图） |
-| `ngage.css` | N-Gage：用户参考图去黑底后的透明贴图 + 按键命中层 |
-| `rgnano.css` | RG Nano：纯 CSS + SVG 机身，按键为真实 button |
-| `nokia216.css` | 经典（Nokia 216）：参考图去黑底透明贴图 + 按键命中层 |
+| `ngage.css` | N-Gage：用户参考图去黑底后的透明贴图 + SVG 按键命中层 |
+| `nokia216.css` | 经典（Nokia 216）：参考图去黑底透明贴图 + SVG 按键命中层 |
 
 主题元数据（选择器文案、品牌字）在 [`index.ts`](./index.ts) 注册；
 [`../components/ThemeFrame.vue`](../components/ThemeFrame.vue) 按主题渲染机身 SVG。
@@ -18,9 +17,8 @@
 - N-Gage / 经典按用户要求做像素级还原：参考图先裁到机身、去掉纯黑背景，
   得到带 alpha 的 PNG 贴图；屏幕上盖 canvas，按键是覆盖在贴图上的真实
   `<button>` 命中层（外观由贴图负责）。
-- RG Nano 仍使用纯 CSS + SVG 机身，按键可见、可点击、可键盘聚焦。
-- 按键命中区用 `ButtonShapes.vue` 里的 SVG `clipPath` 裁成圆形、椭圆、
-  圆角矩形或药丸形，按下高光也只覆盖真实按钮轮廓。
+- N-Gage 按键命中区用 `ButtonShapes.vue` 的 SVG `clipPath`；经典使用
+  `SvgButtons.vue`，直接按参考图 227×520 像素坐标绝对定位 SVG 按键。
 - 每个主题的屏幕和按键百分比都按参考图量取，换算公式与像素边界写在
   CSS 文件头注释里。
 - 屏幕 canvas 保持 3:4，宽屏/方屏主题会在屏幕区域里居中留黑边。
@@ -37,7 +35,7 @@ pnpm --filter @gausszhou/j2me-web preview --port 4173
 # 2. 隐藏工具栏截图
 google-chrome --headless=new --disable-gpu --hide-scrollbars \
   --window-size=900,760 --screenshot=.tmp/theme.png \
-  "http://localhost:4173/?theme=rgnano&capture=1"
+  "http://localhost:4173/?theme=nokia216&capture=1"
 
 # 3. 轮廓 IoU + 边界 F1 + 长宽比误差（Pillow）
 python3 scripts/compare-boundary.py 参考图.png .tmp/theme.png \
@@ -51,10 +49,9 @@ python3 scripts/compare-boundary.py 参考图.png .tmp/theme.png \
 
 | 主题 | 轮廓 IoU | 边界 F1（2px） | 长宽比误差 |
 |---|---|---|---|
-| RG Nano | 97.7% | 85.1% | 9.8% |
 
-N-Gage / 经典 使用参考图贴图，边界与参考图一致；RG Nano 继续用 SVG 轮廓，
-后续可按参考图微调 `frames.ts` 的 path。
+N-Gage / 经典 使用参考图贴图，主体边界与参考图一致；按键命中层由 SVG
+`clipPath` 裁形，可在按键映射面板打开「显示响应区域」核对。
 
 ## 新增主题
 

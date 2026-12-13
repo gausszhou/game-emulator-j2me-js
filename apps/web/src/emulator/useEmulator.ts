@@ -1,7 +1,15 @@
 import { computed, ref, type Ref } from "vue";
 import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
 import { DisplayHost, installLcdui, Surface } from "@gausszhou/midp";
-import { mapKey, readPad } from "../input.ts";
+import {
+  actionCode,
+  actionSpecial,
+  fallbackCode,
+
+  readMappedPad,
+  resolveKeyboard,
+  type ActionId,
+} from "../keymap.ts";
 import { BrowserAudio } from "./audio.ts";
 import { localStorageRms } from "./rms.ts";
 import { paintSkeleton } from "./skeleton.ts";
@@ -20,7 +28,10 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const status = ref("拖入 .jar");
   const paused = ref(false);
   const fps = ref(0);
-  const zoom = ref<number>(1);
+  const initialZoom = Number(new URLSearchParams(window.location.search).get("zoom"));
+  const zoom = ref<number>(
+    (ZOOM_LEVELS as readonly number[]).includes(initialZoom) ? initialZoom : 1,
+  );
   const running = ref(false);
   const fullscreen = ref(false);
   const fullscreenAvailable = ref(true);
@@ -37,18 +48,13 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   let fpsWindowStart = performance.now();
   let listenersAttached = false;
 
-  let padHeld = new Set<number>();
+  let padHeldActions = new Set<ActionId>();
   let padSoftLeft = false;
   let padSoftRight = false;
   let padStart = false;
 
-  const canvasStyle = computed(() => {
-    if (zoom.value === 1) return {};
-    return {
-      width: `${SCREEN_WIDTH * zoom.value}px`,
-      height: `${SCREEN_HEIGHT * zoom.value}px`,
-    };
-  });
+  // 缩放由外层 .device 的 CSS zoom 统一处理，canvas 只负责填满屏幕。
+  const canvasStyle = computed(() => ({}));
 
   function fail(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
@@ -255,7 +261,9 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
 
   function releasePadKeys(): void {
     if (host && interpreter) {
-      for (const code of padHeld) {
+      for (const action of padHeldActions) {
+        const code = actionCode(action);
+        if (code === undefined) continue;
         try {
           host.keyReleased(interpreter, code);
         } catch (error) {
@@ -263,7 +271,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         }
       }
     }
-    padHeld = new Set();
+    padHeldActions = new Set();
     padSoftLeft = false;
     padSoftRight = false;
     padStart = false;
@@ -283,21 +291,42 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       gamepadConnected.value = true;
     }
     if (!host || !interpreter) {
-      padHeld = readPad(pad).codes;
+      padHeldActions = readMappedPad(pad).actions;
       return;
     }
 
-    const next = readPad(pad, padHeld);
-    for (const code of next.codes) {
-      if (!padHeld.has(code)) host.keyPressed(interpreter, code);
+    const next = readMappedPad(pad, padHeldActions);
+    for (const action of next.actions) {
+      if (padHeldActions.has(action)) continue;
+      const special = actionSpecial(action);
+      if (special === "softLeft") softKeyLeft();
+      else if (special === "softRight") softKeyRight();
+      else if (special === "start") togglePause();
+      else {
+        const code = actionCode(action);
+        if (code !== undefined) {
+          try {
+            host.keyPressed(interpreter, code);
+          } catch (error) {
+            fail(error);
+          }
+        }
+      }
     }
-    for (const code of padHeld) {
-      if (!next.codes.has(code)) host.keyReleased(interpreter, code);
+    for (const action of padHeldActions) {
+      if (next.actions.has(action)) continue;
+      const code = actionCode(action);
+      if (code === undefined) continue;
+      try {
+        host.keyReleased(interpreter, code);
+      } catch (error) {
+        fail(error);
+      }
     }
-    padHeld = next.codes;
+    padHeldActions = next.actions;
 
-    if (next.softLeft && !padSoftLeft) host.softKeyLeft(interpreter);
-    if (next.softRight && !padSoftRight) host.softKeyRight(interpreter);
+    if (next.softLeft && !padSoftLeft) softKeyLeft();
+    if (next.softRight && !padSoftRight) softKeyRight();
     padSoftLeft = next.softLeft;
     padSoftRight = next.softRight;
 
@@ -307,24 +336,36 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
 
   function onKeyDown(event: KeyboardEvent): void {
     if (!host || !interpreter) return;
-    if (event.key === "F1") {
+    if (document.documentElement.classList.contains("keymap-open")) return;
+    const action = resolveKeyboard(event);
+    if (action) {
       event.preventDefault();
-      softKeyLeft();
+      const special = actionSpecial(action);
+      if (special === "softLeft") softKeyLeft();
+      else if (special === "softRight") softKeyRight();
+      else if (special === "start") togglePause();
+      else {
+        const code = actionCode(action);
+        if (code !== undefined) keyDown(code);
+      }
       return;
     }
-    if (event.key === "F2" || event.key === "Escape") {
-      event.preventDefault();
-      softKeyRight();
-      return;
-    }
-    const code = mapKey(event);
+    const code = fallbackCode(event);
     if (code === undefined) return;
     event.preventDefault();
     keyDown(code);
   }
 
   function onKeyUp(event: KeyboardEvent): void {
-    const code = mapKey(event);
+    if (document.documentElement.classList.contains("keymap-open")) return;
+    const action = resolveKeyboard(event);
+    if (action) {
+      event.preventDefault();
+      const code = actionCode(action);
+      if (code !== undefined) keyUp(code);
+      return;
+    }
+    const code = fallbackCode(event);
     if (code === undefined) return;
     event.preventDefault();
     keyUp(code);

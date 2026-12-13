@@ -62,7 +62,8 @@ select {
   grid-template-areas:
     "toolbar"
     "device"
-    "status";
+    "status"
+    "debug";
   align-content: start;
   align-items: center;
   column-gap: 24px;
@@ -72,13 +73,11 @@ select {
 
 .device { grid-area: device; justify-self: center; }
 .status { grid-area: status; }
+.debug { grid-area: debug; }
 
+/* 游戏库以浮层出现在右侧，不参与网格布局，避免机身位移。 */
 .app--library {
-  grid-template-columns: minmax(0, 1fr) 288px;
-  grid-template-areas:
-    "toolbar toolbar"
-    "device library"
-    "status library";
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* ---------- 工具栏：尽量只有图标 ---------- */
@@ -99,16 +98,12 @@ select {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
 }
 
 .toolbar__brand {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  color: var(--muted);
-  padding-left: 4px;
+  display: none;
 }
 
 .toolbar__actions {
@@ -158,19 +153,6 @@ select {
   text-align: center;
 }
 
-.toolbar__pad {
-  font-size: 11px;
-  color: var(--muted);
-  border: 1px solid #d7ddd9;
-  border-radius: 999px;
-  padding: 3px 7px;
-}
-
-.toolbar__pad[data-connected="true"] {
-  color: #ffffff;
-  background: var(--accent);
-  border-color: var(--accent);
-}
 
 /* ---------- 设备外壳 ---------- */
 .device {
@@ -385,14 +367,12 @@ select {
 }
 
 .library {
-  grid-area: library;
-  align-self: center;
-  justify-self: end;
-  position: sticky;
-  top: 70px;
-  width: 100%;
-  max-width: 288px;
-  max-height: min(64vh, 560px);
+  position: fixed;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 22;
+  width: 288px;
+  max-height: min(70vh, 600px);
   overflow: auto;
   background: #ffffff;
   border: 1px solid #e3e8e4;
@@ -525,6 +505,7 @@ select {
 
 .app--capture .toolbar,
 .app--capture .status,
+.app--capture .debug,
 .app--capture .library,
 .app--capture .library-backdrop,
 .app--capture .picker {
@@ -575,7 +556,6 @@ select {
 
 /* SVG 主题的屏幕保持 3:4，不拉伸游戏画面。 */
 .device[data-theme="ngage"] .device__screen canvas,
-.device[data-theme="rgnano"] .device__screen canvas,
 .device[data-theme="nokia216"] .device__screen canvas,
 .device[data-theme="nokiac101"] .device__screen canvas {
   width: auto;
@@ -605,10 +585,6 @@ html.capture body {
 }
 
 /* 只有手机布局需要呼叫/挂断；掌机主题不显示这两个键。 */
-.device[data-theme="rgnano"] .key--call,
-.device[data-theme="rgnano"] .key--end {
-  display: none;
-}
 
 
 @media (max-width: 760px) {
@@ -617,7 +593,8 @@ html.capture body {
     grid-template-areas:
       "toolbar"
       "device"
-      "status";
+      "status"
+      "debug";
   }
 
   .library-backdrop {
@@ -659,14 +636,39 @@ html.capture body {
 }
 
 .device[data-theme="ngage"] .device__dpad {
+  display: block;
   clip-path: url(#btn-circle);
 }
 
-.device[data-theme="ngage"] .device__dpad .key,
+/* 方向键拆成四个半圆扇区 + 中央确认键，合起来覆盖整个圆盘。 */
+.device[data-theme="ngage"] .device__dpad .key {
+  position: absolute;
+  width: 50%;
+  height: 50%;
+  clip-path: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.device[data-theme="ngage"] .device__dpad .key--up { left: 25%; top: 0; }
+.device[data-theme="ngage"] .device__dpad .key--down { left: 25%; top: 50%; }
+.device[data-theme="ngage"] .device__dpad .key--left { left: 0; top: 25%; }
+.device[data-theme="ngage"] .device__dpad .key--right { left: 50%; top: 25%; }
+
+.device[data-theme="ngage"] .device__dpad .key--fire {
+  left: 32%;
+  top: 32%;
+  width: 36%;
+  height: 36%;
+  z-index: 2;
+  clip-path: url(#btn-circle);
+}
+
 .device[data-theme="ngage"] .device__numpad .key,
 .device[data-theme="ngage"] .device__soft .key--call,
 .device[data-theme="ngage"] .device__soft .key--end {
-  clip-path: url(#btn-ellipse);
+  clip-path: url(#btn-key-rect);
 }
 
 .device[data-theme="ngage"] .device__soft .key:nth-child(1),
@@ -683,7 +685,7 @@ html.capture body {
 }
 
 .device[data-theme="nokia216"] .device__numpad .key {
-  clip-path: url(#btn-round-rect);
+  clip-path: url(#btn-key-rect);
 }
 
 .device[data-theme="nokia216"] .device__soft .key--call,
@@ -696,8 +698,392 @@ html.capture body {
   clip-path: url(#btn-round-rect);
 }
 
-.device[data-theme="rgnano"] .device__dpad .key,
-.device[data-theme="rgnano"] .device__face .key,
-.device[data-theme="rgnano"] .device__soft .key {
-  clip-path: url(#btn-circle);
+
+/* ---------- 按键映射 ---------- */
+.keymap-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  background: rgb(12 18 15 / 38%);
+  border: 0;
+}
+
+.keymap {
+  position: fixed;
+  z-index: 40;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(92vw, 620px);
+  max-height: min(82vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid #e3e8e4;
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgb(12 18 15 / 22%);
+  overflow: hidden;
+}
+
+.keymap__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid #eef1ee;
+}
+
+.keymap__head strong {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.keymap__head p {
+  margin: 4px 0 0;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.keymap__head-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.keymap__body {
+  overflow: auto;
+  padding: 8px 12px 14px;
+}
+
+.keymap__group h3 {
+  margin: 10px 4px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.keymap__row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid #f1f4f2;
+}
+
+.keymap__label {
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.keymap__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 24px;
+  align-items: center;
+}
+
+.keymap__chip {
+  border: 1px solid #dfe5e1;
+  border-radius: 7px;
+  background: #f6f8f6;
+  color: var(--ink);
+  font-size: 10px;
+  line-height: 1;
+  padding: 5px 7px;
+  cursor: pointer;
+}
+
+.keymap__chip--pad {
+  background: #eef3f0;
+}
+
+.keymap__chip:hover {
+  border-color: #9fbfae;
+}
+
+.keymap__set {
+  display: flex;
+  gap: 4px;
+}
+
+.keymap__btn {
+  min-width: 42px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid #dfe5e1;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.keymap__btn:hover {
+  border-color: var(--accent);
+}
+
+.keymap__btn--wait {
+  border-color: var(--accent);
+  background: #eaf4ee;
+  color: #1f6b45;
+}
+
+.keymap__btn--cancel {
+  color: #a33;
+}
+
+.keymap__close {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #dfe5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .keymap {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    width: auto;
+    max-height: 82vh;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .keymap__row {
+    grid-template-columns: 78px minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .keymap__set {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+.keymap__switch {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.keymap__switch input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+/* 调试开关：把真实命中区（含 SVG clipPath 形状）显示出来。 */
+html.show-hits .device .key {
+  opacity: 1 !important;
+  color: transparent !important;
+  background: rgb(0 205 150 / 32%) !important;
+  filter: none !important;
+  transform: none !important;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(0 190 140 / 95%),
+    inset 0 0 18px rgb(0 255 170 / 30%) !important;
+  z-index: 3;
+}
+
+html.show-hits .device .key:active {
+  background: rgb(0 160 120 / 55%) !important;
+}
+
+@media (max-width: 760px) {
+  .keymap__head-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+/* 关闭机身贴图时给一个中性机身，并让命中区可见，便于单独看布局。 */
+html.no-skin .device[data-theme="ngage"],
+html.no-skin .device[data-theme="nokia216"] {
+  background: linear-gradient(160deg, #eef1ee, #d5dbd6 55%, #b9c1ba);
+  border-radius: 24px;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -12px 26px rgb(0 0 0 / 8%),
+    0 18px 40px rgb(23 35 29 / 14%);
+}
+
+html.no-skin .device[data-theme="ngage"] .device__screen,
+html.no-skin .device[data-theme="nokia216"] .device__screen {
+  background: #111;
+  box-shadow: 0 0 0 5px #202523, 0 0 0 6px #55605a;
+}
+
+html.no-skin .device[data-theme="ngage"] .key,
+html.no-skin .device[data-theme="nokia216"] .key {
+  opacity: 1;
+  color: #1d2421;
+  background: rgb(255 255 255 / 52%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 70%),
+    0 1px 2px rgb(0 0 0 / 12%);
+}
+
+html.no-skin .device[data-theme="ngage"] .key--up,
+html.no-skin .device[data-theme="ngage"] .key--down,
+html.no-skin .device[data-theme="ngage"] .key--left,
+html.no-skin .device[data-theme="ngage"] .key--right,
+html.no-skin .device[data-theme="ngage"] .key--fire {
+  color: #4b5a52;
+  font-size: 10px;
+}
+
+html.no-skin .device[data-theme="nokia216"] .key--call { color: #1f7a3f; }
+html.no-skin .device[data-theme="nokia216"] .key--end { color: #b3261e; }
+
+/* ---------- 经典：SVG 绝对定位按键层 ---------- */
+.device[data-theme="nokia216"] .device__soft,
+.device[data-theme="nokia216"] .device__dpad,
+.device[data-theme="nokia216"] .device__numpad {
+  display: none;
+}
+
+.device__svg-buttons {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.svg-key,
+.svg-key rect,
+.svg-key path {
+  cursor: pointer;
+}
+
+.svg-key {
+  outline: none;
+}
+
+.svg-key rect,
+.svg-key path {
+  fill: transparent;
+  transition:
+    fill 70ms ease,
+    stroke 70ms ease;
+}
+
+.svg-key:active rect,
+.svg-key:active path {
+  fill: rgb(255 255 255 / 30%);
+}
+
+.svg-key:focus-visible rect,
+.svg-key:focus-visible path {
+  fill: rgb(255 255 255 / 18%);
+  stroke: #fff;
+  stroke-width: 1;
+}
+
+.svg-key__label {
+  display: none;
+  fill: #1d2421;
+  font-size: 9px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+html.no-skin .svg-key rect,
+html.no-skin .svg-key path {
+  fill: rgb(255 255 255 / 46%);
+  stroke: rgb(23 35 29 / 10%);
+  stroke-width: 0.8;
+}
+
+html.no-skin .svg-key__label {
+  display: block;
+}
+
+html.show-hits .svg-key rect,
+html.show-hits .svg-key path {
+  fill: rgb(0 205 150 / 32%);
+  stroke: rgb(0 190 140 / 95%);
+  stroke-width: 1;
+}
+
+/* ---------- 工具栏统一按钮规格 ---------- */
+.toolbar {
+  gap: 12px;
+}
+
+.toolbar__actions {
+  gap: 6px;
+}
+
+.toolbar__actions button,
+.toolbar__theme {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #d7ddd9;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  text-align: center;
+}
+
+.toolbar__theme {
+  width: 68px;
+  min-width: 68px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+
+.debug {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 420px) {
+  .toolbar__actions {
+    gap: 4px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .debug { display: none; }
+}
+
+.tool-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.toolbar__actions button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #eaf4ee;
+  color: #1f6b45;
 }

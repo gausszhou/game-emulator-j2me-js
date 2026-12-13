@@ -1,0 +1,70 @@
+<script setup lang="ts">
+defineProps<{
+  name:
+    | "library"
+    | "keyboard"
+    | "skin"
+    | "pause"
+    | "play"
+    | "reset"
+    | "camera"
+    | "fullscreen"
+    | "hits"
+    | "gamepad";
+}>();
+</script>
+
+<template>
+  <svg
+    class="tool-icon"
+    viewBox="0 0 24 24"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <template v-if="name === 'library'">
+      <path d="M4 6h16M4 12h16M4 18h16" />
+    </template>
+    <template v-else-if="name === 'keyboard'">
+      <rect x="3" y="6" width="18" height="12" rx="2" />
+      <path d="M7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h10" />
+    </template>
+    <template v-else-if="name === 'skin'">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.4" />
+      <path d="M21 15l-5-5L5 20" />
+    </template>
+    <template v-else-if="name === 'pause'">
+      <path d="M9 5v14M15 5v14" />
+    </template>
+    <template v-else-if="name === 'play'">
+      <path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'reset'">
+      <path d="M4 4v5h5" />
+      <path d="M4.5 9a8 8 0 1 1-1 5" />
+    </template>
+    <template v-else-if="name === 'camera'">
+      <path d="M4 8h3l2-2h6l2 2h3v11H4z" />
+      <circle cx="12" cy="13" r="3" />
+    </template>
+    <template v-else-if="name === 'fullscreen'">
+      <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+    </template>
+    <template v-else-if="name === 'hits'">
+      <rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="2.5 2.5" />
+      <path d="M12 8v8M8 12h8" />
+    </template>
+    <template v-else>
+      <path d="M7 12h3M8.5 10.5v3" />
+      <circle cx="16" cy="11" r="1" />
+      <circle cx="18" cy="13" r="1" />
+      <path d="M6 16h12a4 4 0 0 0 4-4v-1a3 3 0 0 0-3-3H5a3 3 0 0 0-3 3v1a4 4 0 0 0 4 4z" />
+    </template>
+  </svg>
+</template>
