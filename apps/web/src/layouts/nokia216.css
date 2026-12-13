@@ -1,0 +1,102 @@
+/* ---------- Nokia 216 ----------
+ * 竖版深灰功能机：参考图去底作为贴图，屏幕与按键为透明热区。
+ * 贴图裁自原图 385×717 的 55,65–310,653，尺寸 255×588。
+ */
+.device[data-theme="nokia216"] {
+  position: relative;
+  width: min(88vw, 300px, 38vh);
+  aspect-ratio: 255 / 588;
+  padding: 0;
+  border-radius: 0;
+  background: url("./nokia216-skin.png") center / 100% 100% no-repeat;
+  box-shadow: none;
+  align-content: initial;
+}
+
+.device[data-theme="nokia216"] > * {
+  position: absolute;
+}
+
+.device[data-theme="nokia216"] .device__brand,
+.device[data-theme="nokia216"] .device__face,
+.device[data-theme="nokia216"] .key--menu {
+  display: none;
+}
+
+/* 屏幕玻璃：裁切贴图内 x 34..222，y 80..325。 */
+.device[data-theme="nokia216"] .device__screen {
+  left: 13.333%;
+  top: 13.605%;
+  width: 73.725%;
+  height: 41.667%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device[data-theme="nokia216"] .device__screen canvas {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 240 / 320;
+  display: block;
+  margin: 0 auto;
+  background: transparent;
+  border-radius: 2px;
+}
+
+/* 方形导航键：只保留中心确认键与四个方向热区。 */
+.device[data-theme="nokia216"] .device__dpad {
+  left: 37%;
+  top: 55%;
+  width: 26%;
+  height: 8%;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 数字键盘 3×4。 */
+.device[data-theme="nokia216"] .device__numpad {
+  left: 6.5%;
+  top: 61%;
+  width: 87%;
+  height: 33%;
+  max-width: none;
+  gap: 0;
+}
+
+/* 顶部左右软键。 */
+.device[data-theme="nokia216"] .device__soft {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device[data-theme="nokia216"] .device__soft .key:nth-child(1) {
+  position: absolute;
+  left: 11.8%;
+  top: 55.3%;
+  width: 25.5%;
+  height: 6.5%;
+}
+
+.device[data-theme="nokia216"] .device__soft .key:nth-child(2) {
+  position: absolute;
+  left: 68.6%;
+  top: 55.3%;
+  width: 25.5%;
+  height: 6.5%;
+}
+
+.device[data-theme="nokia216"] .key {
+  opacity: 0;
+  border-radius: 0;
+  box-shadow: none;
+}

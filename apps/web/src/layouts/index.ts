@@ -13,6 +13,7 @@ export const THEMES: readonly ThemeDefinition[] = [
   { id: "rg34xx", label: "RG34XX", brand: "RG34XX" },
   { id: "rg28xx", label: "RG28XX", brand: "RG28XX" },
   { id: "rgnano", label: "RG Nano", brand: "RG NANO" },
+  { id: "nokia216", label: "Nokia 216", brand: "NOKIA" },
   { id: "s700", label: "S700", brand: "Sony Ericsson" },
   { id: "classic", label: "经典", brand: "J2ME" },
 ];
