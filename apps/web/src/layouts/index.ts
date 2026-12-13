@@ -8,7 +8,7 @@ export interface ThemeDefinition {
 }
 
 export const THEMES: readonly ThemeDefinition[] = [
-  { id: "nokia216", label: "经典", brand: "NOKIA" },
+  { id: "nokia216", label: "Classic", brand: "NOKIA" },
   { id: "ngage", label: "N-Gage", brand: "N-GAGE" },
 ];
 

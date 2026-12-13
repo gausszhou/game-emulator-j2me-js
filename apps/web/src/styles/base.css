@@ -976,7 +976,8 @@ html.no-skin .device[data-theme="nokia216"] .key--end { color: #b3261e; }
 }
 
 .svg-key rect,
-.svg-key path {
+.svg-key path,
+.svg-key circle {
   fill: transparent;
   transition:
     fill 70ms ease,
@@ -984,12 +985,14 @@ html.no-skin .device[data-theme="nokia216"] .key--end { color: #b3261e; }
 }
 
 .svg-key:active rect,
-.svg-key:active path {
+.svg-key:active path,
+.svg-key:active circle {
   fill: rgb(255 255 255 / 30%);
 }
 
 .svg-key:focus-visible rect,
-.svg-key:focus-visible path {
+.svg-key:focus-visible path,
+.svg-key:focus-visible circle {
   fill: rgb(255 255 255 / 18%);
   stroke: #fff;
   stroke-width: 1;
@@ -1004,7 +1007,8 @@ html.no-skin .device[data-theme="nokia216"] .key--end { color: #b3261e; }
 }
 
 html.no-skin .svg-key rect,
-html.no-skin .svg-key path {
+html.no-skin .svg-key path,
+html.no-skin .svg-key circle {
   fill: rgb(255 255 255 / 46%);
   stroke: rgb(23 35 29 / 10%);
   stroke-width: 0.8;
@@ -1015,7 +1019,8 @@ html.no-skin .svg-key__label {
 }
 
 html.show-hits .svg-key rect,
-html.show-hits .svg-key path {
+html.show-hits .svg-key path,
+html.show-hits .svg-key circle {
   fill: rgb(0 205 150 / 32%);
   stroke: rgb(0 190 140 / 95%);
   stroke-width: 1;
@@ -1056,6 +1061,41 @@ html.show-hits .svg-key path {
   letter-spacing: 0.02em;
 }
 
+.toolbar__zoom {
+  width: 52px;
+  min-width: 52px;
+  height: 32px;
+  padding: 0 4px;
+  border: 1px solid #d7ddd9;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  appearance: none;
+  cursor: pointer;
+}
+
+/* 下拉框去掉浏览器默认的聚焦边框，用边框颜色表示聚焦。 */
+.toolbar__theme,
+.toolbar__zoom {
+  outline: none;
+  box-shadow: none;
+}
+
+.toolbar__theme:focus,
+.toolbar__theme:focus-visible,
+.toolbar__zoom:focus,
+.toolbar__zoom:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.toolbar__zoom:hover {
+  border-color: var(--accent);
+}
+
 
 .debug {
   margin: 0;
@@ -1086,4 +1126,23 @@ html.show-hits .svg-key path {
   border-color: var(--accent);
   background: #eaf4ee;
   color: #1f6b45;
+}
+
+/* N-Gage 也改用 SVG 按键层，隐藏旧的 DOM 按键。 */
+.device[data-theme="ngage"] .device__soft,
+.device[data-theme="ngage"] .device__dpad,
+.device[data-theme="ngage"] .device__numpad {
+  display: none;
+}
+
+html.no-skin .device[data-theme="ngage"] .device__svg-buttons .svg-key rect,
+html.no-skin .device[data-theme="ngage"] .device__svg-buttons .svg-key path,
+html.no-skin .device[data-theme="ngage"] .device__svg-buttons .svg-key circle {
+  fill: rgb(255 255 255 / 44%);
+  stroke: rgb(23 35 29 / 10%);
+  stroke-width: 1;
+}
+
+html.no-skin .device[data-theme="ngage"] .device__svg-buttons .svg-key__label {
+  display: block;
 }

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ButtonShapes from "./components/ButtonShapes.vue";
 import SvgButtons from "./components/SvgButtons.vue";
+import SvgButtonsNgage from "./components/SvgButtonsNgage.vue";
 import KeymapPanel from "./components/KeymapPanel.vue";
 import ToolIcon from "./components/ToolIcon.vue";
 import ThemeFrame from "./components/ThemeFrame.vue";
@@ -56,7 +57,6 @@ const {
   dispose,
   togglePause,
   reset,
-  cycleZoom,
   resetZoom,
   keyDown,
   keyUp,
@@ -224,6 +224,11 @@ function onWindowDrop(event: DragEvent): void {
         <select v-model="theme" class="toolbar__theme" aria-label="手机主题">
           <option v-for="option in THEMES" :key="option.id" :value="option.id">{{ option.label }}</option>
         </select>
+        <select v-model.number="zoom" class="toolbar__zoom" aria-label="缩放倍率">
+          <option :value="1">1×</option>
+          <option :value="1.5">1.5×</option>
+          <option :value="2">2×</option>
+        </select>
         <button
           type="button"
           :aria-label="libraryOpen ? '收起游戏库' : '游戏库'"
@@ -264,7 +269,6 @@ function onWindowDrop(event: DragEvent): void {
           <ToolIcon :name="paused ? 'play' : 'pause'" />
         </button>
         <button type="button" aria-label="重置" title="重置" @click="reset"><ToolIcon name="reset" /></button>
-        <button type="button" aria-label="缩放" title="缩放" @click="cycleZoom">{{ zoom }}×</button>
         <button type="button" aria-label="截图" title="截图" @click="screenshot"><ToolIcon name="camera" /></button>
         <button v-if="fullscreenAvailable" type="button" aria-label="全屏" title="全屏" @click="toggleFullscreen">
           <ToolIcon name="fullscreen" />
@@ -285,6 +289,7 @@ function onWindowDrop(event: DragEvent): void {
       <ThemeFrame :theme="theme" />
       <ButtonShapes />
       <SvgButtons v-if="theme === 'nokia216'" />
+      <SvgButtonsNgage v-if="theme === 'ngage'" />
       <span class="device__brand">{{ brand }}</span>
 
       <div class="device__dpad" aria-label="方向键">
