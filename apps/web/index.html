@@ -11,72 +11,7 @@
     <title>J2ME Emulator</title>
   </head>
   <body>
-    <main class="app">
-      <header class="toolbar">
-        <span class="toolbar__brand">J2ME</span>
-        <div class="toolbar__actions">
-          <select class="toolbar__theme" data-theme aria-label="手机主题">
-            <option value="ngage">N-Gage</option>
-            <option value="s700">S700</option>
-            <option value="classic">经典</option>
-          </select>
-          <button type="button" data-library-toggle aria-label="游戏库" title="游戏库">▤</button>
-          <button type="button" data-pause aria-label="暂停" title="暂停">⏸</button>
-          <button type="button" data-reset aria-label="重置" title="重置">↻</button>
-          <button type="button" data-zoom aria-label="缩放" title="缩放">1×</button>
-          <button type="button" data-shot aria-label="截图" title="截图">◉</button>
-          <button type="button" data-fullscreen aria-label="全屏" title="全屏">⛶</button>
-          <span class="toolbar__fps" data-fps title="FPS">--</span>
-          <span class="toolbar__pad" data-gamepad>🎮</span>
-        </div>
-      </header>
-
-      <section class="device" data-device data-theme="ngage" aria-label="手机">
-        <span class="device__brand">N-GAGE</span>
-
-        <div class="device__dpad" aria-label="方向键">
-          <button type="button" class="key key--up" data-key="-1" aria-label="上">▲</button>
-          <button type="button" class="key key--left" data-key="-3" aria-label="左">◀</button>
-          <button type="button" class="key key--fire" data-key="-5" aria-label="确认">●</button>
-          <button type="button" class="key key--right" data-key="-4" aria-label="右">▶</button>
-          <button type="button" class="key key--down" data-key="-2" aria-label="下">▼</button>
-        </div>
-
-        <div class="device__screen">
-          <canvas data-screen width="240" height="320"></canvas>
-        </div>
-
-        <div class="device__soft" aria-label="软键">
-          <button type="button" class="key key--soft" data-soft="left" aria-label="左软键">L</button>
-          <button type="button" class="key key--soft" data-soft="right" aria-label="右软键">R</button>
-        </div>
-
-        <div class="device__numpad" aria-label="数字键">
-          <button type="button" class="key key--num" data-key="49">1</button>
-          <button type="button" class="key key--num" data-key="50">2</button>
-          <button type="button" class="key key--num" data-key="51">3</button>
-          <button type="button" class="key key--num" data-key="52">4</button>
-          <button type="button" class="key key--num" data-key="53">5</button>
-          <button type="button" class="key key--num" data-key="54">6</button>
-          <button type="button" class="key key--num" data-key="55">7</button>
-          <button type="button" class="key key--num" data-key="56">8</button>
-          <button type="button" class="key key--num" data-key="57">9</button>
-          <button type="button" class="key key--num" data-key="42">*</button>
-          <button type="button" class="key key--num" data-key="48">0</button>
-          <button type="button" class="key key--num" data-key="35">#</button>
-        </div>
-      </section>
-
-      <p class="status" data-status aria-live="polite">拖入 .jar</p>
-
-      <section class="library" data-library-panel hidden aria-label="游戏库">
-        <ul class="library__list" data-library></ul>
-        <p class="library__empty" data-library-empty>空</p>
-      </section>
-
-      <select class="picker" data-midlets aria-label="选择 MIDlet" hidden></select>
-    </main>
-
+    <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

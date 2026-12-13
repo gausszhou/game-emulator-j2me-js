@@ -1,0 +1,297 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useEmulator } from "./emulator/useEmulator.ts";
+import { DEFAULT_THEME, THEMES, findTheme } from "./layouts/index.ts";
+import { useLibrary } from "./useLibrary.ts";
+
+const THEME_KEY = "j2me:theme";
+
+const canvas = ref<HTMLCanvasElement | null>(null);
+const fileInput = ref<HTMLInputElement | null>(null);
+const libraryOpen = ref(false);
+const capture = new URLSearchParams(window.location.search).has("capture");
+
+const {
+  status,
+  paused,
+  fps,
+  fullscreen,
+  fullscreenAvailable,
+  zoom,
+  gamepadConnected,
+  midlets,
+  selectedMidlet,
+  canvasStyle,
+  start,
+  dispose,
+  togglePause,
+  reset,
+  cycleZoom,
+  resetZoom,
+  keyDown,
+  keyUp,
+  softKeyLeft,
+  softKeyRight,
+  screenshot,
+  toggleFullscreen,
+  selectMidlet,
+  loadJar,
+  running,
+} = useEmulator(canvas);
+
+const library = useLibrary({
+  onPlay: (name, bytes) => loadJar(name, bytes),
+  onError: (error) => {
+    status.value = `错误：${error instanceof Error ? error.message : String(error)}`;
+  },
+});
+
+const theme = ref(readTheme());
+
+function readTheme(): string {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get("theme");
+    const stored = localStorage.getItem(THEME_KEY);
+    const candidate = fromUrl ?? stored ?? DEFAULT_THEME;
+    return findTheme(candidate)?.id ?? DEFAULT_THEME;
+  } catch {
+    return DEFAULT_THEME;
+  }
+}
+
+const brand = computed(() => findTheme(theme.value)?.brand ?? "J2ME");
+const fullscreenIcon = computed(() => (fullscreen.value ? "⤢" : "⛶"));
+const pauseIcon = computed(() => (paused.value ? "▶" : "⏸"));
+
+watch(theme, (value) => {
+  try {
+    localStorage.setItem(THEME_KEY, value);
+  } catch {
+    // 隐私模式：只在本次会话生效
+  }
+  resetZoom();
+});
+
+const keypad = [
+  { label: "1", code: 49 },
+  { label: "2", code: 50 },
+  { label: "3", code: 51 },
+  { label: "4", code: 52 },
+  { label: "5", code: 53 },
+  { label: "6", code: 54 },
+  { label: "7", code: 55 },
+  { label: "8", code: 56 },
+  { label: "9", code: 57 },
+  { label: "*", code: 42 },
+  { label: "0", code: 48 },
+  { label: "#", code: 35 },
+];
+
+let repeatTimer: number | undefined;
+
+function stopRepeat(): void {
+  if (repeatTimer !== undefined) {
+    window.clearTimeout(repeatTimer);
+    window.clearInterval(repeatTimer);
+    repeatTimer = undefined;
+  }
+}
+
+function onPointerDown(event: PointerEvent): void {
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "button[data-key], button[data-soft], button[data-action]",
+  );
+  if (!target) return;
+  event.preventDefault();
+  target.setPointerCapture?.(event.pointerId);
+  if (target.dataset.action === "pause") {
+    togglePause();
+    return;
+  }
+  const key = target.dataset.key;
+  if (key !== undefined) {
+    keyDown(Number(key));
+    stopRepeat();
+    repeatTimer = window.setTimeout(() => {
+      repeatTimer = window.setInterval(() => keyDown(Number(key)), 100);
+    }, 400);
+  } else if (target.dataset.soft === "left") {
+    softKeyLeft();
+  } else if (target.dataset.soft === "right") {
+    softKeyRight();
+  }
+}
+
+function onPointerUp(event: PointerEvent): void {
+  stopRepeat();
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
+  if (!target) return;
+  const key = target.dataset.key;
+  if (key !== undefined) keyUp(Number(key));
+}
+
+function onPointerCancel(event: PointerEvent): void {
+  stopRepeat();
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
+  if (!target) return;
+  const key = target.dataset.key;
+  if (key !== undefined) keyUp(Number(key));
+}
+
+function onMidletChange(event: Event): void {
+  selectMidlet(Number((event.target as HTMLSelectElement).value));
+}
+
+function pickFile(): void {
+  if (!running.value) fileInput.value?.click();
+}
+
+function onFileChange(): void {
+  const file = fileInput.value?.files?.[0];
+  if (!file) return;
+  void library.importFile(file);
+  fileInput.value!.value = "";
+}
+
+function onDrop(event: DragEvent): void {
+  const file = event.dataTransfer?.files?.[0];
+  if (file) void library.importFile(file);
+}
+
+onMounted(() => {
+  document.documentElement.classList.toggle("capture", capture);
+  if (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) {
+    document.body.classList.add("has-touch");
+  }
+  start();
+  void library.refresh();
+  window.addEventListener("dragover", preventDefault);
+  window.addEventListener("drop", onWindowDrop);
+});
+
+onBeforeUnmount(() => {
+  dispose();
+  stopRepeat();
+  window.removeEventListener("dragover", preventDefault);
+  window.removeEventListener("drop", onWindowDrop);
+});
+
+function preventDefault(event: Event): void {
+  event.preventDefault();
+}
+
+function onWindowDrop(event: DragEvent): void {
+  event.preventDefault();
+  onDrop(event);
+}
+</script>
+
+<template>
+  <main class="app" :class="{ 'app--capture': capture }">
+    <header class="toolbar">
+      <span class="toolbar__brand">J2ME</span>
+      <div class="toolbar__actions">
+        <select v-model="theme" class="toolbar__theme" aria-label="手机主题">
+          <option v-for="option in THEMES" :key="option.id" :value="option.id">{{ option.label }}</option>
+        </select>
+        <button
+          type="button"
+          :aria-label="libraryOpen ? '收起游戏库' : '游戏库'"
+          :aria-expanded="libraryOpen"
+          title="游戏库"
+          @click="libraryOpen = !libraryOpen"
+        >
+          {{ libraryOpen ? "▾" : "▤" }}
+        </button>
+        <button type="button" :aria-label="paused ? '继续' : '暂停'" title="暂停" @click="togglePause">
+          {{ pauseIcon }}
+        </button>
+        <button type="button" aria-label="重置" title="重置" @click="reset">↻</button>
+        <button type="button" aria-label="缩放" title="缩放" @click="cycleZoom">{{ zoom }}×</button>
+        <button type="button" aria-label="截图" title="截图" @click="screenshot">◉</button>
+        <button v-if="fullscreenAvailable" type="button" aria-label="全屏" title="全屏" @click="toggleFullscreen">
+          {{ fullscreenIcon }}
+        </button>
+        <span class="toolbar__fps" title="FPS">{{ fps }}</span>
+        <span class="toolbar__pad" :data-connected="gamepadConnected">🎮</span>
+      </div>
+    </header>
+
+    <section
+      class="device"
+      :data-theme="theme"
+      aria-label="手机"
+      @pointerdown="onPointerDown"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerCancel"
+      @contextmenu.prevent
+    >
+      <span class="device__brand">{{ brand }}</span>
+
+      <div class="device__dpad" aria-label="方向键">
+        <button type="button" class="key key--up" data-key="-1" aria-label="上">▲</button>
+        <button type="button" class="key key--left" data-key="-3" aria-label="左">◀</button>
+        <button type="button" class="key key--fire" data-key="-5" aria-label="确认">●</button>
+        <button type="button" class="key key--right" data-key="-4" aria-label="右">▶</button>
+        <button type="button" class="key key--down" data-key="-2" aria-label="下">▼</button>
+      </div>
+
+      <div class="device__screen">
+        <canvas ref="canvas" :style="canvasStyle" width="240" height="320" @click="pickFile" />
+      </div>
+
+      <button type="button" class="key key--menu" data-action="pause" aria-label="暂停">MENU</button>
+
+      <div class="device__face" aria-label="功能键">
+        <button type="button" class="key key--face key--x" data-key="-5" aria-label="X">X</button>
+        <button type="button" class="key key--face key--y" data-key="-5" aria-label="Y">Y</button>
+        <button type="button" class="key key--face key--a" data-key="-5" aria-label="A">A</button>
+        <button type="button" class="key key--face key--b" data-key="-5" aria-label="B">B</button>
+      </div>
+
+      <div class="device__soft" aria-label="软键">
+        <button type="button" class="key key--soft" data-soft="left" aria-label="左软键">L</button>
+        <button type="button" class="key key--soft" data-soft="right" aria-label="右软键">R</button>
+      </div>
+
+      <div class="device__numpad" aria-label="数字键">
+        <button
+          v-for="item in keypad"
+          :key="item.code"
+          type="button"
+          class="key key--num"
+          :data-key="item.code"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+    </section>
+
+    <p class="status" aria-live="polite">{{ status }}</p>
+
+    <section v-if="libraryOpen" class="library" aria-label="游戏库">
+      <ul class="library__list">
+        <li v-for="game in library.games.value" :key="game.id">
+          <button type="button" :data-play="game.id" @click="library.play(game.id)">{{ game.name }}</button>
+          <button type="button" @click="library.exportGame(game.id)">导出</button>
+          <button type="button" @click="library.remove(game.id)">删除</button>
+        </li>
+      </ul>
+      <p v-if="library.games.value.length === 0" class="library__empty">
+        {{ library.unavailable.value ? "游戏库不可用" : "空" }}
+      </p>
+    </section>
+
+    <select
+      v-if="midlets.length > 1"
+      class="picker"
+      aria-label="选择 MIDlet"
+      :value="selectedMidlet"
+      @change="onMidletChange"
+    >
+      <option v-for="(name, index) in midlets" :key="index" :value="index">{{ name }}</option>
+    </select>
+
+    <input ref="fileInput" type="file" accept=".jar" hidden @change="onFileChange" />
+  </main>
+</template>

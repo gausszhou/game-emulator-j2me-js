@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import vue from "@vitejs/plugin-vue";
 
 /**
  * GitHub Pages 的站点地址是 `https://<user>.github.io/<repo>/`，
@@ -13,6 +14,7 @@ const DEV_PORT = 1648;
 
 export default defineConfig(({ mode }) => ({
   base: mode === "pages" ? PAGES_BASE : "/",
+  plugins: [vue()],
   server: {
     port: DEV_PORT,
   },

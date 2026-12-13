@@ -1,0 +1,437 @@
+import { computed, ref, type Ref } from "vue";
+import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
+import { DisplayHost, installLcdui, Surface } from "@gausszhou/midp";
+import { mapKey, readPad } from "../input.ts";
+import { BrowserAudio } from "./audio.ts";
+import { localStorageRms } from "./rms.ts";
+import { paintSkeleton } from "./skeleton.ts";
+
+const SCREEN_WIDTH = 240;
+const SCREEN_HEIGHT = 320;
+const ZOOM_LEVELS = [1, 1.5, 2] as const;
+
+interface LastBoot {
+  suite: Suite;
+  name: string;
+  index: number;
+}
+
+export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
+  const status = ref("拖入 .jar");
+  const paused = ref(false);
+  const fps = ref(0);
+  const zoom = ref<number>(1);
+  const running = ref(false);
+  const fullscreen = ref(false);
+  const fullscreenAvailable = ref(true);
+  const gamepadConnected = ref(false);
+  const midlets = ref<string[]>([]);
+  const selectedMidlet = ref(0);
+
+  let host: DisplayHost | null = null;
+  let interpreter: Interpreter | null = null;
+  let lastBoot: LastBoot | null = null;
+  let loopStarted = false;
+  let frameId = 0;
+  let frameCount = 0;
+  let fpsWindowStart = performance.now();
+  let listenersAttached = false;
+
+  let padHeld = new Set<number>();
+  let padSoftLeft = false;
+  let padSoftRight = false;
+  let padStart = false;
+
+  const canvasStyle = computed(() => {
+    if (zoom.value === 1) return {};
+    return {
+      width: `${SCREEN_WIDTH * zoom.value}px`,
+      height: `${SCREEN_HEIGHT * zoom.value}px`,
+    };
+  });
+
+  function fail(error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(error);
+    status.value = `错误：${message}`;
+  }
+
+  function present(): void {
+    if (!canvas.value || !host) return;
+    const context = canvas.value.getContext("2d");
+    if (!context) return;
+    const image = new ImageData(
+      new Uint8ClampedArray(host.surface.pixels),
+      host.surface.width,
+      host.surface.height,
+    );
+    context.putImageData(image, 0, 0);
+  }
+
+  function startLoop(): void {
+    if (loopStarted) return;
+    loopStarted = true;
+    frameId = requestAnimationFrame(frame);
+  }
+
+  function stopLoop(): void {
+    loopStarted = false;
+    cancelAnimationFrame(frameId);
+  }
+
+  function frame(): void {
+    if (!host || !interpreter) return;
+    if (host.destroyed) {
+      status.value = "MIDlet 已退出";
+      stopLoop();
+      return;
+    }
+
+    try {
+      pollGamepad();
+    } catch (error) {
+      fail(error);
+    }
+
+    frameCount += 1;
+    const now = performance.now();
+    if (now - fpsWindowStart >= 1000) {
+      fps.value = Math.round((frameCount * 1000) / (now - fpsWindowStart));
+      frameCount = 0;
+      fpsWindowStart = now;
+    }
+
+    if (!paused.value) {
+      try {
+        host.dispatchEvents(interpreter);
+        interpreter.runSlice();
+      } catch (error) {
+        fail(error);
+        return;
+      }
+
+      if (host.repaintRequested) {
+        try {
+          host.render(interpreter);
+          present();
+        } catch (error) {
+          fail(error);
+          return;
+        }
+      }
+    }
+
+    frameId = requestAnimationFrame(frame);
+  }
+
+  function loadJar(name: string, bytes: Uint8Array): void {
+    try {
+      const jar = new Jar(bytes);
+      const suite = Suite.fromJar(jar);
+      if (suite.midlets.length === 0) {
+        throw new Error("套件里没有 MIDlet-1");
+      }
+      midlets.value = suite.midlets.map((midlet) => midlet.name);
+      selectedMidlet.value = 0;
+      bootSuite(suite, name, 0);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function bootSuite(suite: Suite, name: string, index: number): void {
+    try {
+      if (host) {
+        stopLoop();
+        host = null;
+        interpreter = null;
+      }
+      const runtime = new Runtime();
+      const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, new BrowserAudio());
+      appHost.enableEventThread();
+      installLcdui(runtime, appHost);
+      for (const [key, value] of suite.attributes.entries()) {
+        appHost.properties.set(key, value);
+      }
+      runtime.loadSuite(suite);
+
+      const appInterpreter = new Interpreter(runtime);
+      const midletInfo = suite.midlets[index];
+      const midlet = appInterpreter.newInstance(midletInfo.className, "()V");
+      appInterpreter.invokeVirtual(midlet, "startApp", "()V");
+
+      host = appHost;
+      interpreter = appInterpreter;
+      lastBoot = { suite, name, index };
+      running.value = true;
+      paused.value = false;
+      status.value = midletInfo.name;
+      present();
+      startLoop();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function selectMidlet(index: number): void {
+    selectedMidlet.value = index;
+    if (!lastBoot) return;
+    bootSuite(lastBoot.suite, lastBoot.name, index);
+  }
+
+  function togglePause(): void {
+    paused.value = !paused.value;
+    if (!paused.value) fpsWindowStart = performance.now();
+  }
+
+  function reset(): void {
+    if (!lastBoot) return;
+    bootSuite(lastBoot.suite, lastBoot.name, lastBoot.index);
+  }
+
+  function cycleZoom(): void {
+    const index = ZOOM_LEVELS.indexOf(zoom.value as (typeof ZOOM_LEVELS)[number]);
+    zoom.value = ZOOM_LEVELS[(index + 1) % ZOOM_LEVELS.length];
+  }
+
+  function resetZoom(): void {
+    zoom.value = 1;
+  }
+
+  function keyDown(code: number): void {
+    if (!host || !interpreter) return;
+    try {
+      host.keyPressed(interpreter, code);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function keyUp(code: number): void {
+    if (!host || !interpreter) return;
+    try {
+      host.keyReleased(interpreter, code);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function softKeyLeft(): void {
+    if (!host || !interpreter) return;
+    try {
+      host.softKeyLeft(interpreter);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function softKeyRight(): void {
+    if (!host || !interpreter) return;
+    try {
+      host.softKeyRight(interpreter);
+      status.value = "已退出";
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function screenshot(): void {
+    if (!canvas.value) return;
+    const link = document.createElement("a");
+    link.download = `j2me-${Date.now()}.png`;
+    link.href = canvas.value.toDataURL("image/png");
+    link.click();
+  }
+
+  function toggleFullscreen(): void {
+    if (!document.documentElement.requestFullscreen) return;
+    const request = document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen();
+    void request?.catch((error: unknown) => {
+      status.value = `全屏不可用：${error instanceof Error ? error.message : String(error)}`;
+    });
+  }
+
+  function releasePadKeys(): void {
+    if (host && interpreter) {
+      for (const code of padHeld) {
+        try {
+          host.keyReleased(interpreter, code);
+        } catch (error) {
+          fail(error);
+        }
+      }
+    }
+    padHeld = new Set();
+    padSoftLeft = false;
+    padSoftRight = false;
+    padStart = false;
+  }
+
+  function pollGamepad(): void {
+    if (typeof navigator.getGamepads !== "function") return;
+    const pad = Array.from(navigator.getGamepads()).find((candidate) => candidate?.connected);
+    if (!pad) {
+      if (gamepadConnected.value) {
+        gamepadConnected.value = false;
+        releasePadKeys();
+      }
+      return;
+    }
+    if (!gamepadConnected.value) {
+      gamepadConnected.value = true;
+    }
+    if (!host || !interpreter) {
+      padHeld = readPad(pad).codes;
+      return;
+    }
+
+    const next = readPad(pad, padHeld);
+    for (const code of next.codes) {
+      if (!padHeld.has(code)) host.keyPressed(interpreter, code);
+    }
+    for (const code of padHeld) {
+      if (!next.codes.has(code)) host.keyReleased(interpreter, code);
+    }
+    padHeld = next.codes;
+
+    if (next.softLeft && !padSoftLeft) host.softKeyLeft(interpreter);
+    if (next.softRight && !padSoftRight) host.softKeyRight(interpreter);
+    padSoftLeft = next.softLeft;
+    padSoftRight = next.softRight;
+
+    if (next.start && !padStart) togglePause();
+    padStart = next.start;
+  }
+
+  function onKeyDown(event: KeyboardEvent): void {
+    if (!host || !interpreter) return;
+    if (event.key === "F1") {
+      event.preventDefault();
+      softKeyLeft();
+      return;
+    }
+    if (event.key === "F2" || event.key === "Escape") {
+      event.preventDefault();
+      softKeyRight();
+      return;
+    }
+    const code = mapKey(event);
+    if (code === undefined) return;
+    event.preventDefault();
+    keyDown(code);
+  }
+
+  function onKeyUp(event: KeyboardEvent): void {
+    const code = mapKey(event);
+    if (code === undefined) return;
+    event.preventDefault();
+    keyUp(code);
+  }
+
+  function onGamepadConnected(): void {
+    gamepadConnected.value = true;
+  }
+
+  function onGamepadDisconnected(): void {
+    gamepadConnected.value = false;
+    releasePadKeys();
+  }
+
+  function onFullscreenChange(): void {
+    fullscreen.value = document.fullscreenElement !== null;
+  }
+
+  function attachListeners(): void {
+    if (listenersAttached) return;
+    listenersAttached = true;
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("gamepadconnected", onGamepadConnected);
+    window.addEventListener("gamepaddisconnected", onGamepadDisconnected);
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    fullscreenAvailable.value = Boolean(document.documentElement.requestFullscreen);
+  }
+
+  function detachListeners(): void {
+    if (!listenersAttached) return;
+    listenersAttached = false;
+    window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keyup", onKeyUp);
+    window.removeEventListener("gamepadconnected", onGamepadConnected);
+    window.removeEventListener("gamepaddisconnected", onGamepadDisconnected);
+    document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }
+
+  async function loadDemo(): Promise<void> {
+    const jarUrl = new URLSearchParams(window.location.search).get("jar");
+    const url = jarUrl ?? "hello-canvas.jar";
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      loadJar(jarUrl ?? "hello-canvas.jar", bytes);
+    } catch {
+      status.value = "拖入 .jar";
+    }
+  }
+
+  function start(): void {
+    const capture = new URLSearchParams(window.location.search).has("capture");
+    if (canvas.value && !capture) {
+      const placeholder = new Surface(SCREEN_WIDTH, SCREEN_HEIGHT);
+      paintSkeleton(placeholder);
+      const context = canvas.value.getContext("2d");
+      if (context) {
+        context.putImageData(
+          new ImageData(new Uint8ClampedArray(placeholder.pixels), SCREEN_WIDTH, SCREEN_HEIGHT),
+          0,
+          0,
+        );
+      }
+    }
+    attachListeners();
+    if (!capture) {
+      void loadDemo();
+    }
+  }
+
+  function dispose(): void {
+    stopLoop();
+    detachListeners();
+    releasePadKeys();
+    host = null;
+    interpreter = null;
+    running.value = false;
+  }
+
+  return {
+    status,
+    paused,
+    fps,
+    zoom,
+    running,
+    fullscreen,
+    fullscreenAvailable,
+    gamepadConnected,
+    midlets,
+    selectedMidlet,
+    canvasStyle,
+    start,
+    dispose,
+    loadJar,
+    selectMidlet,
+    togglePause,
+    reset,
+    cycleZoom,
+    resetZoom,
+    keyDown,
+    keyUp,
+    softKeyLeft,
+    softKeyRight,
+    screenshot,
+    toggleFullscreen,
+    fail,
+  };
+}

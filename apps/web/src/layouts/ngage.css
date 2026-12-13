@@ -1,0 +1,28 @@
+/* ---------- N-Gage（默认） ---------- */
+.device[data-theme="ngage"] {
+  grid-template-columns: 82px minmax(0, 1fr) 96px;
+  grid-template-areas:
+    "brand brand brand"
+    "dpad screen numpad"
+    "soft screen numpad";
+  align-items: center;
+  width: min(96vw, 660px);
+  --screen-w: clamp(126px, 40vw, 196px);
+  padding: 14px 16px 18px;
+  border-radius: 34px 22px 34px 22px;
+}
+
+.device[data-theme="ngage"] .device__brand { grid-area: brand; }
+.device[data-theme="ngage"] .device__dpad { grid-area: dpad; }
+.device[data-theme="ngage"] .device__screen { grid-area: screen; }
+.device[data-theme="ngage"] .device__soft { grid-area: soft; align-self: start; }
+.device[data-theme="ngage"] .device__numpad { grid-area: numpad; }
+
+
+/* 横屏矮视口：机身按高度收缩。 */
+@media (orientation: landscape) and (max-height: 560px) {
+  .device[data-theme="ngage"] {
+    --screen-w: min(40vh, 170px);
+    padding: 10px 14px;
+  }
+}

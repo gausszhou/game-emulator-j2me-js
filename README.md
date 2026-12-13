@@ -1,6 +1,6 @@
 # J2ME Emulator (TypeScript)
 
-用 TypeScript + Vite 从零手写的 J2ME（CLDC 1.1 + MIDP 2.0）模拟器，组织为 pnpm workspace。
+用 TypeScript 从零手写的 J2ME（CLDC 1.1 + MIDP 2.0）模拟器，核心无 DOM 依赖；Web 宿主使用 Vite + Vue 3，组织为 pnpm workspace。
 不依赖 Java、CheerpJ 或 Java→JS 翻译：字节码由自写解释器执行，类库是手写 TS 原生方法。
 
 ![内置 hello-canvas 演示](docs/images/demo.png)
@@ -23,7 +23,7 @@
 | M4 | ✅ | `lcdui.game`：GameCanvas、Layer、Sprite、TiledLayer、LayerManager、drawRegion/drawRGB |
 | M5 | ✅ | RMS 持久化与枚举、Player 状态机、WAV、TTL 音序 |
 | M6 | ✅ | 真实游戏：FlappyPlane 可玩、Shooter 开局、Sudoku 可操作；彩虹城堡卡点已登记 |
-| M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（gzip 46.9 KB） |
+| M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（JS/CSS gzip 81 KB + RG35XX 贴图 230 KB） |
 
 ## 包结构
 
@@ -31,7 +31,7 @@
 |---|---|---|
 | `@gausszhou/j2me` | `packages/j2me` | 无头核心：ZIP/JAR、class 文件、字节码解释器、核心类库、线程与调度。**零 DOM 依赖**，可在 Node 中直接实例化 |
 | `@gausszhou/midp` | `packages/midp` | MIDP 层：MIDlet 生命周期、LCDUI、`lcdui.game`、RMS、`media`。同样零 DOM，渲染只写 RGBA surface |
-| `@gausszhou/j2me-web` | `apps/web` | 浏览器宿主：JAR 拖放、Canvas 缩放、键盘映射、Web Audio、localStorage RMS 存档 |
+| `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：JAR 拖放、手机主题、游戏库、手柄/触屏、Web Audio、localStorage RMS 存档 |
 
 依赖方向只能是 `apps/web → packages/midp → packages/j2me`。
 
@@ -84,12 +84,16 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 ## 目录结构
 
 ```
-apps/web/                # @gausszhou/j2me-web —— 浏览器宿主
+apps/web/                # @gausszhou/j2me-web —— Vue 3 浏览器宿主
 ├── index.html
 ├── public/hello-canvas.jar
 └── src/
-    ├── main.ts          # 入口：加载 JAR、启动 MIDlet、渲染与键盘映射
-    └── style.css        # 功能机外壳与最近邻缩放
+    ├── main.ts          # 入口：createApp(App)
+    ├── App.vue          # 工具栏、机身、游戏库、按键事件
+    ├── emulator/        # useEmulator / Web Audio / RMS / 占位画面
+    ├── layouts/         # 手机主题布局（每个主题一个 CSS，见其中的 README）
+    ├── styles/base.css  # 宿主共享样式
+    └── style.css        # 主题入口：按顺序 @import
 
 packages/j2me/           # @gausszhou/j2me —— 无头核心
 ├── src/
@@ -162,7 +166,7 @@ scripts/                 # 仓库级脚本（测试 JAR、goldens、基准）
 
 - [路线图 ROADMAP](./ROADMAP.md) · [术语表 CONTEXT](./CONTEXT.md) · [兼容性 COMPATIBILITY](./COMPATIBILITY.md) · [更新日志 CHANGELOG](./CHANGELOG.md)
 - [class 文件速查](./docs/ClassFile.md) · [MIDP 速查](./docs/MIDP.md) · [ADR 索引](./docs/adr/README.md)
-- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0010](./docs/adr/0010-media-audio-output.md)
+- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0011](./docs/adr/0011-vue3-web-host.md)
 
 ## 参考
 

@@ -1,0 +1,59 @@
+/* ---------- 经典：无外壳 ---------- */
+.device[data-theme="classic"] {
+  grid-template-columns: 1fr;
+  grid-template-areas:
+    "screen"
+    "soft"
+    "dpad";
+  width: min(94vw, 380px);
+  --screen-w: clamp(150px, min(66vw, 34vh), 240px);
+  padding: 10px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device[data-theme="classic"] .device__brand,
+.device[data-theme="classic"] .device__numpad {
+  display: none;
+}
+
+.device[data-theme="classic"] .device__screen {
+  grid-area: screen;
+  padding: 8px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #1d2623, #151d1a);
+  box-shadow:
+    inset 0 0 0 1px #2f3d37,
+    0 18px 40px rgb(0 0 0 / 45%);
+}
+
+.device[data-theme="classic"] .device__soft {
+  grid-area: soft;
+  max-width: 200px;
+}
+
+.device[data-theme="classic"] .device__dpad {
+  grid-area: dpad;
+  max-width: 156px;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  gap: 6px;
+}
+
+.device[data-theme="classic"] .device__dpad .key {
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.device[data-theme="classic"] .key {
+  background: #18211e;
+  color: var(--ink);
+  border-color: #2a3732;
+  box-shadow: none;
+}
+
+.device[data-theme="classic"] .key:active {
+  background: var(--accent);
+  color: #06110d;
+}

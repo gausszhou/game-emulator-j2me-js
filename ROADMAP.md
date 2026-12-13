@@ -461,6 +461,9 @@ M6 依赖真实 JAR 反馈，最后做；M7 收尾。
 | [0006](docs/adr/0006-numeric-semantics.md) | 数值：`long` = BigInt，`float` = `Math.fround` 逐运算 | ✅ 已记录 |
 | [0007](docs/adr/0007-long-representation-hi-lo.md) | long 改为 hi/lo 双槽，覆盖 0006 的 BigInt 方案 | ✅ 已接受 |
 | [0008](docs/adr/0008-float-double-representation.md) | float 单槽 fround；double 双槽 IEEE 位模式 | ✅ 已接受 |
+| [0009](docs/adr/0009-rms-persistence.md) | RMS 持久化交给宿主存储适配器 | ✅ 已接受 |
+| [0010](docs/adr/0010-media-audio-output.md) | media 解码在核心，播放交给宿主 | ✅ 已接受 |
+| [0011](docs/adr/0011-vue3-web-host.md) | Web 宿主用 Vue 3，核心保持 DOM-free | ✅ 已接受 |
 
 ---
 

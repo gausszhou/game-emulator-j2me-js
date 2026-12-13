@@ -14,6 +14,7 @@
 | [ADR-0008](./0008-float-double-representation.md) | `float` / `double` 的槽位表示 | 接受（修订 0006） |
 | [ADR-0009](./0009-rms-persistence.md) | RMS 持久化交给宿主存储适配器 | 接受 |
 | [ADR-0010](./0010-media-audio-output.md) | media 解码在核心，播放交给宿主 `AudioOutput` | 接受 |
+| [ADR-0011](./0011-vue3-web-host.md) | Web 宿主采用 Vue 3 + TypeScript，核心保持 DOM-free | 接受 |
 
 ## 写作约定
 
