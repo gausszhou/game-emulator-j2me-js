@@ -28,7 +28,7 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
       runtime.loadSuite(suite);
       const interpreter = new Interpreter(runtime);
       const midlet = interpreter.newInstance(suite.midlets[0].className, "()V");
-      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      interpreter.beginVirtual(midlet, "startApp", "()V");
       for (let i = 0; i < 200; i += 1) {
         interpreter.runSlice(20000);
         host.dispatchSerial(interpreter);
@@ -37,4 +37,27 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
       expect(interpreter.threadCount).toBeGreaterThanOrEqual(1);
     });
   }
+
+  // 仙剑奇侠传的资源是私有容器（文件名叫 .png，内容是「自定义头 + GIF」），
+  // 按 MIDP 规范 Image.createImage 只接受 PNG，所以它目前只能跑到图片解码这里。
+  // 这条用例锁住现状：一旦私有容器被支持，它会失败并提醒我们更新结论。
+  const xianjian = join(process.cwd(), ".tmp/roms/仙剑奇侠传.jar");
+  it.skipIf(!existsSync(xianjian))("仙剑奇侠传：私有图片容器目前仍不支持", () => {
+    const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(xianjian))));
+    const runtime = new Runtime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    for (const [key, value] of suite.attributes.entries()) host.properties.set(key, value);
+    runtime.loadSuite(suite);
+    const interpreter = new Interpreter(runtime);
+    expect(() => {
+      const midlet = interpreter.newInstance(suite.midlets[0].className, "()V");
+      interpreter.beginVirtual(midlet, "startApp", "()V");
+      for (let i = 0; i < 50; i += 1) {
+        interpreter.runSlice(20000);
+        host.dispatchSerial(interpreter);
+        host.render(interpreter);
+      }
+    }).toThrow(/不是 PNG/);
+  });
 });

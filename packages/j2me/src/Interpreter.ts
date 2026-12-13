@@ -172,6 +172,35 @@ export class Interpreter {
     return this.lastReturn;
   }
 
+  /**
+   * 只压入实例方法帧，不立即执行到返回。
+   * 用于 `startApp` 这类可能永远不返回的游戏主循环，交给 `runSlice` 协作调度。
+   */
+  beginVirtual(
+    handle: number,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[] = [],
+  ): void {
+    this.activeThread = 0;
+    if (this.frames.length !== 0) {
+      throw new Error("beginVirtual 只能在调用栈为空时使用");
+    }
+    const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+    const target = this.findVirtual(classFile, methodName, descriptor);
+    const expected = argumentSlots(descriptor);
+    if (args.length !== expected) {
+      throw new Error(
+        `参数个数不符：${classFile.name}.${methodName}${descriptor} 需要 ${expected}，收到 ${args.length}`,
+      );
+    }
+    if (this.runtime.isNative(target.method)) {
+      this.runtime.invokeNative(target.classFile.name, methodName, descriptor, [handle, ...args]);
+      return;
+    }
+    this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
+  }
+
   /** 分配对象并调用构造器，返回对象句柄（宿主创建 MIDlet 用）。 */
   newInstance(
     className: string,
@@ -448,7 +477,7 @@ export class Interpreter {
       this.executeOne();
       steps += 1;
       if (steps > MAX_STEPS) {
-        throw new Error("执行步数超限：可能存在死循环");
+        throw new Error(`执行步数超限：可能存在死循环\n${this.runtime.stackTrace()}`);
       }
     }
   }
@@ -1109,6 +1138,32 @@ export class Interpreter {
         }
         stack.push(this.runtime.allocateArray(`L${className};`, length));
         frame.pc = pc + 3;
+        return;
+      }
+
+      case 0xc5: { // multianewarray
+        const index = (code[pc + 1] << 8) | code[pc + 2];
+        const className = frame.classFile.constantPool.className(index);
+        const dimensions = code[pc + 3];
+        const lengths = new Array<number>(dimensions);
+        for (let i = dimensions - 1; i >= 0; i -= 1) {
+          lengths[i] = stack.pop() ?? 0;
+          if (lengths[i]! < 0) {
+            throw new Error(this.context(frame, `负数数组长度：${lengths[i]}`));
+          }
+        }
+        // 数组元素类型：多维数组的每一层都是引用类型。
+        const elementType = `L${className};`;
+        const build = (level: number): number => {
+          const handle = this.runtime.allocateArray(elementType, lengths[level] ?? 0);
+          if (level + 1 < dimensions) {
+            const values = this.runtime.arrayAt(handle).values;
+            for (let i = 0; i < values.length; i += 1) values[i] = build(level + 1);
+          }
+          return handle;
+        };
+        stack.push(build(0));
+        frame.pc = pc + 4;
         return;
       }
 

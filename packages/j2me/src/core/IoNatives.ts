@@ -112,7 +112,7 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/ByteArrayInputStream", "<init>", "([BII)V", (runtime_, args) => {
     runtime_.setField(args[0], "__bytes", args[1]);
     runtime_.setField(args[0], "__offset", args[2]);
-    runtime_.setField(args[0], "__count", args[3]);
+    runtime_.setField(args[0], "__count", args[2] + args[3]);
     runtime_.setField(args[0], "__position", 0);
     return undefined;
   });
@@ -120,6 +120,19 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/ByteArrayInputStream", "read", "()I", (runtime_, args) =>
     readByte(runtime_, args[0]),
   );
+
+  runtime.registerNative("java/io/ByteArrayInputStream", "read", "([B)I", (runtime_, args) => {
+    const state = streamState(runtime_, args[0]);
+    const array = runtime_.arrayAt(args[1]);
+    if (array.values.length === 0) return 0;
+    if (state.position >= state.count) return -1;
+    const available = Math.min(array.values.length, state.count - state.position);
+    for (let i = 0; i < available; i += 1) {
+      array.values[i] = state.values[state.offset + state.position + i] ?? 0;
+    }
+    setPosition(runtime_, args[0], state.position + available);
+    return available;
+  });
 
   runtime.registerNative("java/io/ByteArrayInputStream", "read", "([BII)I", (runtime_, args) => {
     const state = streamState(runtime_, args[0]);
@@ -135,6 +148,14 @@ export function registerIoNatives(runtime: Runtime): void {
     }
     setPosition(runtime_, args[0], state.position + available);
     return available;
+  });
+
+  runtime.registerNative("java/io/ByteArrayInputStream", "skip", "(J)J", (runtime_, args) => {
+    const state = streamState(runtime_, args[0]);
+    const amount = args[1] * 4294967296 + (args[2] >>> 0);
+    const skipped = Math.min(Math.max(0, amount), state.count - state.position);
+    setPosition(runtime_, args[0], state.position + skipped);
+    return skipped;
   });
 
   runtime.registerNative("java/io/ByteArrayInputStream", "available", "()I", (runtime_, args) => {
