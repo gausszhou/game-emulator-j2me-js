@@ -12,6 +12,7 @@ export { Graphics } from "./Graphics.ts";
 export { Font, type TextPainter } from "./Font.ts";
 export { Image } from "./Image.ts";
 export { decodePng, encodePng, PngError } from "./png.ts";
+export { decodeGif, isGif, GifError } from "./gif.ts";
 export { DisplayHost, installLcdui } from "./Lcdui.ts";
 export { type RmsStorage, type PersistedStore } from "./Rms.ts";
 export { installMedia, decodeWav, decodeTtl, type AudioOutput, type ToneEvent } from "./Media.ts";

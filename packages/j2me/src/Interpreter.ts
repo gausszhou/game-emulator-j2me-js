@@ -58,6 +58,8 @@ export class Interpreter {
   private activeThread = 0;
   private readonly initialized = new Set<string>();
   private lastReturn: number | undefined;
+  /** 距离上次合法让出点执行了多少条指令，用于识别死循环。 */
+  private stepsSinceYield = 0;
 
   /** 当前线程的调用栈（所有既有帧操作都隐式作用于活动线程）。 */
   private get frames(): Frame[] {
@@ -68,7 +70,7 @@ export class Interpreter {
     this.runtime = runtime;
     runtime.setStackProvider(() =>
       this.frames
-        .slice(-8)
+        .slice(-24)
         .map((frame) => `${frame.classFile.name}.${frame.method.name}${frame.method.descriptor}@${frame.pc}`)
         .join(" <- "),
     );
@@ -161,10 +163,28 @@ export class Interpreter {
     descriptor: string,
     args: readonly number[] = [],
   ): number | undefined {
+    // 宿主可能在别的线程的 Java 执行过程中回调用它（例如 serviceRepaints
+    // 里同步刷帧），所以先记下当前线程，结束后必须还原，否则外层 runSlice
+    // 会用错的线程去找帧。
+    const previousThread = this.activeThread;
     this.activeThread = 0;
     if (this.frames.length !== 0) {
+      this.activeThread = previousThread;
       throw new Error("invokeVirtual 只能在调用栈为空时使用");
     }
+    try {
+      return this.invokeVirtualOnThread0(handle, methodName, descriptor, args);
+    } finally {
+      this.activeThread = previousThread;
+    }
+  }
+
+  private invokeVirtualOnThread0(
+    handle: number,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[],
+  ): number | undefined {
 
     const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
     const target = this.findVirtual(classFile, methodName, descriptor);
@@ -218,6 +238,41 @@ export class Interpreter {
       return;
     }
     this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
+  }
+
+  /**
+   * 在**当前线程已有调用栈**的前提下，嵌套调用一个实例方法并等它返回。
+   *
+   * `Canvas.serviceRepaints()` 需要在 Java 执行过程中同步跑一次 `paint`，
+   * 这天然是嵌套调用；用它就不必切 `activeThread`，也不会破坏外层帧栈。
+   */
+  invokeNested(
+    handle: number,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[] = [],
+  ): number | undefined {
+    const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+    const target = this.findVirtual(classFile, methodName, descriptor);
+    const expected = argumentSlots(descriptor);
+    if (args.length !== expected) {
+      throw new Error(
+        `参数个数不符：${classFile.name}.${methodName}${descriptor} 需要 ${expected}，收到 ${args.length}`,
+      );
+    }
+    const depth = this.frames.length;
+    const previousReturn = this.lastReturn;
+    this.lastReturn = undefined;
+    try {
+      if (this.runtime.isNative(target.method)) {
+        return this.runtime.invokeNative(target.classFile.name, methodName, descriptor, [handle, ...args]);
+      }
+      this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
+      this.runToDepth(depth);
+      return this.lastReturn;
+    } finally {
+      this.lastReturn = previousReturn;
+    }
   }
 
   /** 分配对象并调用构造器，返回对象句柄（宿主创建 MIDlet 用）。 */
@@ -490,13 +545,24 @@ export class Interpreter {
     stack.push(result);
   }
 
+  /**
+   * 合法的「让出点」：宿主在 `Canvas.serviceRepaints()` 里调用。
+   *
+   * 不少国产游戏用阻塞式等键：`while (U == key) { repaint(); serviceRepaints(); }`。
+   * 真机上 serviceRepaints 会刷帧并处理事件队列，属于正常的等待，不是死循环，
+   * 所以这里把步数预算清零，避免被 MAX_STEPS 误判。
+   */
+  noteYield(): void {
+    this.stepsSinceYield = 0;
+  }
+
   private runToDepth(depth: number): void {
-    let steps = 0;
+    this.stepsSinceYield = 0;
     while (this.frames.length > depth) {
       this.executeOne();
-      steps += 1;
-      if (steps > MAX_STEPS) {
-        throw new Error(`执行步数超限：可能存在死循环\n${this.runtime.stackTrace()}`);
+      this.stepsSinceYield += 1;
+      if (this.stepsSinceYield > MAX_STEPS) {
+        throw new Error(`执行步数超限：可能存在死循环\n${this.describeThreads().join("\n")}\n${this.runtime.stackTrace()}`);
       }
     }
   }
@@ -522,7 +588,13 @@ export class Interpreter {
 
   private executeOne(): void {
     const frame = this.frames.at(-1);
-    if (!frame) throw new Error("没有可执行帧");
+    if (!frame) {
+      throw new Error(
+        `没有可执行帧（activeThread=${this.activeThread}，各线程帧数 ${this.threads
+          .map((thread) => thread.frames.length)
+          .join("/")}）`,
+      );
+    }
 
     const { code, view, stack, locals } = frame;
     const pc = frame.pc;

@@ -168,6 +168,24 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       const midlet = appInterpreter.newInstance(midletInfo.className, "()V");
       appInterpreter.beginVirtual(midlet, "startApp", "()V");
 
+      // 游戏常用 repaint + serviceRepaints 写忙等循环等按键，这里同步刷一帧
+      // 并推进事件队列，同时限制单轮次数，避免真死循环打爆调用栈。
+      let inPump = false;
+      appHost.onServiceRepaints = () => {
+        if (inPump) return;
+        inPump = true;
+        try {
+          appHost.dispatchEvents(appInterpreter);
+          if (appHost.repaintRequested) {
+            appHost.render(appInterpreter);
+            present();
+          }
+        } finally {
+          inPump = false;
+        }
+      };
+
+      appHost.interpreter = appInterpreter;
       host = appHost;
       interpreter = appInterpreter;
       lastBoot = { suite, name, index };

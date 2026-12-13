@@ -173,6 +173,17 @@ export class DisplayHost {
   returnDisplay = 0;
   onRepaint: (() => void) | undefined;
   onDestroy: (() => void) | undefined;
+  /**
+   * `Canvas.serviceRepaints()` 的宿主回调。
+   *
+   * 很多国产游戏用「repaint + serviceRepaints」写忙等循环来等待按键，例如：
+   * `for (int i = 8; i == 8; ) { repaint(); serviceRepaints(); }`
+   * 真机上 serviceRepaints 会同步把画面刷出去，并让事件队列有机会投递；
+   * 如果它是空实现，这个循环就永远等不到按键。
+   */
+  onServiceRepaints: (() => void) | undefined;
+  /** 由宿主回填，serviceRepaints 需要它来重置死循环预算。 */
+  interpreter: Interpreter | undefined;
 
   constructor(width = 240, height = 320, storage?: RmsStorage, audio?: AudioOutput) {
     this.width = width;
@@ -223,7 +234,7 @@ export class DisplayHost {
     while (this.serialQueue.length > 0 && count < 256) {
       const runnable = this.serialQueue.shift();
       if (runnable === undefined) break;
-      interpreter.invokeVirtual(runnable, "run", "()V");
+      interpreter.invokeNested(runnable, "run", "()V");
       count += 1;
     }
     return count;
@@ -234,11 +245,11 @@ export class DisplayHost {
     if (this.current === 0) return false;
     if (this.current !== this.shown) {
       if (this.shown !== 0 && interpreter.hasVirtual(this.shown, "hideNotify", "()V")) {
-        interpreter.invokeVirtual(this.shown, "hideNotify", "()V");
+        interpreter.invokeNested(this.shown, "hideNotify", "()V");
       }
       this.shown = this.current;
       if (interpreter.hasVirtual(this.shown, "showNotify", "()V")) {
-        interpreter.invokeVirtual(this.shown, "showNotify", "()V");
+        interpreter.invokeNested(this.shown, "showNotify", "()V");
       }
     }
     const kind = interpreter.runtime.classNameOf(this.current);
@@ -255,7 +266,7 @@ export class DisplayHost {
     if (this.graphicsHandle === 0) {
       this.graphicsHandle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
     }
-    interpreter.invokeVirtual(this.current, "paint", `(L${GRAPHICS};)V`, [this.graphicsHandle]);
+    interpreter.invokeNested(this.current, "paint", `(L${GRAPHICS};)V`, [this.graphicsHandle]);
     this.repaintRequested = false;
     this.drawCommandArea(interpreter);
     return true;
@@ -370,7 +381,7 @@ export class DisplayHost {
     }
     if (highLevel !== undefined) return;
     if (interpreter.hasVirtual(this.current, "keyPressed", "(I)V")) {
-      interpreter.invokeVirtual(this.current, "keyPressed", "(I)V", [code]);
+      interpreter.invokeNested(this.current, "keyPressed", "(I)V", [code]);
     }
   }
 
@@ -386,7 +397,7 @@ export class DisplayHost {
     this.pressedBits.pressed &= ~DisplayHost.gameBit(code);
     if (this.current !== 0) {
       if (interpreter.hasVirtual(this.current, "keyReleased", "(I)V")) {
-      interpreter.invokeVirtual(this.current, "keyReleased", "(I)V", [code]);
+      interpreter.invokeNested(this.current, "keyReleased", "(I)V", [code]);
     }
     }
   }
@@ -427,7 +438,7 @@ export class DisplayHost {
     }
     if (this.midlet !== 0) {
       try {
-        interpreter.invokeVirtual(this.midlet, "destroyApp", "(Z)V", [1]);
+        interpreter.invokeNested(this.midlet, "destroyApp", "(Z)V", [1]);
       } catch {
         // 子类未实现 destroyApp 时忽略
       }
@@ -1351,7 +1362,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.onRepaint?.();
     return undefined;
   });
-  runtime.registerNative(CANVAS, "serviceRepaints", "()V", () => undefined);
+  runtime.registerNative(CANVAS, "serviceRepaints", "()V", () => {
+    // serviceRepaints 是合法让出点：刷帧 + 派发事件，并重置死循环预算。
+    host.interpreter?.noteYield();
+    host.onServiceRepaints?.();
+    return undefined;
+  });
   runtime.registerNative(CANVAS, "getGameAction", "(I)I", (_runtime, args) => {
     const code = args[1];
     switch (code) {

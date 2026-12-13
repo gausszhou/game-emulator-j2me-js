@@ -1,4 +1,5 @@
 import { Graphics } from "./Graphics.ts";
+import { isGif, decodeGif } from "./gif.ts";
 import { decodePng } from "./png.ts";
 
 /**
@@ -54,7 +55,8 @@ export class Image {
     const offset = second ?? 0;
     const length = third ?? first.length - offset;
     const slice = first.subarray(offset, offset + length);
-    const decoded = decodePng(slice);
+    // 规范只要求 PNG，但不少国产 J2ME 游戏的资源就是 GIF，这里作为超集支持。
+    const decoded = isGif(slice) ? decodeGif(slice) : decodePng(slice);
     return new Image(decoded.width, decoded.height, decoded.pixels, false);
   }
 

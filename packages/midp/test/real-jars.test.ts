@@ -38,13 +38,10 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
     });
   }
 
-  // 仙剑奇侠传的资源是私有容器（文件名叫 .png，内容是「自定义头 + GIF」或
-  // 自定义压缩流），按 MIDP 规范 Image.createImage 只接受 PNG。现在解码失败
-  // 会抛 IllegalArgumentException 被游戏自己的 try/catch 接住，所以不再崩在
-  // 解码处；但它随后会对 null 图片调 drawImage，触发 NullPointerException。
-  // 这条用例锁住现状：等私有容器被支持后它会失败，提醒更新结论。
+  // 仙剑奇侠传的图片资源是 GIF（文件名却叫 .png）。MIDP 只要求 PNG，
+  // 我们作为超集支持 GIF 解码，所以它能启动并画出标题画面。
   const xianjian = join(process.cwd(), ".tmp/roms/仙剑奇侠传.jar");
-  it.skipIf(!existsSync(xianjian))("仙剑奇侠传：私有图片容器目前仍不支持", async () => {
+  it.skipIf(!existsSync(xianjian))("仙剑奇侠传 能启动并画出标题画面", async () => {
     const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(xianjian))));
     const runtime = new Runtime();
     const host = new DisplayHost(240, 320);
@@ -52,21 +49,38 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
     for (const [key, value] of suite.attributes.entries()) host.properties.set(key, value);
     runtime.loadSuite(suite);
     const interpreter = new Interpreter(runtime);
+    host.interpreter = interpreter;
     const midlet = interpreter.newInstance(suite.midlets[0].className, "()V");
     interpreter.beginVirtual(midlet, "startApp", "()V");
-    let failure: Error | undefined;
-    // 游戏线程靠 Thread.sleep 节流，必须让真实时间前进才会继续执行。
-    for (let i = 0; i < 400 && failure === undefined; i += 1) {
+
+    // 游戏用 repaint + serviceRepaints 写阻塞式等待，必须接上宿主让出点。
+    let inPump = false;
+    host.onServiceRepaints = () => {
+      if (inPump) return;
+      inPump = true;
       try {
-        interpreter.runSlice(20000);
-        host.dispatchSerial(interpreter);
-        host.render(interpreter);
-      } catch (error) {
-        failure = error as Error;
-        break;
+        host.dispatchEvents(interpreter);
+        if (host.repaintRequested) host.render(interpreter);
+      } finally {
+        inPump = false;
       }
-      await new Promise((resolve) => setTimeout(resolve, 8));
+    };
+
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      interpreter.runSlice(20000);
+      host.dispatchEvents(interpreter);
+      host.render(interpreter);
+      await new Promise((resolve) => setTimeout(resolve, 1));
     }
-    expect(failure?.message).toMatch(/NullPointerException/);
-  });
+
+    // 画面不再是空白：标题 LOGO 是多色的 GIF 图像。
+    const pixels = host.surface.pixels;
+    const colors = new Set<number>();
+    for (let index = 0; index < pixels.length; index += 4) {
+      colors.add(((pixels[index]! << 16) | (pixels[index + 1]! << 8) | pixels[index + 2]!) >>> 0);
+    }
+    expect(colors.size).toBeGreaterThan(8);
+    expect(interpreter.threadCount).toBeGreaterThanOrEqual(2);
+  }, 30000);
 });
