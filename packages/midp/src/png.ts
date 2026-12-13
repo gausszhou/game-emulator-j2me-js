@@ -107,8 +107,13 @@ export function decodePng(bytes: Uint8Array): DecodedPng {
 
   if (!sawEnd) throw new PngError("PNG 缺少 IEND");
   if (width <= 0 || height <= 0) throw new PngError("PNG 尺寸非法");
-  if (bitDepth !== 8) throw new PngError(`不支持 ${bitDepth} 位色深`);
-  if (interlace !== 0) throw new PngError("不支持隔行 PNG");
+  if (![1, 2, 4, 8, 16].includes(bitDepth)) {
+    throw new PngError(`不支持的位深：${bitDepth}`);
+  }
+  if (colorType === 3 && bitDepth === 16) throw new PngError("调色板 PNG 不支持 16 位");
+  if (colorType !== 0 && colorType !== 3 && bitDepth < 8) {
+    throw new PngError(`位深 ${bitDepth} 只用于灰度或调色板 PNG`);
+  }
 
   const channels = CHANNELS[colorType];
   if (channels === undefined) throw new PngError(`不支持的颜色类型 ${colorType}`);
@@ -122,65 +127,131 @@ export function decodePng(bytes: Uint8Array): DecodedPng {
     offset += chunk.length;
   }
 
-  const stride = width * channels;
-  const expected = height * (stride + 1);
-  const raw = inflateZlib(compressed, expected);
-  if (raw.length < expected) {
-    throw new PngError(`PNG 像素数据不足：${raw.length} / ${expected}`);
+  // 一行的字节数按位深向上取整；16 位每样本占 2 字节。
+  const bitsPerPixel = channels * bitDepth;
+  const stride = Math.ceil((width * bitsPerPixel) / 8);
+  const pixels = new Uint8ClampedArray(width * height * 4);
+
+  if (interlace === 0) {
+    const expected = height * (stride + 1);
+    const raw = inflateZlib(compressed, expected);
+    if (raw.length < expected) {
+      throw new PngError(`PNG 像素数据不足：${raw.length} / ${expected}`);
+    }
+    unfilter(raw, width, stride, height, channels, bitDepth);
+    readImage(raw, 1, width, height, stride, 0, 0, 1, 1);
+  } else {
+    // Adam7：7 个子图，每个子图独立过滤后再铺回原位置。
+    const passes = [
+      [0, 0, 8, 8],
+      [4, 0, 8, 8],
+      [0, 4, 4, 8],
+      [2, 0, 4, 4],
+      [0, 2, 2, 4],
+      [1, 0, 2, 2],
+      [0, 1, 1, 2],
+    ] as const;
+    let offset = 0;
+    for (const [startX, startY, stepX, stepY] of passes) {
+      const passWidth = Math.ceil((width - startX) / stepX);
+      const passHeight = Math.ceil((height - startY) / stepY);
+      if (passWidth <= 0 || passHeight <= 0) continue;
+      const passStride = Math.ceil((passWidth * bitsPerPixel) / 8);
+      const passExpected = passHeight * (passStride + 1);
+      const slice = compressed;
+      // Adam7 的每趟数据都在同一 zlib 流里，需要按顺序解出各自的片段。
+      const raw = inflateZlib(slice, offset + passExpected);
+      const pass = raw.subarray(offset, offset + passExpected);
+      unfilter(pass, passWidth, passStride, passHeight, channels, bitDepth);
+      readImage(pass, 1, passWidth, passHeight, passStride, startX, startY, stepX, stepY);
+      offset += passExpected;
+    }
   }
 
-  unfilter(raw, width, height, channels);
+  /**
+   * 把（已反过滤的）像素数据写进 RGBA 画布。
+   * `stepX/stepY` 用于 Adam7 把子图铺回原图位置。
+   */
+  function readImage(
+    raw: Uint8Array,
+    rowStart: number,
+    readWidth: number,
+    readHeight: number,
+    rowStride: number,
+    startX: number,
+    startY: number,
+    stepX: number,
+    stepY: number,
+  ): void {
+    const sampleSize = bitDepth / 8;
+    // 16 位样本只取高字节，等价于除以 257 的近似（PNG 规范允许直接截断高位）。
+    const sampleAt = (row: number, index: number): number => {
+      if (bitDepth === 16) return raw[row * (rowStride + 1) + 1 + index * 2] ?? 0;
+      if (bitDepth === 8) return raw[row * (rowStride + 1) + 1 + index] ?? 0;
+      // <8 位：按位打包，MSB 在前。
+      const bitOffset = index * bitDepth;
+      const byte = raw[row * (rowStride + 1) + 1 + Math.floor(bitOffset / 8)] ?? 0;
+      const shift = 8 - bitDepth - (bitOffset % 8);
+      const mask = (1 << bitDepth) - 1;
+      return (byte >> shift) & mask;
+    };
+    // <8 位灰度要缩放到 0–255。
+    const grayScale = bitDepth < 8 ? 255 / ((1 << bitDepth) - 1) : 1;
 
-  const pixels = new Uint8ClampedArray(width * height * 4);
-  let input = 0;
-  let output = 0;
-
-  for (let y = 0; y < height; y += 1) {
-    input += 1; // filter 字节
-    for (let x = 0; x < width; x += 1) {
-      switch (colorType) {
-        case 0: {
-          const gray = raw[input++];
-          pixels[output++] = gray;
-          pixels[output++] = gray;
-          pixels[output++] = gray;
-          pixels[output++] = 255;
-          break;
-        }
-        case 2: {
-          pixels[output++] = raw[input++];
-          pixels[output++] = raw[input++];
-          pixels[output++] = raw[input++];
-          pixels[output++] = 255;
-          break;
-        }
-        case 3: {
-          const index = raw[input++];
-          const base = index * 3;
-          pixels[output++] = palette![base];
-          pixels[output++] = palette![base + 1];
-          pixels[output++] = palette![base + 2];
-          pixels[output++] =
-            transparency && index < transparency.length ? transparency[index] : 255;
-          break;
-        }
-        case 4: {
-          const gray = raw[input++];
-          pixels[output++] = gray;
-          pixels[output++] = gray;
-          pixels[output++] = gray;
-          pixels[output++] = raw[input++];
-          break;
-        }
-        case 6: {
-          pixels[output++] = raw[input++];
-          pixels[output++] = raw[input++];
-          pixels[output++] = raw[input++];
-          pixels[output++] = raw[input++];
-          break;
+    for (let row = 0; row < readHeight; row += 1) {
+      const y = startY + row * stepY;
+      if (y >= height) continue;
+      for (let column = 0; column < readWidth; column += 1) {
+        const x = startX + column * stepX;
+        if (x >= width) continue;
+        const target = (y * width + x) * 4;
+        const base = column * channels;
+        switch (colorType) {
+          case 0: {
+            const gray = Math.round(sampleAt(row, base) * grayScale);
+            pixels[target] = gray;
+            pixels[target + 1] = gray;
+            pixels[target + 2] = gray;
+            pixels[target + 3] = 255;
+            break;
+          }
+          case 2: {
+            pixels[target] = sampleAt(row, base);
+            pixels[target + 1] = sampleAt(row, base + 1);
+            pixels[target + 2] = sampleAt(row, base + 2);
+            pixels[target + 3] = 255;
+            break;
+          }
+          case 3: {
+            const index = sampleAt(row, base);
+            const entry = index * 3;
+            pixels[target] = palette![entry] ?? 0;
+            pixels[target + 1] = palette![entry + 1] ?? 0;
+            pixels[target + 2] = palette![entry + 2] ?? 0;
+            pixels[target + 3] =
+              transparency && index < transparency.length ? transparency[index] : 255;
+            break;
+          }
+          case 4: {
+            const gray = Math.round(sampleAt(row, base) * grayScale);
+            pixels[target] = gray;
+            pixels[target + 1] = gray;
+            pixels[target + 2] = gray;
+            pixels[target + 3] = sampleAt(row, base + 1);
+            break;
+          }
+          case 6: {
+            pixels[target] = sampleAt(row, base);
+            pixels[target + 1] = sampleAt(row, base + 1);
+            pixels[target + 2] = sampleAt(row, base + 2);
+            pixels[target + 3] = sampleAt(row, base + 3);
+            break;
+          }
         }
       }
     }
+    void rowStart;
+    void sampleSize;
   }
 
   return { width, height, pixels };
@@ -229,12 +300,14 @@ function adler32(bytes: Uint8Array): number {
 /** 原地反过滤：filter 0–4，`bytes` 以 filter 字节开头，每行 stride + 1 字节。 */
 function unfilter(
   bytes: Uint8Array,
-  width: number,
+  _width: number,
+  stride: number,
   height: number,
   channels: number,
+  bitDepth = 8,
 ): void {
-  const stride = width * channels;
-  const bpp = channels;
+  // bpp 是「一个像素占多少字节」，过滤按它做左邻参考；不足 1 字节时取 1。
+  const bpp = Math.max(1, Math.ceil((channels * bitDepth) / 8));
 
   for (let y = 0; y < height; y += 1) {
     const filter = bytes[y * (stride + 1)];

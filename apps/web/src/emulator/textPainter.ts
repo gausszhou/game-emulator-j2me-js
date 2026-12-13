@@ -22,16 +22,25 @@ export function createCanvasTextPainter(): TextPainter {
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const cache = new Map<string, ImageData>();
 
-  const fontSpec = (size: number): string =>
-    `${size}px "Noto Sans CJK SC", "Noto Sans SC", "Noto Sans SC Light", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif`;
+  /** 把 MIDP 的 face/style 映射成 CSS 字体串。 */
+  const fontSpec = (size: number, font?: Font): string => {
+    const style = font
+      ? [font.isItalic?.() ? "italic" : "", font.isBold?.() ? "bold" : ""].filter(Boolean).join(" ")
+      : "";
+    const family =
+      font && font.face === 1
+        ? 'ui-monospace, "DejaVu Sans Mono", monospace'
+        : '"Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif';
+    return `${style ? `${style} ` : ""}${size}px ${family}`;
+  };
 
-  function measure(text: string, _font: Font): number {
+  function measure(text: string, font: Font): number {
     if (!context) return text.length * LATIN_ADVANCE;
     let width = 0;
     let run = "";
     const flushRun = (): void => {
       if (run.length === 0) return;
-      context.font = fontSpec(CJK_SIZE);
+      context.font = fontSpec(CJK_SIZE, font);
       width += context.measureText(run).width;
       run = "";
     };
@@ -59,14 +68,14 @@ export function createCanvasTextPainter(): TextPainter {
     return CJK_SIZE;
   }
 
-  function render(text: string): ImageData | undefined {
+  function render(text: string, font?: Font): ImageData | undefined {
     if (!context) return undefined;
     const width = Math.max(1, Math.ceil(context.measureText(text).width));
     const lineHeight = CJK_SIZE;
     canvas.width = width;
     canvas.height = lineHeight;
     context.clearRect(0, 0, width, lineHeight);
-    context.font = fontSpec(CJK_SIZE);
+    context.font = fontSpec(CJK_SIZE, font);
     context.textBaseline = "top";
     context.fillStyle = "#fff";
     // 小字号下抗锯齿会把中文笔画糊成一片，关掉平滑让边缘硬一点。
@@ -81,15 +90,16 @@ export function createCanvasTextPainter(): TextPainter {
     x: number,
     y: number,
     rgb: number,
-    _font: Font,
+    font: Font,
   ): void {
     if (!context || text.length === 0) return;
-    let glyphs = cache.get(text);
+    const cacheKey = `${text}|${font.isBold?.() ? "b" : ""}${font.isItalic?.() ? "i" : ""}`;
+    let glyphs = cache.get(cacheKey);
     if (!glyphs) {
-      context.font = fontSpec(CJK_SIZE);
-      glyphs = render(text);
+      context.font = fontSpec(CJK_SIZE, font);
+      glyphs = render(text, font);
       if (!glyphs) return;
-      cache.set(text, glyphs);
+      cache.set(cacheKey, glyphs);
     }
 
     const red = (rgb >>> 16) & 0xff;

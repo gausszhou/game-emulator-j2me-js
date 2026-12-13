@@ -55,13 +55,67 @@ export class Font {
     return Font.DEFAULT;
   }
 
-  static getFont(_face: number, _style: number, _size: number): Font {
-    return Font.DEFAULT;
+  /**
+   * 取值语义与 MIDP 一致：同一个 (face, style, size) 组合返回同一个实例，
+   * 这样 `Graphics.setFont` 与 `Font.getFont` 的结果可以互相比较。
+   */
+  private static readonly CACHE = new Map<string, Font>();
+
+  static getFont(face: number, style: number, size: number): Font {
+    const key = `${face}:${style & 0x0f}:${size}`;
+    const cached = Font.CACHE.get(key);
+    if (cached) return cached;
+    const font = new Font(face, style, size);
+    Font.CACHE.set(key, font);
+    return font;
+  }
+
+  readonly face: number;
+  readonly style: number;
+  readonly size: number;
+
+  constructor(face = Font.FACE_SYSTEM, style = Font.STYLE_PLAIN, size = Font.SIZE_MEDIUM) {
+    this.face = face;
+    this.style = style;
+    this.size = size;
+  }
+
+  isPlain(): boolean {
+    return (this.style & Font.STYLE_PLAIN) !== 0 && (this.style & 0x03) === 0;
+  }
+
+  isBold(): boolean {
+    return (this.style & Font.STYLE_BOLD) !== 0;
+  }
+
+  isItalic(): boolean {
+    return (this.style & Font.STYLE_ITALIC) !== 0;
+  }
+
+  isUnderlined(): boolean {
+    return (this.style & Font.STYLE_UNDERLINED) !== 0;
+  }
+
+  /**
+   * 字号相对基准行高的倍数。
+   *
+   * MEDIUM 是默认尺寸，保持内置 5×7 点阵的原始 8px 行高——改它会让所有
+   * 依赖 `Font.getHeight()` 排版的界面整体位移。SMALL 缩到 0.75、LARGE 放大到 1.5。
+   */
+  get scale(): number {
+    switch (this.size) {
+      case Font.SIZE_SMALL:
+        return 0.75;
+      case Font.SIZE_LARGE:
+        return 1.5;
+      default:
+        return 1;
+    }
   }
 
   /** 内置点阵的字号：painter 自己也以它为基准，避免互相递归。 */
   get baseHeight(): number {
-    return 8;
+    return Math.round(8 * this.scale);
   }
 
   /** 一行的高度（含行距）。 */
@@ -70,7 +124,8 @@ export class Font {
   }
 
   getBaselinePosition(): number {
-    return 7;
+    // 点阵字形高 7px、行高 8px，基线落在第 7 行。
+    return Math.max(1, this.getHeight() - 1);
   }
 
   stringWidth(text: string): number {

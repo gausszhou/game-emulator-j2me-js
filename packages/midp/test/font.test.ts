@@ -22,10 +22,25 @@ describe("Font", () => {
     expect(font.glyphHeight).toBe(7);
   });
 
-  it("getFont 暂时返回默认字体", () => {
-    expect(Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_BOLD, Font.SIZE_LARGE)).toBe(
-      Font.getDefaultFont(),
-    );
+  it("getFont 按 face/style/size 返回不同实例，同参数复用", () => {
+    const plain = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_MEDIUM);
+    const bold = Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_BOLD, Font.SIZE_LARGE);
+
+    // MEDIUM 是默认尺寸，应该与默认字体是同一套度量。
+    expect(plain.getHeight()).toBe(Font.getDefaultFont().getHeight());
+    expect(bold).not.toBe(plain);
+    expect(bold.isBold()).toBe(true);
+    expect(bold.getHeight()).toBeGreaterThan(plain.getHeight());
+    // 同参数必须复用同一个实例，否则 setFont/getFont 无法互相比较。
+    expect(Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_BOLD, Font.SIZE_LARGE)).toBe(bold);
+  });
+
+  it("SMALL / LARGE 的行高按比例变化", () => {
+    const small = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL);
+    const medium = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_MEDIUM);
+    const large = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_LARGE);
+    expect(small.getHeight()).toBeLessThan(medium.getHeight());
+    expect(large.getHeight()).toBeGreaterThan(medium.getHeight());
   });
 });
 

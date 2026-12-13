@@ -28,19 +28,37 @@
 | `midlet` | `MIDlet` |
 | 图像解码 | PNG 基线 + **GIF87a/89a**（超出规范，为国产游戏资源做的超集） |
 
-### 未实现
+### 仍然不做（能力缺失，不是语义缺失）
 
-| 缺失项 | 影响 |
-|---|---|
-| `javax.microedition.io`（`Connector` / `HttpConnection` / `PushRegistry` 等 9 个） | 联网类游戏直接不可用；当前调用抛 `IOException` |
-| `media`：MIDI / AMF / 视频（`MIDIControl` / `VideoControl` / `RecordControl` / `MetaDataControl` / `DataSource` / `Controllable` / `PlayerListener`） | **绝大多数 J2ME 游戏的背景音乐是 MIDI，因此普遍无声**；`createPlayer` 对 MIDI 会失败 |
-| `AlertType` | `Alert` 无法设置类型，`AlertType.playSound` 不可用 |
-| `CustomItem` / `ItemStateListener` / `ItemCommandListener` | 自定义 Item 与表单交互回调缺失，复杂表单界面退化 |
-| `MIDletStateChangeException` | `startApp`/`destroyApp` 抛该异常时的语义不完整 |
-| `pki`（`Certificate` / `CertificateException`） | 可选包，未实现 |
-| `Graphics` 增量：`drawArc` / `fillArc` / `drawRoundRect` / `fillRoundRect` / `setStrokeStyle` / `getStrokeStyle` / `setAlpha` / `getAlpha` / `getRedComponent` 等 / `copyArea` / `drawSubstring` / 3 参 `setColor` | 用这些 API 画的 UI（圆角框、进度环、半透明）会直接抛「找不到方法」 |
-| `Canvas` 增量：`keyRepeated` / `pointerPressed` / `pointerReleased` / `pointerDragged` / `hasPointerEvents` / `sizeChanged` / `isDoubleBuffered` | 触屏游戏与依赖按键重复的游戏不可用 |
-| M3G / 厂商 3D / 蓝牙 / `FileConnection` | 不做（v1 范围外，见 ADR-0001） |
+| 缺失项 | 影响 | 为什么不补 |
+|---|---|---|
+| `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
+| MIDI / AMF / 视频 / 录音（`MIDIControl`、`VideoControl`、`RecordControl`） | **游戏普遍无声**——J2ME 的背景音乐几乎都是 MIDI | 需要实现完整的 MIDI 合成器（SoundFont / OPL 仿真），工作量等同一个新子系统 |
+| `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
+| M3G / OpenGL ES / 蓝牙 / `FileConnection` / PIM | 3D 游戏与原生能力 | ADR-0001 范围外 |
+| `lcdui.game` 碰撞只算包围盒 | 像素级精确碰撞的游戏手感略有差异 | 够用；真机实现也不保证像素级 |
+
+### 已补齐的语义（此前登记为限制）
+
+- `RecordEnumeration` 现在**真的**执行 `RecordFilter.matches()` 与
+  `RecordComparator.compare()`，`rebuild()` / `keepUpdated()` 也生效
+- `Font.getFont(face, style, size)` 按参数返回不同字体（同参数复用），
+  `SMALL`/`MEDIUM`/`LARGE` 行高按比例变化，粗体/斜体/等宽 face 会传给宿主渲染器
+- PNG 支持 16 位色深（取高字节）与 Adam7 隔行，以及 1/2/4 位灰度与调色板
+- `Canvas` 的 `keyRepeated` / `pointerPressed` / `pointerReleased` /
+  `pointerDragged` / `hasPointerEvents` / `hasPointerMotionEvents` /
+  `isDoubleBuffered` / `getWidth` / `getHeight`
+- `ItemStateListener` / `ItemCommandListener` / `CustomItem`、
+  `Form.setItemStateListener`、`Item.setItemCommandListener`
+- `AlertType`（含 5 个预定义单例）与 `Alert(..., AlertType)` 构造器
+- `MIDletStateChangeException`、`InterruptedException`、`Controllable`
+- `Graphics` 的 `drawSubstring`、`drawArc`/`fillArc`、
+  `drawRoundRect`/`fillRoundRect`、`setStrokeStyle`/`getStrokeStyle`、
+  `setAlpha`/`getAlpha`、`getRed/Green/BlueComponent`
+- `InputStream` 的 `read([B)` / `read([BII)` / `skip` / `available`，
+  `OutputStream` 的 `write([B)` / `write([BII)` / `flush` 默认实现
+- `ByteArrayOutputStream(int)`、`DataInputStream.readUnsignedShort`、
+  `Vector.removeElement(Object)`、`PrintStream.println(Object)`
 
 ## 首批验证目标
 

@@ -47,6 +47,9 @@ const COMMAND_LISTENER = "javax/microedition/lcdui/CommandListener";
 const TEXTBOX = "javax/microedition/lcdui/TextBox";
 const ALERT = "javax/microedition/lcdui/Alert";
 const ALERT_TYPE = "javax/microedition/lcdui/AlertType";
+const ITEM_STATE_LISTENER = "javax/microedition/lcdui/ItemStateListener";
+const ITEM_COMMAND_LISTENER = "javax/microedition/lcdui/ItemCommandListener";
+const CUSTOM_ITEM = "javax/microedition/lcdui/CustomItem";
 const MIDLET_STATE_CHANGE = "javax/microedition/midlet/MIDletStateChangeException";
 const LIST = "javax/microedition/lcdui/List";
 const FORM = "javax/microedition/lcdui/Form";
@@ -841,6 +844,36 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
 
   defineIfMissing(
     runtime,
+    classDef(ITEM_STATE_LISTENER, "java/lang/Object", [
+      abstractMethod("itemStateChanged", `(L${ITEM};)V`),
+    ], PUBLIC | 0x0200 | 0x0400),
+  );
+
+  defineIfMissing(
+    runtime,
+    classDef(ITEM_COMMAND_LISTENER, "java/lang/Object", [
+      abstractMethod("commandAction", `(L${COMMAND};L${ITEM};)V`),
+    ], PUBLIC | 0x0200 | 0x0400),
+  );
+
+  // CustomItem 是抽象类：子类实现 getMinContentWidth/Height、paint、keyPressed 等。
+  defineIfMissing(
+    runtime,
+    classDef(CUSTOM_ITEM, ITEM, [
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+      abstractMethod("getMinContentWidth", "()I"),
+      abstractMethod("getMinContentHeight", "()I"),
+      abstractMethod("getPrefContentWidth", "(I)I"),
+      abstractMethod("getPrefContentHeight", "(I)I"),
+      abstractMethod("paint", `(L${GRAPHICS};II)V`),
+      nativeMethod("sizeChanged", "(II)V", false, PROTECTED),
+      nativeMethod("repaint", "()V", false, PROTECTED),
+      nativeMethod("invalidate", "()V", false, PROTECTED),
+    ], PUBLIC | 0x0400),
+  );
+
+  defineIfMissing(
+    runtime,
     classDef(MIDLET_STATE_CHANGE, "java/lang/Exception", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Ljava/lang/String;)V"),
@@ -863,6 +896,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("addCommand", `(L${COMMAND};)V`),
       nativeMethod("removeCommand", `(L${COMMAND};)V`),
       nativeMethod("setCommandListener", `(L${COMMAND_LISTENER};)V`),
+      nativeMethod("sizeChanged", "(II)V", false, PROTECTED),
     ]),
   );
 
@@ -874,6 +908,15 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     nativeMethod("serviceRepaints", "()V"),
     nativeMethod("keyPressed", "(I)V", false, PROTECTED),
     nativeMethod("keyReleased", "(I)V", false, PROTECTED),
+    nativeMethod("keyRepeated", "(I)V", false, PROTECTED),
+    nativeMethod("pointerPressed", "(II)V", false, PROTECTED),
+    nativeMethod("pointerReleased", "(II)V", false, PROTECTED),
+    nativeMethod("pointerDragged", "(II)V", false, PROTECTED),
+    nativeMethod("hasPointerEvents", "()Z", false, PROTECTED),
+    nativeMethod("hasPointerMotionEvents", "()Z", false, PROTECTED),
+    nativeMethod("isDoubleBuffered", "()Z", false, PROTECTED),
+    nativeMethod("getWidth", "()I"),
+    nativeMethod("getHeight", "()I"),
     nativeMethod("getGameAction", "(I)I"),
     nativeMethod("getKeyCode", "(I)I"),
     nativeMethod("getKeyName", "(I)Ljava/lang/String;"),
@@ -1041,6 +1084,10 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setLabel", "(Ljava/lang/String;)V"),
       nativeMethod("getLayout", "()I"),
       nativeMethod("setLayout", "(I)V"),
+      nativeMethod("setItemCommandListener", `(L${ITEM_COMMAND_LISTENER};)V`),
+      nativeMethod("addCommand", `(L${COMMAND};)V`),
+      nativeMethod("removeCommand", `(L${COMMAND};)V`),
+      nativeMethod("notifyStateChanged", "()V", false, PROTECTED),
     ]),
   );
 
@@ -1394,6 +1441,49 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     },
   );
 
+  // ---- Item 事件 ----------------------------------------------------------
+  // 监听器句柄存在 Displayable 的字段槽里，供表单交互时回调。
+  runtime.registerNative(FORM, "setItemStateListener", `(L${ITEM_STATE_LISTENER};)V`, (runtime_, args) => {
+    runtime_.setField(args[0], "__itemStateListener", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ITEM, "setItemCommandListener", `(L${ITEM_COMMAND_LISTENER};)V`, (runtime_, args) => {
+    runtime_.setField(args[0], "__itemCommandListener", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ITEM, "addCommand", `(L${COMMAND};)V`, () => undefined);
+  runtime.registerNative(ITEM, "removeCommand", `(L${COMMAND};)V`, () => undefined);
+  runtime.registerNative(ITEM, "notifyStateChanged", "()V", () => undefined);
+
+  // ---- CustomItem ---------------------------------------------------------
+  runtime.registerNative(CUSTOM_ITEM, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__label", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(CUSTOM_ITEM, "sizeChanged", "(II)V", () => undefined);
+  runtime.registerNative(CUSTOM_ITEM, "repaint", "()V", () => {
+    host.repaintRequested = true;
+    return undefined;
+  });
+  runtime.registerNative(CUSTOM_ITEM, "invalidate", "()V", () => {
+    host.repaintRequested = true;
+    return undefined;
+  });
+
+  // ---- Canvas 的 MIDP 2.0 增量方法 ----------------------------------------
+  // 模拟器面向按键设备：没有指针硬件，hasPointerEvents 返回 false；
+  // 回调依然存在，避免子类调用 super 时报「找不到虚方法」。
+  runtime.registerNative(CANVAS, "keyRepeated", "(I)V", () => undefined);
+  runtime.registerNative(CANVAS, "pointerPressed", "(II)V", () => undefined);
+  runtime.registerNative(CANVAS, "pointerReleased", "(II)V", () => undefined);
+  runtime.registerNative(CANVAS, "pointerDragged", "(II)V", () => undefined);
+  runtime.registerNative(CANVAS, "hasPointerEvents", "()Z", () => 0);
+  runtime.registerNative(CANVAS, "hasPointerMotionEvents", "()Z", () => 0);
+  runtime.registerNative(CANVAS, "isDoubleBuffered", "()Z", () => 1);
+  runtime.registerNative(CANVAS, "getWidth", "()I", () => host.width);
+  runtime.registerNative(CANVAS, "getHeight", "()I", () => host.height);
+  runtime.registerNative(DISPLAYABLE, "sizeChanged", "(II)V", () => undefined);
+
   // ---- Command ------------------------------------------------------------
   runtime.registerNative(COMMAND, "<init>", "(Ljava/lang/String;II)V", (runtime_, args) => {
     runtime_.setField(args[0], "__label", args[1]);
@@ -1417,6 +1507,19 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.onRepaint?.();
     return undefined;
   });
+  // ---- Canvas 的 MIDP 2.0 增量方法 ---------------------------------------
+  // 模拟器面向按键设备：没有指针硬件，所以 hasPointerEvents 返回 false；
+  // 回调仍然存在且可被宿主触发，避免子类调用 super 时报「找不到虚方法」。
+  runtime.registerNative(CANVAS, "keyRepeated", "(I)V", () => undefined);
+  runtime.registerNative(CANVAS, "pointerPressed", "(II)V", () => undefined);
+  runtime.registerNative(CANVAS, "pointerReleased", "(II)V", () => undefined);
+  runtime.registerNative(CANVAS, "pointerDragged", "(II)V", () => undefined);
+  runtime.registerNative(CANVAS, "hasPointerEvents", "()Z", () => 0);
+  runtime.registerNative(CANVAS, "hasPointerMotionEvents", "()Z", () => 0);
+  runtime.registerNative(CANVAS, "isDoubleBuffered", "()Z", () => 1);
+  runtime.registerNative(CANVAS, "getWidth", "()I", () => host.width);
+  runtime.registerNative(CANVAS, "getHeight", "()I", () => host.height);
+
   runtime.registerNative(CANVAS, "repaint", "(IIII)V", () => {
     // 脏矩形版本：MIDP 允许只重绘一块区域，我们整屏重绘即可。
     host.repaintRequested = true;
@@ -2230,7 +2333,23 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
 
   // ---- Font ---------------------------------------------------------------
   runtime.registerNative(FONT, "getDefaultFont", `()L${FONT};`, () => host.fontHandle);
-  runtime.registerNative(FONT, "getFont", `(III)L${FONT};`, () => host.fontHandle);
+  // Font.getFont(face, style, size)：按参数真正创建字体，同一组合复用句柄。
+  const fontHandles = new Map<string, number>();
+  fontHandles.set(
+    `${Font.FACE_SYSTEM}:${Font.STYLE_PLAIN}:${Font.SIZE_MEDIUM}`,
+    host.fontHandle,
+  );
+  runtime.registerNative(FONT, "getFont", `(III)L${FONT};`, (runtime_, args) => {
+    const face = args[1];
+    const style = args[2];
+    const size = args[3];
+    const key = `${face}:${style}:${size}`;
+    const cached = fontHandles.get(key);
+    if (cached !== undefined) return cached;
+    const handle = runtime_.allocateNative(FONT, Font.getFont(face, style, size));
+    fontHandles.set(key, handle);
+    return handle;
+  });
   runtime.registerNative(FONT, "getHeight", "()I", (_runtime, args) => fontOf(args[0]).getHeight());
   runtime.registerNative(FONT, "getBaselinePosition", "()I", (_runtime, args) =>
     fontOf(args[0]).getBaselinePosition(),

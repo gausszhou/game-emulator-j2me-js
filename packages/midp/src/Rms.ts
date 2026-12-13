@@ -315,17 +315,81 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     index: number;
     store: StoreData;
     destroyed: boolean;
+    /** 记录所属 store 的对象句柄，`rebuild` 需要用它重新建枚举器。 */
+    storeHandle: number;
+    keepUpdated: boolean;
+    /** `RecordFilter` 句柄，0 表示不过滤。 */
+    filter: number;
+    /** `RecordComparator` 句柄，0 表示保持记录号顺序。 */
+    comparator: number;
   }
   const enumOf = (runtime_: Runtime, handle: number): EnumerationState =>
     runtime_.hostAt<EnumerationState>(handle);
-  const createEnumeration = (runtime_: Runtime, storeHandle: number): number => {
+  /** 把记录字节做成 Java `byte[]` 句柄，供回调 `RecordFilter` / `RecordComparator` 用。 */
+  const recordArray = (runtime_: Runtime, data: Uint8Array): number => {
+    const handle = runtime_.allocateArray("B", data.length);
+    const values = runtime_.arrayAt(handle).values;
+    for (let i = 0; i < data.length; i += 1) values[i] = data[i];
+    return handle;
+  };
+
+  /**
+   * 建枚举器，并**真的**执行过滤与排序。
+   *
+   * MIDP 要求 `RecordEnumeration` 按 `RecordFilter.matches()` 过滤、
+   * 按 `RecordComparator.compare()` 排序；之前两者都被忽略，导致游戏读存档
+   * 时拿到全部记录、顺序也不对。
+   */
+  const createEnumeration = (
+    runtime_: Runtime,
+    storeHandle: number,
+    filterHandle = 0,
+    comparatorHandle = 0,
+    keepUpdated = 0,
+  ): number => {
     const store = storeOf(storeHandle);
+    let ids = [...store.records.keys()].sort((a, b) => a - b);
+
+    if (filterHandle !== 0) {
+      ids = ids.filter((id) => {
+        const data = store.records.get(id) ?? new Uint8Array(0);
+        const arrayHandle = recordArray(runtime_, data);
+        const matched = runtime_.callVirtual(filterHandle, "matches", "([B)Z", [arrayHandle]) ?? 0;
+        return matched !== 0;
+      });
+    }
+
+    if (comparatorHandle !== 0) {
+      // 预先算好每条记录对应的 Java 数组句柄，避免排序时重复分配。
+      const handles = new Map<number, number>();
+      const handleOf = (id: number): number => {
+        let handle = handles.get(id);
+        if (handle === undefined) {
+          handle = recordArray(runtime_, store.records.get(id) ?? new Uint8Array(0));
+          handles.set(id, handle);
+        }
+        return handle;
+      };
+      ids.sort((left, right) => {
+        const result =
+          runtime_.callVirtual(comparatorHandle, "compare", "([B[B)I", [
+            handleOf(left),
+            handleOf(right),
+          ]) ?? 0;
+        return result;
+      });
+    }
+
     const handle = runtime_.allocateObject(RECORD_ENUMERATION_IMPL);
     runtime_.setHost(handle, {
-      ids: [...store.records.keys()].sort((a, b) => a - b),
+      ids,
       index: 0,
       store,
+      storeHandle,
       destroyed: false,
+      keepUpdated: keepUpdated !== 0,
+      filter: filterHandle,
+      comparator: comparatorHandle,
     } satisfies EnumerationState);
     return handle;
   };
@@ -333,13 +397,13 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     RECORD_STORE,
     "enumerateRecords",
     `(L${RECORD_FILTER};L${RECORD_COMPARATOR};Z)L${RECORD_ENUMERATION};`,
-    (runtime_, args) => createEnumeration(runtime_, args[0]),
+    (runtime_, args) => createEnumeration(runtime_, args[0], args[1], args[2], args[3]),
   );
   runtime.registerNative(
     RECORD_STORE,
     "enumerateRecords",
     `([BL${RECORD_FILTER};L${RECORD_COMPARATOR};Z)L${RECORD_ENUMERATION};`,
-    (runtime_, args) => createEnumeration(runtime_, args[0]),
+    (runtime_, args) => createEnumeration(runtime_, args[0], args[2], args[3], args[4]),
   );
   runtime.registerNative(RECORD_STORE, "enumerateRecords", `()L${RECORD_ENUMERATION};`, (runtime_, args) =>
     createEnumeration(runtime_, args[0]),
@@ -376,10 +440,25 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return undefined;
   });
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "isKeptUpdated", "()Z", () => 0);
-  runtime.registerNative(RECORD_ENUMERATION_IMPL, "keepUpdated", "(Z)V", () => undefined);
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "keepUpdated", "(Z)V", (runtime_, args) => {
+    enumOf(runtime_, args[0]).keepUpdated = args[1] !== 0;
+    return undefined;
+  });
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "isKeptUpdated", "()Z", (runtime_, args) =>
+    enumOf(runtime_, args[0]).keepUpdated ? 1 : 0,
+  );
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "rebuild", "()V", (runtime_, args) => {
     const state = enumOf(runtime_, args[0]);
-    state.ids = [...state.store.records.keys()].sort((a, b) => a - b);
+    // 重建时要把过滤与排序重新跑一遍，否则 rebuild 之后顺序会退回记录号序。
+    const rebuilt = createEnumeration(
+      runtime_,
+      state.storeHandle,
+      state.filter,
+      state.comparator,
+      state.keepUpdated ? 1 : 0,
+    );
+    const fresh = enumOf(runtime_, rebuilt);
+    state.ids = fresh.ids;
     state.index = 0;
     return undefined;
   });
