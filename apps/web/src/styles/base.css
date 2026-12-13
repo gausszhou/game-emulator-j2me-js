@@ -221,9 +221,56 @@ select {
     0 2px 4px rgb(0 0 0 / 25%);
 }
 
+.key {
+  transition:
+    transform 80ms ease,
+    filter 80ms ease,
+    box-shadow 80ms ease,
+    background-color 80ms ease;
+}
+
 .key:active {
   background: linear-gradient(180deg, var(--accent), #6fae4c);
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.96);
+  filter: brightness(1.08);
+}
+
+/* 贴图主题：按键外观在图片里，按下时在命中区域叠加高光。 */
+.device[data-theme="ngage"] .key,
+.device[data-theme="nokia216"] .key {
+  transition:
+    opacity 70ms ease,
+    transform 70ms ease,
+    background-color 70ms ease,
+    box-shadow 70ms ease;
+}
+
+.device[data-theme="ngage"] .key:active,
+.device[data-theme="nokia216"] .key:active {
+  opacity: 1;
+  transform: scale(0.96);
+  filter: none;
+  background: rgb(255 255 255 / 26%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 65%),
+    inset 0 3px 8px rgb(0 0 0 / 35%);
+}
+
+.device[data-theme="ngage"] .key--up:active,
+.device[data-theme="ngage"] .key--down:active,
+.device[data-theme="ngage"] .key--left:active,
+.device[data-theme="ngage"] .key--right:active,
+.device[data-theme="ngage"] .key--fire:active {
+  border-radius: 50%;
+}
+
+.device[data-theme="ngage"] .device__numpad .key:active,
+.device[data-theme="nokia216"] .device__numpad .key:active {
+  border-radius: 20%;
+}
+
+.device[data-theme="nokia216"] .device__dpad .key:active {
+  border-radius: 22%;
 }
 
 .device__dpad {
