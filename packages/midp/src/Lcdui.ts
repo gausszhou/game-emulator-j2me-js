@@ -13,6 +13,7 @@ import { Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { Surface } from "./Surface.ts";
 import { installGame } from "./Game.ts";
+import { installIo } from "./Io.ts";
 import { installVendor } from "./Vendor.ts";
 import { installMedia, type AudioOutput } from "./Media.ts";
 import { installRms, type RmsStorage } from "./Rms.ts";
@@ -45,6 +46,8 @@ const COMMAND = "javax/microedition/lcdui/Command";
 const COMMAND_LISTENER = "javax/microedition/lcdui/CommandListener";
 const TEXTBOX = "javax/microedition/lcdui/TextBox";
 const ALERT = "javax/microedition/lcdui/Alert";
+const ALERT_TYPE = "javax/microedition/lcdui/AlertType";
+const MIDLET_STATE_CHANGE = "javax/microedition/midlet/MIDletStateChangeException";
 const LIST = "javax/microedition/lcdui/List";
 const FORM = "javax/microedition/lcdui/Form";
 const ITEM = "javax/microedition/lcdui/Item";
@@ -838,6 +841,14 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
 
   defineIfMissing(
     runtime,
+    classDef(MIDLET_STATE_CHANGE, "java/lang/Exception", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+    ]),
+  );
+
+  defineIfMissing(
+    runtime,
     classDef(DISPLAYABLE, "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("getWidth", "()I"),
@@ -871,6 +882,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   defineIfMissing(runtime, canvasClass);
   installGame(runtime, canvasClass, host.pressedBits, host);
   installVendor(runtime);
+  installIo(runtime);
 
   for (const [name, value] of CANVAS_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);
@@ -957,8 +969,31 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
 
   defineIfMissing(
     runtime,
+    classDef(
+      ALERT_TYPE,
+      "java/lang/Object",
+      [
+        nativeMethod("getType", "()I"),
+        nativeMethod("playSound", `(L${DISPLAY};)Z`),
+      ],
+      PUBLIC,
+      ["INFO", "WARNING", "ERROR", "ALARM", "CONFIRMATION"].map((name) => ({
+        access: PUBLIC | 0x0008 | 0x0010, // PUBLIC | STATIC | FINAL
+        name,
+        descriptor: `L${ALERT_TYPE};`,
+        attributes: [],
+      })),
+    ),
+  );
+
+  defineIfMissing(
+    runtime,
     classDef(ALERT, DISPLAYABLE, [
       nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;I)V"),
+      nativeMethod(
+        "<init>",
+        `(Ljava/lang/String;Ljava/lang/String;L${IMAGE};L${ALERT_TYPE};)V`,
+      ),
       nativeMethod("getString", "()Ljava/lang/String;"),
       nativeMethod("setString", "(Ljava/lang/String;)V"),
       nativeMethod("getTimeout", "()I"),
@@ -1159,7 +1194,19 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("drawLine", "(IIII)V"),
       nativeMethod("fillTriangle", "(IIIIII)V"),
       nativeMethod("drawString", `(Ljava/lang/String;III)V`),
+      nativeMethod("drawSubstring", `(Ljava/lang/String;IIIII)V`),
       nativeMethod("drawChar", "(CIII)V"),
+      nativeMethod("fillArc", "(IIIIII)V"),
+      nativeMethod("drawArc", "(IIIIII)V"),
+      nativeMethod("fillRoundRect", "(IIIIII)V"),
+      nativeMethod("drawRoundRect", "(IIIIII)V"),
+      nativeMethod("setStrokeStyle", "(I)V"),
+      nativeMethod("getStrokeStyle", "()I"),
+      nativeMethod("setAlpha", "(I)V"),
+      nativeMethod("getAlpha", "()I"),
+      nativeMethod("getRedComponent", "()I"),
+      nativeMethod("getGreenComponent", "()I"),
+      nativeMethod("getBlueComponent", "()I"),
       nativeMethod("drawImage", `(L${IMAGE};II)V`),
       nativeMethod("drawImage", `(L${IMAGE};III)V`),
       nativeMethod("drawRegion", `(L${IMAGE};IIIIIIII)V`),
@@ -1471,6 +1518,37 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       runtime_.setField(args[0], "__text", args[2]);
       runtime_.setField(args[0], "__timeout", 2000);
       runtime_.setField(args[0], "__type", args[4]);
+      return undefined;
+    },
+  );
+  // AlertType 的五个预定义单例，字段名与 MIDP 一致。
+  for (const [name, type] of [
+    ["INFO", 1],
+    ["WARNING", 2],
+    ["ERROR", 3],
+    ["ALARM", 4],
+    ["CONFIRMATION", 5],
+  ] as const) {
+    const instance = runtime.allocateNative(ALERT_TYPE, { type });
+    runtime.setStatic(runtime.staticKey(ALERT_TYPE, name, `L${ALERT_TYPE};`), instance);
+  }
+  runtime.registerNative(ALERT_TYPE, "getType", "()I", (runtime_, args) =>
+    runtime_.hostAt<{ type: number }>(args[0]).type,
+  );
+  runtime.registerNative(ALERT_TYPE, "playSound", `(L${DISPLAY};)Z`, () => 0);
+
+  // Alert(..., AlertType)：按 AlertType 对象取类型，索引与上面的整数版一致。
+  runtime.registerNative(
+    ALERT,
+    "<init>",
+    `(Ljava/lang/String;Ljava/lang/String;L${IMAGE};L${ALERT_TYPE};)V`,
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__title", args[1]);
+      runtime_.setField(args[0], "__text", args[2]);
+      runtime_.setField(args[0], "__timeout", 2000);
+      const typeHandle = args[4] ?? 0;
+      const type = typeHandle === 0 ? 1 : (runtime_.hostAt<{ type: number }>(typeHandle).type ?? 1);
+      runtime_.setField(args[0], "__type", type);
       return undefined;
     },
   );
@@ -1924,6 +2002,54 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     graphicsOf(args[0]).setColor((args[1] << 16) | (args[2] << 8) | args[3]);
     return undefined;
   });
+  runtime.registerNative(GRAPHICS, "drawSubstring", `(Ljava/lang/String;IIIII)V`, (_runtime, args) => {
+    graphicsOf(args[0]).drawSubstring(
+      _runtime.stringAt(args[1]),
+      args[2],
+      args[3],
+      args[4],
+      args[5],
+      Graphics.TOP | Graphics.LEFT,
+    );
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "fillArc", "(IIIIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).fillArc(args[1], args[2], args[3], args[4], args[5], args[6]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "drawArc", "(IIIIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).drawArc(args[1], args[2], args[3], args[4], args[5], args[6]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "fillRoundRect", "(IIIIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).fillRoundRect(args[1], args[2], args[3], args[4], args[5], args[6]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "drawRoundRect", "(IIIIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).drawRoundRect(args[1], args[2], args[3], args[4], args[5], args[6]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "setStrokeStyle", "(I)V", (_runtime, args) => {
+    graphicsOf(args[0]).setStrokeStyle(args[1]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "getStrokeStyle", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getStrokeStyle(),
+  );
+  runtime.registerNative(GRAPHICS, "setAlpha", "(I)V", (_runtime, args) => {
+    graphicsOf(args[0]).setAlpha(args[1]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "getAlpha", "()I", (_runtime, args) => graphicsOf(args[0]).getAlpha());
+  runtime.registerNative(GRAPHICS, "getRedComponent", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getRedComponent(),
+  );
+  runtime.registerNative(GRAPHICS, "getGreenComponent", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getGreenComponent(),
+  );
+  runtime.registerNative(GRAPHICS, "getBlueComponent", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getBlueComponent(),
+  );
   runtime.registerNative(GRAPHICS, "setColor", "(I)V", (_runtime, args) => {
     graphicsOf(args[0]).setColor(args[1]);
     return undefined;

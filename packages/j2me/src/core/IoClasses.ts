@@ -13,6 +13,11 @@ export function createIoClasses(): ClassFile[] {
         attributes: [],
         code: null,
       },
+      // 下面三个是 CLDC 里基于 read() 的默认实现，子类通常不覆盖。
+      nativeMethod("read", "([B)I"),
+      nativeMethod("read", "([BII)I"),
+      nativeMethod("skip", "(J)J"),
+      nativeMethod("available", "()I"),
       nativeMethod("close", "()V"),
     ], PUBLIC | ABSTRACT),
 
@@ -25,6 +30,10 @@ export function createIoClasses(): ClassFile[] {
         attributes: [],
         code: null,
       },
+      // 基于 write(int) 的默认实现。
+      nativeMethod("write", "([B)V"),
+      nativeMethod("write", "([BII)V"),
+      nativeMethod("flush", "()V"),
       nativeMethod("close", "()V"),
     ], PUBLIC | ABSTRACT),
 
@@ -41,6 +50,7 @@ export function createIoClasses(): ClassFile[] {
 
     coreClass("java/io/ByteArrayOutputStream", "java/io/OutputStream", [
       nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(I)V"),
       nativeMethod("write", "(I)V"),
       nativeMethod("write", "([BII)V"),
       nativeMethod("toByteArray", "()[B"),
@@ -75,6 +85,7 @@ export function createIoClasses(): ClassFile[] {
       nativeMethod("readShort", "()S"),
       nativeMethod("readByte", "()B"),
       nativeMethod("readUnsignedByte", "()I"),
+      nativeMethod("readUnsignedShort", "()I"),
       nativeMethod("readBoolean", "()Z"),
       nativeMethod("readUTF", "()Ljava/lang/String;"),
       nativeMethod("readFully", "([B)V"),

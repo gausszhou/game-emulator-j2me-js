@@ -31,6 +31,7 @@ export function createExceptionClasses(): ClassFile[] {
     exceptionClass("java/lang/ArrayIndexOutOfBoundsException", "java/lang/IndexOutOfBoundsException"),
     exceptionClass("java/lang/StringIndexOutOfBoundsException", "java/lang/IndexOutOfBoundsException"),
     exceptionClass("java/lang/ClassCastException", "java/lang/RuntimeException"),
+    exceptionClass("java/lang/InterruptedException", "java/lang/Exception"),
     exceptionClass("java/lang/IllegalArgumentException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/IllegalStateException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/ArithmeticException", "java/lang/RuntimeException"),

@@ -20,6 +20,18 @@ export function registerPrintNatives(runtime: Runtime): void {
     print(runtime_, `${runtime_.stringAt(args[1])}\n`);
     return undefined;
   });
+  // println(Object)：Java 语义是打印 toString()。这里打印字符串值或类名，
+  // 足够让日志可读，也不至于把宿主端搞崩。
+  runtime.registerNative("java/io/PrintStream", "println", "(Ljava/lang/Object;)V", (runtime_, args) => {
+    const handle = args[1] ?? 0;
+    let text = "null";
+    if (handle !== 0) {
+      const className = runtime_.classNameOf(handle);
+      text = className === "java/lang/String" ? runtime_.stringAt(handle) : className;
+    }
+    print(runtime_, `${text}\n`);
+    return undefined;
+  });
   runtime.registerNative("java/io/PrintStream", "println", "(I)V", (runtime_, args) => {
     print(runtime_, `${args[1] | 0}\n`);
     return undefined;

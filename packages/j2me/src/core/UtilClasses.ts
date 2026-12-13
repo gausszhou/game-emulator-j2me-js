@@ -22,6 +22,7 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("setElementAt", "(Ljava/lang/Object;I)V"),
       nativeMethod("insertElementAt", "(Ljava/lang/Object;I)V"),
       nativeMethod("removeElementAt", "(I)V"),
+      nativeMethod("removeElement", "(Ljava/lang/Object;)Z"),
       nativeMethod("removeAllElements", "()V"),
       nativeMethod("size", "()I"),
       nativeMethod("isEmpty", "()Z"),

@@ -11,9 +11,16 @@ import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszh
 const PUBLIC = 0x0001;
 const STATIC = 0x0008;
 const NATIVE = 0x0100;
+const ABSTRACT = 0x0400;
+
+/** 抽象方法：没有方法体，由子类实现。 */
+function abstractMethod(name: string, descriptor: string): MethodInfo {
+  return { access: PUBLIC | ABSTRACT, name, descriptor, attributes: [], code: null };
+}
 
 const MANAGER = "javax/microedition/media/Manager";
 const PLAYER = "javax/microedition/media/Player";
+const CONTROLLABLE = "javax/microedition/media/Controllable";
 const CONTROL = "javax/microedition/media/Control";
 const VOLUME = "javax/microedition/media/control/VolumeControl";
 const TONE = "javax/microedition/media/control/ToneControl";
@@ -232,6 +239,12 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       nativeMethod("setSequence", "([B)V"),
       nativeMethod("getSequence", "()[B"),
     ], ["VERSION", "BLOCKING", "NON_BLOCKING"]),
+  );
+  runtime.defineCoreClass(
+    classDef(CONTROLLABLE, "java/lang/Object", [
+      abstractMethod("getControl", "(Ljava/lang/String;)Ljavax/microedition/media/Control;"),
+      abstractMethod("getControls", "()[Ljavax/microedition/media/Control;"),
+    ]),
   );
   runtime.defineCoreClass(
     classDef(PLAYER, "java/lang/Object", [

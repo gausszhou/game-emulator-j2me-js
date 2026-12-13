@@ -35,6 +35,8 @@ export class Graphics {
   private translateX = 0;
   private translateY = 0;
   private font = Font.getDefaultFont();
+  /** 全局透明度，0 全透明、255 不透明；默认 255。 */
+  private alpha = 255;
 
   constructor(surface: PixelBuffer) {
     this.surface = surface;
@@ -158,6 +160,163 @@ export class Graphics {
     }
   }
 
+  /** 描边样式：MIDP 2.0 只有 SOLID / DOTTED。 */
+  static readonly SOLID = 0;
+  static readonly DOTTED = 1;
+
+  private strokeStyle = Graphics.SOLID;
+
+  setStrokeStyle(style: number): void {
+    this.strokeStyle = style === Graphics.DOTTED ? Graphics.DOTTED : Graphics.SOLID;
+  }
+
+  getStrokeStyle(): number {
+    return this.strokeStyle;
+  }
+
+  /** 透明度：MIDP 2.0 的 `setAlpha` 影响后续所有绘制。 */
+  setAlpha(alpha: number): void {
+    this.alpha = Math.max(0, Math.min(255, alpha));
+  }
+
+  getAlpha(): number {
+    return this.alpha;
+  }
+
+  getRedComponent(): number {
+    return (this.color >> 16) & 0xff;
+  }
+
+  getGreenComponent(): number {
+    return (this.color >> 8) & 0xff;
+  }
+
+  getBlueComponent(): number {
+    return this.color & 0xff;
+  }
+
+  /** 3 参版本：MIDP 2.0 起支持分通道设色。 */
+  setColorChannels(red: number, green: number, blue: number): void {
+    this.setColor(((red & 0xff) << 16) | ((green & 0xff) << 8) | (blue & 0xff));
+  }
+
+  /**
+   * 实心椭圆弧。MIDP 的角度是「度」，0° 指 3 点钟方向、逆时针为正。
+   * 这里按像素逐点判定，够用且不依赖 Canvas 的 arc API。
+   */
+  fillArc(x: number, y: number, width: number, height: number, startAngle: number, arcAngle: number): void {
+    this.arcImpl(x, y, width, height, startAngle, arcAngle, true);
+  }
+
+  drawArc(x: number, y: number, width: number, height: number, startAngle: number, arcAngle: number): void {
+    this.arcImpl(x, y, width, height, startAngle, arcAngle, false);
+  }
+
+  private arcImpl(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    startAngle: number,
+    arcAngle: number,
+    filled: boolean,
+  ): void {
+    if (width <= 0 || height <= 0) return;
+    const centerX = x + width / 2 + this.translateX;
+    const centerY = y + height / 2 + this.translateY;
+    const radiusX = width / 2;
+    const radiusY = height / 2;
+    const start = ((startAngle % 360) + 360) % 360;
+    const sweep = Math.max(-360, Math.min(360, arcAngle));
+
+    const inSweep = (angle: number): boolean => {
+      const delta = ((angle - start) % 360 + 360) % 360;
+      return sweep >= 0 ? delta <= sweep : 360 - delta <= -sweep;
+    };
+    // 按包围盒逐像素判定，避免角度换算带来的锯齿。
+    for (let py = Math.floor(centerY - radiusY); py <= Math.ceil(centerY + radiusY); py += 1) {
+      for (let px = Math.floor(centerX - radiusX); px <= Math.ceil(centerX + radiusX); px += 1) {
+        const nx = (px + 0.5 - centerX) / radiusX;
+        const ny = (py + 0.5 - centerY) / radiusY;
+        const distance = nx * nx + ny * ny;
+        if (distance > 1) continue;
+        const angle = (Math.atan2(-ny, nx) * 180) / Math.PI;
+        if (!inSweep(angle)) continue;
+        if (!filled) {
+          // 描边：只有靠近边缘的像素才画。
+          const thickness = Math.max(1 / radiusX, 1 / radiusY) * 1.5;
+          if (1 - Math.sqrt(distance) > thickness) continue;
+        }
+        this.plot(px, py);
+      }
+    }
+  }
+
+  /** 圆角矩形填充。半径按 MIDP 语义取两轴较小值的一半，并夹到合法范围。 */
+  fillRoundRect(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    arcWidth: number,
+    arcHeight: number,
+  ): void {
+    this.roundRectImpl(x, y, width, height, arcWidth, arcHeight, true);
+  }
+
+  drawRoundRect(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    arcWidth: number,
+    arcHeight: number,
+  ): void {
+    this.roundRectImpl(x, y, width, height, arcWidth, arcHeight, false);
+  }
+
+  private roundRectImpl(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    arcWidth: number,
+    arcHeight: number,
+    filled: boolean,
+  ): void {
+    if (width <= 0 || height <= 0) return;
+    const left = x + this.translateX;
+    const top = y + this.translateY;
+    const radiusX = Math.max(0, Math.min(arcWidth, width) / 2);
+    const radiusY = Math.max(0, Math.min(arcHeight, height) / 2);
+    if (radiusX === 0 || radiusY === 0) {
+      if (filled) this.fillDeviceRect(left, top, width, height);
+      else this.drawRect(x, y, width, height);
+      return;
+    }
+    for (let py = Math.floor(top); py < Math.ceil(top + height); py += 1) {
+      for (let px = Math.floor(left); px < Math.ceil(left + width); px += 1) {
+        const dx = Math.min(Math.max(px + 0.5 - left, radiusX), width - radiusX);
+        const cx = px + 0.5 - (left + dx);
+        const dy = py + 0.5 < top + radiusY
+          ? py + 0.5 - (top + radiusY)
+          : py + 0.5 > top + height - radiusY
+            ? py + 0.5 - (top + height - radiusY)
+            : 0;
+        const distance = (cx * cx) / (radiusX * radiusX) + (dy * dy) / (radiusY * radiusY);
+        if (filled) {
+          if (distance > 1) continue;
+          this.plot(px, py);
+        } else {
+          const insideX = px + 0.5 > left + 0.5 && px + 0.5 < left + width - 0.5;
+          const insideY = py + 0.5 > top + 0.5 && py + 0.5 < top + height - 0.5;
+          const onEdge = !insideX || !insideY || (distance > 0.72 && distance <= 1);
+          if (onEdge && distance <= 1.05) this.plot(px, py);
+        }
+      }
+    }
+  }
+
   fillTriangle(
     x1: number,
     y1: number,
@@ -260,6 +419,22 @@ export class Graphics {
 
   drawChar(character: string, x: number, y: number, anchor = Graphics.TOP | Graphics.LEFT): void {
     this.drawString(character, x, y, anchor);
+  }
+
+  /**
+   * `drawSubstring`：只画字符串的一段。
+   * MIDP 2.0 要求它和 `drawString` 的锚点、字距完全一致。
+   */
+  drawSubstring(
+    text: string,
+    offset: number,
+    length: number,
+    x: number,
+    y: number,
+    anchor = Graphics.TOP | Graphics.LEFT,
+  ): void {
+    const safeOffset = Math.max(0, Math.min(offset, text.length));
+    this.drawString(text.slice(safeOffset, safeOffset + length), x, y, anchor);
   }
 
   drawChars(
@@ -457,9 +632,22 @@ export class Graphics {
       return;
     }
     const index = (y * this.surface.width + x) * 4;
-    this.surface.pixels[index] = (this.color >> 16) & 0xff;
-    this.surface.pixels[index + 1] = (this.color >> 8) & 0xff;
-    this.surface.pixels[index + 2] = this.color & 0xff;
-    this.surface.pixels[index + 3] = 255;
+    const red = (this.color >> 16) & 0xff;
+    const green = (this.color >> 8) & 0xff;
+    const blue = this.color & 0xff;
+    if (this.alpha >= 255) {
+      this.surface.pixels[index] = red;
+      this.surface.pixels[index + 1] = green;
+      this.surface.pixels[index + 2] = blue;
+      this.surface.pixels[index + 3] = 255;
+      return;
+    }
+    if (this.alpha <= 0) return;
+    // setAlpha 生效时按 alpha 混合到已有像素上。
+    const ratio = this.alpha / 255;
+    this.surface.pixels[index] = Math.round(this.surface.pixels[index] * (1 - ratio) + red * ratio);
+    this.surface.pixels[index + 1] = Math.round(this.surface.pixels[index + 1] * (1 - ratio) + green * ratio);
+    this.surface.pixels[index + 2] = Math.round(this.surface.pixels[index + 2] * (1 - ratio) + blue * ratio);
+    this.surface.pixels[index + 3] = Math.max(this.surface.pixels[index + 3], this.alpha);
   }
 }

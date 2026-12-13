@@ -8,6 +8,7 @@ export function createPrintClasses(): ClassFile[] {
       nativeMethod("<init>", "()V"),
       nativeMethod("println", "()V"),
       nativeMethod("println", "(Ljava/lang/String;)V"),
+      nativeMethod("println", "(Ljava/lang/Object;)V"),
       nativeMethod("println", "(I)V"),
       nativeMethod("println", "(C)V"),
       nativeMethod("println", "(Z)V"),

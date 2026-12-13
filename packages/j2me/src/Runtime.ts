@@ -187,6 +187,11 @@ export class Runtime {
     return this.classes.size;
   }
 
+  /** 已定义的类名（套件类 + 实现提供的核心类），供工具与测试枚举 API 面。 */
+  classNames(): string[] {
+    return [...this.classes.keys(), ...this.core.keys()];
+  }
+
   // ---------------------------------------------------------------------------
   // 堆：对象与数组都用数字句柄引用，0 表示 null
   // ---------------------------------------------------------------------------
@@ -340,6 +345,36 @@ export class Runtime {
   }
 
   private stackProvider: (() => string) | undefined;
+
+  /**
+   * 由解释器注入的「回调 Java 实例方法」能力。
+   *
+   * 少数核心方法（`InputStream.skip`、`OutputStream.write(byte[])`）的标准实现
+   * 就是建立在子类覆盖的 `read()` / `write(int)` 之上的；原生实现必须能回调
+   * 虚分派，否则只能对具体子类硬编码。
+   */
+  private virtualCaller:
+    | ((handle: number, name: string, descriptor: string, args: number[]) => number | undefined)
+    | undefined;
+
+  setVirtualCaller(
+    caller: (handle: number, name: string, descriptor: string, args: number[]) => number | undefined,
+  ): void {
+    this.virtualCaller = caller;
+  }
+
+  /** 调用一个 Java 实例方法（原生实现内部用）。 */
+  callVirtual(
+    handle: number,
+    name: string,
+    descriptor: string,
+    args: number[] = [],
+  ): number | undefined {
+    if (!this.virtualCaller) {
+      throw new Error(`没有可用的虚分派回调：${name}${descriptor}`);
+    }
+    return this.virtualCaller(handle, name, descriptor, args);
+  }
 
   /** 调试用：由解释器注入当前 Java 帧摘要。 */
   setStackProvider(provider: () => string): void {

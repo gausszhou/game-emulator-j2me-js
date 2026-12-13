@@ -7,9 +7,14 @@
 
 ## 支持范围
 
-**结论：MIDP 2.0 尚未实现完整**，按 API 点粗算覆盖约 62%。缺口集中在
-`javax.microedition.io`（完全未实现）、`media` 的 MIDI/视频、以及
-`lcdui` 的若干 MIDP 2.0 增量 API。
+**结论：本地样本用到的 API 已 100% 覆盖**（`scripts/audit-api.mjs` 可复现），
+但距离「完整 MIDP 2.0」仍有差距，缺口在本地样本尚未触及的功能上。
+
+新增了两个工具来避免「跑一个游戏报一次错」：
+
+- `scripts/audit-api.mjs`：扫描所有本地 JAR 的常量池，把引用的外部符号与实现做差集，
+  按引用次数排序输出缺口清单；
+- `packages/midp/test/api-surface.test.ts`：把「缺口为 0」固化成回归测试。
 
 ### 已实现
 

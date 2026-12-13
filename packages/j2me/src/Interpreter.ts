@@ -86,6 +86,9 @@ export class Interpreter {
 
   constructor(runtime: Runtime) {
     this.runtime = runtime;
+    runtime.setVirtualCaller((handle, name, descriptor, args) =>
+      this.invokeNested(handle, name, descriptor, args),
+    );
     runtime.setStackProvider(() =>
       this.frames
         .slice(-24)

@@ -97,8 +97,86 @@ function encodeModifiedUtf8(text: string): number[] {
 export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/InputStream", "<init>", "()V", () => undefined);
   runtime.registerNative("java/io/InputStream", "close", "()V", () => undefined);
+
+  /**
+   * `InputStream` 的默认实现都建立在子类覆盖的 `read()` 上。
+   * 自定义流（网络、资源包装）大量依赖这些默认方法，缺了会直接
+   * 报「找不到虚方法」。
+   */
+  runtime.registerNative("java/io/InputStream", "read", "([B)I", (runtime_, args) => {
+    const array = runtime_.arrayAt(args[1]);
+    if (array.values.length === 0) return 0;
+    const first = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+    if (first < 0) return -1;
+    array.values[0] = first & 0xff;
+    let count = 1;
+    // 标准语义是「读到至少一个字节就返回」，这里保守地只多读一个，避免阻塞。
+    while (count < array.values.length) {
+      const next = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+      if (next < 0) break;
+      array.values[count] = next & 0xff;
+      count += 1;
+    }
+    return count;
+  });
+
+  runtime.registerNative("java/io/InputStream", "read", "([BII)I", (runtime_, args) => {
+    const array = runtime_.arrayAt(args[1]);
+    const offset = args[2];
+    const length = args[3];
+    if (length === 0) return 0;
+    if (offset < 0 || length < 0 || offset + length > array.values.length) {
+      throwNpe(runtime_, "InputStream.read 的数组区间越界");
+    }
+    const first = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+    if (first < 0) return -1;
+    array.values[offset] = first & 0xff;
+    let count = 1;
+    while (count < length) {
+      const next = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+      if (next < 0) break;
+      array.values[offset + count] = next & 0xff;
+      count += 1;
+    }
+    return count;
+  });
+
+  runtime.registerNative("java/io/InputStream", "skip", "(J)J", (runtime_, args) => {
+    // long 参数占两个槽：high 在 args[1]、low 在 args[2]。
+    let remaining = args[1] * 4294967296 + (args[2] >>> 0);
+    let skipped = 0;
+    while (remaining > 0) {
+      const value = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+      if (value < 0) break;
+      skipped += 1;
+      remaining -= 1;
+    }
+    return skipped;
+  });
+
+  runtime.registerNative("java/io/InputStream", "available", "()I", () => 0);
+
   runtime.registerNative("java/io/OutputStream", "<init>", "()V", () => undefined);
   runtime.registerNative("java/io/OutputStream", "close", "()V", () => undefined);
+  runtime.registerNative("java/io/OutputStream", "flush", "()V", () => undefined);
+
+  runtime.registerNative("java/io/OutputStream", "write", "([B)V", (runtime_, args) => {
+    const values = runtime_.arrayAt(args[1]).values;
+    for (const value of values) {
+      runtime_.callVirtual(args[0], "write", "(I)V", [value & 0xff]);
+    }
+    return undefined;
+  });
+
+  runtime.registerNative("java/io/OutputStream", "write", "([BII)V", (runtime_, args) => {
+    const values = runtime_.arrayAt(args[1]).values;
+    const offset = args[2];
+    const length = args[3];
+    for (let i = 0; i < length; i += 1) {
+      runtime_.callVirtual(args[0], "write", "(I)V", [values[offset + i] ?? 0]);
+    }
+    return undefined;
+  });
 
   runtime.registerNative("java/io/ByteArrayInputStream", "<init>", "([B)V", (runtime_, args) => {
     const length = args[1] === 0 ? 0 : runtime_.arrayAt(args[1]).values.length;
@@ -168,6 +246,12 @@ export function registerIoNatives(runtime: Runtime): void {
     runtime_.setField(args[0], "__in", args[1]);
     return undefined;
   });
+  // ByteArrayOutputStream(int size)：容量只是提示，这里与无参构造等价。
+  runtime.registerNative("java/io/ByteArrayOutputStream", "<init>", "(I)V", (runtime_, args) => {
+    runtime_.setHost(args[0], { bytes: [] });
+    return undefined;
+  });
+
   runtime.registerNative("java/io/ByteArrayOutputStream", "<init>", "()V", (runtime_, args) => {
     runtime_.setHost(args[0], { bytes: [] });
     return undefined;
@@ -330,6 +414,14 @@ export function registerIoNatives(runtime: Runtime): void {
     const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
     if (value < 0) throw new Error("DataInputStream.readUnsignedByte：流结束");
     return value;
+  });
+
+  runtime.registerNative("java/io/DataInputStream", "readUnsignedShort", "()I", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const high = readByte(runtime_, input);
+    const low = readByte(runtime_, input);
+    if (high < 0 || low < 0) throw new Error("DataInputStream.readUnsignedShort：流结束");
+    return ((high << 8) | low) & 0xffff;
   });
   runtime.registerNative("java/io/DataInputStream", "readUTF", "()Ljava/lang/String;", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);

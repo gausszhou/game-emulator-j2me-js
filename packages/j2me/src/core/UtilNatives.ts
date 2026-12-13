@@ -51,6 +51,13 @@ export function registerUtilNatives(runtime: Runtime): void {
     vectorOf(runtime_, args[0]).splice(args[2], 0, args[1]);
     return undefined;
   });
+  runtime.registerNative("java/util/Vector", "removeElement", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    const elements = vectorOf(runtime_, args[0]);
+    const index = elements.indexOf(args[1] ?? 0);
+    if (index < 0) return 0;
+    elements.splice(index, 1);
+    return 1;
+  });
   runtime.registerNative("java/util/Vector", "removeElementAt", "(I)V", (runtime_, args) => {
     vectorOf(runtime_, args[0]).splice(args[1], 1);
     return undefined;
