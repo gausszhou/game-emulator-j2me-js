@@ -9,7 +9,9 @@ import { type Font, type TextPainter } from "@gausszhou/midp";
  */
 const LATIN_ADVANCE = 6;
 /** 中文渲染字号：小于 12px 时笔画会糊。 */
-const CJK_SIZE = 8;
+const CJK_SIZE = 12;
+/** 中文双宽：与拉丁 6px 步进对齐成 2 倍，游戏按这个假设排版。 */
+const CJK_ADVANCE = 12;
 
 function isWide(code: number): boolean {
   return code > 0xff;
@@ -26,17 +28,17 @@ export function createCanvasTextPainter(): TextPainter {
   function measure(text: string, _font: Font): number {
     if (!context) return text.length * LATIN_ADVANCE;
     let width = 0;
-    context.font = fontSpec(CJK_SIZE);
     let run = "";
     const flushRun = (): void => {
       if (run.length === 0) return;
+      context.font = fontSpec(CJK_SIZE);
       width += context.measureText(run).width;
       run = "";
     };
     for (const character of text) {
       if (isWide(character.codePointAt(0) ?? 0)) {
         flushRun();
-        width += context.measureText(character).width;
+        width += CJK_ADVANCE;
       } else {
         run += character;
       }
@@ -49,14 +51,12 @@ export function createCanvasTextPainter(): TextPainter {
     const text = typeof character === "number" ? String.fromCharCode(character) : character;
     if (!context) return text.length * LATIN_ADVANCE;
     if (!isWide(text.codePointAt(0) ?? 0)) return LATIN_ADVANCE;
-    context.font = fontSpec(CJK_SIZE);
-    return Math.ceil(context.measureText(text).width);
+    return CJK_ADVANCE;
   }
 
-  function height(font: Font): number {
-    // 必须沿用点阵的行高：游戏按 font.getHeight() 排行距，
-    // 放大会把菜单行距整体撑乱。
-    return font.baseHeight;
+  function height(_font: Font): number {
+    // 中文是双宽双高，行距也要跟着放大，否则相邻两行会压在一起。
+    return CJK_SIZE;
   }
 
   function render(text: string): ImageData | undefined {
