@@ -73,6 +73,12 @@ export class Interpreter {
   private stepsSinceYield = 0;
   /** 本次 runSlice 内的让出次数；超限就让线程睡一下，把控制权还给宿主。 */
   private yieldsInSlice = 0;
+  /**
+   * 打开后会把「被 MIDlet 捕获的 Java 异常」也写进诊断日志。
+   * 默认关闭：热循环里 catch 很常见，全开会淹没真正的问题。
+   */
+  traceCaughtExceptions = false;
+
   /** 累计的让出次数，用于判断游戏是否长期空转。 */
   private yieldThrottles = 0;
   /** 本次切片是否已因忙等被中止。 */
@@ -344,8 +350,11 @@ export class Interpreter {
     for (const task of this.runtime.dueTimerTasks(Date.now())) {
       try {
         this.invokeVirtual(task, "run", "()V");
-      } catch {
-        // 定时任务异常不影响其余线程
+      } catch (error) {
+        // 定时任务异常不终止其他线程，但必须可见——静默会让「莫名退出」无从排查。
+        const message = error instanceof Error ? error.message : String(error);
+        diagnostics.error("thread", "TimerTask 执行失败", { message });
+        console.error(`[j2me] TimerTask 执行失败：${message}`);
       }
     }
     let executed = 0;
@@ -363,7 +372,23 @@ export class Interpreter {
         this.activeThread = index;
         let steps = 0;
         while (steps < slice && thread.frames.length > 0 && executed < budget && !this.yieldAbort) {
-          this.executeOne();
+          try {
+            this.executeOne();
+          } catch (error) {
+            // JVM 语义：未捕获异常只终止该线程，VM 继续跑。
+            // 让整个模拟器崩掉会把「一个线程出错」放大成「游戏退出」。
+            if (index === 0) throw error;
+            const message = error instanceof Error ? error.message : String(error);
+            diagnostics.error("thread", `线程 ${thread.name} 因未捕获异常终止`, {
+              message,
+              stack: this.runtime.stackTrace(),
+            });
+            console.error(`[j2me] 线程 ${thread.name} 因未捕获异常终止：${message}`);
+            thread.frames.length = 0;
+            thread.alive = false;
+            thread.waitingFor = undefined;
+            break;
+          }
           steps += 1;
           executed += 1;
           if (thread.sleepUntil > Date.now()) break;
@@ -1027,7 +1052,8 @@ export class Interpreter {
         const field = this.resolveField(frame, index);
         const receiver = stack.pop() ?? 0;
         if (receiver === 0) {
-          throw new Error(this.context(frame, "空指针：getfield"));
+          this.raiseJava("java/lang/NullPointerException", "空指针：getfield", pc);
+          return;
         }
         const key = `${field.name}:${field.descriptor}`;
         if (field.descriptor === "J" || field.descriptor === "D") {
@@ -1053,7 +1079,8 @@ export class Interpreter {
         }
         const receiver = stack.pop() ?? 0;
         if (receiver === 0) {
-          throw new Error(this.context(frame, "空指针：putfield"));
+          this.raiseJava("java/lang/NullPointerException", "空指针：putfield", pc);
+          return;
         }
         this.runtime.setField(receiver, key, value);
         if (low !== undefined) this.runtime.setField(receiver, `${key}$lo`, low);
@@ -1105,7 +1132,8 @@ export class Interpreter {
         frame.pc = pc + 3;
 
         if (args[0] === 0) {
-          throw new Error(this.context(frame, "空指针：invokespecial"));
+          this.raiseJava("java/lang/NullPointerException", "空指针：invokespecial", pc);
+          return;
         }
 
         const classFile = this.runtime.requireClass(className);
@@ -1131,7 +1159,8 @@ export class Interpreter {
         frame.pc = pc + 3;
 
         if (args[0] === 0) {
-          throw new Error(this.context(frame, "空指针：invokevirtual"));
+          this.raiseJava("java/lang/NullPointerException", "空指针：invokevirtual", pc);
+          return;
         }
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
@@ -1190,7 +1219,8 @@ export class Interpreter {
         frame.pc = pc + 5;
 
         if (args[0] === 0) {
-          throw new Error(this.context(frame, "空指针：invokeinterface"));
+          this.raiseJava("java/lang/NullPointerException", "空指针：invokeinterface", pc);
+          return;
         }
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
@@ -1304,7 +1334,8 @@ export class Interpreter {
       case 0xbe: { // arraylength
         const reference = stack.pop() ?? 0;
         if (reference === 0) {
-          throw new Error(this.context(frame, "空指针：arraylength"));
+          this.raiseJava("java/lang/NullPointerException", "空指针：arraylength", pc);
+          return;
         }
         stack.push(this.runtime.arrayAt(reference).values.length);
         frame.pc = pc + 1;
@@ -1319,6 +1350,7 @@ export class Interpreter {
         const index = stack.pop() ?? 0;
         const reference = stack.pop() ?? 0;
         const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
         stack.push(array.values[index] ?? 0);
         frame.pc = pc + 1;
         return;
@@ -1333,6 +1365,7 @@ export class Interpreter {
         const index = stack.pop() ?? 0;
         const reference = stack.pop() ?? 0;
         const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
         array.values[index] = value | 0;
         frame.pc = pc + 1;
         return;
@@ -1364,7 +1397,8 @@ export class Interpreter {
       case 0xbf: { // athrow
         const reference = stack.pop() ?? 0;
         if (reference === 0) {
-          throw new Error(this.context(frame, "空指针：athrow"));
+          this.raiseJava("java/lang/NullPointerException", "空指针：athrow", pc);
+          return;
         }
         this.throwException(reference, frame.pc);
         return;
@@ -1925,6 +1959,23 @@ export class Interpreter {
     return { className, name, descriptor };
   }
 
+  /**
+   * 抛一个**可被 MIDlet 捕获**的 Java 异常。
+   *
+   * JVM 级错误（空指针、数组越界、除零、类型转换）在真机上都是 Java 异常，
+   * MIDlet 的 try/catch 能接住并降级。如果抛 JS Error，异常表永远不会命中，
+   * 整个模拟器会被一个本可恢复的错误带崩——「彩虹城堡2」的 aj.b() 空指针
+   * 就是这样从「音乐加载失败」变成「游戏直接退出」的。
+   */
+  private raiseJava(className: string, message: string, pc: number): void {
+    const reference = this.runtime.allocateObject(className);
+    this.runtime.setField(reference, "__message", this.runtime.internString(message));
+    const frame = this.frames.at(-1);
+    if (frame) frame.pc = pc;
+    // throwException 找到处理器时会改写 pc 并正常返回；找不到时会抛出未捕获异常。
+    this.throwException(reference, pc);
+  }
+
   private throwException(reference: number, pc: number): void {
     const exceptionClass = this.runtime.classNameOf(reference);
 
@@ -1934,6 +1985,17 @@ export class Interpreter {
     while (searchFrame) {
       const handler = this.findHandler(searchFrame, searchPc, exceptionClass);
       if (handler) {
+        // 异常被 MIDlet 自己的 catch 接住时也要留下痕迹：
+        // 「游戏莫名退出」往往就是它 catch 之后走了退出分支。
+        if (this.traceCaughtExceptions) {
+          const message = this.runtime.messageOf(reference) ?? "";
+          diagnostics.warn("exception", "Java 异常被就地捕获", {
+            type: exceptionClass,
+            message,
+            handler: `${searchFrame.classFile.name}@${handler.handlerPc}`,
+            throwStack: this.runtime.stackTrace(),
+          });
+        }
         searchFrame.stack.length = 0;
         searchFrame.stack.push(reference);
         searchFrame.pc = handler.handlerPc;
@@ -1989,13 +2051,30 @@ export class Interpreter {
     throw new Error(`找不到虚方法：${classFile.name}.${name}${descriptor}`);
   }
 
-  private arrayElement(frame: Frame, reference: number, index: number): HeapArray {
+  /**
+   * 取数组并校验边界。发生 Java 异常时返回 `undefined`——
+   * 此时 `throwException` 已经把 pc 改到处理器，调用方必须直接 return，
+   * 否则会继续用非法引用执行下一条指令。
+   */
+  private arrayElement(
+    frame: Frame,
+    reference: number,
+    index: number,
+    pc = frame.pc,
+  ): HeapArray | undefined {
+    // 这两类错误在 JVM 上都是 Java 异常，必须能被 MIDlet 的 catch 接住。
     if (reference === 0) {
-      throw new Error(this.context(frame, "空指针：数组访问"));
+      this.raiseJava("java/lang/NullPointerException", "空指针：数组访问", pc);
+      return undefined;
     }
     const array = this.runtime.arrayAt(reference);
     if (!Number.isInteger(index) || index < 0 || index >= array.values.length) {
-      throw new Error(this.context(frame, `数组越界：${index} / ${array.values.length}`));
+      this.raiseJava(
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `数组越界：${index} / ${array.values.length}`,
+        pc,
+      );
+      return undefined;
     }
     return array;
   }

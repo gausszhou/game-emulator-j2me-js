@@ -446,8 +446,11 @@ export class DisplayHost {
     if (this.midlet !== 0) {
       try {
         interpreter.invokeNested(this.midlet, "destroyApp", "(Z)V", [1]);
-      } catch {
-        // 子类未实现 destroyApp 时忽略
+      } catch (error) {
+        // destroyApp 抛异常不该阻断退出流程，但要打出来。
+        const message = error instanceof Error ? error.message : String(error);
+        diagnostics.warn("midlet", "destroyApp 抛出异常", { message });
+        console.warn(`[j2me] destroyApp 抛出异常：${message}`);
       }
     }
     this.destroyed = true;
@@ -471,7 +474,9 @@ export class DisplayHost {
     if (label === 0) return "";
     try {
       return interpreter.runtime.stringAt(label);
-    } catch {
+    } catch (error) {
+      // 读不到标题/文案时返回空串，但把原因打出来，别让它静默。
+      console.warn("[j2me] 读取字符串失败：", error);
       return "";
     }
   }

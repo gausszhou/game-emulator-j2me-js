@@ -1,4 +1,11 @@
-import { ClassFile, ConstantPool, JavaException, type MethodInfo, type Runtime } from "@gausszhou/j2me";
+import {
+  ClassFile,
+  ConstantPool,
+  diagnostics,
+  JavaException,
+  type MethodInfo,
+  type Runtime,
+} from "@gausszhou/j2me";
 
 /**
  * 最小 RMS（M1 联调用）：内存版 RecordStore。
@@ -186,10 +193,15 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     if (!store) {
       const persisted = adapter?.load(name);
       if (!persisted && !create) {
+        diagnostics.warn("rms", "打开不存在的存档", { name });
         throwRms(runtime_, RS_NOT_FOUND, `RecordStore 不存在：${name}`);
       }
       store = restore(name, persisted);
       stores.set(name, store);
+      diagnostics.info("rms", persisted ? "从存储加载存档" : "新建存档", {
+        name,
+        records: store.records.size,
+      });
     }
     return runtime_.allocateNative(RECORD_STORE, store);
   };
@@ -245,7 +257,9 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     storeOf(args[0]).records.size,
   );
   runtime.registerNative(RECORD_STORE, "getRecord", "(I)[B", (runtime_, args) => {
-    const data = storeOf(args[0]).records.get(args[1]);
+    const store = storeOf(args[0]);
+    const data = store.records.get(args[1]);
+    diagnostics.info("rms", "读取记录", { store: store.name, id: args[1], bytes: data?.length ?? 0 });
     if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     const array = runtime_.allocateArray("B", data.length);
     runtime_.arrayAt(array).values.splice(0, data.length, ...data);
@@ -270,6 +284,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     store.records.set(id, data);
     store.lastModified = Date.now();
     persist(storageByRuntime.get(runtime_), store);
+    diagnostics.info("rms", "写入记录", { store: store.name, id, bytes: length });
     return id;
   });
   runtime.registerNative(RECORD_STORE, "setRecord", "(I[BII)V", (runtime_, args) => {

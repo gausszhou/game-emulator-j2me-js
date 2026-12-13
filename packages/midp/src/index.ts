@@ -16,4 +16,6 @@ export { decodeGif, isGif, GifError } from "./gif.ts";
 export { DisplayHost, installLcdui } from "./Lcdui.ts";
 export { type RmsStorage, type PersistedStore } from "./Rms.ts";
 export { installIo } from "./Io.ts";
+export { parseMidi, MidiError } from "./midi.ts";
+export type { MidiSong, MidiNote } from "./midi.ts";
 export { installMedia, decodeWav, decodeTtl, type AudioOutput, type ToneEvent } from "./Media.ts";

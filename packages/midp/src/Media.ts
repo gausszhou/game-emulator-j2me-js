@@ -1,4 +1,11 @@
-import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/j2me";
+import {
+  ClassFile,
+  ConstantPool,
+  diagnostics,
+  type MethodInfo,
+  type Runtime,
+} from "@gausszhou/j2me";
+import { type MidiSong, parseMidi } from "./midi.ts";
 
 /**
  * MIDP 2.0 的最小 media 实现（M5）。
@@ -110,6 +117,11 @@ export function decodeTtl(sequence: ArrayLike<number>): ToneEvent[] {
 export interface AudioOutput {
   playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void;
   playTone(sequence: Uint8Array): void;
+  /**
+   * 播放解析后的 MIDI。J2ME 游戏的背景音乐基本都是 MIDI，
+   * 宿主用 WebAudio 调度这些音符；没有音频设备时可以不实现。
+   */
+  playMidi?(song: MidiSong, loop: boolean): void;
   stop(): void;
 }
 
@@ -362,6 +374,21 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     } else if (player.type.includes("wav")) {
       const wav = decodeWav(player.data);
       if (wav) output?.playPcm(wav.samples, wav.sampleRate, player.loop);
+    } else if (player.type.includes("midi")) {
+      // 解析失败要打出来，不要静默无声——很多游戏只在 createPlayer 时判断类型。
+      try {
+        const song = parseMidi(player.data);
+        output?.playMidi?.(song, player.loop);
+        diagnostics.info("media", "开始播放 MIDI", {
+          notes: song.notes.length,
+          seconds: Math.round(song.duration / 1000),
+          loop: player.loop,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        diagnostics.error("media", "MIDI 解析失败", { message, bytes: player.data.length });
+        console.error(`[j2me] MIDI 解析失败：${message}`);
+      }
     }
     return undefined;
   });

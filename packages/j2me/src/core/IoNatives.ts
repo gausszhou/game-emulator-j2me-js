@@ -179,7 +179,10 @@ export function registerIoNatives(runtime: Runtime): void {
   });
 
   runtime.registerNative("java/io/ByteArrayInputStream", "<init>", "([B)V", (runtime_, args) => {
-    const length = args[1] === 0 ? 0 : runtime_.arrayAt(args[1]).values.length;
+    // JDK 语义：buf 为 null 时构造器直接抛 NPE，而不是留到 read 时才炸。
+    // 这个时机差异很关键：MIDlet 常把构造器包在 try 里、把 read 放在外面。
+    if (args[1] === 0) throwNpe(runtime_, "ByteArrayInputStream 的缓冲区为 null");
+    const length = runtime_.arrayAt(args[1]).values.length;
     runtime_.setField(args[0], "__bytes", args[1]);
     runtime_.setField(args[0], "__offset", 0);
     runtime_.setField(args[0], "__count", length);
