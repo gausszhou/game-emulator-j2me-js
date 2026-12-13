@@ -83,11 +83,27 @@ node scripts/e2e-acceptance.mjs .tmp/roms/仙剑奇侠传.jar 15
 里的 `repaint()/serviceRepaints()` 忙等循环上，说明它还在等待下一次输入或某个
 尚未满足的状态，而不是抛异常。
 
-下一步方向：
-- 核对游戏期望的「确认」键。它的菜单状态机用内部码 `U = 1..5`（对应
-  `UP=1/LEFT=2/RIGHT=5` 之外还有 3、4 两个自定义值），而 MIDP 里没有 3/4 号动作，
-  怀疑真机上「确认」是通过某个厂商键码进入的。
-- 检查装载流程是否依赖 MIDP 的 `RecordStore`（存档）或 `Player`（音频）初始化。
+### 已经查到哪一步
+
+按键链路是：
+
+```
+Canvas.keyPressed(int)
+  └─ pal/c.keyPressed → pal/c.if(key) 转换键码 → pal/d.a(int)
+       ├─ pal/b.for(int)       // 主状态机：switch (for) { 1..8 }
+       └─ pal/d.byte(int)      // switch (U) { 1..5 }
+```
+
+- 主菜单由 `pal/b.a(String[] items, Image bg, Image sel)` 驱动：它设 `for = 3`，
+  然后 `while (for == 3) { repaint(); serviceRepaints(); }`，返回时读 `ao` 作为选中项。
+- 但 `pal/b.for(int)` 里的 `switch (for)` **只有 1..8 的 case，没有 3**，
+  `for == 3` 会落到 `default`，什么都不改 —— 也就是说光靠 `for(int)` 退不出主菜单。
+- 另一条路径 `pal/d.byte(int)` 用 `switch (U)`，`U` 由 `pal/b.char(int)` 设置。
+  但静态反编译里没有找到从 `keyPressed` 到 `char(int)` 的调用，`U` 很可能一直停在
+  初值，于是「确认」无法生效。
+
+结论：还需要确认 `U` 的真实赋值者（可能在 `pal/b` 的其它 `char` 重载或被
+`pal/d` 的某个未读到的方法里）。这是下一轮要解决的问题，而不是模拟器侧的缺陷。
 
 ## 字体度量说明
 
