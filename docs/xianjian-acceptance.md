@@ -103,7 +103,47 @@ Canvas.keyPressed(int)
   初值，于是「确认」无法生效。
 
 结论：还需要确认 `U` 的真实赋值者（可能在 `pal/b` 的其它 `char` 重载或被
-`pal/d` 的某个未读到的方法里）。这是下一轮要解决的问题，而不是模拟器侧的缺陷。
+`pal/d` 的某个未读到的方法里）。
+
+### 更精确的卡点：确认键被 `aq` 标志挡住
+
+继续反编译后已经能确定，按键是**正常送达**并正确映射的：
+
+```
+pal/c.keyPressed(int)
+  └─ invokespecial pal/c.if(int)     // 键码转换
+       └─ invokevirtual pal/d.a(int)
+            ├─ pal/b.for(int)         // int_ = key; if (getGameAction(key)==8) int_ = -7
+            └─ pal/d.byte(int)
+```
+
+`pal/b.for(int)` 里 `for == 1` 时是菜单状态机：
+
+```
+lookupswitch (int_) {
+  -7: 510   // 确认
+  -6: 502   // 左软键
+  -2 / 56: 461   // 下移
+  -1 / 50: 419   // 上移
+  default: 416
+}
+```
+
+我们按 FIRE（`-5`）时 `getGameAction(-5)` 返回 8，`int_` 被改写成 `-7`，正好走「确认」分支。
+**但确认分支的第一条指令是：**
+
+```
+510: getfield aq:Z
+     ifeq 647          // aq == false 就直接跳过，什么都不做
+```
+
+`aq` 只在 `pal/b` 构造器里被初始化为 `false`，之后由 `pal/d.if(boolean)`
+（经 `pal/d.else(int)`、`pal/d.l()` 调用）置位。也就是说游戏要等某个初始化/动画
+流程走完才把菜单置为「可确认」。
+
+所以「按确认只移动高亮、不进入游戏」不是按键映射错误，而是 `aq` 还没有被置为 true。
+下一步要查 `pal/d.else(int)` 与 `pal/d.l()` 的触发条件（很可能依赖
+`Timer`/`Thread.sleep` 的时序，或者某个尚未实现的可选 API）。
 
 ## 字体度量说明
 
