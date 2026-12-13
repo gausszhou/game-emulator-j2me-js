@@ -111,6 +111,7 @@ interface PlayerState {
   type: string;
   data: Uint8Array;
   volume: number;
+  muted: boolean;
   loop: boolean;
 }
 
@@ -220,8 +221,10 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   );
   runtime.defineCoreClass(
     classDef(VOLUME, CONTROL, [
-      nativeMethod("setLevel", "(I)V"),
+      nativeMethod("setLevel", "(I)I"),
       nativeMethod("getLevel", "()I"),
+      nativeMethod("setMute", "(Z)Z"),
+      nativeMethod("isMuted", "()Z"),
     ]),
   );
   runtime.defineCoreClass(
@@ -296,6 +299,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       type,
       data,
       volume: 50,
+      muted: false,
       loop: false,
     } satisfies PlayerState);
 
@@ -316,6 +320,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         type: "audio/x-wav",
         data: new Uint8Array(0),
         volume: 50,
+        muted: false,
         loop: false,
       } satisfies PlayerState),
   );
@@ -402,13 +407,23 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     return undefined;
   });
 
-  runtime.registerNative(VOLUME, "setLevel", "(I)V", (runtime_, args) => {
+  runtime.registerNative(VOLUME, "setLevel", "(I)I", (runtime_, args) => {
     const target = runtime_.hostAt<{ player: PlayerState }>(args[0]);
+    const previous = target.player.volume;
     target.player.volume = Math.max(0, Math.min(100, args[1]));
-    return undefined;
+    return previous;
   });
   runtime.registerNative(VOLUME, "getLevel", "()I", (runtime_, args) =>
     runtime_.hostAt<{ player: PlayerState }>(args[0]).player.volume,
+  );
+  runtime.registerNative(VOLUME, "setMute", "(Z)Z", (runtime_, args) => {
+    const player = runtime_.hostAt<{ player: PlayerState }>(args[0]).player;
+    const previous = player.muted;
+    player.muted = args[1] !== 0;
+    return previous ? 1 : 0;
+  });
+  runtime.registerNative(VOLUME, "isMuted", "()Z", (runtime_, args) =>
+    runtime_.hostAt<{ player: PlayerState }>(args[0]).player.muted ? 1 : 0,
   );
 
   runtime.registerNative(TONE, "setSequence", "([B)V", (runtime_, args) => {

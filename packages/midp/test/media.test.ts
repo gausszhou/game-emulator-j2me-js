@@ -125,8 +125,10 @@ describe("Player 状态机与 WAV（M5）", () => {
       [runtime.internString("VolumeControl")],
     )!;
     expect(interpreter.invokeVirtual(control, "getLevel", "()I")).toBe(50);
-    interpreter.invokeVirtual(control, "setLevel", "(I)V", [150]);
+    expect(interpreter.invokeVirtual(control, "setLevel", "(I)I", [150])).toBe(50);
     expect(interpreter.invokeVirtual(control, "getLevel", "()I")).toBe(100);
+    expect(interpreter.invokeVirtual(control, "setMute", "(Z)Z", [1])).toBe(0);
+    expect(interpreter.invokeVirtual(control, "isMuted", "()Z")).toBe(1);
     expect(CONTROL.length).toBeGreaterThan(0);
   });
 });
