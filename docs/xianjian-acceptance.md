@@ -11,8 +11,9 @@
 | 图片资源解码 | ✅ 通过（资源是 **GIF**，不是 PNG） |
 | 标题画面绘制 | ✅ 通过（多色 LOGO 正常渲染） |
 | 按键事件 | ✅ 通过（按确认键可从标题页进入主菜单） |
-| 主菜单绘制 | ⚠️ 能画出五项，但中文排版与真机有偏差（见「已知偏差」） |
-| 进入游戏内场景 | ❌ 未达成（需要在菜单里继续按方向键选择，排版问题修完后验证） |
+| 主菜单绘制 | ✅ 通过（五项竖排清晰可读，选中项高亮） |
+| 进入游戏内加载 | ✅ 通过（按确认键后显示「正在装载游戏中...」） |
+| 进入游戏内场景 | ❌ 未达成（装载后画面全黑，见「未达成」） |
 
 复现命令：
 
@@ -37,6 +38,10 @@ node scripts/e2e-acceptance.mjs .tmp/roms/仙剑奇侠传.jar 15
 浏览器里按确认键进入主菜单（`docs/screenshots/xianjian-menu-web.png`）：
 
 ![主菜单](screenshots/xianjian-menu-web.png)
+
+继续按确认键，进入「正在装载游戏中」的加载画面（`docs/screenshots/xianjian-loading.png`）：
+
+![装载中](screenshots/xianjian-loading.png)
 
 ## 定位过程中修掉的问题
 
@@ -69,14 +74,26 @@ node scripts/e2e-acceptance.mjs .tmp/roms/仙剑奇侠传.jar 15
 还补了几个通用缺口：`multianewarray`、`ByteArrayInputStream.skip/read([B)`、
 `Image.createRGBImage`、`Image.getRGB`、`Canvas.getKeyCode`。
 
-## 已知偏差
+## 未达成：装载后卡在黑屏
 
-主菜单的中文排版和真机不一致：五项菜单横向铺开、每项竖排，字符互相压住。
+从主菜单选「新的历程」后会显示「正在装载游戏中...」，随后画面全黑且 FPS 掉到 0。
 
-原因：游戏按「中文双宽」假设排版（列距 22px、行距 10px），而我们的 CJK 渲染字号
-必须与内置点阵的 8px 行高对齐，否则会把游戏的菜单行距整体撑乱。真正对齐需要让
-`Font` 支持真正的双宽字体度量（`charWidth` 对中文返回 2 倍拉丁宽度，同时
-`getHeight()` 保持点阵行高），这属于字体子系统的独立改造。
+线上排查结果：游戏线程停在 `pal/b.a(Ljava/lang/String;IIIILpal/e;)I` 与
+`pal/b.a([Ljava/lang/String;Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;)I`
+里的 `repaint()/serviceRepaints()` 忙等循环上，说明它还在等待下一次输入或某个
+尚未满足的状态，而不是抛异常。
+
+下一步方向：
+- 核对游戏期望的「确认」键。它的菜单状态机用内部码 `U = 1..5`（对应
+  `UP=1/LEFT=2/RIGHT=5` 之外还有 3、4 两个自定义值），而 MIDP 里没有 3/4 号动作，
+  怀疑真机上「确认」是通过某个厂商键码进入的。
+- 检查装载流程是否依赖 MIDP 的 `RecordStore`（存档）或 `Player`（音频）初始化。
+
+## 字体度量说明
+
+主菜单能正确排版依赖于「中文双宽」：`TextPainter.charWidth` 对非 ASCII 返回 12px
+（拉丁 6px 的 2 倍），`height()` 同步返回 12，游戏按这两个值算列距与行距。
+早期版本用 8px（与内置点阵一致）会让菜单挤成一团，用 10px 会撑乱行距。
 
 ## 样本说明
 
