@@ -1,9 +1,9 @@
 :root {
   color-scheme: dark;
-  --bg: #0b100f;
-  --ink: #d7e3dd;
-  --muted: #7f948b;
-  --accent: #9fd87a;
+  --bg: #ffffff;
+  --ink: #1d2421;
+  --muted: #6d7772;
+  --accent: #3f7d5a;
   --screen-w: 300px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -31,15 +31,16 @@ html.capture body {
 }
 
 body {
-  background: radial-gradient(circle at 50% 0%, #16201d 0%, var(--bg) 62%);
+  background: var(--bg);
   color: var(--ink);
   font-family:
     "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   min-height: 100dvh;
   padding:
-    calc(12px + var(--safe-top))
+    calc(58px + var(--safe-top))
     calc(10px + var(--safe-right))
     calc(12px + var(--safe-bottom))
     calc(10px + var(--safe-left));
@@ -54,7 +55,8 @@ select {
 }
 
 .app {
-  width: min(100%, 660px);
+  width: 100%;
+  max-width: none;
   display: grid;
   gap: 10px;
   justify-items: center;
@@ -62,6 +64,19 @@ select {
 
 /* ---------- 工具栏：尽量只有图标 ---------- */
 .toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  height: calc(48px + var(--safe-top));
+  padding:
+    var(--safe-top)
+    calc(12px + var(--safe-right))
+    0
+    calc(12px + var(--safe-left));
+  background: #ffffff;
+  border-bottom: 1px solid #e7eae8;
   width: 100%;
   display: flex;
   align-items: center;
@@ -81,8 +96,14 @@ select {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   justify-content: flex-end;
+  scrollbar-width: none;
+}
+
+.toolbar__actions::-webkit-scrollbar {
+  display: none;
 }
 
 .toolbar__actions button,
@@ -90,9 +111,9 @@ select {
   min-width: 30px;
   height: 30px;
   padding: 0 7px;
-  border: 1px solid #24312c;
+  border: 1px solid #d7ddd9;
   border-radius: 8px;
-  background: #141c19;
+  background: #ffffff;
   color: var(--ink);
   cursor: pointer;
   display: inline-grid;
@@ -121,13 +142,13 @@ select {
 .toolbar__pad {
   font-size: 11px;
   color: var(--muted);
-  border: 1px solid #24312c;
+  border: 1px solid #d7ddd9;
   border-radius: 999px;
   padding: 3px 7px;
 }
 
 .toolbar__pad[data-connected="true"] {
-  color: #06110d;
+  color: #ffffff;
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -223,6 +244,31 @@ select {
 
 .device__dpad .key {
   border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  color: #2c302d;
+  background: rgb(255 255 255 / 28%);
+  border: 1px solid rgb(0 0 0 / 12%);
+}
+
+/* 四键统一摆成菱形，避免各主题各写一套 grid-area。 */
+.device__face {
+  display: none;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 4%;
+}
+
+.key--x { grid-area: 1 / 2; }
+.key--y { grid-area: 2 / 1; }
+.key--a { grid-area: 2 / 3; }
+.key--b { grid-area: 3 / 2; }
+
+.device__face .key {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   font-size: 11px;
 }
 
@@ -317,7 +363,7 @@ select {
 }
 
 .library__list button:hover {
-  background: #1b2622;
+  background: #eef3f0;
 }
 
 .library__empty {
@@ -332,7 +378,7 @@ select {
   padding: 4px 8px;
   border: 1px solid #2a3732;
   border-radius: 8px;
-  background: #141c19;
+  background: #ffffff;
   color: var(--ink);
   font-size: 11px;
 }
@@ -386,5 +432,78 @@ select {
 /* 仅特定主题显示的按键（放在 .key 之后，避免被 display: grid 覆盖）。 */
 .device__face,
 .key--menu {
+  display: none;
+}
+
+/* ---------- SVG 机身轮廓 ---------- */
+.device__frame {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 18px 28px rgb(31 44 38 / 18%));
+}
+
+.device__frame path {
+  vector-effect: non-scaling-stroke;
+  stroke: rgb(255 255 255 / 35%);
+  stroke-width: 1;
+}
+
+/* SVG 主题的按键保持可见、可点击。 */
+.device > *:not(.device__frame) {
+  position: relative;
+  z-index: 1;
+}
+
+.key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.device__screen {
+  border-radius: 10px;
+}
+
+.device__screen canvas {
+  width: var(--screen-w);
+}
+
+/* SVG 主题的屏幕保持 3:4，不拉伸游戏画面。 */
+.device[data-theme="ngage"] .device__screen canvas,
+.device[data-theme="rgnano"] .device__screen canvas,
+.device[data-theme="nokia216"] .device__screen canvas,
+.device[data-theme="nokiac101"] .device__screen canvas {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 240 / 320;
+  margin: 0 auto;
+}
+
+/* 截图对比模式去掉投影，避免阴影被算进机身轮廓。 */
+html.capture .device__frame {
+  filter: none;
+}
+
+/* 固定工具栏后，手机在剩余区域居中；截图模式不需要让位。 */
+.app--capture {
+  padding-top: 0;
+}
+
+html.capture body {
+  padding-top: calc(10px + var(--safe-top));
+}
+
+@media (max-width: 640px) {
+  .toolbar__brand {
+    display: none;
+  }
+}
+
+/* 只有手机布局需要呼叫/挂断；掌机主题不显示这两个键。 */
+.device[data-theme="rgnano"] .key--call,
+.device[data-theme="rgnano"] .key--end {
   display: none;
 }

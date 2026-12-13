@@ -1,10 +1,10 @@
 @import "./styles/base.css";
 @import "./layouts/ngage.css";
-@import "./layouts/rg35xx.css";
-@import "./layouts/rg34xx.css";
-@import "./layouts/rg28xx.css";
 @import "./layouts/rgnano.css";
 @import "./layouts/nokia216.css";
-@import "./layouts/nokiac101.css";
-@import "./layouts/s700.css";
-@import "./layouts/classic.css";
+
+/* 掌机布局不显示呼叫/挂断；RG 主题的 CSS 若恢复过，这里统一收回。 */
+.device[data-theme^="rg"] .device__soft .key--call,
+.device[data-theme^="rg"] .device__soft .key--end {
+  display: none;
+}

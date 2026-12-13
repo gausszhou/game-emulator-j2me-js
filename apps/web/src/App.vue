@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import ThemeFrame from "./components/ThemeFrame.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { DEFAULT_THEME, THEMES, findTheme } from "./layouts/index.ts";
 import { useLibrary } from "./useLibrary.ts";
@@ -160,7 +161,6 @@ function onDrop(event: DragEvent): void {
 
 onMounted(() => {
   document.documentElement.classList.toggle("capture", capture);
-  if (capture) document.documentElement.dataset.captureTheme = theme.value;
   if (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) {
     document.body.classList.add("has-touch");
   }
@@ -227,6 +227,7 @@ function onWindowDrop(event: DragEvent): void {
       @pointercancel="onPointerCancel"
       @contextmenu.prevent
     >
+      <ThemeFrame :theme="theme" />
       <span class="device__brand">{{ brand }}</span>
 
       <div class="device__dpad" aria-label="方向键">
@@ -253,6 +254,8 @@ function onWindowDrop(event: DragEvent): void {
       <div class="device__soft" aria-label="软键">
         <button type="button" class="key key--soft" data-soft="left" aria-label="左软键">L</button>
         <button type="button" class="key key--soft" data-soft="right" aria-label="右软键">R</button>
+        <button type="button" class="key key--soft key--call" data-key="-6" aria-label="呼叫">☎</button>
+        <button type="button" class="key key--soft key--end" data-key="-7" aria-label="挂断">✕</button>
       </div>
 
       <div class="device__numpad" aria-label="数字键">

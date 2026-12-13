@@ -1,111 +1,223 @@
-/* ---------- N-Gage ----------
- * 横版银色机身：参考图去黑底作为贴图，方向键/数字键盘/软键是透明热区。
- * 贴图裁自原图 900×600 的 50,80–850,530，尺寸 800×450。
+/* ---------- N-Gage（SVG 横版机身） ----------
+ * 参考图量测（相对机身外框 784×410）：
+ * 屏幕 37.0% / 9.5% / 26.4% / 60.2%；十字键 10.3% / 18.1% / 14.1% / 27.1%；
+ * 数字键盘 69.7% / 13.2% / 25.9% / 55.0%；软键见下方各自位置。
+ * frames.ts 的 ngage path 在 36,18–764,448 之间，因此布局百分比按该 path 包围盒映射。
  */
 .device[data-theme="ngage"] {
   position: relative;
-  width: min(94vw, 760px);
+  width: min(94vw, 760px, 78vh);
   aspect-ratio: 800 / 450;
   padding: 0;
   border-radius: 0;
-  background: url("./ngage-skin.png") center / 100% 100% no-repeat;
+  background: none;
   box-shadow: none;
   align-content: initial;
 }
 
-.device[data-theme="ngage"] > * {
-  position: absolute;
+.device[data-theme="ngage"] > * { position: absolute; z-index: 1; }
+.device[data-theme="ngage"] .device__frame { z-index: 0; }
+
+.device[data-theme="ngage"] .device__brand {
+  top: 4.8%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #343733;
+  font-size: clamp(8px, 1.6vh, 12px);
+  letter-spacing: 0.34em;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 55%);
 }
 
-.device[data-theme="ngage"] .device__brand,
-.device[data-theme="ngage"] .device__face,
-.device[data-theme="ngage"] .key--menu {
-  display: none;
-}
-
-/* 屏幕 LCD：裁切贴图内 x 299..506，y 80..315。 */
+/* 参考图屏幕有效显示区：x 348–555，y 150–396。 */
 .device[data-theme="ngage"] .device__screen {
-  left: 37.375%;
-  top: 17.778%;
-  width: 25.875%;
-  height: 52.222%;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: transparent;
-  box-shadow: none;
+  left: 38.2%;
+  top: 13.1%;
+  width: 25.5%;
+  height: 58.5%;
+  padding: 3px;
+  overflow: hidden;
+  border-radius: 5% / 3.5%;
+  background: #0b0d0c;
+  box-shadow:
+    inset 0 0 0 1px #1c2320,
+    inset 0 0 12px rgb(0 0 0 / 70%);
 }
 
 .device[data-theme="ngage"] .device__screen canvas {
   width: auto;
   height: 100%;
   aspect-ratio: 240 / 320;
-  display: block;
   margin: 0 auto;
-  background: transparent;
-  border-radius: 2px;
 }
 
+/* 参考图十字键圆盘：x 139–249，y 185–296；按机身映射后保持正圆。 */
 .device[data-theme="ngage"] .device__dpad {
-  left: 9.5%;
-  top: 18.9%;
-  width: 18%;
-  height: 31%;
-  padding: 0;
-  gap: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.device[data-theme="ngage"] .device__numpad {
-  left: 70%;
-  top: 20%;
-  width: 23.75%;
-  height: 55.5%;
+  left: 13.85%;
+  top: 22.83%;
+  width: 13.5%;
+  height: 24%;
+  padding: 3px;
+  gap: 2px;
   max-width: none;
-  gap: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 48% 38%, #f1f0ea 0%, #d6d5cf 42%, #a9aaa4 78%, #8b8d87 100%);
+  box-shadow:
+    inset 0 1px 2px rgb(255 255 255 / 80%),
+    inset 0 -2px 5px rgb(0 0 0 / 28%),
+    0 4px 10px rgb(0 0 0 / 26%);
 }
 
-/* 软键：底部左侧 C 键与右侧铅笔键。 */
-.device[data-theme="ngage"] .device__soft {
-  left: 0;
-  top: 0;
+.device[data-theme="ngage"] .device__dpad .key {
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid rgb(48 52 48 / 38%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 36%);
+  color: #2d302c;
+  font-size: clamp(9px, 1.9vh, 14px);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 70%),
+    0 1px 2px rgb(0 0 0 / 24%);
+}
+
+.device[data-theme="ngage"] .device__dpad .key:active {
+  background: linear-gradient(180deg, #4f8c65, #2f6747);
+  color: #ffffff;
+  transform: none;
+}
+
+.device[data-theme="ngage"] .device__dpad .key--fire {
+  background: linear-gradient(180deg, #62665f, #343833);
+  border-color: #252824;
+  color: #ffffff;
+  font-size: 0;
+}
+
+.device[data-theme="ngage"] .device__dpad .key--fire::after {
+  content: "OK";
+  font-size: clamp(7px, 1.25vh, 10px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* 参考图数字键盘：x 604–807，y 165–390。 */
+.device[data-theme="ngage"] .device__numpad {
+  left: 67.9%;
+  top: 18.2%;
+  width: 23.6%;
+  height: 51%;
   max-width: none;
-  background: transparent;
-  box-shadow: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 2.4% 2.2%;
+}
+
+.device[data-theme="ngage"] .device__numpad .key {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 40%;
+  border-color: rgb(52 55 50 / 45%);
+  background: linear-gradient(160deg, #f4f3ed 0%, #d7d6cf 55%, #b3b4ae 100%);
+  color: #242724;
+  font-size: clamp(8px, 1.7vh, 12px);
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 85%),
+    0 1px 3px rgb(0 0 0 / 25%);
+}
+
+.device[data-theme="ngage"] .device__numpad .key:nth-child(5) {
+  color: #a04a23;
+  box-shadow:
+    inset 0 0 0 2px rgb(176 89 39 / 45%),
+    0 1px 3px rgb(0 0 0 / 25%);
+}
+
+/* 四个软键：上排呼叫/挂断，下排 L/R，对应参考图四个椭圆键位。 */
+.device[data-theme="ngage"] .device__soft {
+  position: static;
+  display: contents;
+}
+
+.device[data-theme="ngage"] .device__soft .key {
+  position: absolute;
+  z-index: 2;
+  height: auto;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgb(48 51 47 / 55%);
+  background: linear-gradient(165deg, #f5f4ee 0%, #d8d7d0 55%, #b6b7b1 100%);
+  color: #242724;
+  font-size: clamp(9px, 1.8vh, 13px);
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 85%),
+    0 2px 5px rgb(0 0 0 / 28%);
 }
 
 .device[data-theme="ngage"] .device__soft .key:nth-child(1) {
-  position: absolute;
-  left: 19%;
-  top: 72%;
-  width: 11%;
-  height: 11%;
+  left: 18.9%;
+  top: 74.2%;
+  width: 8.4%;
+  height: 9.8%;
 }
 
 .device[data-theme="ngage"] .device__soft .key:nth-child(2) {
-  position: absolute;
-  left: 67%;
-  top: 72%;
-  width: 17%;
-  height: 11%;
+  left: 72.8%;
+  top: 74.4%;
+  width: 9.3%;
+  height: 9.5%;
 }
 
-.device[data-theme="ngage"] .key {
-  opacity: 0;
-  border-radius: 0;
-  box-shadow: none;
+.device[data-theme="ngage"] .device__soft .key:nth-child(3) {
+  left: 20%;
+  top: 8.6%;
+  width: 11.6%;
+  height: 9.5%;
 }
+
+.device[data-theme="ngage"] .device__soft .key:nth-child(4) {
+  left: 68.2%;
+  top: 8.6%;
+  width: 11.6%;
+  height: 9.5%;
+}
+
+.device[data-theme="ngage"] .device__soft .key--call {
+  background: linear-gradient(165deg, #56b77a 0%, #2f8654 58%, #1f633c 100%);
+  border-color: #1b5534;
+  color: #ffffff;
+  font-size: clamp(13px, 2.4vh, 19px);
+  text-shadow: 0 1px 1px rgb(0 0 0 / 35%);
+}
+
+.device[data-theme="ngage"] .device__soft .key--end {
+  background: linear-gradient(165deg, #d26354 0%, #ad4036 58%, #812b25 100%);
+  border-color: #74251f;
+  color: #ffffff;
+  font-size: clamp(12px, 2.2vh, 17px);
+  text-shadow: 0 1px 1px rgb(0 0 0 / 35%);
+}
+
+.device[data-theme="ngage"] .device__soft .key--call:active {
+  background: linear-gradient(180deg, #63c887, #2b7a4b);
+}
+
+.device[data-theme="ngage"] .device__soft .key--end:active {
+  background: linear-gradient(180deg, #df7162, #96362d);
+}
+
+.device[data-theme="ngage"] .device__face,
+.device[data-theme="ngage"] .key--menu { display: none; }
 
 @media (orientation: landscape) and (max-height: 560px) {
-  .device[data-theme="ngage"] {
-    width: min(86vh, 560px);
-  }
-}
-
-/* N-Gage 参考图是黑底，截图对比时用黑底裁机身边界。 */
-html.capture[data-capture-theme="ngage"] body {
-  background: #000;
+  .device[data-theme="ngage"] { width: min(86vh, 560px); }
 }

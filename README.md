@@ -23,7 +23,7 @@
 | M4 | ✅ | `lcdui.game`：GameCanvas、Layer、Sprite、TiledLayer、LayerManager、drawRegion/drawRGB |
 | M5 | ✅ | RMS 持久化与枚举、Player 状态机、WAV、TTL 音序 |
 | M6 | ✅ | 真实游戏：FlappyPlane 可玩、Shooter 开局、Sudoku 可操作；彩虹城堡卡点已登记 |
-| M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（JS/CSS gzip 81 KB；5 张机身贴图约 1.3 MB） |
+| M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（JS/CSS gzip 约 88 KB；不再打包机身贴图） |
 
 ## 包结构
 
@@ -48,7 +48,7 @@
 | 触屏 | 虚拟方向键、FIRE、左右软键；方向键长按 400ms 后连发 |
 | 手柄（标准布局） | 十字键/左摇杆移动，A/Y 确认，X/L1 左软键，B/R1 右软键，Start 暂停 |
 | 移动端 | 流体画布、横屏并排、安全区适配、全屏按钮、禁用双击缩放 |
-| 主题 | 默认 N-Gage；可切换 RG35XX / RG34XX / RG28XX / RG Nano / Nokia 216 / Nokia C1-01 / S700 / 经典；选择记忆在 localStorage，`?theme=` 可直达 |
+| 主题 | 默认 N-Gage；可切换 RG Nano / 经典（Nokia 216）；选择记忆在 localStorage，`?theme=` 可直达 |
 
 ## 快速开始
 

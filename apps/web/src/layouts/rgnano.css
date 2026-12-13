@@ -1,20 +1,33 @@
-/* ---------- RG Nano ----------
- * 竖版青色迷你机身：参考图去底作为贴图，按键是透明热区。
- * 贴图裁自原图 600×600 的 150,85–450,540，尺寸 300×455。
- */
+/* ---------- RG Nano（竖版掌机，SVG 机身） ---------- */
+/* 测量来源：600×600 参考图（浅底、RG Nano 竖版，无贴图，只用 CSS + frames.ts 的 SVG path）。
+   机身（teal 外沿）像素框：x 165.5..433.5、y 99.5..537.5 → 268×438 px。
+   frames.ts rgnano 的 path 包围盒（viewBox 300×453）：x 18..282、y 8..445 → 264×437，
+   SVG 用 preserveAspectRatio="none" 铺满 .device，于是参考图像素 → CSS 百分比：
+     x% = ((18 + (k_x - 165.5) * 264 / 268) / 300) * 100 = (k_x - 165.5) * 0.328358 + 6.000
+     y% = (( 8 + (k_y -  99.5) * 437 / 438) / 453) * 100 = (k_y -  99.5) * 0.220247 + 1.766
+     w% = k_w * 0.328358        h% = k_h * 0.220247
+   即 1 参考像素 = 0.3284% 宽、0.2202% 高（k 为参考图上的像素坐标与尺寸）。
+   下列每条规则的注释都给出「量到的像素框 → 换算后的 CSS 百分比」。 */
+
 .device[data-theme="rgnano"] {
   position: relative;
-  width: min(90vw, 360px, 68vh);
-  aspect-ratio: 300 / 455;
+  /* 高度 = 宽度 * 453/300 = 1.51；扣掉工具栏与状态栏，保证整机不超视口。 */
+  width: min(88vw, 300px, calc((100dvh - 100px) / 1.51));
+  aspect-ratio: 300 / 453;
+  display: block;
   padding: 0;
   border-radius: 0;
-  background: url("./rgnano-skin.png") center / 100% 100% no-repeat;
+  background: none;
   box-shadow: none;
-  align-content: initial;
 }
 
 .device[data-theme="rgnano"] > * {
   position: absolute;
+  z-index: 1;
+}
+
+.device[data-theme="rgnano"] .device__frame {
+  z-index: 0;
 }
 
 .device[data-theme="rgnano"] .device__brand,
@@ -23,64 +36,156 @@
   display: none;
 }
 
-/* 屏幕玻璃：裁切贴图内 x 39..260，y 41..261。 */
+/* 屏幕（黑色玻璃面）：参考图 x 189..410、y 126..346（222×221）
+   → left 13.55%、top 7.49%、width 72.90%、height 48.67%。
+   玻璃是方形（真机 240×240），画布按 base.css 保持 3:4 居中，不拉伸画面。 */
 .device[data-theme="rgnano"] .device__screen {
-  left: 13%;
-  top: 9.011%;
-  width: 73.667%;
-  height: 48.352%;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: transparent;
-  box-shadow: none;
+  left: 13.55%;
+  top: 7.49%;
+  width: 72.9%;
+  height: 48.67%;
+  padding: 3px;
+  border-radius: 8px;
+  background: #08090a;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 22%),
+    inset 0 0 14px rgb(0 0 0 / 80%),
+    0 1px 2px rgb(0 0 0 / 35%);
 }
 
 .device[data-theme="rgnano"] .device__screen canvas {
   width: auto;
   height: 100%;
   aspect-ratio: 240 / 320;
-  display: block;
   margin: 0 auto;
-  background: transparent;
-  border-radius: 2px;
 }
 
+/* 十字键（白色十字）：参考图 x 191..276、y 366..451（86×86，臂宽 26、缝隙约 2.5%）
+   → left 14.21%、top 60.35%、width 28.24%、height 18.94%。
+   容器本身透明（露出机身 teal），5 个真实 button 按 base 的 3×3 grid-area 摆成十字。 */
 .device[data-theme="rgnano"] .device__dpad {
-  left: 14.5%;
-  top: 57.5%;
-  width: 24%;
-  height: 17.5%;
-  padding: 0;
-  gap: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.device[data-theme="rgnano"] .device__face {
-  display: grid;
-  left: 60.5%;
-  top: 56.5%;
-  width: 30%;
-  height: 20%;
-  opacity: 0;
-}
-
-/* 机身下方 SELECT / START 两颗小胶囊。 */
-.device[data-theme="rgnano"] .device__soft {
-  left: 36%;
-  top: 78.2%;
-  width: 22%;
-  height: 5%;
+  left: 14.21%;
+  top: 60.35%;
+  width: 28.24%;
+  height: 18.94%;
   max-width: none;
-  gap: 10%;
-  background: transparent;
-  box-shadow: none;
-  opacity: 0;
-}
-
-.device[data-theme="rgnano"] .key {
-  opacity: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  gap: 2.5%;
+  background: none;
   border-radius: 0;
   box-shadow: none;
+}
+
+.device[data-theme="rgnano"] .device__dpad .key {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 28%;
+  border: 1px solid rgb(9 40 48 / 35%);
+  background: linear-gradient(180deg, #f7f8f9 0%, #e6e8ec 55%, #cdd2d8 100%);
+  color: #23545e;
+  font-size: 11px;
+  line-height: 1;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 90%),
+    0 1px 2px rgb(0 0 0 / 30%);
+}
+
+/* 中央确认键：真机是十字中心的圆凹点，这里做成圆形，和四个方向键区分开。 */
+.device[data-theme="rgnano"] .device__dpad .key--fire {
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #ffffff 0 40%, #dfe4e8 75%, #bcc3ca 100%);
+  color: #1d6f7e;
+  font-size: 12px;
+  box-shadow:
+    inset 0 0 0 1px rgb(9 40 48 / 22%),
+    inset 0 1px 0 rgb(255 255 255 / 95%),
+    0 1px 3px rgb(0 0 0 / 32%);
+}
+
+.device[data-theme="rgnano"] .device__dpad .key:active {
+  background: linear-gradient(180deg, #1d6f7e, #2c8c9c);
+  color: #ffffff;
+}
+
+/* ABXY 菱形（base 的 3×3 grid-area 已排好）：参考图整体 x 317..410、y 363..455（94×93）
+   → left 55.58%、top 59.69%、width 30.87%、height 20.48%；单键直径约 31px → gap 1%
+   （cell = (30.87% * 300 - 2 * 1%) / 3 ≈ 30.2 单位，与量到的 31px 相符）。 */
+.device[data-theme="rgnano"] .device__face {
+  display: grid;
+  left: 55.58%;
+  top: 59.69%;
+  width: 30.87%;
+  height: 20.48%;
+  gap: 1%;
+}
+
+.device[data-theme="rgnano"] .device__face .key {
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgb(0 0 0 / 30%);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 45%),
+    0 1px 2px rgb(0 0 0 / 35%);
+}
+
+/* 按键取色来自参考图采样：X #6c4bc5、Y #259156、A #b01a17、B #f5ce59。 */
+.device[data-theme="rgnano"] .key--x { background: linear-gradient(180deg, #7f5fd8, #5b3bb0); }
+.device[data-theme="rgnano"] .key--y { background: linear-gradient(180deg, #2ea969, #1e7c47); }
+.device[data-theme="rgnano"] .key--a { background: linear-gradient(180deg, #cf2a22, #9a1413); }
+.device[data-theme="rgnano"] .key--b { background: linear-gradient(180deg, #ffd766, #e9b52c); color: #4a3200; }
+
+/* 软键行：参考图两枚药丸 x 261..285、304..328，y 479..499（25×21，间隙 18）
+   → 左端 left 37.19%、top 85.24%、height 4.63%；四键沿用同一节奏铺到机身右侧：
+   4 × 25 + 3 × 18 = 154px → width 50.57%、gap 11.69%，右缘 87.76% 仍在机身内。 */
+.device[data-theme="rgnano"] .device__soft {
+  left: 37.19%;
+  top: 85.24%;
+  width: 50.57%;
+  height: 4.63%;
+  max-width: none;
+  gap: 11.69%;
+  justify-content: flex-start;
+}
+
+.device[data-theme="rgnano"] .device__soft .key {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  border-radius: 999px;
+  border: 1px solid rgb(0 0 0 / 28%);
+  background: linear-gradient(180deg, #fbfcfc 0%, #eaedf0 60%, #cfd4da 100%);
+  color: #23545e;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 95%),
+    0 1px 2px rgb(0 0 0 / 30%);
+}
+
+/* 呼叫键绿色、挂断键红色（真机参考图没有这两颗，按机身空位补齐）。
+   base.css 末尾对掌机主题统一 `display: none` 了呼叫/挂断键；本主题按需求四键全显，
+   这里用「同元素 + 更高权重」的选择器把它恢复成可点、可聚焦的按钮。 */
+.device[data-theme="rgnano"] .device__soft .key--call,
+.device[data-theme="rgnano"] .device__soft .key--end {
+  display: grid;
+  font-size: 11px;
+}
+
+.device[data-theme="rgnano"] .device__soft .key--call {
+  background: linear-gradient(180deg, #35c46b, #159148);
+  color: #ffffff;
+}
+
+.device[data-theme="rgnano"] .device__soft .key--end {
+  background: linear-gradient(180deg, #ef4438, #b81f19);
+  color: #ffffff;
+}
+
+.device[data-theme="rgnano"] .device__soft .key:active {
+  transform: translateY(1px);
+  filter: brightness(0.92);
 }
