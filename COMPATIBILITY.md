@@ -7,20 +7,35 @@
 
 ## 支持范围
 
-当前主干到 **M6**（真实游戏对照进行中），M5 的 RMS/media 已完成。
+**结论：MIDP 2.0 尚未实现完整**，按 API 点粗算覆盖约 62%。缺口集中在
+`javax.microedition.io`（完全未实现）、`media` 的 MIDI/视频、以及
+`lcdui` 的若干 MIDP 2.0 增量 API。
 
-| 能力 | 状态 |
+### 已实现
+
+| 包 | 覆盖 |
 |---|---|
-| JAR / JAD 解析、MIDlet 列表 | ✅ |
-| class 文件解析、字节码解释器、线程与事件队列 | ✅ |
-| LCDUI：Canvas / Graphics / Image / Font | ✅（PNG 基线、drawRegion/drawRGB） |
-| LCDUI：Form / List / Alert / TextBox / TextField / ChoiceGroup / Gauge / DateField / Ticker | ✅ |
-| `lcdui.game`（GameCanvas / Sprite / TiledLayer / LayerManager） | ✅（碰撞为包围盒） |
-| RMS（`RecordStore` / `RecordEnumeration`） | ✅（过滤器与比较器未回调） |
-| media：Tone（TTL）/ WAV | ✅ |
-| media：MIDI / 视频 | ❌ 未实现，`getControl("MIDIControl")` 返回 null |
-| `Connector` / `HttpConnection` | 不实现，调用立即抛 `IOException` |
-| M3G / 厂商 3D / 蓝牙 / FileConnection | 不做（v1） |
+| `lcdui` 核心 | `Display` / `Displayable` / `Canvas` / `Graphics` / `Image` / `Font` / `Ticker` / `Command` / `CommandListener` |
+| `lcdui` 表单 | `Form` / `List` / `Alert` / `TextBox` / `TextField` / `ChoiceGroup` / `ImageItem` / `StringItem` / `Gauge` / `DateField` / `Spacer` / `Item` / `Choice` |
+| `lcdui.game` | `GameCanvas` / `Layer` / `LayerManager` / `Sprite` / `TiledLayer`（碰撞为包围盒） |
+| `rms` | `RecordStore` / `RecordEnumeration` / `RecordFilter` / `RecordComparator` / `RecordListener` |
+| `media` | `Manager` / `Player` / `Control` / `ToneControl` / `VolumeControl`，格式只支持 TTL 音调与 WAV |
+| `midlet` | `MIDlet` |
+| 图像解码 | PNG 基线 + **GIF87a/89a**（超出规范，为国产游戏资源做的超集） |
+
+### 未实现
+
+| 缺失项 | 影响 |
+|---|---|
+| `javax.microedition.io`（`Connector` / `HttpConnection` / `PushRegistry` 等 9 个） | 联网类游戏直接不可用；当前调用抛 `IOException` |
+| `media`：MIDI / AMF / 视频（`MIDIControl` / `VideoControl` / `RecordControl` / `MetaDataControl` / `DataSource` / `Controllable` / `PlayerListener`） | **绝大多数 J2ME 游戏的背景音乐是 MIDI，因此普遍无声**；`createPlayer` 对 MIDI 会失败 |
+| `AlertType` | `Alert` 无法设置类型，`AlertType.playSound` 不可用 |
+| `CustomItem` / `ItemStateListener` / `ItemCommandListener` | 自定义 Item 与表单交互回调缺失，复杂表单界面退化 |
+| `MIDletStateChangeException` | `startApp`/`destroyApp` 抛该异常时的语义不完整 |
+| `pki`（`Certificate` / `CertificateException`） | 可选包，未实现 |
+| `Graphics` 增量：`drawArc` / `fillArc` / `drawRoundRect` / `fillRoundRect` / `setStrokeStyle` / `getStrokeStyle` / `setAlpha` / `getAlpha` / `getRedComponent` 等 / `copyArea` / `drawSubstring` / 3 参 `setColor` | 用这些 API 画的 UI（圆角框、进度环、半透明）会直接抛「找不到方法」 |
+| `Canvas` 增量：`keyRepeated` / `pointerPressed` / `pointerReleased` / `pointerDragged` / `hasPointerEvents` / `sizeChanged` / `isDoubleBuffered` | 触屏游戏与依赖按键重复的游戏不可用 |
+| M3G / 厂商 3D / 蓝牙 / `FileConnection` | 不做（v1 范围外，见 ADR-0001） |
 
 ## 首批验证目标
 
@@ -36,6 +51,7 @@
 | HelloME（Apache-2.0，本地编译） | 52.0 | 默认 SonyEricsson | 运行 ✅，Form 标题 `Hello ME`、软键 `Hello`/`Exit` |
 | Shooter（MIT，原 JAR 无 MIDlet 清单，本地补清单） | 48.0 | 默认 SonyEricsson | 运行 ✅，List 菜单；FIRE 选 New Game → `LEVEL 1 THE BEGINNING` 开局画面 |
 | SudokuJ2ME（MIT，原 JAR） | 48.0 | 默认 SonyEricsson | 运行 ✅，数独棋盘、题面数字、底部 1–9 计数；方向键/确认键可操作 |
+| 仙剑奇侠传（`pal.GameMIDlet`，本地） | 45.3 | 默认 | 标题 ✅ → 主菜单 ✅ → 装载地图 ✅ → **客栈剧情场景 ✅**（中文对话正常，浏览器 60 FPS）。资源是 GIF 而非 PNG；详见 `docs/xianjian-acceptance.md` |
 
 三款都是 CLDC-1.0 / MIDP-2.0、单 MIDlet `engine.GameMIDlet`、Canvas 自绘、
 无浮点常量、带 MIDI 音乐（16–21 首）与 PNG 资源。
