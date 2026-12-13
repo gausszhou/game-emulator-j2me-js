@@ -100,12 +100,17 @@ function classDef(
   });
 }
 
+/**
+ * javax.microedition.lcdui.Canvas 的游戏动作常量（MIDP 2.0 规范）。
+ * 注意不是连续的 1..5：LEFT=2、RIGHT=5、DOWN=6、FIRE=8，
+ * 因为 `GameCanvas.getKeyStates()` 的比特位就是 `1 << action`。
+ */
 const CANVAS_CONSTANTS: ReadonlyArray<[string, number]> = [
   ["UP", 1],
-  ["DOWN", 2],
-  ["LEFT", 3],
-  ["RIGHT", 4],
-  ["FIRE", 5],
+  ["DOWN", 6],
+  ["LEFT", 2],
+  ["RIGHT", 5],
+  ["FIRE", 8],
   ["GAME_A", 9],
   ["GAME_B", 10],
   ["GAME_C", 11],
@@ -845,6 +850,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     nativeMethod("keyPressed", "(I)V", false, PROTECTED),
     nativeMethod("keyReleased", "(I)V", false, PROTECTED),
     nativeMethod("getGameAction", "(I)I"),
+    nativeMethod("getKeyCode", "(I)I"),
     nativeMethod("getKeyName", "(I)Ljava/lang/String;"),
     nativeMethod("setFullScreenMode", "(Z)V"),
   ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
@@ -1165,6 +1171,12 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("createImage", `([BII)L${IMAGE};`, true),
       nativeMethod("createImage", `(Ljava/lang/String;)L${IMAGE};`, true),
       nativeMethod("createImage", `(L${IMAGE};IIIII)L${IMAGE};`, true),
+      nativeMethod(
+        "createRGBImage",
+        `([IIIZ)L${IMAGE};`,
+        true,
+      ),
+      nativeMethod("getRGB", "([IIIIIII)V"),
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
       nativeMethod("isMutable", "()Z"),
@@ -1323,14 +1335,28 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const code = args[1];
     switch (code) {
       case -1: case 50: return 1; // UP
-      case -2: case 56: return 2; // DOWN
-      case -3: case 52: return 3; // LEFT
-      case -4: case 54: return 4; // RIGHT
-      case -5: case 53: return 5; // FIRE
+      case -2: case 56: return 6; // DOWN
+      case -3: case 52: return 2; // LEFT
+      case -4: case 54: return 5; // RIGHT
+      case -5: case 53: return 8; // FIRE
       case 55: return 9; // GAME_A（7）
       case 57: return 10; // GAME_B（9）
       case 42: return 11; // GAME_C（*）
       case 35: return 12; // GAME_D（#）
+      default: return 0;
+    }
+  });
+  runtime.registerNative(CANVAS, "getKeyCode", "(I)I", (_runtime, args) => {
+    switch (args[1]) {
+      case 1: return -1; // UP
+      case 6: return -2; // DOWN
+      case 2: return -3; // LEFT
+      case 5: return -4; // RIGHT
+      case 8: return -5; // FIRE
+      case 9: return 55; // GAME_A
+      case 10: return 57; // GAME_B
+      case 11: return 42; // GAME_C
+      case 12: return 35; // GAME_D
       default: return 0;
     }
   });
@@ -1949,6 +1975,56 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const bytes = Uint8Array.from(array.values.slice(offset, offset + length), (value) => value & 0xff);
     const image = Image.createImage(bytes);
     return runtime_.allocateNative(IMAGE, image);
+  });
+  runtime.registerNative(IMAGE, "createRGBImage", `([IIIZ)L${IMAGE};`, (runtime_, args) => {
+    // MIDP: createRGBImage(int[] rgb, int width, int height, boolean processAlpha)
+    const rgb = runtime_.arrayAt(args[0]).values;
+    const width = Math.max(1, args[1]);
+    const height = Math.max(1, args[2]);
+    const processAlpha = args[3] !== 0;
+    const image = Image.createImage(width, height);
+    const target = image.pixels;
+    for (let row = 0; row < height; row += 1) {
+      for (let column = 0; column < width; column += 1) {
+        const argb = rgb[row * width + column] ?? 0;
+        const index = (row * width + column) * 4;
+        target[index] = (argb >>> 16) & 0xff;
+        target[index + 1] = (argb >>> 8) & 0xff;
+        target[index + 2] = argb & 0xff;
+        target[index + 3] = processAlpha ? (argb >>> 24) & 0xff : 255;
+      }
+    }
+    return runtime_.allocateNative(IMAGE, image);
+  });
+  runtime.registerNative(IMAGE, "getRGB", "([IIIIIII)V", (runtime_, args) => {
+    // getRGB(int[] rgb, int offset, int scanlength, int x, int y, int width, int height)
+    const image = imageOf(args[0]);
+    const target = runtime_.arrayAt(args[1]).values;
+    const offset = args[2];
+    const scanlength = args[3];
+    const originX = args[4];
+    const originY = args[5];
+    const width = args[6];
+    const height = args[7];
+    for (let row = 0; row < height; row += 1) {
+      for (let column = 0; column < width; column += 1) {
+        const sx = originX + column;
+        const sy = originY + row;
+        let argb = 0;
+        if (sx >= 0 && sx < image.width && sy >= 0 && sy < image.height) {
+          const index = (sy * image.width + sx) * 4;
+          const alpha = image.pixels[index + 3] ?? 255;
+          argb =
+            ((alpha << 24) |
+              ((image.pixels[index] ?? 0) << 16) |
+              ((image.pixels[index + 1] ?? 0) << 8) |
+              (image.pixels[index + 2] ?? 0)) >>>
+            0;
+        }
+        target[offset + row * scanlength + column] = argb | 0;
+      }
+    }
+    return undefined;
   });
   runtime.registerNative(IMAGE, "getWidth", "()I", (_runtime, args) => imageOf(args[0]).getWidth());
   runtime.registerNative(IMAGE, "getHeight", "()I", (_runtime, args) => imageOf(args[0]).getHeight());

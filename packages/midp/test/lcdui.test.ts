@@ -317,10 +317,19 @@ describe("LCDUI 绑定", () => {
     const { host, interpreter, midlet } = setup();
     interpreter.invokeVirtual(midlet, "startApp", "()V");
 
+    // 动作常量按 MIDP 2.0：UP=1、LEFT=2、RIGHT=5、DOWN=6、FIRE=8。
     host.keyPressed(interpreter, -1);
     expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(1);
-    host.keyPressed(interpreter, 53);
+    host.keyPressed(interpreter, -3);
+    expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(2);
+    host.keyPressed(interpreter, -4);
     expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(5);
+    host.keyPressed(interpreter, -2);
+    expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(6);
+    host.keyPressed(interpreter, -5);
+    expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(8);
+    host.keyPressed(interpreter, 53);
+    expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(8);
     host.keyPressed(interpreter, 55);
     expect(interpreter.invokeVirtual(host.current, "actionValue", "()I")).toBe(9);
   });
