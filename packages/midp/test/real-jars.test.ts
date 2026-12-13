@@ -38,11 +38,13 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
     });
   }
 
-  // 仙剑奇侠传的资源是私有容器（文件名叫 .png，内容是「自定义头 + GIF」），
-  // 按 MIDP 规范 Image.createImage 只接受 PNG，所以它目前只能跑到图片解码这里。
-  // 这条用例锁住现状：一旦私有容器被支持，它会失败并提醒我们更新结论。
+  // 仙剑奇侠传的资源是私有容器（文件名叫 .png，内容是「自定义头 + GIF」或
+  // 自定义压缩流），按 MIDP 规范 Image.createImage 只接受 PNG。现在解码失败
+  // 会抛 IllegalArgumentException 被游戏自己的 try/catch 接住，所以不再崩在
+  // 解码处；但它随后会对 null 图片调 drawImage，触发 NullPointerException。
+  // 这条用例锁住现状：等私有容器被支持后它会失败，提醒更新结论。
   const xianjian = join(process.cwd(), ".tmp/roms/仙剑奇侠传.jar");
-  it.skipIf(!existsSync(xianjian))("仙剑奇侠传：私有图片容器目前仍不支持", () => {
+  it.skipIf(!existsSync(xianjian))("仙剑奇侠传：私有图片容器目前仍不支持", async () => {
     const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(xianjian))));
     const runtime = new Runtime();
     const host = new DisplayHost(240, 320);
@@ -50,14 +52,21 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
     for (const [key, value] of suite.attributes.entries()) host.properties.set(key, value);
     runtime.loadSuite(suite);
     const interpreter = new Interpreter(runtime);
-    expect(() => {
-      const midlet = interpreter.newInstance(suite.midlets[0].className, "()V");
-      interpreter.beginVirtual(midlet, "startApp", "()V");
-      for (let i = 0; i < 50; i += 1) {
+    const midlet = interpreter.newInstance(suite.midlets[0].className, "()V");
+    interpreter.beginVirtual(midlet, "startApp", "()V");
+    let failure: Error | undefined;
+    // 游戏线程靠 Thread.sleep 节流，必须让真实时间前进才会继续执行。
+    for (let i = 0; i < 400 && failure === undefined; i += 1) {
+      try {
         interpreter.runSlice(20000);
         host.dispatchSerial(interpreter);
         host.render(interpreter);
+      } catch (error) {
+        failure = error as Error;
+        break;
       }
-    }).toThrow(/不是 PNG/);
+      await new Promise((resolve) => setTimeout(resolve, 8));
+    }
+    expect(failure?.message).toMatch(/NullPointerException/);
   });
 });

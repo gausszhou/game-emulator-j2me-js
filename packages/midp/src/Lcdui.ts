@@ -3,6 +3,7 @@ import {
   ConstantPool,
   type FieldInfo,
   type Interpreter,
+  JavaException,
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/j2me";
@@ -1235,6 +1236,26 @@ function defineIfMissing(runtime: Runtime, classFile: ClassFile): void {
 function registerNatives(runtime: Runtime, host: DisplayHost): void {
   const graphicsOf = (handle: number): Graphics => runtime.hostAt<Graphics>(handle);
   const imageOf = (handle: number): Image => runtime.hostAt<Image>(handle);
+
+  /**
+   * 原生层的输入错误必须抛成 Java 异常，才能被 MIDlet 自己的 try/catch 接住。
+   * 直接抛 JS Error 会绕过 Java 异常表，把整个模拟器带崩。
+   */
+  const throwJava = (className: string, message: string): never => {
+    const handle = runtime.allocateObject(className);
+    runtime.setField(handle, "__message", runtime.internString(message));
+    throw new JavaException(handle);
+  };
+
+  /** 解码失败按 MIDP 规范抛 IllegalArgumentException。 */
+  const decodeImage = (bytes: Uint8Array): Image => {
+    try {
+      return Image.createImage(bytes);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return throwJava("java/lang/IllegalArgumentException", message);
+    }
+  };
   const fontOf = (handle: number): Font => runtime.hostAt<Font>(handle);
 
   // ---- MIDlet -------------------------------------------------------------
@@ -1899,10 +1920,13 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return undefined;
   });
   runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};II)V`, (_runtime, args) => {
+    // MIDP: 传入 null 图片抛 NullPointerException。
+    if (args[1] === 0) return throwJava("java/lang/NullPointerException", "drawImage 的 img 为 null");
     graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3]);
     return undefined;
   });
   runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};III)V`, (_runtime, args) => {
+    if (args[1] === 0) return throwJava("java/lang/NullPointerException", "drawImage 的 img 为 null");
     graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3], args[4]);
     return undefined;
   });
@@ -1944,8 +1968,11 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const bytes =
       runtime_.readResource(name.startsWith("/") ? name.slice(1) : name) ??
       runtime_.readResource(name);
-    if (bytes === undefined) return 0;
-    return runtime_.allocateNative(IMAGE, Image.createImage(bytes));
+    if (bytes === undefined) {
+      // MIDP: 资源不存在时抛 IOException。
+      return throwJava("java/io/IOException", `找不到图片资源：${name}`);
+    }
+    return runtime_.allocateNative(IMAGE, decodeImage(bytes));
   });
 
   runtime.registerNative(
@@ -1973,8 +2000,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const offset = args[1];
     const length = args[2];
     const bytes = Uint8Array.from(array.values.slice(offset, offset + length), (value) => value & 0xff);
-    const image = Image.createImage(bytes);
-    return runtime_.allocateNative(IMAGE, image);
+    return runtime_.allocateNative(IMAGE, decodeImage(bytes));
   });
   runtime.registerNative(IMAGE, "createRGBImage", `([IIIZ)L${IMAGE};`, (runtime_, args) => {
     // MIDP: createRGBImage(int[] rgb, int width, int height, boolean processAlpha)

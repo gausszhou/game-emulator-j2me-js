@@ -90,6 +90,25 @@ export class Interpreter {
     }
   }
 
+  /**
+   * 调试用：列出每个 Java 线程的状态与当前帧。
+   * 「不崩但画面空白」这类问题需要看线程是否卡在 sleep/wait。
+   */
+  describeThreads(): string[] {
+    return this.threads.map((thread, index) => {
+      const frame = thread.frames[thread.frames.length - 1];
+      const where = frame
+        ? `${frame.classFile.name}.${frame.method.name}${frame.method.descriptor}@${frame.pc}`
+        : "(empty)";
+      const flags = [
+        thread.alive ? "alive" : "dead",
+        thread.sleepUntil > Date.now() ? `sleep:${thread.sleepUntil - Date.now()}ms` : "",
+        thread.waitingFor !== undefined ? `waiting:${thread.waitingFor}` : "",
+      ].filter(Boolean);
+      return `#${index} ${thread.name} [${flags.join(" ")}] depth=${thread.frames.length} at ${where}`;
+    });
+  }
+
   /** 当前存活的 Java 线程数（含 main）。 */
   get threadCount(): number {
     return this.threads.length;
