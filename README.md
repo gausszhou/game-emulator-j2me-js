@@ -48,7 +48,7 @@
 | 触屏 | 虚拟方向键、FIRE、左右软键；方向键长按 400ms 后连发 |
 | 手柄（标准布局） | 十字键/左摇杆移动，A/Y 确认，X/L1 左软键，B/R1 右软键，Start 暂停 |
 | 移动端 | 流体画布、横屏并排、安全区适配、全屏按钮、禁用双击缩放 |
-| 主题 | 默认 N-Gage；可切换 RG35XX / RG34XX / RG28XX / S700 / 经典；选择记忆在 localStorage，`?theme=` 可直达 |
+| 主题 | 默认 N-Gage；可切换 RG35XX / RG34XX / RG28XX / RG Nano / S700 / 经典；选择记忆在 localStorage，`?theme=` 可直达 |
 
 ## 快速开始
 

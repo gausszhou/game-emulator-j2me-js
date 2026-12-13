@@ -1,0 +1,86 @@
+/* ---------- RG Nano ----------
+ * 竖版青色迷你机身：参考图去底作为贴图，按键是透明热区。
+ * 贴图裁自原图 600×600 的 150,85–450,540，尺寸 300×455。
+ */
+.device[data-theme="rgnano"] {
+  position: relative;
+  width: min(90vw, 360px, 68vh);
+  aspect-ratio: 300 / 455;
+  padding: 0;
+  border-radius: 0;
+  background: url("./rgnano-skin.png") center / 100% 100% no-repeat;
+  box-shadow: none;
+  align-content: initial;
+}
+
+.device[data-theme="rgnano"] > * {
+  position: absolute;
+}
+
+.device[data-theme="rgnano"] .device__brand,
+.device[data-theme="rgnano"] .device__numpad,
+.device[data-theme="rgnano"] .key--menu {
+  display: none;
+}
+
+/* 屏幕玻璃：裁切贴图内 x 39..260，y 41..261。 */
+.device[data-theme="rgnano"] .device__screen {
+  left: 13%;
+  top: 9.011%;
+  width: 73.667%;
+  height: 48.352%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device[data-theme="rgnano"] .device__screen canvas {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 240 / 320;
+  display: block;
+  margin: 0 auto;
+  background: transparent;
+  border-radius: 2px;
+}
+
+.device[data-theme="rgnano"] .device__dpad {
+  left: 14.5%;
+  top: 57.5%;
+  width: 24%;
+  height: 17.5%;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device[data-theme="rgnano"] .device__face {
+  display: grid;
+  left: 60.5%;
+  top: 56.5%;
+  width: 30%;
+  height: 20%;
+  opacity: 0;
+}
+
+/* 机身下方 SELECT / START 两颗小胶囊。 */
+.device[data-theme="rgnano"] .device__soft {
+  left: 36%;
+  top: 78.2%;
+  width: 22%;
+  height: 5%;
+  max-width: none;
+  gap: 10%;
+  background: transparent;
+  box-shadow: none;
+  opacity: 0;
+}
+
+.device[data-theme="rgnano"] .key {
+  opacity: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
