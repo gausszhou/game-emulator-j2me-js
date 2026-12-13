@@ -58,9 +58,20 @@ select {
   width: 100%;
   max-width: none;
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  grid-template-areas:
+    "toolbar toolbar"
+    "device library"
+    "status library";
+  align-content: start;
+  align-items: center;
+  column-gap: 24px;
+  row-gap: 10px;
   justify-items: center;
 }
+
+.device { grid-area: device; justify-self: center; }
+.status { grid-area: status; }
 
 /* ---------- 工具栏：尽量只有图标 ---------- */
 .toolbar {
@@ -366,12 +377,48 @@ select {
 }
 
 .library {
-  width: min(100%, 420px);
-  background: #121917;
-  border: 1px solid #202b27;
-  border-radius: 12px;
-  padding: 8px;
+  grid-area: library;
+  align-self: center;
+  justify-self: end;
+  position: sticky;
+  top: 70px;
+  width: 100%;
+  max-width: 288px;
+  max-height: min(64vh, 560px);
+  overflow: auto;
+  background: #ffffff;
+  border: 1px solid #e3e8e4;
+  border-radius: 14px;
+  padding: 10px;
+  box-shadow: 0 10px 30px rgb(23 35 29 / 10%);
 }
+
+.library__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.library__close {
+  display: none;
+  width: 26px;
+  height: 26px;
+  border: 1px solid #dfe5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  place-items: center;
+  font-size: 11px;
+}
+
+.library-backdrop { display: none; }
 
 .library__list {
   list-style: none;
@@ -445,8 +492,7 @@ select {
   }
 
   .toolbar__brand,
-  .status,
-  .library {
+  .status {
     display: none;
   }
 }
@@ -472,6 +518,7 @@ select {
 .app--capture .toolbar,
 .app--capture .status,
 .app--capture .library,
+.app--capture .library-backdrop,
 .app--capture .picker {
   display: none;
 }
@@ -553,4 +600,43 @@ html.capture body {
 .device[data-theme="rgnano"] .key--call,
 .device[data-theme="rgnano"] .key--end {
   display: none;
+}
+
+
+@media (max-width: 760px) {
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "toolbar"
+      "device"
+      "status";
+  }
+
+  .library-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: rgb(12 18 15 / 38%);
+    border: 0;
+  }
+
+  .library {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    top: auto;
+    z-index: 30;
+    width: auto;
+    max-width: none;
+    max-height: min(64vh, 520px);
+    align-self: initial;
+    justify-self: initial;
+    box-shadow: 0 -8px 40px rgb(12 18 15 / 22%);
+  }
+
+  .library__close { display: grid; }
+
+  .library__list { max-height: none; }
 }

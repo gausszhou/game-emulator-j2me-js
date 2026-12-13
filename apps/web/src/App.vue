@@ -9,7 +9,7 @@ const THEME_KEY = "j2me:theme";
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
-const libraryOpen = ref(false);
+const libraryOpen = ref(new URLSearchParams(window.location.search).has("library"));
 const capture = new URLSearchParams(window.location.search).has("capture");
 
 const {
@@ -147,6 +147,10 @@ function pickFile(): void {
   if (!running.value) fileInput.value?.click();
 }
 
+function closeLibraryOnMobile(): void {
+  if (window.matchMedia("(max-width: 760px)").matches) libraryOpen.value = false;
+}
+
 function onFileChange(): void {
   const file = fileInput.value?.files?.[0];
   if (!file) return;
@@ -273,10 +277,16 @@ function onWindowDrop(event: DragEvent): void {
 
     <p class="status" aria-live="polite">{{ status }}</p>
 
+    <div v-if="libraryOpen" class="library-backdrop" @click="libraryOpen = false" />
+
     <section v-if="libraryOpen" class="library" aria-label="游戏库">
+      <header class="library__head">
+        <span>游戏库</span>
+        <button type="button" class="library__close" aria-label="关闭游戏库" @click="libraryOpen = false">✕</button>
+      </header>
       <ul class="library__list">
         <li v-for="game in library.games.value" :key="game.id">
-          <button type="button" :data-play="game.id" @click="library.play(game.id)">{{ game.name }}</button>
+          <button type="button" :data-play="game.id" @click="library.play(game.id); closeLibraryOnMobile()">{{ game.name }}</button>
           <button type="button" @click="library.exportGame(game.id)">导出</button>
           <button type="button" @click="library.remove(game.id)">删除</button>
         </li>
