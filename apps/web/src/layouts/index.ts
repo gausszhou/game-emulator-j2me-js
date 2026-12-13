@@ -10,6 +10,7 @@ export interface ThemeDefinition {
 export const THEMES: readonly ThemeDefinition[] = [
   { id: "ngage", label: "N-Gage", brand: "N-GAGE" },
   { id: "rg35xx", label: "RG35XX", brand: "RG35XX" },
+  { id: "rg34xx", label: "RG34XX", brand: "RG34XX" },
   { id: "s700", label: "S700", brand: "Sony Ericsson" },
   { id: "classic", label: "经典", brand: "J2ME" },
 ];
