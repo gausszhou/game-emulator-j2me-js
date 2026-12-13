@@ -107,7 +107,7 @@ Canvas.keyPressed(int)
 
 ### 目前查到的确切事实
 
-按键链路是通的，`getGameAction` 的映射也是对的：
+按键链路是通的，映射也对，并且能观察到菜单高亮随按键变化：
 
 ```
 Canvas.keyPressed(int)
@@ -116,22 +116,31 @@ Canvas.keyPressed(int)
        └─ pal/d.byte(int)  // 按内部码 U 分发
 ```
 
-实测：`dispatchKeyPressed` 确实进入 `pal/d.keyPressed` 并正常返回，没有异常。
-菜单高亮会随按键移动，说明按键已被游戏消费。
+游戏里有**三个**不同的阻塞等待方法，都是用 `repaint() + serviceRepaints()` 忙等：
 
-但「确认」进不到游戏内。已知约束：
+| 方法 | 等待条件 | 用途 |
+| --- | --- | --- |
+| `pal/b.a(Image, Image)` | `while (for == 8)` | 标题页等按键 |
+| `pal/b.a(String[], Image, Image)` | `while (for == 3)` | 菜单（五项竖排） |
+| `pal/d.char(int)` | `while (U == key)` | 阻塞式等指定键 |
 
-- 菜单在 `pal/b.a(String[] items, Image bg, Image sel)` 里以
-  `while (for == 1) { repaint(); serviceRepaints(); }` 忙等，选中项放在 `ao`。
-- `pal/b.for(int)` 里 `for == 1` 时对 `int_` 做 `lookupswitch`，
-  `-7` 走确认、`-6` 走左软键、`-1/-2` 走上下移动；`-5`（FIRE）会被前置逻辑
-  改写成 `-7`，因此理论上能命中确认。
-- 确认分支的首条判断读 `pal/b` 的 `aq` 字段。注意：javap 输出的 `#26` 是
-  **按类编号的常量池索引**，`pal/b.aq` 与 `pal/d` 的 `#26` 不是同一个字段，
-  跨类比对索引会得出错误结论——这条弯路已经踩过。
+而 `pal/b.for(int)` 里的 `switch (for)` 只有 **1..8 的 case，没有 3**，
+`for == 3` 会落到 `default`，什么都不改；确认分支里还有一条
+`if (for == 3) goto end` 会显式跳过。
 
-下一步：只针对 `pal/b` 这一个类，把 `aq` 的所有写入点（含 `putfield`/`putstatic`
-与可能的数组别名）重新核对一遍，并确认确认分支真正依赖的运行时条件。
+所以 `for == 3` 的那个循环**不是靠按键退出的**，它要靠另一条路径 ——
+`pal/d.byte(int)` 用内部码 `U` 分发，而 `U` 由 `pal/d.char(int)` 设置；
+`char(int)` 的调用者全是场景切换方法（`pal/d.k()`、`goto()`、`c()`、`int()`）。
+
+也就是说：游戏需要主动进入「`char(key)` 挂起等待」状态，按键才有意义。
+当前卡在 `for == 3` 的循环里，还没走到那一步。
+
+### 踩过的弯路（记录以免重复）
+
+javap 反汇编里的 `#26`、`#25` 是**按类编号的常量池索引**，`pal/b` 的字段索引
+在 `pal/d` 里指向完全不同的字段。跨类比对索引曾得出「确认键被 aq 挡住」的错误
+结论，实际 `aq` 是「当前在子菜单里」的标志（由 `pal/d.j()` 声音设置菜单置位）。
+正确做法是在同一个类的反汇编里比对，或用 `javap -v` 确认 `Fieldref` 的全名。
 
 ## 字体度量说明
 
