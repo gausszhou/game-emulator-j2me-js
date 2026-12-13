@@ -23,7 +23,7 @@
 | M4 | ✅ | `lcdui.game`：GameCanvas、Layer、Sprite、TiledLayer、LayerManager、drawRegion/drawRGB |
 | M5 | ✅ | RMS 持久化与枚举、Player 状态机、WAV、TTL 音序 |
 | M6 | ✅ | 真实游戏：FlappyPlane 可玩、Shooter 开局、Sudoku 可操作；彩虹城堡卡点已登记 |
-| M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（JS/CSS gzip 81 KB + RG35XX 贴图 230 KB） |
+| M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（JS/CSS gzip 81 KB；5 张机身贴图约 1.3 MB） |
 
 ## 包结构
 

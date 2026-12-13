@@ -160,6 +160,7 @@ function onDrop(event: DragEvent): void {
 
 onMounted(() => {
   document.documentElement.classList.toggle("capture", capture);
+  if (capture) document.documentElement.dataset.captureTheme = theme.value;
   if (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) {
     document.body.classList.add("has-touch");
   }

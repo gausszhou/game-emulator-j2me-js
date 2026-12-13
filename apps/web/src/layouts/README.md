@@ -5,7 +5,8 @@
 
 | 文件 | 布局 |
 |---|---|
-| `ngage.css` | 横版机身，左侧方向键/软键，右侧 12 键数字键盘 |
+| `ngage.css` | 横版银色机身（默认），方向键/数字键盘/软键透明热区 |
+| `ngage-skin.png` | N-Gage 参考图去黑底后的机身贴图（800×450） |
 | `rg35xx.css` | 竖版米色机身，屏幕 + 透明按键热区；机身用 `rg35xx-skin.png` 贴图 |
 | `rg35xx-skin.png` | RG35XX 参考图去白底后的机身贴图（来自用户提供的参考图） |
 | `rg34xx.css` | 横版紫色机身，屏幕 + 透明按键热区；机身用 `rg34xx-skin.png` 贴图 |
@@ -28,7 +29,8 @@
 - 方向键、ABXY、MENU、SELECT/START 的热区坐标写在 `rg35xx.css`；
 - 按键 `opacity: 0`，但保留 `data-key` / `data-action`，点击与长按逻辑不变。
 
-RG34XX / RG28XX 同理：屏幕玻璃取自参考图坐标，方向键/ABXY/SELECT/START 为透明热区；
+N-Gage / RG34XX / RG28XX / RG Nano 同理：屏幕玻璃取自参考图坐标，
+方向键/ABXY/SELECT/START 为透明热区；
 RG28XX 的屏幕背景保持透明，让贴图自带的深色玻璃透出来。
 
 这样 `?theme=rg35xx&capture=1` 的截图像素相似度可达 **99.3%**，
@@ -71,6 +73,7 @@ python3 scripts/compare-image.py 参考图.png .tmp/theme.png --out .tmp/compare
 
 | 主题 | 参考图 | 像素相似度 | 单像素 RGB 差 < 30/channel |
 |---|---|---|---|
+| N-Gage | 900×600（黑底） | **98.70%** | 98.36% |
 | RG35XX | 620×866 | **99.28%** | 98.54% |
 | RG34XX | 1088×649 | **99.64%** | 99.99% |
 | RG28XX | 600×600（裁到机身） | **95.93%** | 90.66% |
