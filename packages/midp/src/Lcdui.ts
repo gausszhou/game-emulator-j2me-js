@@ -1,6 +1,7 @@
 import {
   ClassFile,
   ConstantPool,
+  diagnostics,
   type FieldInfo,
   type Interpreter,
   JavaException,
@@ -1265,6 +1266,11 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       return Image.createImage(bytes);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      diagnostics.warn("image", "图片解码失败", {
+        length: bytes.length,
+        head: [...bytes.slice(0, 8)].map((v) => v.toString(16).padStart(2, "0")).join(" "),
+        reason: message,
+      });
       return throwJava("java/lang/IllegalArgumentException", message);
     }
   };
@@ -1273,6 +1279,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   // ---- MIDlet -------------------------------------------------------------
   runtime.registerNative(MIDLET, "<init>", "()V", () => undefined);
   runtime.registerNative(MIDLET, "notifyDestroyed", "()V", () => {
+    diagnostics.info("midlet", "notifyDestroyed：MIDlet 主动退出");
     host.destroyed = true;
     host.onDestroy?.();
     return undefined;
@@ -1893,6 +1900,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     if (runtime_.classNameOf(args[1]) === ALERT && host.current !== args[1]) {
       host.returnDisplay = host.current;
     }
+    if (host.current !== args[1]) {
+      diagnostics.info("display", "切换界面", {
+        from: host.current === 0 ? "(none)" : runtime_.classNameOf(host.current),
+        to: args[1] === 0 ? "(none)" : runtime_.classNameOf(args[1]),
+      });
+    }
     host.current = args[1];
     host.repaintRequested = true;
     host.onRepaint?.();
@@ -1993,6 +2006,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       runtime_.readResource(name);
     if (bytes === undefined) {
       // MIDP: 资源不存在时抛 IOException。
+      diagnostics.warn("resource", "找不到图片资源", { name });
       return throwJava("java/io/IOException", `找不到图片资源：${name}`);
     }
     return runtime_.allocateNative(IMAGE, decodeImage(bytes));

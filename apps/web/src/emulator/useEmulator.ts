@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from "vue";
-import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
+import { Interpreter, Jar, Runtime, Suite, diagnostics } from "@gausszhou/j2me";
 import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/midp";
 import { createCanvasTextPainter } from "./textPainter.ts";
 import {
@@ -59,8 +59,26 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
 
   function fail(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
+    diagnostics.error("host", "运行期错误", { message });
     console.error(error);
+    console.error("最近诊断事件：\n" + diagnostics.dump());
     status.value = `错误：${message}`;
+  }
+
+  /** 把核心层诊断事件打到控制台，并把入口挂到 window 方便现场取日志。 */
+  function installDiagnostics(): void {
+    diagnostics.setListener((event) => {
+      const line = diagnostics.format(event);
+      if (event.level === "error") console.error("[j2me]", line);
+      else if (event.level === "warn") console.warn("[j2me]", line);
+      else console.info("[j2me]", line);
+    });
+    (window as unknown as { __j2meDiag: unknown }).__j2meDiag = {
+      snapshot: diagnostics.snapshot,
+      dump: diagnostics.dump,
+      clear: diagnostics.clear,
+      count: diagnostics.count,
+    };
   }
 
   function present(): void {
@@ -155,6 +173,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       }
       const runtime = new Runtime();
       Font.setTextPainter(createCanvasTextPainter());
+      installDiagnostics();
       const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, new BrowserAudio());
       appHost.enableEventThread();
       installLcdui(runtime, appHost);
@@ -171,12 +190,17 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       // 游戏常用 repaint + serviceRepaints 写忙等循环等按键，这里同步刷一帧
       // 并推进事件队列，同时限制单轮次数，避免真死循环打爆调用栈。
       let inPump = false;
+      let lastSyncPaint = 0;
       appHost.onServiceRepaints = () => {
         if (inPump) return;
         inPump = true;
         try {
           appHost.dispatchEvents(appInterpreter);
-          if (appHost.repaintRequested) {
+          // 忙等循环里的 serviceRepaints 一秒能被调用上千次，但一帧只该画一次。
+          // 15ms 节流 ≈ 一次动画帧，避免把 CPU 全烧在重复渲染同一幅画面上。
+          const now = performance.now();
+          if (appHost.repaintRequested && now - lastSyncPaint >= 15) {
+            lastSyncPaint = now;
             appHost.render(appInterpreter);
             present();
           }

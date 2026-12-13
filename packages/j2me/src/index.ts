@@ -29,6 +29,8 @@ export { Suite } from "./midlet/Suite.ts";
 export type { MidletInfo } from "./midlet/Suite.ts";
 
 export { JavaException, Runtime } from "./Runtime.ts";
+export * as diagnostics from "./Diagnostics.ts";
+export type { DiagEvent, DiagLevel } from "./Diagnostics.ts";
 export { Interpreter, INSTRUCTION_BUDGET } from "./Interpreter.ts";
 export { Scheduler } from "./Scheduler.ts";
 

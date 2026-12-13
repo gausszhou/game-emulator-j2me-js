@@ -351,6 +351,18 @@ export class Runtime {
   }
 
   /** 读取套件里的资源（`Class.getResourceAsStream` 用）。 */
+  /** 读异常对象的 `__message`，用于日志与报错文本。 */
+  messageOf(handle: number): string | undefined {
+    if (handle === 0) return undefined;
+    try {
+      const value = this.getField(handle, "__message");
+      if (value === 0) return undefined;
+      return this.stringAt(value);
+    } catch {
+      return undefined;
+    }
+  }
+
   readResource(path: string): Uint8Array | undefined {
     const name = path.startsWith("/") ? path.slice(1) : path;
     if (this.jar === null || !this.jar.has(name)) return undefined;

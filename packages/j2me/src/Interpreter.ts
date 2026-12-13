@@ -3,6 +3,7 @@ import {
   type ExceptionHandler,
   type MethodInfo,
 } from "./ClassFile.ts";
+import * as diagnostics from "./Diagnostics.ts";
 import { JavaException, type HeapArray, type Runtime } from "./Runtime.ts";
 
 /**
@@ -16,10 +17,16 @@ const BITS = new DataView(new ArrayBuffer(8));
 
 /** 单次 `invokeStatic` 的步数上限，防止测试里的死循环卡死进程。 */
 const MAX_STEPS = 1_000_000;
-/** 单次 runSlice 里允许的 serviceRepaints 次数，超过就让出给宿主。 */
-const MAX_YIELDS_PER_SLICE = 200;
-/** 让出时线程睡眠的毫秒数，正好对应一帧。 */
-const YIELD_SLEEP_MS = 16;
+/**
+ * 单次 `runSlice` 里允许的 `serviceRepaints()` 次数。
+ *
+ * 游戏会用 `while (...) { repaint(); serviceRepaints(); }` 忙等。真机上
+ * `serviceRepaints` 是阻塞的，循环速度受限于设备的绘制速度；在 JS 里它快得多，
+ * 如果不设上限，一次 `runSlice` 会把整帧预算全花在同一个循环上，宿主拿不到
+ * 控制权、画面反而更卡。所以达到上限就「中止本次切片」把控制权交还宿主，
+ * Java 栈原样保留，下一帧从这里继续。
+ */
+const MAX_YIELDS_PER_SLICE = 4;
 
 interface ThreadState {
   readonly frames: Frame[];
@@ -66,6 +73,11 @@ export class Interpreter {
   private stepsSinceYield = 0;
   /** 本次 runSlice 内的让出次数；超限就让线程睡一下，把控制权还给宿主。 */
   private yieldsInSlice = 0;
+  /** 累计的让出次数，用于判断游戏是否长期空转。 */
+  private yieldThrottles = 0;
+  /** 本次切片是否已因忙等被中止。 */
+  private yieldAbort = false;
+  private lastYieldReport = 0;
 
   /** 当前线程的调用栈（所有既有帧操作都隐式作用于活动线程）。 */
   private get frames(): Frame[] {
@@ -325,6 +337,7 @@ export class Interpreter {
    */
   runSlice(budget: number = INSTRUCTION_BUDGET): number {
     this.yieldsInSlice = 0;
+    this.yieldAbort = false;
     for (const task of this.runtime.dueTimerTasks(Date.now())) {
       try {
         this.invokeVirtual(task, "run", "()V");
@@ -333,7 +346,7 @@ export class Interpreter {
       }
     }
     let executed = 0;
-    while (executed < budget) {
+    while (executed < budget && !this.yieldAbort) {
       this.drainThreadStarts();
       const now = Date.now();
       const runnable = this.threads.filter((thread) => this.isRunnable(thread, now));
@@ -341,12 +354,12 @@ export class Interpreter {
 
       const slice = Math.max(1, Math.ceil((budget - executed) / runnable.length));
       let progressed = false;
-      for (let index = 0; index < this.threads.length && executed < budget; index += 1) {
+      for (let index = 0; index < this.threads.length && executed < budget && !this.yieldAbort; index += 1) {
         const thread = this.threads[index];
         if (!this.isRunnable(thread, now)) continue;
         this.activeThread = index;
         let steps = 0;
-        while (steps < slice && thread.frames.length > 0 && executed < budget) {
+        while (steps < slice && thread.frames.length > 0 && executed < budget && !this.yieldAbort) {
           this.executeOne();
           steps += 1;
           executed += 1;
@@ -356,6 +369,7 @@ export class Interpreter {
         if (thread.frames.length === 0 && index !== 0) {
           thread.alive = false;
           thread.waitingFor = undefined;
+          diagnostics.info("thread", `线程结束 ${thread.name}`, { index });
         }
       }
       if (!progressed) break;
@@ -404,6 +418,10 @@ export class Interpreter {
         name: classFile.name,
         handle,
         sleepUntil: 0,
+      });
+      diagnostics.info("thread", `线程启动 ${classFile.name}.run`, {
+        handle,
+        total: this.threads.length,
       });
     }
   }
@@ -562,18 +580,25 @@ export class Interpreter {
   noteYield(): void {
     this.stepsSinceYield = 0;
     this.yieldsInSlice += 1;
-    // 游戏会用 `while (...) { repaint(); serviceRepaints(); }` 长时间忙等。
-    // 真机上 serviceRepaints 会把控制权交还给系统，这里用「让该线程睡一小会」
-    // 达到同样效果：本帧的 runSlice 会因此返回，宿主得以继续跑动画帧。
-    if (this.yieldsInSlice >= MAX_YIELDS_PER_SLICE) {
-      this.yieldsInSlice = 0;
-      this.threads[this.activeThread].sleepUntil = Date.now() + YIELD_SLEEP_MS;
+    if (this.yieldsInSlice < MAX_YIELDS_PER_SLICE) return;
+    // 达到上限：中止本次切片，让宿主去出帧。不 sleep——睡 16ms 等于白扔一帧。
+    this.yieldAbort = true;
+    this.yieldThrottles += 1;
+    // 每秒最多记一条，避免忙等把日志刷爆。
+    const now = Date.now();
+    if (now - this.lastYieldReport >= 1000) {
+      this.lastYieldReport = now;
+      diagnostics.info("yield", "忙等循环把控制权交还宿主", {
+        thread: this.threads[this.activeThread].name,
+        yields: this.yieldThrottles,
+        at: this.runtime.stackTrace(),
+      });
     }
   }
 
   private runToDepth(depth: number): void {
     this.stepsSinceYield = 0;
-    while (this.frames.length > depth) {
+    while (this.frames.length > depth && !this.yieldAbort) {
       this.executeOne();
       this.stepsSinceYield += 1;
       if (this.stepsSinceYield > MAX_STEPS) {
@@ -1920,7 +1945,15 @@ export class Interpreter {
       }
     }
 
-    throw new Error(`未捕获异常：${exceptionClass}`);
+    const message = this.runtime.messageOf(reference) ?? "";
+    diagnostics.error("exception", "未捕获的 Java 异常", {
+      type: exceptionClass,
+      message,
+      stack: this.runtime.stackTrace(),
+    });
+    throw new Error(
+      `未捕获异常：${exceptionClass}${message ? `（${message}）` : ""}\n${this.runtime.stackTrace()}`,
+    );
   }
 
   private findHandler(
