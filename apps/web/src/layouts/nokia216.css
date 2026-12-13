@@ -1,262 +1,125 @@
-/* ---------- Nokia 216（SVG 机身，纯 CSS 布局） ----------
- *
- * 测量源图：385×717 PNG（浅底正面照）。
- * 机身像素包围盒（亮度阈值 <210）：x 59..306，y 69..649 → 247×580。
- * frames.ts 的 nokia216 path 包围盒：x 12..243，y 6..582（viewBox 255×588）。
- * 换算公式（把机身包围盒逐轴映射到 path 包围盒，再除以 viewBox）：
- *   left%   = (12 + (px - 59) * 231 / 247) / 255 * 100
- *   top%    = ( 6 + (py - 69) * 576 / 580) / 588 * 100
- *   width%  = (x1 - x0) * 231 / 247 / 255 * 100
- *   height% = (y1 - y0) * 576 / 580 / 588 * 100
- * 因为 path 比照片机身略窄（231/247≈0.935 横向压缩），上述逐轴换算能保证
- * 所有元素仍落在 SVG 机身之内；y 方向压缩比 576/580≈0.993。
- *
- * 量到的像素边界 → CSS 百分比：
- *   screen  x 89..277  y 143..390 → left 15.71%  top 13.52%  w 68.95%  h 41.72%
- *   L 软键  x 77..137  y 420..446 → left 11.31%  top 60.30%  w 22.01%  h 4.39%
- *   R 软键  x228..288  y 420..446 → left 66.69%  top 60.30%  w 22.01%  h 4.39%
- *   呼叫☎   x 77..137  y 452..477 → left 11.31%  top 65.71%  w 22.01%  h 4.22%
- *   挂断✕   x228..288  y 452..477 → left 66.69%  top 65.71%  w 22.01%  h 4.22%
- *   方向键  x151..214  y 420..477 → left 38.45%  top 60.30%  w 23.11%  h 9.63%
- *   数字键  x 78..288  y 485..604 → left 11.67%  top 71.28%  w 77.02%  h 20.10%
- *   机身    x 59..306  y  69..649 → left 4.71%   top 1.02%   w 90.59%  h 97.96%
- *   机身中心 x 182.5 = 50%，方向键中心 x 182.5，三列数字键中心 107/182.5/258。
- *
- * 数字键盘 3×4：键 58..59px 宽、24px 高；横向间距 17..18px，纵向 8..9px。
- * 换算到容器：column-gap≈8%，row-gap≈7.1%（容器 77.02%×20.10%）。
- * 方向键内部：外框 63×57px，中央确认方块约 45×44px，四向环带约 9px。
+/* ---------- 经典 / Nokia 216 ----------
+ * 原图 400×600，裁 86,40–313,560 去黑底后作为机身贴图（227×520）。
+ * 屏幕与按键为覆盖在贴图上的真实 button 命中层；贴图不含游戏画面。
  */
 .device[data-theme="nokia216"] {
   position: relative;
-  /* 高度 = 宽度 × 588/255；预留工具栏 58px + 底部内边距 12px + 状态行约 20px。 */
-  width: min(86vw, 288px, 42vh, calc((100dvh - 90px) * 255 / 588));
-  aspect-ratio: 255 / 588;
+  width: min(86vw, 288px, calc((100dvh - 90px) * 227 / 520));
+  aspect-ratio: 227 / 520;
   padding: 0;
   border-radius: 0;
-  background: none;
+  background: url("./nokia216-skin.png") center / 100% 100% no-repeat;
   box-shadow: none;
   align-content: initial;
 }
 
 .device[data-theme="nokia216"] > * { position: absolute; z-index: 1; }
-.device[data-theme="nokia216"] .device__frame { z-index: 0; }
+.device[data-theme="nokia216"] .device__frame { display: none; }
+.device[data-theme="nokia216"] .device__brand,
 .device[data-theme="nokia216"] .device__face,
 .device[data-theme="nokia216"] .key--menu { display: none; }
 
-/* NOKIA 字标（x 145..215 / y 115..126 → 36.25% / 8.79%，宽 25.7%）。
- * 听筒槽与前置摄像头用纯 CSS 形状，跟着字标定位，不使用任何图片。 */
-.device[data-theme="nokia216"] .device__brand {
-  display: block;
-  left: 36.25%;
-  top: 8.55%;
-  width: 25.7%;
-  height: auto;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 0.3em;
-  padding-left: 0.3em; /* 抵消最后一个字的字距，保持视觉居中 */
-  text-align: center;
-  white-space: nowrap;
-  color: #d7d3dd;
-  text-shadow:
-    0 1px 0 rgb(255 255 255 / 12%),
-    0 0 7px rgb(214 208 226 / 22%);
-}
-
-.device[data-theme="nokia216"] .device__brand::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: -1.72em;
-  width: 2.45em;
-  height: 0.5em;
-  transform: translateX(-50%);
-  border-radius: 999px;
-  background: linear-gradient(180deg, #0b0a0f, #201d24);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 16%),
-    0 0 0 1px rgb(0 0 0 / 55%);
-}
-
-.device[data-theme="nokia216"] .device__brand::after {
-  content: "";
-  position: absolute;
-  left: 4.5em;
-  top: -1.61em;
-  width: 0.46em;
-  height: 0.46em;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #4a4552 0 25%, #232028 60%, #121116 100%);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 50%);
-}
-
-/* 屏幕走 LCD 实际玻璃区域，避免把黑色边框算大。 */
+/* 屏幕玻璃：原图 x 117..283，y 105..325。 */
 .device[data-theme="nokia216"] .device__screen {
-  left: 15.71%;
-  top: 13.52%;
-  width: 68.95%;
-  height: 41.72%;
-  display: grid;
-  place-items: center;
-  padding: 2px;
-  border-radius: 3px;
-  background: #0a090c;
-  box-shadow:
-    inset 0 0 0 1px #2b2731,
-    0 0 0 1px rgb(255 255 255 / 5%);
+  left: 13.66%;
+  top: 12.5%;
+  width: 73.13%;
+  height: 42.31%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
 }
 
 .device[data-theme="nokia216"] .device__screen canvas {
-  width: 100%;
-  height: auto;
-  max-height: 100%;
+  width: auto;
+  height: 100%;
   aspect-ratio: 240 / 320;
-  margin: 0;
+  display: block;
+  margin: 0 auto;
+  background: #5b595e;
   border-radius: 2px;
 }
 
-/* 方向键：外框 63×57px，3×3 网格按 16% / 68% / 16% 分环带与中央确认键。 */
+/* 方形导航键。 */
 .device[data-theme="nokia216"] .device__dpad {
-  left: 38.45%;
-  top: 60.3%;
-  width: 23.11%;
-  height: 9.63%;
-  max-width: none;
-  aspect-ratio: auto;
-  display: grid;
-  grid-template-columns: 16% 68% 16%;
-  grid-template-rows: 16% 68% 16%;
-  gap: 0;
+  left: 34.8%;
+  top: 55.8%;
+  width: 30.8%;
+  height: 9.6%;
   padding: 0;
-  border-radius: 22%;
-  background: linear-gradient(180deg, #5f5b66 0%, #57535e 60%, #4f4b55 100%);
-  box-shadow:
-    inset 0 0 0 1px rgb(0 0 0 / 50%),
-    inset 0 2px 2px rgb(255 255 255 / 14%),
-    0 1px 2px rgb(0 0 0 / 45%);
-}
-
-.device[data-theme="nokia216"] .device__dpad .key {
-  min-width: 0;
-  min-height: 0;
-  border: 0;
-  border-radius: 24%;
-  background: rgb(255 255 255 / 5%);
+  gap: 0;
+  background: transparent;
   box-shadow: none;
-  color: #f0edf5;
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-  text-shadow: 0 1px 1px rgb(0 0 0 / 55%);
 }
 
-.device[data-theme="nokia216"] .device__dpad .key--fire {
-  border-radius: 18%;
-  background: linear-gradient(180deg, #635e6a 0%, #5a5661 100%);
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 16%),
-    inset 0 -2px 3px rgb(0 0 0 / 28%),
-    0 1px 2px rgb(0 0 0 / 35%);
-  font-size: 9px;
-  color: #fbf8ff;
+/* 数字键盘 3×4。 */
+.device[data-theme="nokia216"] .device__numpad {
+  left: 4.8%;
+  top: 66.5%;
+  width: 88%;
+  height: 29%;
+  max-width: none;
+  gap: 0;
 }
 
-/* 四个软键：上排 L/R，下排接听（绿）/挂断（红），全部在机身内且互不重叠。 */
 .device[data-theme="nokia216"] .device__soft {
-  position: static;
-  display: contents;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  background: transparent;
+  box-shadow: none;
 }
 
+/* L/R 放在机身两侧做肩键，呼叫/挂断覆盖原图左右两条功能键。 */
 .device[data-theme="nokia216"] .device__soft .key {
   position: absolute;
-  top: 60.3%;
-  width: 22.01%;
-  height: 4.39%;
-  border: 1px solid rgb(0 0 0 / 55%);
-  border-radius: 999px;
-  background: linear-gradient(180deg, #746f7b 0%, #625d69 55%, #55505b 100%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 22%),
-    0 1px 2px rgb(0 0 0 / 45%);
-  color: #f3f0f7;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  border: 0;
 }
 
-.device[data-theme="nokia216"] .device__soft .key:nth-child(1) { left: 11.31%; }
-.device[data-theme="nokia216"] .device__soft .key:nth-child(2) { left: 66.69%; }
+.device[data-theme="nokia216"] .device__soft .key:nth-child(1) {
+  left: 0;
+  top: 44%;
+  width: 5%;
+  height: 10%;
+}
 
-.device[data-theme="nokia216"] .device__soft .key:nth-child(3),
-.device[data-theme="nokia216"] .device__soft .key:nth-child(4) {
-  top: 65.71%;
-  height: 4.22%;
+.device[data-theme="nokia216"] .device__soft .key:nth-child(2) {
+  left: 95%;
+  top: 44%;
+  width: 5%;
+  height: 10%;
 }
 
 .device[data-theme="nokia216"] .device__soft .key:nth-child(3) {
-  left: 11.31%;
-  background: linear-gradient(180deg, #46a86c 0%, #2f8f57 55%, #226b41 100%);
-  border-color: rgb(12 40 24 / 60%);
-  color: #effff5;
-  text-shadow: 0 1px 1px rgb(0 0 0 / 45%);
+  left: 4%;
+  top: 56.8%;
+  width: 37%;
+  height: 5.6%;
 }
 
 .device[data-theme="nokia216"] .device__soft .key:nth-child(4) {
-  left: 66.69%;
-  background: linear-gradient(180deg, #c8554c 0%, #b23a3a 55%, #862625 100%);
-  border-color: rgb(58 12 12 / 60%);
-  color: #fff5f4;
-  text-shadow: 0 1px 1px rgb(0 0 0 / 45%);
+  left: 66%;
+  top: 56.8%;
+  width: 30%;
+  height: 5.6%;
 }
 
-/* 数字键盘 3×4：容器即量到的键阵包围盒。 */
-.device[data-theme="nokia216"] .device__numpad {
-  left: 11.67%;
-  top: 71.28%;
-  width: 77.02%;
-  height: 20.1%;
-  max-width: none;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(4, 1fr);
-  gap: 7.1% 8%;
+.device[data-theme="nokia216"] .key {
+  opacity: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: transparent;
 }
 
-.device[data-theme="nokia216"] .device__numpad .key {
-  height: auto;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 2px;
-  border: 1px solid rgb(0 0 0 / 50%);
-  border-radius: 16% / 37%;
-  background: linear-gradient(180deg, #736e79 0%, #645f6a 58%, #58535e 100%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 18%),
-    0 1px 2px rgb(0 0 0 / 40%);
-  color: #f6f3f9;
-  font-size: 11px;
-  font-weight: 500;
-  text-shadow: 0 1px 1px rgb(0 0 0 / 40%);
+.device[data-theme="nokia216"] .key:focus-visible {
+  opacity: 1;
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  background: rgb(255 255 255 / 16%);
 }
-
-/* 2..9 键的字母小标（纯 CSS content，不新增 DOM）。 */
-.device[data-theme="nokia216"] .device__numpad .key::after {
-  font-size: 6px;
-  font-weight: 400;
-  letter-spacing: 0;
-  opacity: 0.72;
-  text-shadow: none;
-}
-
-.device[data-theme="nokia216"] .device__numpad .key:nth-child(2)::after { content: "abc"; }
-.device[data-theme="nokia216"] .device__numpad .key:nth-child(3)::after { content: "def"; }
-.device[data-theme="nokia216"] .device__numpad .key:nth-child(4)::after { content: "ghi"; }
-.device[data-theme="nokia216"] .device__numpad .key:nth-child(5)::after { content: "jkl"; }
-.device[data-theme="nokia216"] .device__numpad .key:nth-child(6)::after { content: "mno"; }
-.device[data-theme="nokia216"] .device__numpad .key:nth-child(7)::after { content: "pqrs"; }
-.device[data-theme="nokia216"] .device__numpad .key:nth-child(8)::after { content: "tuv"; }
-.device[data-theme="nokia216"] .device__numpad .key:nth-child(9)::after { content: "wxyz"; }

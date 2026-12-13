@@ -17,7 +17,7 @@
 - **Web** 宿主迁移到 Vue 3 + Vite：`App.vue`、`useEmulator`、`useLibrary`，核心仍保持 DOM-free（ADR-0011）
 - **Web** 布局信息集中到 `src/layouts/`：每主题一个 CSS + `index.ts` 元数据 + 新主题/截图对比说明
 
-- **Web** 手机主题：全部改为 CSS/DOM + SVG 机身轮廓，按键可见可点；含 N-Gage/RG Nano/经典（Nokia 216）
+- **Web** 主题：N-Gage / 经典（Nokia 216）按参考图做透明贴图 + 按键命中层，RG Nano 用 CSS + SVG；精简为三个主题
 - **Web** 界面精简：工具栏图标化、游戏库折叠、状态只显示 MIDlet 名称
 
 - **Web** 手柄支持：标准布局十字键/左摇杆/A/B/X/Y/L1/R1/Start，边沿触发与摇杆滞回

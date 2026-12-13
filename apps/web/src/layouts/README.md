@@ -6,21 +6,21 @@
 | 文件 | 布局 |
 |---|---|
 | `frames.ts` | 各主题的 SVG `viewBox` + 轮廓 path（纯矢量，不嵌入参考图） |
-| `ngage.css` | 横版银色机身，方向键 + 数字键盘 + 左右软键 |
-| `rgnano.css` | 竖版青色迷你机身，方向键、ABXY、SELECT/START |
-| `nokia216.css` | 经典布局（基于 Nokia 216）：竖版深灰功能机，方向键、数字键盘、接听/挂断 |
+| `ngage.css` | N-Gage：用户参考图去黑底后的透明贴图 + 按键命中层 |
+| `rgnano.css` | RG Nano：纯 CSS + SVG 机身，按键为真实 button |
+| `nokia216.css` | 经典（Nokia 216）：参考图去黑底透明贴图 + 按键命中层 |
 
 主题元数据（选择器文案、品牌字）在 [`index.ts`](./index.ts) 注册；
 [`../components/ThemeFrame.vue`](../components/ThemeFrame.vue) 按主题渲染机身 SVG。
 
 ## 机身与按键
 
-- **不再使用参考截图做贴图**：`frames.ts` 里只有轮廓 `path`，渲染时由
-  `<svg><path fill="..."/></svg>` 绘制，边框/倒角都是矢量。
-- 所有按键都是真实的 `<button>`，默认可见、可点击、可键盘聚焦
-  （`:focus-visible` 有描边），没有透明热区。
-- 屏幕、方向键、ABXY、数字键盘、软键的百分比坐标按参考图量取后写在
-  各主题 CSS 里，并在文件头注释记录换算公式与像素边界。
+- N-Gage / 经典按用户要求做像素级还原：参考图先裁到机身、去掉纯黑背景，
+  得到带 alpha 的 PNG 贴图；屏幕上盖 canvas，按键是覆盖在贴图上的真实
+  `<button>` 命中层（外观由贴图负责）。
+- RG Nano 仍使用纯 CSS + SVG 机身，按键可见、可点击、可键盘聚焦。
+- 每个主题的屏幕和按键百分比都按参考图量取，换算公式与像素边界写在
+  CSS 文件头注释里。
 - 屏幕 canvas 保持 3:4，宽屏/方屏主题会在屏幕区域里居中留黑边。
 
 ## 布局边界验收
@@ -50,11 +50,9 @@ python3 scripts/compare-boundary.py 参考图.png .tmp/theme.png \
 | 主题 | 轮廓 IoU | 边界 F1（2px） | 长宽比误差 |
 |---|---|---|---|
 | RG Nano | 97.7% | 85.1% | 9.8% |
-| 经典（Nokia 216） | 93.9% | 40.8% | 6.5% |
-| N-Gage | 86.9% | 12.9% | 8.0% |
 
-N-Gage 的边界 F1 偏低，主要是 SVG 机身 path 的上下边界与参考图还有比例差；
-下一步按参考图再细化 `frames.ts` 的 path 即可，按键 DOM 不需要改。
+N-Gage / 经典 使用参考图贴图，边界与参考图一致；RG Nano 继续用 SVG 轮廓，
+后续可按参考图微调 `frames.ts` 的 path。
 
 ## 新增主题
 
