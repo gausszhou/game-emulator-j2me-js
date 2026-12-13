@@ -858,6 +858,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     nativeMethod("<init>", "()V"),
     abstractMethod("paint", `(L${GRAPHICS};)V`),
     nativeMethod("repaint", "()V"),
+    nativeMethod("repaint", "(IIII)V"),
     nativeMethod("serviceRepaints", "()V"),
     nativeMethod("keyPressed", "(I)V", false, PROTECTED),
     nativeMethod("keyReleased", "(I)V", false, PROTECTED),
@@ -1358,6 +1359,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
 
   runtime.registerNative(CANVAS, "<init>", "()V", () => undefined);
   runtime.registerNative(CANVAS, "repaint", "()V", () => {
+    host.repaintRequested = true;
+    host.onRepaint?.();
+    return undefined;
+  });
+  runtime.registerNative(CANVAS, "repaint", "(IIII)V", () => {
+    // 脏矩形版本：MIDP 允许只重绘一块区域，我们整屏重绘即可。
     host.repaintRequested = true;
     host.onRepaint?.();
     return undefined;

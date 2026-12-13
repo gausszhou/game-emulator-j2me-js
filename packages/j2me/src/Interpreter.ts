@@ -16,6 +16,10 @@ const BITS = new DataView(new ArrayBuffer(8));
 
 /** 单次 `invokeStatic` 的步数上限，防止测试里的死循环卡死进程。 */
 const MAX_STEPS = 1_000_000;
+/** 单次 runSlice 里允许的 serviceRepaints 次数，超过就让出给宿主。 */
+const MAX_YIELDS_PER_SLICE = 200;
+/** 让出时线程睡眠的毫秒数，正好对应一帧。 */
+const YIELD_SLEEP_MS = 16;
 
 interface ThreadState {
   readonly frames: Frame[];
@@ -60,6 +64,8 @@ export class Interpreter {
   private lastReturn: number | undefined;
   /** 距离上次合法让出点执行了多少条指令，用于识别死循环。 */
   private stepsSinceYield = 0;
+  /** 本次 runSlice 内的让出次数；超限就让线程睡一下，把控制权还给宿主。 */
+  private yieldsInSlice = 0;
 
   /** 当前线程的调用栈（所有既有帧操作都隐式作用于活动线程）。 */
   private get frames(): Frame[] {
@@ -318,6 +324,7 @@ export class Interpreter {
    * 宿主每个动画帧调用一次，`Thread.start()` 的 run 会在这里真正跑起来。
    */
   runSlice(budget: number = INSTRUCTION_BUDGET): number {
+    this.yieldsInSlice = 0;
     for (const task of this.runtime.dueTimerTasks(Date.now())) {
       try {
         this.invokeVirtual(task, "run", "()V");
@@ -554,6 +561,14 @@ export class Interpreter {
    */
   noteYield(): void {
     this.stepsSinceYield = 0;
+    this.yieldsInSlice += 1;
+    // 游戏会用 `while (...) { repaint(); serviceRepaints(); }` 长时间忙等。
+    // 真机上 serviceRepaints 会把控制权交还给系统，这里用「让该线程睡一小会」
+    // 达到同样效果：本帧的 runSlice 会因此返回，宿主得以继续跑动画帧。
+    if (this.yieldsInSlice >= MAX_YIELDS_PER_SLICE) {
+      this.yieldsInSlice = 0;
+      this.threads[this.activeThread].sleepUntil = Date.now() + YIELD_SLEEP_MS;
+    }
   }
 
   private runToDepth(depth: number): void {

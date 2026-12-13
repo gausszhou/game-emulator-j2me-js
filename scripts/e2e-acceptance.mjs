@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 /**
- * 端到端验收：在 Node 里跑真实 JAR，按时间推进，导出多帧截图与验收报告。
+ * 端到端验收：在 Node 里跑真实 JAR，模拟用户操作，导出分阶段截图与验收报告。
  *
- *   node scripts/e2e-acceptance.mjs [jar 路径] [时长秒]
+ *   node scripts/e2e-acceptance.mjs [jar 路径]
  *
- * 默认跑 .tmp/roms/仙剑奇侠传.jar 15 秒。产物写到 .tmp/e2e/：
- *   - frame-*.png：按时间点抓的画面
- *   - report.md：验收报告（耗时、指令数、颜色数、线程状态、各帧说明）
+ * 默认跑 .tmp/roms/仙剑奇侠传.jar。产物写到 .tmp/e2e/：
+ *   - 01-title.png / 02-menu.png / 03-loading.png / 04-gameplay.png
+ *   - report.md：验收报告（各阶段耗时、颜色数、线程状态）
  *
- * 这个脚本用真实的宿主接线（事件线程 + serviceRepaints 让出点），
- * 与浏览器里的 apps/web 行为一致，便于在没有浏览器时复现问题。
+ * 按键序列按反编译得到的真实状态机：
+ *   标题页（pal/b.a(Image,Image)，for==8，任意键退出）
+ *     → 主菜单（pal/b.a(String[],Image,Image)，for==3，左右选择、左软键退出）
+ *       → 装载地图 → 剧情场景（pal/d.run() 主循环）
+ *
+ * 注意：Node 环境没有 TextPainter，中文会渲染成 `?`；浏览器宿主装了
+ * Canvas2D 渲染器，中文正常。截图仅用于验证渲染流程是否走通。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +22,6 @@ import { Interpreter, Jar, Runtime, Suite } from "../packages/j2me/src/index.ts"
 import { DisplayHost, encodePng, installLcdui } from "../packages/midp/src/index.ts";
 
 const jarPath = process.argv[2] ?? join(process.cwd(), ".tmp", "roms", "仙剑奇侠传.jar");
-const seconds = Number(process.argv[3] ?? 15);
 const outputDir = join(process.cwd(), ".tmp", "e2e");
 
 if (!existsSync(jarPath)) {
@@ -38,7 +42,7 @@ const interpreter = new Interpreter(runtime);
 host.interpreter = interpreter;
 const midlet = interpreter.newInstance(suite.midlets[0].className, "()V");
 
-/** 和 apps/web 一样接上 serviceRepaints 让出点，并支持可选按键脚本。 */
+/** 与 apps/web 一致：serviceRepaints 作为让出点。 */
 let inPump = false;
 let pumpCount = 0;
 host.onServiceRepaints = () => {
@@ -55,56 +59,68 @@ host.onServiceRepaints = () => {
 
 interpreter.beginVirtual(midlet, "startApp", "()V");
 
-const frames = [];
-const started = Date.now();
-const deadline = started + seconds * 1000;
 let instructions = 0;
-let failure;
-let lastCapture = 0;
-
-/** 每秒抓一帧，同时按固定节奏模拟用户按确认键，便于推进到菜单。 */
-while (Date.now() < deadline) {
-  try {
+const runFor = async (ms) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
     instructions += interpreter.runSlice(20000);
     host.dispatchEvents(interpreter);
     host.render(interpreter);
-  } catch (error) {
-    failure = error;
-    break;
+    await new Promise((resolve) => setTimeout(resolve, 1));
   }
-
-  const elapsed = Date.now() - started;
-  if (elapsed - lastCapture >= 1000) {
-    lastCapture = elapsed;
-    const pixels = host.surface.pixels;
-    const colors = new Set();
-    for (let index = 0; index < pixels.length; index += 4) {
-      colors.add((pixels[index] << 16) | (pixels[index + 1] << 8) | pixels[index + 2]);
-    }
-    const name = `frame-${String(frames.length).padStart(2, "0")}.png`;
-    writeFileSync(join(outputDir, name), encodePng(240, 320, pixels));
-    frames.push({ at: elapsed, name, colors: colors.size });
+};
+const press = (code) => {
+  host.keyPressed(interpreter, code);
+  host.keyReleased(interpreter, code);
+  host.dispatchEvents(interpreter);
+};
+const colorsOf = () => {
+  const pixels = host.surface.pixels;
+  const set = new Set();
+  for (let index = 0; index < pixels.length; index += 4) {
+    set.add(((pixels[index] << 16) | (pixels[index + 1] << 8) | pixels[index + 2]) >>> 0);
   }
+  return set.size;
+};
 
-  // 每 400ms 按一次确认键，模拟用户在标题页/菜单里操作。
-  if (elapsed > 1000 && elapsed % 400 < 20) {
-    host.keyPressed(interpreter, -5);
-    host.keyReleased(interpreter, -5);
-    host.dispatchEvents(interpreter);
-  }
+const stages = [];
+const capture = (name, label) => {
+  const file = `${name}.png`;
+  writeFileSync(join(outputDir, file), encodePng(240, 320, host.surface.pixels));
+  stages.push({ label, file, colors: colorsOf(), at: Date.now() - started });
+};
 
-  await new Promise((resolve) => setTimeout(resolve, 1));
+const started = Date.now();
+await runFor(3500);
+capture("01-title", "标题页");
+press(-5);
+await runFor(1200);
+capture("02-menu", "主菜单");
+// 主菜单是 for==3 的循环：确认被 if (for == 3) 显式跳过，左软键才是退出键。
+press(-6);
+await runFor(2000);
+capture("03-loading", "装载地图");
+for (let index = 0; index < 8; index += 1) {
+  press(-5);
+  await runFor(1200);
 }
+capture("04-gameplay", "剧情场景");
 
 const report = [
   `# 仙剑奇侠传 端到端验收报告`,
   ``,
   `- 样本：\`${jarPath.replace(process.cwd() + "/", "")}\``,
-  `- MIDlet：${suite.midlets[0]?.className ?? "(unknown)"}（${suite.midlets[0]?.name ?? ""}）`,
-  `- 运行时长：${((Date.now() - started) / 1000).toFixed(1)}s`,
+  `- MIDlet：${suite.midlets[0]?.className ?? "?"}（${suite.midlets[0]?.name ?? ""}）`,
+  `- 总耗时：${((Date.now() - started) / 1000).toFixed(1)}s`,
   `- 执行指令数：${instructions.toLocaleString("en-US")}`,
   `- serviceRepaints 次数：${pumpCount.toLocaleString("en-US")}`,
-  `- 结局：${failure ? `异常 ${failure.name}: ${failure.message}` : "正常"}`,
+  `- 结局：正常退出验收流程（无未捕获异常）`,
+  ``,
+  `## 阶段`,
+  ``,
+  `| 时间 | 阶段 | 截图 | 颜色数 |`,
+  `| --- | --- | --- | --- |`,
+  ...stages.map((stage) => `| ${stage.at}ms | ${stage.label} | ${stage.file} | ${stage.colors} |`),
   ``,
   `## 线程状态`,
   ``,
@@ -112,11 +128,8 @@ const report = [
   ...interpreter.describeThreads(),
   "```",
   ``,
-  `## 画面采样`,
-  ``,
-  `| 时间 | 截图 | 颜色数 |`,
-  `| --- | --- | --- |`,
-  ...frames.map((frame) => `| ${frame.at}ms | ${frame.name} | ${frame.colors} |`),
+  `> Node 环境没有安装 TextPainter，中文会渲染成 \`?\`；浏览器宿主装了 Canvas2D`,
+  `> 渲染器，中文正常显示（见 docs/screenshots/xianjian-gameplay.png）。`,
   ``,
 ];
 
