@@ -1,0 +1,285 @@
+# Symbian OS 外壳实现方案
+
+> 状态：**方案待评审**（尚未实现）。落地前应先写 ADR-0012。
+>
+> 目标：把现在的「拖入 JAR 就直接全屏跑一个 MIDlet」，改造成「拖入 JAR 会**安装**进
+> 一个 Symbian S60 系统，出现在菜单里，点图标才启动；退出回到菜单；可以卸载」。
+
+## 1. 目标与非目标
+
+### 目标
+
+1. **拖入 JAR = 安装**：弹出 S60 风格的安装确认 → 进度 → 「已安装」，图标出现在主菜单。
+2. **系统感**：开机/待机界面、状态栏（信号/电量/时钟）、九宫格主菜单、软键、选项菜单。
+3. **应用生命周期**：启动 → 前台运行 → 切后台（`pauseApp`）→ 退出（`destroyApp`）→ 回菜单。
+4. **多应用共存**：安装多个应用，各自独立的 VM 实例、独立 RMS 存档、独立图标。
+5. **可卸载**：菜单里「删除」应用，连带清掉它的存档（可选保留）。
+6. **每应用存档隔离**：`RecordStore` 名映射到应用命名空间，迁移现有 localStorage 数据。
+
+### 非目标（明确不做）
+
+| 不做 | 原因 |
+| --- | --- |
+| 真正的 Symbian `.sis` / `.sisx` 安装包 | 那是 ARM 原生二进制，无法在 JS 里执行 |
+| Symbian 原生 C++ 应用、AVKON 控件库 | 与 J2ME 运行时无关，工作量等同重写系统 |
+| 系统级 API（通讯录、短信、拍照、蓝牙） | 需要真实设备能力；MIDP 层也只做了形状 |
+| 多窗口/真分屏 | S60 v3 本身就是单前台 + 任务列表，不做伪多窗口 |
+| 完整的 S60 主题引擎 | 只做一套 S60 默认外观 + 复用现有主题切换 |
+
+### 与现有实现的关系
+
+**不重写模拟器**。J2ME 内核（`packages/j2me`）、MIDP（`packages/midp`）保持不动，
+只在它们之上加一层 **OS 外壳（AMS = Application Management Software）**。
+`useEmulator` 从「唯一的运行入口」降级为「OS 调用的一个运行时服务」。
+
+## 2. 现状盘点（可以复用什么）
+
+| 现有资产 | 复用方式 |
+| --- | --- |
+| `Suite.fromJar` + `Jar` | 安装时解析清单：`MIDlet-Name`/`Vendor`/`Version`/`MIDlet-1..n`/`MIDlet-Icon` |
+| `decodePng` / `decodeGif` | 解出应用图标直接当菜单图标 |
+| `Runtime` + `Interpreter` + `DisplayHost` | 每个应用一套实例，天然隔离 |
+| `DisplayHost.onServiceRepaints` / `onDestroy` | 已有钩子，正好做生命周期接入 |
+| `apps/web/src/library.ts`（IndexedDB） | 升级成「系统存储」：应用库 + 文件系统 + 每应用 RMS |
+| `keymap.ts` / `SvgButtons` | 键位映射复用；OS 层再加「软键」语义 |
+| `layouts/` 主题 | 新增第三个主题 `symbian`，与其他主题并列 |
+| `diagnostics` | OS 层事件也走它，便于排查 |
+
+关键约束：**`DisplayHost(width, height)` 已经是参数化的**，所以「应用区比整屏小」
+这件事不需要改内核。
+
+## 3. 总体架构
+
+```
+┌──────────────────────────────────────────────────────────┐
+│  OS Shell（Vue 组件，apps/web/src/os/）                   │
+│  ├ StandbyView    待机 / 时钟 / 运营商 / 软键              │
+│  ├ MenuView       九宫格应用列表、选项菜单                 │
+│  ├ InstallDialog  安装确认 / 进度 / 失败提示               │
+│  ├ StatusBar      信号、电量、时钟                        │
+│  ├ SoftkeyBar     左软键 / 右软键（文案由当前视图决定）     │
+│  └ TaskList       长按菜单键的任务列表（可选）             │
+└───────────────┬──────────────────────────────────────────┘
+                │ OsShell 状态机：standby | menu | app | install | dialog
+┌───────────────┴──────────────────────────────────────────┐
+│  AMS（apps/web/src/os/ams.ts，纯 TS，可单测）              │
+│  ├ install(file)      解析 + 校验 + 注册 + 落盘            │
+│  ├ launch(uid)        建 Runtime/Interpreter/DisplayHost   │
+│  ├ suspend()/resume() pauseApp / startApp                 │
+│  ├ terminate()        destroyApp → 回菜单                 │
+│  └ uninstall(uid)     删应用 + 删存档                     │
+└───────────────┬──────────────────────────────────────────┘
+                │
+┌───────────────┴──────────────────────────────────────────┐
+│  现有 J2ME 运行时（不改）                                  │
+│  packages/j2me  ·  packages/midp  ·  apps/web/src/emulator │
+└──────────────────────────────────────────────────────────┘
+```
+
+设计原则：**AMS 不碰 DOM，OS Shell 不碰解释器**。这样 AMS 能在 Node 里单测
+（安装、启动、切后台、卸载全都可以无浏览器验证），与现有「核心 DOM-free」的取舍一致。
+
+## 4. 需要决策的点（每条对应一个 ADR 草案）
+
+### D1. 目标机型与屏幕
+
+选 **S60 3rd Edition（240×320 QVGA）**：
+
+| 方案 | 评价 |
+| --- | --- |
+| **S60v3 240×320**（推荐） | 与现有 canvas 尺寸完全一致，`DisplayHost(240,272)` 只改高度；N-Gage 主题本来就是 S60 系 |
+| S60v1/v2 176×208 | N-Gage 真机分辨率，但现有资源与布局都要改，收益低 |
+| 320×240 横屏 | 与 `layouts` 的竖屏假设冲突 |
+
+布局分配（S60v3 真实行为）：
+
+- **普通模式**：应用区 `240×272`，顶部 24px 状态栏、底部 24px 软键栏由 OS 绘制；
+- **全屏模式**（应用调用 `setFullScreenMode(true)`）：应用区 `240×320`，OS 隐藏两栏，
+  软键栏半透明覆盖 —— 现有 `Canvas.setFullScreenMode` 已实现，只需让 `DisplayHost`
+  能改尺寸并通知 `sizeChanged`。
+
+### D2. 安装模型
+
+拖入 JAR 后**不再立即运行**，而是走安装流程：
+
+```
+拖放 → 校验（能解析、有 MIDlet-1） → 「安装 应用名?」确认框
+     → 进度条（读资源 / 解图标） → 「已安装」提示 → 图标出现在菜单
+```
+
+- **应用身份 UID**：`sha1(jar 字节)` 的前 8 字节十六进制，保证同一 JAR 重复安装是「覆盖升级」而不是新增；
+- **版本比较**：同 UID 且 `MIDlet-Version` 更高 → 提示「升级」；更低 → 拒绝并说明；
+- **失败场景**（都要有 S60 风格提示，不能静默）：
+  不是 ZIP / 无 `MIDlet-1` / 类版本超出 CLDC 1.1 / 缺 `MicroEdition-Configuration`；
+- **保留快速通道**：设置里可开「拖入即运行」（就是现在的行为），默认关闭。
+
+### D3. 应用存储与文件系统
+
+把 `library.ts` 升级为系统存储（IndexedDB，库名 `symbian-fs`）：
+
+| store | 内容 |
+| --- | --- |
+| `apps` | 应用元数据（uid、名称、厂商、版本、midlets、图标、安装时间、最后启动） |
+| `blobs` | JAR 原始字节（与 `apps` 分表，避免列表查询搬运大字节） |
+| `rms` | 每应用存档：键 `应用uid/RecordStore名` |
+| `settings` | 系统设置（主题、音量、是否「拖入即运行」、语言） |
+
+「文件系统」只做**展示用的路径映射**，不实现真实目录操作：
+
+```
+C:\system\apps\<uid>\   → 应用安装目录（元数据 + jar）
+C:\system\apps\<uid>\rms\  → 该应用存档
+E:\（存储卡）           → 另一个 IndexedDB 库，用于「装到存储卡」的选项
+```
+
+这样「应用管理」界面能显示安装位置，符合 S60 观感，但不引入完整 FS 语义。
+
+### D4. 生命周期与多应用
+
+| OS 事件 | MIDP 回调 |
+| --- | --- |
+| 启动应用 | `newInstance` → `startApp()` |
+| 切到后台（来电/打开别的应用） | `pauseApp()`，停止 `runSlice` |
+| 切回前台 | `startApp()`（MIDP 规范：resume 也走 `startApp`） |
+| 用户退出 / 系统回收 | `destroyApp(true)` → `notifyDestroyed` → 释放 Runtime |
+| 应用自己 `notifyDestroyed` | OS 收到 `onDestroy` → 回菜单 |
+
+- **每个应用独立 `Runtime`**：堆、静态字段、RMS 全隔离，符合 J2ME 套件隔离语义；
+- **只有前台应用跑 `runSlice`**：后台应用的定时器/线程暂停（真机也是这样）；
+- **内存上限**：同时保留的 Runtime 最多 2 个（前台 + 一个后台），超出时直接
+  `destroyApp` 最久未用的，并给出提示 —— 避免多开把浏览器内存吃穿。
+
+### D5. 输入映射
+
+S60 的设备键与 MIDP 键码映射：
+
+| S60 物理键 | MIDP 键码 | OS 语义 |
+| --- | --- | --- |
+| 方向键 | `-1/-2/-3/-4` | 导航 |
+| 中键（确认） | `-5` | 确认 / `FIRE` |
+| 左软键 | `-6` | 左功能（`Command` 菜单第一项） |
+| 右软键 | `-7` | 返回 / 退出 |
+| 挂断 | `-7` | 退出应用 |
+| 通话 | `-6` | 无操作（或切后台） |
+| 数字键 | `0-9`、`*`、`#` | 直接透传 |
+
+OS 层在 `app` 状态下**不再拦截软键**（交给应用），在 `menu`/`standby` 状态下软键由 OS 用。
+冲突处理：`Canvas` 未处理软键（没有 `Command`）时，右软键默认「退出应用」。
+
+### D6. 主题与外观
+
+- 新增 `layouts/symbian.css` + `symbian-skin.png`（S60 机身图，含状态栏区域），与
+  `nokia216` / `ngage` 并列，`DEFAULT_THEME` 不变；
+- **OS 外壳只在 `symbian` 主题下生效**：其他两个主题保持现在的「直接跑游戏」行为，
+  避免破坏既有体验；
+- 也可以做「外壳开关」，但默认跟主题绑定更符合直觉。
+
+## 5. 新增模块与文件
+
+```
+apps/web/src/os/
+├── ams.ts              安装/启动/切后台/卸载（纯 TS，可单测）
+├── store.ts            IndexedDB：apps / blobs / rms / settings
+├── fs.ts               路径映射与「安装位置」展示
+├── types.ts            InstalledApp、OsState 等类型
+├── input.ts            S60 键 → OS 动作 / MIDP 键码
+├── shell.ts            OS 状态机（standby|menu|app|install|dialog）
+└── views/
+    ├── StandbyView.vue
+    ├── MenuView.vue
+    ├── InstallDialog.vue
+    ├── StatusBar.vue
+    ├── SoftkeyBar.vue
+    └── AppHost.vue      承载 canvas + 生命周期接线
+apps/web/src/layouts/symbian.css
+apps/web/src/layouts/symbian-skin.png
+packages/midp/test/ams.test.ts        （可放 web 侧，但用 Node 跑）
+```
+
+对现有文件的改动：
+
+| 文件 | 改动 |
+| --- | --- |
+| `apps/web/src/App.vue` | 按主题分流：`symbian` 走 `<OsShell>`，其余保持现状 |
+| `apps/web/src/emulator/useEmulator.ts` | 抽出可传入 `DisplayHost` 的形态，供 AMS 复用；`canvasStyle`/缩放逻辑移到 `AppHost` |
+| `apps/web/src/library.ts` | 迁移到 `os/store.ts`；保留一个兼容读取层，旧 IndexedDB 数据自动导入 |
+| `apps/web/src/emulator/rms.ts` | 改为接受 `namespace` 前缀，实现每应用隔离 |
+| `layouts/index.ts` | 增加 `symbian` 主题定义 |
+
+## 6. 关键时序
+
+### 安装
+
+```
+用户拖入 game.jar
+  → Shell 进入 install 状态（遮罩 + 「正在安装…」）
+  → AMS.install():
+      1. Jar 解析（失败 → 弹「文件已损坏」）
+      2. Suite.fromJar 读清单（失败 → 弹「不是有效的 J2ME 应用」）
+      3. uid = sha1(bytes)[0..8]
+      4. 查 apps：同 uid 且版本更高 → 走升级；同 uid 同版本 → 提示「已安装」
+      5. 解 MIDlet-Icon（PNG/GIF）→ 生成 48×48 菜单图标
+      6. 写 blobs + apps，建 rms 命名空间
+  → 「已安装」提示 → 回菜单，新图标高亮
+```
+
+### 启动 / 退出
+
+```
+菜单选中图标 → 确认
+  → Shell 进入 app 状态（隐藏菜单）
+  → AMS.launch(uid):
+      Runtime/Interpreter/DisplayHost(240,272)
+      installLcdui + installMedia + Font.setTextPainter
+      newInstance(midlet) → startApp()
+      rAF 循环：dispatchEvents → runSlice → render → present
+  → 应用调 notifyDestroyed / 用户按挂断
+  → destroyApp(true) → 释放 → 回菜单（图标恢复）
+```
+
+## 7. 分阶段里程碑
+
+| 阶段 | 内容 | 验收 |
+| --- | --- | --- |
+| **S0** | `os/store.ts` + `os/types.ts`；把 `library.ts` 迁到新 schema，旧数据自动导入 | 现有游戏库数据不丢；单测覆盖迁移 |
+| **S1** | `os/ams.ts` 安装链路（解析、uid、去重、图标、落盘） | Node 单测：装同一个 JAR 两次 → 一条记录；损坏 JAR → 明确错误 |
+| **S2** | OS Shell 骨架：`shell.ts` 状态机 + 待机 + 菜单 + 状态栏 + 软键栏 | 能在主题间切换；菜单列出已装应用；方向键+确认键可导航 |
+| **S3** | `AppHost` 接入运行时：启动应用、`240×272` 应用区、全屏模式切换 | 从菜单启动仙剑 → 正常跑 → 退出回菜单 |
+| **S4** | 安装 UI：拖放→确认→进度→完成/失败提示 | 拖入 4 个样本都能装；损坏文件有提示 |
+| **S5** | 多应用与生命周期：切后台 `pauseApp`、任务列表、内存上限 | 两个应用来回切换不崩；后台应用不再吃 CPU |
+| **S6** | 卸载 / 升级 / 每应用存档隔离 + 设置页 | 卸载后存档一起清；重装能读到旧存档（若选择保留） |
+
+每阶段都要有 Node 侧单测（S0/S1/S5 的大部分逻辑不依赖 DOM）。
+
+## 8. 风险与备选方案
+
+| 风险 | 应对 |
+| --- | --- |
+| 一次保留多个 Runtime 内存暴涨 | 上限 2 个（D4），超出按 LRU 销毁并提示 |
+| `useEmulator` 与 AMS 职责重叠、改动面大 | 先抽 `RuntimeSession`（一个应用的运行时封装），`useEmulator` 改为它的薄封装 |
+| 旧 IndexedDB 数据迁移出错 | 迁移时保留旧库不删，失败则回退到旧路径并提示 |
+| 主题耦合（symbian 主题才启用外壳）可能被认为限制过强 | 留 `settings.osShell = auto|on|off`，默认 `auto` |
+| 全屏/非全屏切换引起布局抖动 | 应用区尺寸变化走 `DisplayHost` 的 `sizeChanged` 通知，而不是重排 DOM |
+
+**被否决的备选**：
+
+1. **不是重写渲染层**：不引入 canvas 之外的独立 UI 框架，OS 界面用 Vue + CSS，
+   游戏画面仍是 `<canvas>`。理由：OS 界面是静态 UI，没必要进字节码层。
+2. **不做真文件系统**：用 IndexedDB + 路径展示即可，引入目录树只会增加复杂度而无对应收益。
+3. **不在内核里加「多应用」概念**：`packages/*` 保持「一次一个套件」的纯运行时，
+   多应用完全由 AMS 在上层编排。理由：内核越纯，越容易单测与复用（Node 里跑测试就是证明）。
+
+## 9. 验收标准
+
+1. 拖入 4 个样本 JAR（彩虹城堡 1/2/3、仙剑）→ 都出现在主菜单，图标正确；
+2. 点图标能启动并进入主页面，退出后回菜单，再次启动正常（无残留状态）；
+3. 两个应用来回切换 10 次不崩、不泄漏（后台应用 `runSlice` 计数为 0）；
+4. 卸载某应用后，其 RMS 与 JAR 字节都从 IndexedDB 移除；
+5. 拖入损坏文件 / 非 J2ME ZIP，给出可读提示且系统状态不被破坏；
+6. 现有两个主题（Classic / N-Gage）行为不变，`pnpm test` 全绿。
+
+## 10. 下一步
+
+1. 评审本方案，确认 D1–D6；
+2. 按约定写 **ADR-0012：Web 宿主引入 Symbian OS 外壳与 AMS**；
+3. 从 S0 开始实现（先做可单测的存储与安装，最后才是界面）。
