@@ -10,6 +10,8 @@
 | `rg35xx-skin.png` | RG35XX 参考图去白底后的机身贴图（来自用户提供的参考图） |
 | `rg34xx.css` | 横版紫色机身，屏幕 + 透明按键热区；机身用 `rg34xx-skin.png` 贴图 |
 | `rg34xx-skin.png` | RG34XX 高清参考图去白底后的机身贴图（1020×580） |
+| `rg28xx.css` | 横版米白机身，屏幕透出贴图玻璃，按键为透明热区 |
+| `rg28xx-skin.png` | RG28XX 参考图去底后的机身贴图（490×235） |
 | `s700.css` | 竖版黑色机身，屏幕 + 软键 + 方向键 + 数字键盘 |
 | `classic.css` | 无外壳极简布局 |
 
@@ -24,7 +26,8 @@
 - 方向键、ABXY、MENU、SELECT/START 的热区坐标写在 `rg35xx.css`；
 - 按键 `opacity: 0`，但保留 `data-key` / `data-action`，点击与长按逻辑不变。
 
-RG34XX 同理：屏幕玻璃取自参考图坐标，方向键/ABXY/SELECT/START 为透明热区。
+RG34XX / RG28XX 同理：屏幕玻璃取自参考图坐标，方向键/ABXY/SELECT/START 为透明热区；
+RG28XX 的屏幕背景保持透明，让贴图自带的深色玻璃透出来。
 
 这样 `?theme=rg35xx&capture=1` 的截图像素相似度可达 **99.3%**，
 `?theme=rg34xx&capture=1` 在高清参考图上可达 **99.64%**（见下）。
@@ -68,6 +71,7 @@ python3 scripts/compare-image.py 参考图.png .tmp/theme.png --out .tmp/compare
 |---|---|---|---|
 | RG35XX | 620×866 | **99.28%** | 98.54% |
 | RG34XX | 1088×649 | **99.64%** | 99.99% |
+| RG28XX | 600×600（裁到机身） | **95.93%** | 90.66% |
 
 差异集中在屏幕内的游戏画面（参考图是黑屏，运行游戏后显示内容不同），
 机身贴图本身逐像素一致。
