@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import ButtonShapes from "./components/ButtonShapes.vue";
 import ThemeFrame from "./components/ThemeFrame.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { DEFAULT_THEME, THEMES, findTheme } from "./layouts/index.ts";
@@ -192,7 +193,7 @@ function onWindowDrop(event: DragEvent): void {
 </script>
 
 <template>
-  <main class="app" :class="{ 'app--capture': capture }">
+  <main class="app" :class="{ 'app--capture': capture, 'app--library': libraryOpen }">
     <header class="toolbar">
       <span class="toolbar__brand">J2ME</span>
       <div class="toolbar__actions">
@@ -232,6 +233,7 @@ function onWindowDrop(event: DragEvent): void {
       @contextmenu.prevent
     >
       <ThemeFrame :theme="theme" />
+      <ButtonShapes />
       <span class="device__brand">{{ brand }}</span>
 
       <div class="device__dpad" aria-label="方向键">

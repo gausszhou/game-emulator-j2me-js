@@ -58,11 +58,11 @@ select {
   width: 100%;
   max-width: none;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 288px;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
-    "toolbar toolbar"
-    "device library"
-    "status library";
+    "toolbar"
+    "device"
+    "status";
   align-content: start;
   align-items: center;
   column-gap: 24px;
@@ -72,6 +72,14 @@ select {
 
 .device { grid-area: device; justify-self: center; }
 .status { grid-area: status; }
+
+.app--library {
+  grid-template-columns: minmax(0, 1fr) 288px;
+  grid-template-areas:
+    "toolbar toolbar"
+    "device library"
+    "status library";
+}
 
 /* ---------- 工具栏：尽量只有图标 ---------- */
 .toolbar {
@@ -639,4 +647,57 @@ html.capture body {
   .library__close { display: grid; }
 
   .library__list { max-height: none; }
+}
+
+/* ---------- SVG 按钮形状：命中区/按下高光按真实轮廓裁切 ---------- */
+.button-shapes {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.device[data-theme="ngage"] .device__dpad {
+  clip-path: url(#btn-circle);
+}
+
+.device[data-theme="ngage"] .device__dpad .key,
+.device[data-theme="ngage"] .device__numpad .key,
+.device[data-theme="ngage"] .device__soft .key--call,
+.device[data-theme="ngage"] .device__soft .key--end {
+  clip-path: url(#btn-ellipse);
+}
+
+.device[data-theme="ngage"] .device__soft .key:nth-child(1),
+.device[data-theme="ngage"] .device__soft .key:nth-child(2) {
+  clip-path: url(#btn-wedge);
+}
+
+.device[data-theme="nokia216"] .device__dpad {
+  clip-path: url(#btn-round-rect);
+}
+
+.device[data-theme="nokia216"] .device__dpad .key {
+  clip-path: url(#btn-round-rect);
+}
+
+.device[data-theme="nokia216"] .device__numpad .key {
+  clip-path: url(#btn-round-rect);
+}
+
+.device[data-theme="nokia216"] .device__soft .key--call,
+.device[data-theme="nokia216"] .device__soft .key--end {
+  clip-path: url(#btn-bar);
+}
+
+.device[data-theme="nokia216"] .device__soft .key:nth-child(1),
+.device[data-theme="nokia216"] .device__soft .key:nth-child(2) {
+  clip-path: url(#btn-round-rect);
+}
+
+.device[data-theme="rgnano"] .device__dpad .key,
+.device[data-theme="rgnano"] .device__face .key,
+.device[data-theme="rgnano"] .device__soft .key {
+  clip-path: url(#btn-circle);
 }
