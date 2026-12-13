@@ -122,7 +122,7 @@ let padConnected = false;
 
 function updatePadLabel(): void {
   if (!gamepadLabel) return;
-  gamepadLabel.textContent = padConnected ? "🎮 手柄" : "🎮 未连接";
+  gamepadLabel.textContent = padConnected ? "🎮" : "🎮";
   gamepadLabel.dataset.connected = String(padConnected);
 }
 
@@ -253,6 +253,11 @@ const gamepadLabel = requireElement<HTMLElement>("[data-gamepad]");
 const fpsLabel = requireElement<HTMLElement>("[data-fps]");
 const libraryList = requireElement<HTMLElement>("[data-library]");
 const libraryEmpty = requireElement<HTMLElement>("[data-library-empty]");
+const device = requireElement<HTMLElement>("[data-device]");
+const brand = requireElement<HTMLElement>(".device__brand");
+const themeSelect = requireElement<HTMLSelectElement>("[data-theme]");
+const libraryPanel = requireElement<HTMLElement>("[data-library-panel]");
+const libraryToggle = requireElement<HTMLButtonElement>("[data-library-toggle]");
 
 const placeholder = new Surface(SCREEN_WIDTH, SCREEN_HEIGHT);
 paintSkeleton(placeholder);
@@ -264,10 +269,10 @@ let interpreter: Interpreter | null = null;
 let loopStarted = false;
 let paused = false;
 let lastBoot: { suite: Suite; name: string; index: number } | null = null;
-let frameCount = 0;
-let fpsWindowStart = performance.now();
 const ZOOM_LEVELS = [1, 1.5, 2] as const;
 let zoomIndex = 0;
+let frameCount = 0;
+let fpsWindowStart = performance.now();
 
 function startLoop(): void {
   if (!loopStarted) {
@@ -327,7 +332,7 @@ function bootSuite(suite: Suite, name: string, index: number): void {
     host = appHost;
     interpreter = appInterpreter;
     lastBoot = { suite, name, index };
-    status.textContent = `${midletInfo.name} · ${name} · ${runtime.classCount} 个类 · 方向键/回车 · 手柄 A/B/X/Start · F1 左软键 · F2 退出`;
+    status.textContent = midletInfo.name;
     startLoop();
   } catch (error) {
     fail(error);
@@ -350,7 +355,7 @@ function frame(): void {
   frameCount += 1;
   const now = performance.now();
   if (now - fpsWindowStart >= 1000) {
-    fpsLabel.textContent = `${Math.round((frameCount * 1000) / (now - fpsWindowStart))} FPS`;
+    fpsLabel.textContent = String(Math.round((frameCount * 1000) / (now - fpsWindowStart)));
     frameCount = 0;
     fpsWindowStart = now;
   }
@@ -384,9 +389,9 @@ function frame(): void {
 
 function togglePause(): void {
   paused = !paused;
-  pauseButton.textContent = paused ? "继续" : "暂停";
+  pauseButton.textContent = paused ? "▶" : "⏸";
+  pauseButton.setAttribute("aria-label", paused ? "继续" : "暂停");
   pauseButton.setAttribute("aria-pressed", String(paused));
-  if (!paused) fpsWindowStart = performance.now();
 }
 
 pauseButton.addEventListener("click", togglePause);
@@ -406,7 +411,7 @@ fullscreenButton.addEventListener("click", () => {
 });
 
 document.addEventListener("fullscreenchange", () => {
-  fullscreenButton.textContent = document.fullscreenElement ? "退出全屏" : "全屏";
+  fullscreenButton.textContent = document.fullscreenElement ? "⤢" : "⛶";
 });
 
 window.addEventListener("gamepadconnected", () => {
@@ -423,7 +428,7 @@ window.addEventListener("gamepaddisconnected", () => {
 resetButton.addEventListener("click", () => {
   if (!lastBoot) return;
   paused = false;
-  pauseButton.textContent = "暂停";
+  pauseButton.textContent = "⏸";
   pauseButton.setAttribute("aria-pressed", "false");
   bootSuite(lastBoot.suite, lastBoot.name, lastBoot.index);
 });
@@ -433,7 +438,7 @@ zoomButton.addEventListener("click", () => {
   const scale = ZOOM_LEVELS[zoomIndex];
   screen.style.width = `${SCREEN_WIDTH * scale}px`;
   screen.style.height = `${SCREEN_HEIGHT * scale}px`;
-  zoomButton.textContent = `缩放 ${scale}×`;
+  zoomButton.textContent = `${scale}×`;
 });
 
 shotButton.addEventListener("click", () => {
@@ -491,7 +496,6 @@ async function importGame(name: string, bytes: Uint8Array): Promise<void> {
   loadJar(name, bytes);
 }
 
-const pad = requireElement<HTMLElement>("[data-pad]");
 if (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) {
   document.body.classList.add("has-touch");
 }
@@ -503,7 +507,7 @@ function stopPadRepeat(): void {
     padRepeat = undefined;
   }
 }
-pad.addEventListener("pointerdown", (event) => {
+device.addEventListener("pointerdown", (event) => {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key], button[data-soft]");
   if (!target || !host || !interpreter) return;
   event.preventDefault();
@@ -524,7 +528,7 @@ pad.addEventListener("pointerdown", (event) => {
     fail(error);
   }
 });
-pad.addEventListener("pointerup", (event) => {
+device.addEventListener("pointerup", (event) => {
   stopPadRepeat();
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
   if (!target || !host || !interpreter) return;
@@ -536,7 +540,7 @@ pad.addEventListener("pointerup", (event) => {
     fail(error);
   }
 });
-pad.addEventListener("pointercancel", (event) => {
+device.addEventListener("pointercancel", (event) => {
   stopPadRepeat();
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-key]");
   if (!target || !host || !interpreter) return;
@@ -544,7 +548,46 @@ pad.addEventListener("pointercancel", (event) => {
   if (key === undefined) return;
   host.keyReleased(interpreter, Number(key));
 });
-pad.addEventListener("contextmenu", (event) => event.preventDefault());
+device.addEventListener("contextmenu", (event) => event.preventDefault());
+
+const THEME_KEY = "j2me:theme";
+const THEME_BRAND: Record<string, string> = {
+  ngage: "N-GAGE",
+  s700: "Sony Ericsson",
+  classic: "J2ME",
+};
+
+function applyTheme(theme: string): void {
+  const next = theme in THEME_BRAND ? theme : "ngage";
+  device.dataset.theme = next;
+  brand.textContent = THEME_BRAND[next];
+  themeSelect.value = next;
+  zoomIndex = 0;
+  screen.style.removeProperty("width");
+  screen.style.removeProperty("height");
+  zoomButton.textContent = "1×";
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch {
+    // 隐私模式：只在本次会话生效
+  }
+}
+
+try {
+  const fromUrl = new URLSearchParams(window.location.search).get("theme");
+  applyTheme(fromUrl ?? localStorage.getItem(THEME_KEY) ?? "ngage");
+} catch {
+  applyTheme("ngage");
+}
+
+themeSelect.addEventListener("change", () => applyTheme(themeSelect.value));
+
+libraryToggle.addEventListener("click", () => {
+  const open = libraryPanel.hidden;
+  libraryPanel.hidden = !open;
+  libraryToggle.setAttribute("aria-expanded", String(open));
+  libraryToggle.textContent = open ? "▾" : "▤";
+});
 
 libraryList.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
