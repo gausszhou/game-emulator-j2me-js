@@ -1,0 +1,102 @@
+/* ---------- Nokia C1-01 ----------
+ * 竖版白色功能机：参考图去底作为贴图，屏幕与按键为透明热区。
+ * 贴图裁自原图 334×665 的 25,38–281,630，尺寸 256×592。
+ */
+.device[data-theme="nokiac101"] {
+  position: relative;
+  width: min(88vw, 300px, 38vh);
+  aspect-ratio: 256 / 592;
+  padding: 0;
+  border-radius: 0;
+  background: url("./nokiac101-skin.png") center / 100% 100% no-repeat;
+  box-shadow: none;
+  align-content: initial;
+}
+
+.device[data-theme="nokiac101"] > * {
+  position: absolute;
+}
+
+.device[data-theme="nokiac101"] .device__brand,
+.device[data-theme="nokiac101"] .device__face,
+.device[data-theme="nokiac101"] .key--menu {
+  display: none;
+}
+
+/* 屏幕玻璃：裁切贴图内 x 53..206，y 92..284。 */
+.device[data-theme="nokiac101"] .device__screen {
+  left: 20.703%;
+  top: 15.541%;
+  width: 59.766%;
+  height: 32.432%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device[data-theme="nokiac101"] .device__screen canvas {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 240 / 320;
+  display: block;
+  margin: 0 auto;
+  background: transparent;
+  border-radius: 2px;
+}
+
+/* 中央方形导航键。 */
+.device[data-theme="nokiac101"] .device__dpad {
+  left: 31.25%;
+  top: 59.8%;
+  width: 27.7%;
+  height: 9.5%;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 数字键盘 3×4。 */
+.device[data-theme="nokiac101"] .device__numpad {
+  left: 14.45%;
+  top: 69.6%;
+  width: 74.2%;
+  height: 23.65%;
+  max-width: none;
+  gap: 0;
+}
+
+/* 接听 / 挂断键作为左右软键。 */
+.device[data-theme="nokiac101"] .device__soft {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device[data-theme="nokiac101"] .device__soft .key:nth-child(1) {
+  position: absolute;
+  left: 15.2%;
+  top: 58.6%;
+  width: 19.5%;
+  height: 5.4%;
+}
+
+.device[data-theme="nokiac101"] .device__soft .key:nth-child(2) {
+  position: absolute;
+  left: 68%;
+  top: 58.6%;
+  width: 19.5%;
+  height: 5.4%;
+}
+
+.device[data-theme="nokiac101"] .key {
+  opacity: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
