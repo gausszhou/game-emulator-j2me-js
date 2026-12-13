@@ -105,45 +105,33 @@ Canvas.keyPressed(int)
 结论：还需要确认 `U` 的真实赋值者（可能在 `pal/b` 的其它 `char` 重载或被
 `pal/d` 的某个未读到的方法里）。
 
-### 更精确的卡点：确认键被 `aq` 标志挡住
+### 目前查到的确切事实
 
-继续反编译后已经能确定，按键是**正常送达**并正确映射的：
-
-```
-pal/c.keyPressed(int)
-  └─ invokespecial pal/c.if(int)     // 键码转换
-       └─ invokevirtual pal/d.a(int)
-            ├─ pal/b.for(int)         // int_ = key; if (getGameAction(key)==8) int_ = -7
-            └─ pal/d.byte(int)
-```
-
-`pal/b.for(int)` 里 `for == 1` 时是菜单状态机：
+按键链路是通的，`getGameAction` 的映射也是对的：
 
 ```
-lookupswitch (int_) {
-  -7: 510   // 确认
-  -6: 502   // 左软键
-  -2 / 56: 461   // 下移
-  -1 / 50: 419   // 上移
-  default: 416
-}
+Canvas.keyPressed(int)
+  └─ pal/c.keyPressed → pal/c.if(int) 转换 → pal/d.a(int)
+       ├─ pal/b.for(int)   // int_ = key; if (getGameAction(key) == 8) int_ = -7
+       └─ pal/d.byte(int)  // 按内部码 U 分发
 ```
 
-我们按 FIRE（`-5`）时 `getGameAction(-5)` 返回 8，`int_` 被改写成 `-7`，正好走「确认」分支。
-**但确认分支的第一条指令是：**
+实测：`dispatchKeyPressed` 确实进入 `pal/d.keyPressed` 并正常返回，没有异常。
+菜单高亮会随按键移动，说明按键已被游戏消费。
 
-```
-510: getfield aq:Z
-     ifeq 647          // aq == false 就直接跳过，什么都不做
-```
+但「确认」进不到游戏内。已知约束：
 
-`aq` 只在 `pal/b` 构造器里被初始化为 `false`，之后由 `pal/d.if(boolean)`
-（经 `pal/d.else(int)`、`pal/d.l()` 调用）置位。也就是说游戏要等某个初始化/动画
-流程走完才把菜单置为「可确认」。
+- 菜单在 `pal/b.a(String[] items, Image bg, Image sel)` 里以
+  `while (for == 1) { repaint(); serviceRepaints(); }` 忙等，选中项放在 `ao`。
+- `pal/b.for(int)` 里 `for == 1` 时对 `int_` 做 `lookupswitch`，
+  `-7` 走确认、`-6` 走左软键、`-1/-2` 走上下移动；`-5`（FIRE）会被前置逻辑
+  改写成 `-7`，因此理论上能命中确认。
+- 确认分支的首条判断读 `pal/b` 的 `aq` 字段。注意：javap 输出的 `#26` 是
+  **按类编号的常量池索引**，`pal/b.aq` 与 `pal/d` 的 `#26` 不是同一个字段，
+  跨类比对索引会得出错误结论——这条弯路已经踩过。
 
-所以「按确认只移动高亮、不进入游戏」不是按键映射错误，而是 `aq` 还没有被置为 true。
-下一步要查 `pal/d.else(int)` 与 `pal/d.l()` 的触发条件（很可能依赖
-`Timer`/`Thread.sleep` 的时序，或者某个尚未实现的可选 API）。
+下一步：只针对 `pal/b` 这一个类，把 `aq` 的所有写入点（含 `putfield`/`putstatic`
+与可能的数组别名）重新核对一遍，并确认确认分支真正依赖的运行时条件。
 
 ## 字体度量说明
 
