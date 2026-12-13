@@ -1,5 +1,6 @@
 import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
 import { DisplayHost, decodeTtl, installLcdui, Surface, type AudioOutput, type RmsStorage } from "@gausszhou/midp";
+import { mapKey, readPad } from "./input.ts";
 import { getGame, listGames, saveGame, deleteGame, touchGame } from "./library.ts";
 import "./style.css";
 
@@ -111,12 +112,73 @@ class BrowserAudio implements AudioOutput {
   }
 }
 
-/** MIDP 的 game action 键码（Canvas.UP 等为负数）。 */
-const KEY_UP = -1;
-const KEY_DOWN = -2;
-const KEY_LEFT = -3;
-const KEY_RIGHT = -4;
-const KEY_FIRE = -5;
+
+/** 手柄状态：只在按下/松开边沿向运行时发送事件。 */
+let padHeld = new Set<number>();
+let padSoftLeft = false;
+let padSoftRight = false;
+let padStart = false;
+let padConnected = false;
+
+function updatePadLabel(): void {
+  if (!gamepadLabel) return;
+  gamepadLabel.textContent = padConnected ? "🎮 手柄" : "🎮 未连接";
+  gamepadLabel.dataset.connected = String(padConnected);
+}
+
+function releasePadKeys(): void {
+  if (host && interpreter) {
+    for (const code of padHeld) {
+      try {
+        host.keyReleased(interpreter, code);
+      } catch (error) {
+        fail(error);
+      }
+    }
+  }
+  padHeld = new Set();
+  padSoftLeft = false;
+  padSoftRight = false;
+  padStart = false;
+}
+
+function pollGamepad(): void {
+  if (typeof navigator.getGamepads !== "function") return;
+  const pad = Array.from(navigator.getGamepads()).find((candidate) => candidate?.connected);
+  if (!pad) {
+    if (padConnected) {
+      padConnected = false;
+      releasePadKeys();
+      updatePadLabel();
+    }
+    return;
+  }
+  if (!padConnected) {
+    padConnected = true;
+    updatePadLabel();
+  }
+  if (!host || !interpreter) {
+    padHeld = readPad(pad).codes;
+    return;
+  }
+
+  const next = readPad(pad, padHeld);
+  for (const code of next.codes) {
+    if (!padHeld.has(code)) host.keyPressed(interpreter, code);
+  }
+  for (const code of padHeld) {
+    if (!next.codes.has(code)) host.keyReleased(interpreter, code);
+  }
+  padHeld = next.codes;
+
+  if (next.softLeft && !padSoftLeft) host.softKeyLeft(interpreter);
+  if (next.softRight && !padSoftRight) host.softKeyRight(interpreter);
+  padSoftLeft = next.softLeft;
+  padSoftRight = next.softRight;
+
+  if (next.start && !padStart) togglePause();
+  padStart = next.start;
+}
 
 function requireElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -186,6 +248,8 @@ const pauseButton = requireElement<HTMLButtonElement>("[data-pause]");
 const resetButton = requireElement<HTMLButtonElement>("[data-reset]");
 const zoomButton = requireElement<HTMLButtonElement>("[data-zoom]");
 const shotButton = requireElement<HTMLButtonElement>("[data-shot]");
+const fullscreenButton = requireElement<HTMLButtonElement>("[data-fullscreen]");
+const gamepadLabel = requireElement<HTMLElement>("[data-gamepad]");
 const fpsLabel = requireElement<HTMLElement>("[data-fps]");
 const libraryList = requireElement<HTMLElement>("[data-library]");
 const libraryEmpty = requireElement<HTMLElement>("[data-library-empty]");
@@ -263,7 +327,7 @@ function bootSuite(suite: Suite, name: string, index: number): void {
     host = appHost;
     interpreter = appInterpreter;
     lastBoot = { suite, name, index };
-    status.textContent = `${midletInfo.name} · ${name} · ${runtime.classCount} 个类 · 方向键/回车 · F1 左软键 · F2 退出`;
+    status.textContent = `${midletInfo.name} · ${name} · ${runtime.classCount} 个类 · 方向键/回车 · 手柄 A/B/X/Start · F1 左软键 · F2 退出`;
     startLoop();
   } catch (error) {
     fail(error);
@@ -275,6 +339,12 @@ function frame(): void {
   if (host.destroyed) {
     status.textContent = "MIDlet 已退出（notifyDestroyed）";
     return;
+  }
+
+  try {
+    pollGamepad();
+  } catch (error) {
+    fail(error);
   }
 
   frameCount += 1;
@@ -312,11 +382,42 @@ function frame(): void {
   requestAnimationFrame(frame);
 }
 
-pauseButton.addEventListener("click", () => {
+function togglePause(): void {
   paused = !paused;
   pauseButton.textContent = paused ? "继续" : "暂停";
   pauseButton.setAttribute("aria-pressed", String(paused));
   if (!paused) fpsWindowStart = performance.now();
+}
+
+pauseButton.addEventListener("click", togglePause);
+
+if (!document.documentElement.requestFullscreen) {
+  fullscreenButton.hidden = true;
+}
+
+fullscreenButton.addEventListener("click", () => {
+  const active = document.fullscreenElement !== null;
+  const request = active
+    ? document.exitFullscreen()
+    : document.documentElement.requestFullscreen?.();
+  void request?.catch((error: unknown) => {
+    status.textContent = `全屏不可用：${error instanceof Error ? error.message : String(error)}`;
+  });
+});
+
+document.addEventListener("fullscreenchange", () => {
+  fullscreenButton.textContent = document.fullscreenElement ? "退出全屏" : "全屏";
+});
+
+window.addEventListener("gamepadconnected", () => {
+  padConnected = true;
+  updatePadLabel();
+});
+
+window.addEventListener("gamepaddisconnected", () => {
+  padConnected = false;
+  releasePadKeys();
+  updatePadLabel();
 });
 
 resetButton.addEventListener("click", () => {
@@ -391,6 +492,9 @@ async function importGame(name: string, bytes: Uint8Array): Promise<void> {
 }
 
 const pad = requireElement<HTMLElement>("[data-pad]");
+if (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) {
+  document.body.classList.add("has-touch");
+}
 let padRepeat: number | undefined;
 function stopPadRepeat(): void {
   if (padRepeat !== undefined) {
@@ -470,28 +574,6 @@ libraryList.addEventListener("click", (event) => {
 });
 
 void refreshLibrary();
-
-function mapKey(event: KeyboardEvent): number | undefined {
-  switch (event.key) {
-    case "ArrowUp":
-      return KEY_UP;
-    case "ArrowDown":
-      return KEY_DOWN;
-    case "ArrowLeft":
-      return KEY_LEFT;
-    case "ArrowRight":
-      return KEY_RIGHT;
-    case "Enter":
-    case " ":
-      return KEY_FIRE;
-    default:
-      break;
-  }
-  if (event.key.length === 1) {
-    return event.key.toUpperCase().charCodeAt(0);
-  }
-  return undefined;
-}
 
 window.addEventListener("keydown", (event) => {
   if (!host || !interpreter) return;

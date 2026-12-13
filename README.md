@@ -40,6 +40,15 @@
 - [`packages/j2me/README.md`](./packages/j2me/README.md)：JAR/class、解释器、核心类库、线程
 - [`packages/midp/README.md`](./packages/midp/README.md)：MIDlet、LCDUI、PNG、RMS、media
 
+## 操作方式
+
+| 输入 | 映射 |
+|---|---|
+| 键盘 | 方向键、回车/空格确认、`F1` 左软键、`F2` 右软键/退出 |
+| 触屏 | 虚拟方向键、FIRE、左右软键；方向键长按 400ms 后连发 |
+| 手柄（标准布局） | 十字键/左摇杆移动，A/Y 确认，X/L1 左软键，B/R1 右软键，Start 暂停 |
+| 移动端 | 流体画布（竖屏 3:4、横屏并排）、安全区适配、全屏按钮、禁用双击缩放 |
+
 ## 快速开始
 
 ```bash

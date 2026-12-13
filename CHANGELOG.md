@@ -9,6 +9,10 @@
 
 ### Added 新增
 
+- **Web** 手柄支持：标准布局十字键/左摇杆/A/B/X/Y/L1/R1/Start，边沿触发与摇杆滞回
+- **Web** 移动端优化：流体画布、横屏并排布局、安全区、全屏按钮、禁用双击缩放
+- **Web** 输入映射抽到 `src/input.ts` 并加 Vitest 覆盖
+
 - **M6** 设备档案：Sony Ericsson S700 / Nokia 6230 / Samsung SGH-E700，`applyDeviceProfile` 写入平台与屏幕属性
 - **M6** Nokia UI 垫片：`FullCanvas`、`DirectUtils`、`DirectGraphics`（drawImage/翻转旋转）、`UI`
 - **M6** 真实 JAR 冒烟测试：本地存在 `.tmp` 样本时自动加载并跑 200 个切片

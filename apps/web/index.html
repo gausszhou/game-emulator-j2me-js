@@ -3,8 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#101716" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>J2ME Emulator</title>
   </head>
   <body>
@@ -43,12 +46,14 @@
         <button type="button" data-reset>重置</button>
         <button type="button" data-zoom>缩放 1×</button>
         <button type="button" data-shot>截图</button>
+        <button type="button" data-fullscreen>全屏</button>
         <span class="app__fps" data-fps>-- FPS</span>
+        <span class="app__gamepad" data-gamepad>🎮 未连接</span>
       </section>
 
       <footer class="app__footer">
-        <span>M5 · 浏览器宿主</span>
-        <span>240 × 320 · 拖入 .jar</span>
+        <span>M7 · 浏览器宿主</span>
+        <span>240 × 320 · 触屏 / 键盘 / 手柄</span>
       </footer>
     </main>
 

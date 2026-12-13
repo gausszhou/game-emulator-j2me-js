@@ -6,10 +6,19 @@
   --frame: #1d2623;
   --frame-edge: #2f3d37;
   --accent: #9fd87a;
+  --screen-w: clamp(176px, min(78vw, 22.5vh), 300px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 html,
@@ -25,13 +34,19 @@ body {
     "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
   display: grid;
   place-items: center;
-  padding: 32px 16px;
+  min-height: 100dvh;
+  padding:
+    calc(20px + var(--safe-top))
+    calc(12px + var(--safe-right))
+    calc(20px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
+  overscroll-behavior: none;
 }
 
 .app {
-  width: min(100%, 380px);
+  width: min(100%, 420px);
   display: grid;
-  gap: 22px;
+  gap: 16px;
   justify-items: center;
 }
 
@@ -41,7 +56,7 @@ body {
 
 .app__title {
   margin: 0;
-  font-size: 20px;
+  font-size: clamp(18px, 5vw, 22px);
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -55,12 +70,12 @@ body {
 .phone {
   width: 100%;
   display: grid;
-  gap: 12px;
+  gap: 10px;
   justify-items: center;
 }
 
 .phone__screen {
-  padding: 10px;
+  padding: clamp(6px, 2vw, 10px);
   border-radius: 18px;
   background: linear-gradient(180deg, var(--frame) 0%, #151d1a 100%);
   box-shadow:
@@ -71,8 +86,9 @@ body {
 .phone__screen canvas {
   display: block;
   touch-action: none;
-  width: 300px;
-  height: 400px;
+  width: var(--screen-w);
+  height: auto;
+  aspect-ratio: 3 / 4;
   border-radius: 8px;
   background: #000;
   /* 最近邻放大：确认 surface 的像素没有被插值 */
@@ -82,9 +98,11 @@ body {
 .phone__status {
   margin: 0;
   min-height: 1.4em;
+  max-width: min(100%, 340px);
   font-size: 12px;
   color: var(--muted);
   text-align: center;
+  word-break: break-word;
 }
 
 .app__library {
@@ -110,6 +128,7 @@ body {
   gap: 6px;
   max-height: 140px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .app__library-list li {
@@ -125,11 +144,12 @@ body {
 .app__library-list button {
   font: inherit;
   font-size: 12px;
-  color: var(--text);
+  color: var(--ink);
   background: transparent;
   border: 0;
   cursor: pointer;
-  padding: 2px 6px;
+  padding: 4px 6px;
+  min-height: 32px;
 }
 
 .app__library-list button[data-play] {
@@ -137,35 +157,27 @@ body {
   text-align: left;
 }
 
-.app__library-list button:hover {
-  color: var(--accent);
-}
-
-.app__library-empty {
-  margin: 0;
-  font-size: 11px;
-  color: var(--muted);
-}
-
 .app__pad {
   display: none;
-  grid-template-columns: repeat(3, 48px);
-  grid-template-rows: repeat(3, 48px);
-  gap: 6px;
+  grid-template-columns: repeat(3, 56px);
+  grid-template-rows: repeat(3, 56px);
+  gap: 8px;
   justify-content: center;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .pad__key {
   font: inherit;
-  font-size: 16px;
-  color: var(--text);
+  font-size: 18px;
+  color: var(--ink);
   background: #18211e;
   border: 1px solid #2a3732;
-  border-radius: 10px;
+  border-radius: 12px;
   cursor: pointer;
   touch-action: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .pad__key:active {
@@ -178,41 +190,26 @@ body {
 .pad__fire { grid-area: 2 / 2; }
 .pad__right { grid-area: 2 / 3; }
 .pad__down { grid-area: 3 / 2; }
-.pad__soft { grid-area: 3 / 1 / 4 / 2; align-self: end; font-size: 12px; }
+.pad__soft { grid-area: 3 / 1 / 4 / 2; align-self: end; height: 40px; font-size: 13px; }
 .pad__soft[data-soft="right"] { grid-area: 3 / 3 / 4 / 4; }
 
-/* 触屏设备才显示虚拟按键；桌面仍用键盘。 */
-@media (pointer: coarse) {
+/* 桌面保持 300×400 的原始观感。 */
+@media (min-width: 601px) and (pointer: fine) {
+  :root {
+    --screen-w: 300px;
+  }
+}
+
+/* 触屏或窄屏显示虚拟按键；桌面宽屏仍用键盘/手柄。 */
+@media (pointer: coarse), (max-width: 600px) {
   .app__pad {
     display: grid;
   }
 }
 
-/* 横屏：手机屏幕与按键并排，屏幕按高度收缩。 */
-@media (orientation: landscape) and (max-height: 560px) {
-  .app {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 16px;
-  }
-
-  .app__header,
-  .app__footer,
-  .app__library,
-  .app__controls {
-    flex-basis: 100%;
-  }
-
-  .phone__screen canvas {
-    width: 210px;
-    height: 280px;
-  }
-
-  .app__pad {
-    display: grid;
-  }
+/* 有触点的设备（含触屏笔记本）由 JS 打标记。 */
+.has-touch .app__pad {
+  display: grid;
 }
 
 .app__controls {
@@ -227,16 +224,25 @@ body {
 .app__controls button {
   font: inherit;
   font-size: 12px;
-  color: var(--text);
+  color: var(--ink);
   background: #18211e;
   border: 1px solid #2a3732;
   border-radius: 8px;
-  padding: 6px 12px;
+  padding: 8px 12px;
+  min-height: 36px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
-.app__controls button:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .app__controls button:hover,
+  .app__library-list button:hover {
+    border-color: var(--accent);
+  }
+
+  .app__library-list button:hover {
+    color: var(--accent);
+  }
 }
 
 .app__controls button[aria-pressed="true"] {
@@ -251,10 +257,25 @@ body {
   text-align: right;
 }
 
+.app__gamepad {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 4px 8px;
+  border: 1px solid #24312c;
+  border-radius: 999px;
+}
+
+.app__gamepad[data-connected="true"] {
+  color: #06110d;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .app__footer {
   width: 100%;
   display: flex;
   justify-content: space-between;
+  gap: 12px;
   font-size: 11px;
   color: var(--muted);
   border-top: 1px solid #1b2320;
@@ -262,7 +283,7 @@ body {
 }
 
 .phone__picker {
-  max-width: 300px;
+  max-width: var(--screen-w);
   padding: 6px 10px;
   border: 1px solid var(--frame-edge);
   border-radius: 8px;
@@ -270,4 +291,77 @@ body {
   color: var(--ink);
   font: inherit;
   font-size: 12px;
+}
+
+/* 横屏：屏幕与虚拟按键并排，屏幕按可用高度收缩。 */
+@media (orientation: landscape) and (max-height: 560px) {
+  body {
+    padding:
+      calc(8px + var(--safe-top))
+      calc(10px + var(--safe-right))
+      calc(8px + var(--safe-bottom))
+      calc(10px + var(--safe-left));
+    place-items: center;
+  }
+
+  .app {
+    width: min(100%, 780px);
+    grid-template-columns: max-content max-content;
+    justify-content: center;
+    grid-template-areas:
+      "phone pad"
+      "controls controls";
+    align-items: center;
+    justify-items: center;
+    gap: 10px 20px;
+  }
+
+  .app__header,
+  .app__library,
+  .app__footer {
+    display: none;
+  }
+
+  .phone { grid-area: phone; }
+  .app__pad { grid-area: pad; }
+  .app__controls { grid-area: controls; }
+
+  .phone__status {
+    font-size: 10px;
+  }
+
+  .phone {
+    width: auto;
+  }
+
+  .phone__screen canvas {
+    width: min(44vh, 190px);
+  }
+
+  .app__pad {
+    display: grid;
+    grid-template-columns: repeat(3, 52px);
+    grid-template-rows: repeat(3, 52px);
+  }
+}
+
+@media (max-width: 600px) {
+  .app {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  :root {
+    --screen-w: clamp(184px, 82vw, 260px);
+  }
+
+  .app {
+    gap: 12px;
+  }
+
+  .app__pad {
+    grid-template-columns: repeat(3, 50px);
+    grid-template-rows: repeat(3, 50px);
+  }
 }
