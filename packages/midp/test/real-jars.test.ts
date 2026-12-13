@@ -41,7 +41,7 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
   // 仙剑奇侠传的图片资源是 GIF（文件名却叫 .png）。MIDP 只要求 PNG，
   // 我们作为超集支持 GIF 解码，所以它能启动并画出标题画面。
   const xianjian = join(process.cwd(), ".tmp/roms/仙剑奇侠传.jar");
-  it.skipIf(!existsSync(xianjian))("仙剑奇侠传 能启动并画出标题画面", async () => {
+  it.skipIf(!existsSync(xianjian))("仙剑奇侠传 能进入游戏剧情场景", async () => {
     const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(xianjian))));
     const runtime = new Runtime();
     const host = new DisplayHost(240, 320);
@@ -66,21 +66,46 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
       }
     };
 
-    const deadline = Date.now() + 4000;
-    while (Date.now() < deadline) {
-      interpreter.runSlice(20000);
+    const runFor = async (ms: number): Promise<void> => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        interpreter.runSlice(20000);
+        host.dispatchEvents(interpreter);
+        host.render(interpreter);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+    };
+    const press = (code: number): void => {
+      host.keyPressed(interpreter, code);
+      host.keyReleased(interpreter, code);
       host.dispatchEvents(interpreter);
-      host.render(interpreter);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+    };
+    const colorCount = (): number => {
+      const pixels = host.surface.pixels;
+      const colors = new Set<number>();
+      for (let index = 0; index < pixels.length; index += 4) {
+        colors.add(((pixels[index]! << 16) | (pixels[index + 1]! << 8) | pixels[index + 2]!) >>> 0);
+      }
+      return colors.size;
+    };
+
+    await runFor(3500);
+    const titleColors = colorCount();
+    // 标题页（for==8）任意键退出，进入主菜单（for==3）。
+    press(-5);
+    await runFor(1200);
+    // 主菜单的确认分支有 if (for == 3) 显式跳过，左软键才是退出键。
+    press(-6);
+    await runFor(2000);
+    for (let index = 0; index < 8; index += 1) {
+      press(-5);
+      await runFor(1200);
     }
 
-    // 画面不再是空白：标题 LOGO 是多色的 GIF 图像。
-    const pixels = host.surface.pixels;
-    const colors = new Set<number>();
-    for (let index = 0; index < pixels.length; index += 4) {
-      colors.add(((pixels[index]! << 16) | (pixels[index + 1]! << 8) | pixels[index + 2]!) >>> 0);
-    }
-    expect(colors.size).toBeGreaterThan(8);
+    // 标题 LOGO 是 GIF 位图；剧情场景的地图/角色色彩明显更丰富。
+    expect(titleColors).toBeGreaterThan(8);
+    expect(colorCount()).toBeGreaterThan(30);
+    // 游戏主循环跑在独立线程上。
     expect(interpreter.threadCount).toBeGreaterThanOrEqual(2);
-  }, 30000);
+  }, 60000);
 });
