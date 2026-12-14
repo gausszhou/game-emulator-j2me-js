@@ -784,3 +784,39 @@ describe("CLDC-LANG 字符串与字节的编码转换", () => {
     expect(stringOf(h, bytes, "UTF-8")).toBe("彩虹城堡");
   });
 });
+
+describe("CLDC-SYS arraycopy 的类型检查", () => {
+  const arraycopy = (h: ReturnType<typeof harness>, args: number[]) =>
+    h.callStatic(SYSTEM, "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", args);
+
+  it("CLDC-SYS-004 引用类型按协变规则：String[] → Object[] 合法", () => {
+    const h = harness();
+    const strings = h.runtime.allocateArray("Ljava/lang/String;", 2);
+    const objects = h.runtime.allocateArray("Ljava/lang/Object;", 2);
+    expect(() => arraycopy(h, [strings, 0, objects, 0, 2])).not.toThrow();
+  });
+
+  it("CLDC-SYS-005 反向赋值抛 ArrayStoreException", () => {
+    const h = harness();
+    const strings = h.runtime.allocateArray("Ljava/lang/String;", 2);
+    const objects = h.runtime.allocateArray("Ljava/lang/Object;", 2);
+    // Object[] 里的元素不一定是 String，拷进 String[] 必须拒绝
+    expect(() => arraycopy(h, [objects, 0, strings, 0, 2])).toThrow();
+  });
+
+  it("CLDC-SYS-006 基本类型与引用类型不能互拷", () => {
+    const h = harness();
+    const ints = h.runtime.allocateArray("I", 2);
+    const chars = h.runtime.allocateArray("C", 2);
+    const objects = h.runtime.allocateArray("Ljava/lang/Object;", 2);
+    expect(() => arraycopy(h, [ints, 0, chars, 0, 2])).toThrow();
+    expect(() => arraycopy(h, [ints, 0, objects, 0, 2])).toThrow();
+  });
+
+  it("CLDC-SYS-007 参数不是数组时抛 ArrayStoreException", () => {
+    const h = harness();
+    const ints = h.runtime.allocateArray("I", 2);
+    const object = h.make("java/lang/Object");
+    expect(() => arraycopy(h, [object, 0, ints, 0, 1])).toThrow();
+  });
+});

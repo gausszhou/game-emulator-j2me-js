@@ -86,6 +86,32 @@ export function registerCoreNatives(runtime: Runtime): void {
       if (source === 0 || destination === 0) {
         throwJava(runtime_, "java/lang/NullPointerException", "System.arraycopy：数组为 null");
       }
+      const fromType = runtime_.arrayElementTypeOf(source);
+      const toType = runtime_.arrayElementTypeOf(destination);
+      if (fromType === undefined || toType === undefined) {
+        throwJava(runtime_, "java/lang/ArrayStoreException", "System.arraycopy：参数不是数组");
+      }
+      // 元素类型必须兼容：基本类型要完全相同；引用类型按协变规则判断。
+      // 规范的错误类型是 ArrayStoreException——不检查的话，把 Object[] 拷进
+      // String[] 会静默写进非法元素，直到后面某次 checkcast 才炸。
+      const fromKind = descriptorKind(fromType);
+      const toKind = descriptorKind(toType);
+      if (fromKind === "primitive" || toKind === "primitive") {
+        if (fromType !== toType) {
+          throwJava(
+            runtime_,
+            "java/lang/ArrayStoreException",
+            `System.arraycopy：${fromType} 与 ${toType} 不是同一基本类型`,
+          );
+        }
+      } else if (!runtime_.isAssignable(`[${fromType}`, `[${toType}`)) {
+        throwJava(
+          runtime_,
+          "java/lang/ArrayStoreException",
+          `System.arraycopy：${fromType} 不能赋给 ${toType}`,
+        );
+      }
+
       const from = runtime_.arrayAt(source);
       const to = runtime_.arrayAt(destination);
 
@@ -208,6 +234,11 @@ export function registerCoreNatives(runtime: Runtime): void {
     if (rounded <= -9223372036854775808) return -9223372036854775808;
     return rounded;
   });
+}
+
+/** 元素描述符的种类：基本类型还是引用类型。 */
+function descriptorKind(descriptor: string): "primitive" | "reference" {
+  return descriptor.length === 1 && "ZBSCIJFD".includes(descriptor) ? "primitive" : "reference";
 }
 
 /** Java `String.trim()` 的语义：去掉首尾 ≤ U+0020 的字符。 */

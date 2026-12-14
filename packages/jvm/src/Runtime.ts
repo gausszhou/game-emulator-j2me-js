@@ -41,6 +41,18 @@ export interface HeapString {
  * 类名统一用 JVM 内部名（`engine/GameMIDlet`）；对外接口同时接受点分名，
  * 便于把 MIDlet 属性里的 `engine.GameMIDlet` 直接传进来。
  */
+/**
+ * 从数组描述符里取元素类型名：`[Ljava/lang/String;` → `java/lang/String`，
+ * `[[I` → `[I`（嵌套数组的元素仍是数组类型，名字就是它自己的描述符）。
+ * 基本类型元素（`[I`、`[B` …）返回 `null`——它们不参与协变。
+ */
+function elementTypeName(arrayDescriptor: string): string | null {
+  const rest = arrayDescriptor.slice(1);
+  if (rest.startsWith("[")) return rest;
+  if (rest.startsWith("L") && rest.endsWith(";")) return rest.slice(1, -1);
+  return null;
+}
+
 export class Runtime {
   private readonly classes = new Map<string, ClassFile>();
   private readonly core = new Map<string, ClassFile>();
@@ -278,12 +290,59 @@ export class Runtime {
     return value;
   }
 
+  /** 数组的元素类型描述符（`I`、`Ljava/lang/String;`、`[I`…）；非数组返回 undefined。 */
+  arrayElementTypeOf(handle: number): string | undefined {
+    const value = this.heap[handle];
+    return value && "elementType" in value ? value.elementType : undefined;
+  }
+
   arrayAt(handle: number): HeapArray {
     const value = this.heap[handle];
     if (!value || !("values" in value)) {
       throw new Error(`不是数组句柄：${handle}`);
     }
     return value;
+  }
+
+  /**
+   * 类型可赋值判定：`instanceof`、`checkcast`、异常匹配、`System.arraycopy`
+   * 都走这一份规则。
+   *
+   * 数组有自己的类型关系（JVM 规范）：
+   * - 任何数组都是 `Object`、`Cloneable`、`java.io.Serializable`；
+   * - 引用类型数组协变：`String[] <: Object[]`；
+   * - 基本类型数组**不**协变：`int[]` 不是 `Object[]`。
+   */
+  isAssignable(actual: string, target: string): boolean {
+    if (actual === target) return true;
+
+    const actualArray = actual.startsWith("[");
+    const targetArray = target.startsWith("[");
+    if (actualArray && targetArray) {
+      const from = elementTypeName(actual);
+      const to = elementTypeName(target);
+      // 基本类型元素只在完全相同（上面的 === 已处理）时可赋值
+      if (from === null || to === null) return false;
+      return this.isAssignable(from, to);
+    }
+    if (actualArray) {
+      return (
+        target === "java/lang/Object" ||
+        target === "java/lang/Cloneable" ||
+        target === "java/io/Serializable"
+      );
+    }
+    if (targetArray) return false;
+
+    // 父类链遍历带环检测：自引用或成环的类文件不该让模拟器陷入死循环
+    const visited = new Set<string>();
+    let current = this.getClass(actual);
+    while (current?.superName && !visited.has(current.name)) {
+      visited.add(current.name);
+      if (current.superName === target) return true;
+      current = this.getClass(current.superName);
+    }
+    return false;
   }
 
   classNameOf(handle: number): string {

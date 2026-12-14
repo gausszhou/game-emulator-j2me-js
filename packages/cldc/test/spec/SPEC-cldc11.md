@@ -139,6 +139,22 @@
 **默认编码选 UTF-8**（规范说「平台默认」由实现决定）：这样不传编码的往返对我们自洽，
 且中文不会在 `getBytes()` 时静默变成 `?`。差异记录在此。
 
+### 第五轮补充：`System.arraycopy` 的类型检查
+
+原先只检查 null 与越界，**不看元素类型**：把 `Object[]` 拷进 `String[]` 会静默写入
+非法元素，直到后面某次 `checkcast` 才炸，现场早已远离肇事点。规范的错误类型是
+`ArrayStoreException`。
+
+| ID | 规范依据 | 断言 | 覆盖 |
+|---|---|---|---|
+| CLDC-SYS-004 | `System.arraycopy` | 引用类型按协变规则：`String[] → Object[]` 合法 | 已实现 |
+| CLDC-SYS-005 | `System.arraycopy` | 反向（`Object[] → String[]`）抛 `ArrayStoreException` | 已实现 |
+| CLDC-SYS-006 | `System.arraycopy` | 基本类型之间必须完全相同；基本类型与引用类型不能互拷 | 已实现 |
+| CLDC-SYS-007 | `System.arraycopy` | 参数不是数组时抛 `ArrayStoreException` | 已实现 |
+
+类型判定复用内核的 `Runtime.isAssignable`（`instanceof` / `checkcast` / 异常匹配
+共用同一份规则，含数组协变与父类链环检测）。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，
