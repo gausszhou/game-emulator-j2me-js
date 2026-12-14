@@ -1,4 +1,5 @@
 import { JavaException, type Runtime } from "@gausszhou/jvm";
+import { throwJava } from "./errors.ts";
 
 /** ByteArrayInputStream 的读取状态存在对象字段里，原生方法直接读写。 */
 const NPE = "java/lang/NullPointerException";
@@ -399,7 +400,7 @@ export function registerIoNatives(runtime: Runtime): void {
     let value = 0;
     for (let i = 0; i < 4; i += 1) {
       const byte = readByte(runtime_, input);
-      if (byte < 0) throw new Error("DataInputStream.readInt：流结束");
+      if (byte < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readInt：流结束");
       value = (value << 8) | byte;
     }
     return value;
@@ -408,17 +409,17 @@ export function registerIoNatives(runtime: Runtime): void {
     const input = dataInputOf(runtime_, args[0]);
     const high = readByte(runtime_, input);
     const low = readByte(runtime_, input);
-    if (high < 0 || low < 0) throw new Error("DataInputStream.readShort：流结束");
+    if (high < 0 || low < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readShort：流结束");
     return (((high << 8) | low) << 16) >> 16;
   });
   runtime.registerNative("java/io/DataInputStream", "readByte", "()B", (runtime_, args) => {
     const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
-    if (value < 0) throw new Error("DataInputStream.readByte：流结束");
+    if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readByte：流结束");
     return (value << 24) >> 24;
   });
   runtime.registerNative("java/io/DataInputStream", "readUnsignedByte", "()I", (runtime_, args) => {
     const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
-    if (value < 0) throw new Error("DataInputStream.readUnsignedByte：流结束");
+    if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readUnsignedByte：流结束");
     return value;
   });
 
@@ -426,19 +427,19 @@ export function registerIoNatives(runtime: Runtime): void {
     const input = dataInputOf(runtime_, args[0]);
     const high = readByte(runtime_, input);
     const low = readByte(runtime_, input);
-    if (high < 0 || low < 0) throw new Error("DataInputStream.readUnsignedShort：流结束");
+    if (high < 0 || low < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readUnsignedShort：流结束");
     return ((high << 8) | low) & 0xffff;
   });
   runtime.registerNative("java/io/DataInputStream", "readUTF", "()Ljava/lang/String;", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
     const high = readByte(runtime_, input);
     const low = readByte(runtime_, input);
-    if (high < 0 || low < 0) throw new Error("DataInputStream.readUTF：流结束");
+    if (high < 0 || low < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readUTF：流结束");
     const length = (high << 8) | low;
     const bytes: number[] = [];
     for (let i = 0; i < length; i += 1) {
       const value = readByte(runtime_, input);
-      if (value < 0) throw new Error("DataInputStream.readUTF：流结束");
+      if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readUTF：流结束");
       bytes.push(value);
     }
     return runtime_.allocateString(decodeModifiedUtf8(bytes));
@@ -446,7 +447,7 @@ export function registerIoNatives(runtime: Runtime): void {
 
   runtime.registerNative("java/io/DataInputStream", "readBoolean", "()Z", (runtime_, args) => {
     const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
-    if (value < 0) throw new Error("DataInputStream.readBoolean：流结束");
+    if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readBoolean：流结束");
     return value !== 0 ? 1 : 0;
   });
   runtime.registerNative("java/io/DataInputStream", "readFully", "([B)V", (runtime_, args) => {
@@ -454,7 +455,7 @@ export function registerIoNatives(runtime: Runtime): void {
     const array = runtime_.arrayAt(args[1]);
     for (let i = 0; i < array.values.length; i += 1) {
       const value = readByte(runtime_, input);
-      if (value < 0) throw new Error("DataInputStream.readFully：流结束");
+      if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readFully：流结束");
       array.values[i] = value;
     }
     return undefined;
@@ -464,7 +465,7 @@ export function registerIoNatives(runtime: Runtime): void {
     const array = runtime_.arrayAt(args[1]);
     for (let i = 0; i < args[3]; i += 1) {
       const value = readByte(runtime_, input);
-      if (value < 0) throw new Error("DataInputStream.readFully：流结束");
+      if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readFully：流结束");
       array.values[args[2] + i] = value;
     }
     return undefined;
@@ -474,7 +475,7 @@ export function registerIoNatives(runtime: Runtime): void {
     let value = 0;
     for (let i = 0; i < 8; i += 1) {
       const byte = readByte(runtime_, input);
-      if (byte < 0) throw new Error("DataInputStream.readLong：流结束");
+      if (byte < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readLong：流结束");
       value = value * 256 + byte;
     }
     return value;
@@ -483,7 +484,7 @@ export function registerIoNatives(runtime: Runtime): void {
     const input = dataInputOf(runtime_, args[0]);
     const high = readByte(runtime_, input);
     const low = readByte(runtime_, input);
-    if (high < 0 || low < 0) throw new Error("DataInputStream.readChar：流结束");
+    if (high < 0 || low < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readChar：流结束");
     return (high << 8) | low;
   });
   runtime.registerNative("java/io/DataInputStream", "skipBytes", "(I)I", (runtime_, args) => {

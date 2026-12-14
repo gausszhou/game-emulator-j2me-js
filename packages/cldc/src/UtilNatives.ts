@@ -495,7 +495,7 @@ export function registerUtilNatives(runtime: Runtime): void {
     return state.state;
   });
   runtime.registerNative("java/util/Random", "nextInt", "(I)I", (runtime_, args) => {
-    if (args[1] <= 0) throw new Error(`Random.nextInt 参数必须为正：${args[1]}`);
+    if (args[1] <= 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Random.nextInt 参数必须为正：${args[1]}`);
     const state = randomOf(runtime_, args[0]);
     state.state = nextState(state.state);
     return state.state % args[1];

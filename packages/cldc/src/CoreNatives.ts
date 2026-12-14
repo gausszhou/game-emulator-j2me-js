@@ -235,11 +235,11 @@ export function registerStringNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/String", "length", "()I", (_runtime, args) =>
     stringAt(args[0]).length,
   );
-  runtime.registerNative("java/lang/String", "charAt", "(I)C", (_runtime, args) => {
+  runtime.registerNative("java/lang/String", "charAt", "(I)C", (runtime_, args) => {
     const text = stringAt(args[0]);
     const index = args[1];
     if (index < 0 || index >= text.length) {
-      throw new Error(`String.charAt：下标越界 ${index}`);
+      throwJava(runtime_, "java/lang/StringIndexOutOfBoundsException", `String.charAt：下标越界 ${index}`);
     }
     return text.charCodeAt(index);
   });
@@ -278,7 +278,7 @@ export function registerStringNatives(runtime: Runtime): void {
       const text = stringAt(args[0]);
       const begin = args[1];
       if (begin < 0 || begin > text.length) {
-        throw new Error(`String.substring：下标越界 ${begin}`);
+        throwJava(runtime_, "java/lang/StringIndexOutOfBoundsException", `String.substring：下标越界 ${begin}`);
       }
       return runtime_.allocateString(text.slice(begin));
     },
@@ -292,7 +292,7 @@ export function registerStringNatives(runtime: Runtime): void {
       const begin = args[1];
       const end = args[2];
       if (begin < 0 || end > text.length || begin > end) {
-        throw new Error(`String.substring：范围非法 ${begin}..${end}`);
+        throwJava(runtime_, "java/lang/StringIndexOutOfBoundsException", `String.substring：范围非法 ${begin}..${end}`);
       }
       return runtime_.allocateString(text.slice(begin, end));
     },

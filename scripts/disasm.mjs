@@ -114,10 +114,18 @@ function poolEntry(cf, index) {
       return `int ${entry.intValue}`;
     case 4:
       return `float ${entry.floatValue}`;
-    case 5:
-      return `long ${entry.longValue}`;
-    case 6:
-      return `double ${entry.doubleValue}`;
+    // 解析器把 long / double 存成 { high, low } 两个 32 位字（占两个常量槽），
+    // 这里按位拼回来；直接读 entry.longValue 会拿到 undefined。
+    case 5: {
+      const value = (entry.high | 0) * 4294967296 + (entry.low >>> 0);
+      return `long ${value}`;
+    }
+    case 6: {
+      const view = new DataView(new ArrayBuffer(8));
+      view.setUint32(0, entry.high >>> 0);
+      view.setUint32(4, entry.low >>> 0);
+      return `double ${view.getFloat64(0)}`;
+    }
     case 7:
       return `class ${className(index)}`;
     case 8:
