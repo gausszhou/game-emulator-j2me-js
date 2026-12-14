@@ -1,0 +1,136 @@
+import { describe, expect, it, vi } from "vitest";
+import { Shell } from "../src/shell.ts";
+import { KEY } from "../src/input.ts";
+import { visibleRows, type GridCell } from "../src/ui/grid.ts";
+import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../src/types.ts";
+
+const FIXED = new Date(2026, 11, 14, 10, 30, 0);
+const makeShell = (apps: GridCell[] = [], onSelect?: (index: number) => void): Shell => {
+  const shell = new Shell({ clock: () => FIXED, onSelect });
+  shell.setApps(apps);
+  return shell;
+};
+const cells = (count: number): GridCell[] =>
+  Array.from({ length: count }, (_, index) => ({ label: `应用 ${index + 1}` }));
+
+const pixelAt = (shell: Shell, x: number, y: number): string => {
+  const pixels = shell.screen.surface.pixels;
+  const at = (y * SCREEN.width + x) * 4;
+  return [pixels[at], pixels[at + 1], pixels[at + 2]].join(",");
+};
+
+describe("Shell 状态机", () => {
+  it("从待机开始，左软键进主菜单，右软键退回待机", () => {
+    const shell = makeShell(cells(2));
+    expect(shell.currentView).toBe("standby");
+    shell.handleKey(KEY.softLeft);
+    expect(shell.currentView).toBe("menu");
+    shell.handleKey(KEY.softRight);
+    expect(shell.currentView).toBe("standby");
+  });
+
+  it("方向键在网格里移动，到边停住不回绕", () => {
+    const shell = makeShell(cells(5));
+    shell.show("menu");
+
+    shell.handleKey(KEY.right);
+    expect(shell.selectedIndex).toBe(1);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(4);
+    // 4 是第二行第 2 列，再往下越界 → 停住。
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(4);
+    shell.handleKey(KEY.right);
+    expect(shell.selectedIndex).toBe(4);
+    shell.handleKey(KEY.up);
+    expect(shell.selectedIndex).toBe(1);
+    shell.handleKey(KEY.left);
+    expect(shell.selectedIndex).toBe(0);
+  });
+
+  it("上下移动不会跳列（最后一行的短行）", () => {
+    // 4 个格子：第一行 3 个，第二行 1 个。
+    const shell = makeShell(cells(4));
+    shell.show("menu");
+    shell.handleKey(KEY.right);
+    shell.handleKey(KEY.right);
+    expect(shell.selectedIndex).toBe(2);
+    // 从第 2 列往下：第 5 个不存在，应停在原地而不是跳到第 3 个。
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(2);
+  });
+
+  it("确认键触发 onSelect，空菜单不触发", () => {
+    const onSelect = vi.fn();
+    const shell = makeShell(cells(3), onSelect);
+    shell.show("menu");
+    shell.handleKey(KEY.select);
+    expect(onSelect).toHaveBeenCalledWith(0);
+
+    const empty = makeShell([], onSelect);
+    empty.show("menu");
+    empty.handleKey(KEY.select);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("未映射的键返回 false，交给宿主透传", () => {
+    const shell = makeShell(cells(1));
+    expect(shell.handleKey(12345)).toBe(false);
+    expect(shell.handleKey(KEY.up)).toBe(true);
+  });
+
+  it("setApps 收缩时把选中项夹回合法范围", () => {
+    const shell = makeShell(cells(6));
+    shell.show("menu");
+    for (let index = 0; index < 5; index += 1) shell.handleKey(KEY.right);
+    expect(shell.selectedIndex).toBe(5);
+    shell.setApps(cells(2));
+    expect(shell.selectedIndex).toBe(1);
+  });
+});
+
+describe("Shell 渲染", () => {
+  it("状态栏在视图之上，不会被内容清掉", () => {
+    const shell = makeShell(cells(2));
+    shell.show("menu");
+    shell.render();
+    // 状态栏底色必须还在（曾经因为绘制顺序被菜单背景覆盖）。
+    expect(pixelAt(shell, 120, 2)).toBe("11,26,38");
+    expect(pixelAt(shell, 2, 2)).toBe("11,26,38");
+  });
+
+  it("软键栏与内容区有可见区分", () => {
+    const shell = makeShell(cells(2));
+    shell.show("menu");
+    shell.render();
+    const content = pixelAt(shell, 120, SCREEN.height - SOFTKEY_BAR_HEIGHT - 4);
+    const softkey = pixelAt(shell, 120, SCREEN.height - 4);
+    expect(softkey).not.toBe(content);
+  });
+
+  it("选中格与未选中格颜色不同", () => {
+    const shell = makeShell(cells(4));
+    shell.show("menu");
+    shell.render();
+    // 选中格左上角描边 vs 第二个格子的同位置。
+    const selected = pixelAt(shell, 4, STATUS_BAR_HEIGHT + 20 + 4);
+    const other = pixelAt(shell, 84, STATUS_BAR_HEIGHT + 20 + 4);
+    expect(selected).not.toBe(other);
+  });
+
+  it("一屏行数按面积算出来是 4", () => {
+    expect(visibleRows()).toBe(4);
+  });
+
+  it("超过一屏时选中项会滚动进可见范围", () => {
+    const shell = makeShell(cells(15));
+    shell.show("menu");
+    shell.render();
+    const before = shell.screen.surface.pixels.slice();
+    // 移到第 4 行（index 9..11），必须触发滚动。
+    for (let index = 0; index < 3; index += 1) shell.handleKey(KEY.down);
+    shell.render();
+    const after = shell.screen.surface.pixels;
+    expect(Buffer.compare(Buffer.from(before), Buffer.from(after))).not.toBe(0);
+  });
+});

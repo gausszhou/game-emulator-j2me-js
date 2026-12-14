@@ -33,3 +33,13 @@ export {
   type InstallResult,
   type InstalledPackage,
 } from "./ams.ts";
+export { Screen, mix, type PixelSource } from "./screen.ts";
+export { S60, METRICS } from "./theme.ts";
+export { Shell, type ShellView, type ShellOptions } from "./shell.ts";
+export { KEY, keyToAction, actionToKey, type OsAction } from "./input.ts";
+export { drawStatusBar, type StatusInfo } from "./ui/statusBar.ts";
+export { drawSoftkeyBar } from "./ui/softkeyBar.ts";
+export { drawGrid, visibleRows, GRID_TOP, GRID_BOTTOM, type GridCell } from "./ui/grid.ts";
+export { decodeIcon, drawIcon, type DecodedIcon } from "./ui/icon.ts";
+export { renderMenu, type MenuState } from "./views/menu.ts";
+export { renderStandby, type StandbyState } from "./views/standby.ts";
