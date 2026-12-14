@@ -3,13 +3,15 @@
 本路线图描述 J2ME（CLDC/MIDP）模拟器从工程骨架到「能玩老手机游戏」的分阶段目标。
 每个阶段都以「能跑通某类 MIDlet、且有可自动验证的验收物」为标准，避免只堆代码而没有可验证成果。
 
-> 当前进度：**M0/M1 已完成**（2026-12-11）——真实 JAR 已能启动并渲染标题画面；
-> long 双槽与 `currentTimeMillis`、资源加载、离屏 Image、内存版 RMS 已就位。
-> ADR-0001 ～ ADR-0007 已记录；下一步是 M2 的线程/调度与浮点。
+> 当前进度：**M0–M7 全部完成**，包边界重构（阶段 0.5）与 Symbian OS 外壳（S0–S3）已落地。
+> 四款真实游戏（仙剑 + 彩虹城堡 1/2/3）稳定 60 FPS、零异常；
+> 同一套 MIDP 实现可跑在浏览器与 Node 两种宿主上。
+> 下一步：v1.1 扩展项 M8（MMAPI）/M9（Nokia UI）/M10（M3G），见
+> [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
 
-- pnpm workspace，无头核心 + 浏览器宿主，依赖方向单向；
+- pnpm workspace，六个包 + 浏览器宿主，依赖方向单向且由测试守卫；
 - 核心包 tsconfig **不含 DOM lib**，`document` / `window` / `AudioContext` 一旦出现在库里就编译失败；
 - 每个里程碑在 CI 里全自动验收，不靠人工点一遍；
 - 文档与代码同批提交（`feat(xxx):` 与 `docs:` 分开），决策写进 `docs/adr/`；
@@ -64,26 +66,46 @@ sha256（顺序同上）：`a0d153bc06d8…` / `2d871f9ccb28…` / `f432cba0fa78
 
 ---
 
-## 包结构（规划）
+## 包结构（已实施）
+
+早期规划是两个包（`j2me` 全包 + `midp`）。实施过程中为了切断反向依赖，拆成了现在的六个：
 
 | 包 | 路径 | 职责 |
 |---|---|---|
-| `@gausszhou/j2me` | `packages/j2me` | 无头核心：ZIP/JAR 解析、class 文件解析、字节码解释器、核心类库（`java.lang` / `java.io` / `java.util` / `java.lang.ref`）、线程与调度。**零 DOM 依赖** |
-| `@gausszhou/midp` | `packages/midp` | MIDP 层：MIDlet 生命周期、LCDUI（`Display` / `Canvas` / `Screen` / `Graphics` / `Image` / `Font`）、`lcdui.game`、RMS、`media`。同样零 DOM，输出 RGBA surface |
-| `@gausszhou/j2me-web` | `apps/web` | 浏览器宿主：JAR 拖放、Canvas 缩放、键盘/触屏映射、Web Audio、IndexedDB 持久化、设备档案 UI |
+| `@gausszhou/pal` | `packages/pal` | **平台端口**：`RgbaSurface`、`AudioSink`、`RecordStorage`、`Clock`、`LogSink`、`MidiSong`。**零依赖** |
+| `@gausszhou/jvm` | `packages/jvm` | **内核**：`ClassFile` / `Interpreter` / `Runtime` / `Scheduler` / `Diagnostics` / `ClassLibrary` / `ProgramSource`。**零依赖** |
+| `@gausszhou/cldc` | `packages/cldc` | **CLDC 1.1 类库**：`java.lang` / `java.io` / `java.util` + `createRuntime()` |
+| `@gausszhou/midp` | `packages/midp` | **MIDP 2.0 类库**：LCDUI、`lcdui.game`、RMS、media、厂商垫片 |
+| `@gausszhou/j2me` | `packages/j2me` | **平台装配**：`Jar` / `Suite` / `Manifest` / `ClassPath` / `DeviceProfile`，并透传全部下层 |
+| `@gausszhou/j2me-symbian` | `packages/symbian` | **OS 外壳**：AMS 安装管理、S60 界面、屏幕合成、`RuntimeSession`（DOM-free） |
+| `@gausszhou/j2me-web` | `apps/web` | **浏览器宿主**：canvas 上屏、键盘/触屏、Web Audio、IndexedDB |
 
-依赖方向只能是 `apps/web → packages/midp → packages/j2me`。
+依赖图（`packages/jvm/test/layering.test.ts` 逐条守卫，含 `package.json` 断言）：
 
 ```
-apps/web      Canvas 缩放 · 键盘 · 音频输出 · 存储适配器
-     │
-packages/midp MIDlet 生命周期 · LCDUI · game · RMS · media（RGBA surface）
-     │
-packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调度
+apps/web ──▶ symbian ──▶ j2me ──┬─▶ midp ──┬─▶ jvm
+                                │          └─▶ pal
+                                └─▶ cldc ──▶ jvm
+
+pal   ──▶ （零依赖）
+jvm   ──▶ （零依赖）
 ```
 
-为什么拆两个包而不是一个：解释器与核心类库是「通用 JVM」，MIDP 是在它之上的 profile；
-分开后可以用纯 Java 语义测试（无 UI）单独验收解释器，也让 `midp` 的 LCDUI 字体/图形改动不碰解释器热路径。
+三条必须守住的边：
+
+1. **`jvm` 不认识任何类库、不认识 JAR**。类库通过 `ClassLibrary` 注入，类源通过 `ProgramSource` 接口进入——
+   这两道接缝让「裸 JVM」可以脱离 CLDC/MIDP 单独测试。
+2. **`midp` 不持有平台契约**。`AudioSink` / `RecordStorage` / `RgbaSurface` 都定义在 `pal`，
+   `midp` 只依赖接口。因此同一套 MIDP 实现能同时跑在浏览器和 Node 上
+   （见 `packages/j2me/test/pal-node-host.test.ts`，那里断言了 `typeof document === "undefined"`）。
+3. **`symbian` 只依赖 `j2me` 一个包**。它是 OS 外壳，不该认识解释器细节；
+   装配知识留在 `j2me`，宿主不知道 `Runtime` + `installLcdui` 怎么拼。
+
+**为什么不是「分层栈」**：[ADR-0013](docs/adr/0013-kernel-and-plugins.md) 记录了推翻栈模型的理由——
+本项目存在「类库依赖宿主」（`installLcdui(runtime, host)`）与「宿主反向驱动内核」
+（`host.dispatchEvents(interpreter)`）两条反向边，按栈画图必须把这两条边藏起来。
+所以心智模型是**内核 + 三类插件 + 组装根**，上面那张图只描述**包的依赖方向**（编译期约束），
+不描述运行时控制流。
 
 ---
 
@@ -100,6 +122,7 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] pnpm workspace：根 `package.json`、`pnpm-workspace.yaml`（catalog）、`tsconfig.base.json`、`vitest.config.ts`
 - [x] `packages/j2me`：`src/index.ts` 公共出口；`tsconfig` 不含 DOM lib
 - [x] `packages/midp`：依赖 `@gausszhou/j2me`；同样无 DOM lib
+  （此后 S1–S7 拆成六个包，见下方「阶段 0.5：包边界重构」）
 - [x] `apps/web`：Vite 宿主，dev 端口固定为 1648，写进 README
 - [x] 骨架类：`Jar` / `ClassFile` / `Interpreter` / `Scheduler` / `Runtime` 与 `Display` / `Canvas` / `Surface` 空实现
 - [x] `CONTEXT.md` 术语表：MIDlet / MIDlet 套件（suite）/ JAD / JAR / Displayable / Canvas / GameCanvas / RMS / 设备档案 / 宿主
@@ -116,7 +139,31 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 
 ---
 
-## 阶段 1：MVP —— 从 JAR 到第一帧（进行中）
+## 阶段 0.5：包边界重构（已完成）
+
+早期规划只有两个包（`j2me` 装下一切、`midp` 在它之上）。真实游戏跑起来之后，出现了几处**反向依赖**：
+`Runtime` 硬编码 CLDC 类库、`midp` 自己定义 `AudioOutput`/`RecordStorage`、`jvm` 认识 JAR。
+这些边让「裸 JVM 单测」「同一套类库跑在 Node 上」都做不到，因此做了拆分。
+
+| 步 | 内容 | 状态 |
+|---|---|---|
+| S1 | 拆出 `packages/jvm`：ClassFile / Interpreter / Runtime / Scheduler / Diagnostics / util | ✅ |
+| S2 | `Runtime` 接受类库注入，`ProgramSource` 切断 `jvm → j2me` 反向边 | ✅ |
+| S3 | 拆出 `packages/cldc`：`java.lang`/`io`/`util` 与 `createRuntime()` | ✅ |
+| S4 | 拆出 `packages/pal`：`RgbaSurface`/`AudioSink`/`RecordStorage`/`Clock` 上移，`midp` 只依赖接口 | ✅ |
+| S5 | `j2me` 收敛为平台装配（类源 + 设备档案 + 透传） | ✅ |
+| S6 | 守卫测试 `packages/jvm/test/layering.test.ts`：扫真实 import 图与 `package.json` | ✅ |
+| S7 | 纯 Node 宿主验证：`pal-node-host.test.ts` 断言无 DOM 也能跑 MIDlet | ✅ |
+
+**验收**：六包 typecheck 全绿；守卫测试抓到过作者自己的漏配（`j2me → pal` 未登记），
+说明它确实在起作用；同一份 MIDP 实现同时通过浏览器与 Node 宿主。
+
+> 决策记录见 [ADR-0012](docs/adr/0012-split-jvm-package.md)（拆 jvm）与
+> [ADR-0013](docs/adr/0013-kernel-and-plugins.md)（内核 + 插件，非分层栈）。
+
+---
+
+## 阶段 1：MVP —— 从 JAR 到第一帧（已完成）
 
 目标：拖入一个自写的 `hello-canvas.jar`，屏幕亮起来、按键有响应、能正常退出。
 
@@ -159,6 +206,8 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
 - [x] 明确不支持 `jsr` / `ret` / `wide ret`（CLDC preverify 已把它们内联掉，`javac --release 8` 也不再生成），遇到时报错并指出方法
 
 ### 1.4 核心类库最小集合 · P0
+
+> 这些类现在都在 `packages/cldc`（阶段 0.5 的 S3 拆出）；`jvm` 只保留机制，不含任何 `java.*` 实现。
 
 - [x] `java.lang`：`Object`（`equals` / `hashCode` / `toString` / `getClass`）、`String`（构造、`length` / `charAt` / `equals` / `indexOf` / `substring` / `toString` / `concat`）、`StringBuffer`（`append` 全类型 / `toString`）、`Class`（`getName` / `isInstance` / `forName`）、`System`（`currentTimeMillis` / `arraycopy` / `out`）、`Math`（整数部分）、`Integer` / `Long` / `Short` / `Byte` / `Character` / `Boolean`（`parseInt` / `toString` / `valueOf`）、`Throwable` 家族
 - [x] `java.io`：`InputStream` / `OutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `PrintStream`（`System.out` 接到宿主日志）、`DataInputStream` / `DataOutputStream`（含 modified UTF-8 `readUTF` / `writeUTF`）
@@ -239,6 +288,10 @@ packages/j2me ZIP · classfile · 解释器 · java.* 原生类库 · 协作调�
       （在 `runSlice` 内生效；宿主同步入口里的 join 仍是立即返回的占位）
 
 ### 2.4 核心类库完整 · P0
+
+> 本节列的是**内容**，不是位置。阶段 0.5 之后 `java.lang` / `java.io` / `java.util`
+> 都在 `packages/cldc`；LCDUI/RMS/media 在 `packages/midp`。
+> 归位原则：CLDC 规范里的进 `cldc`，MIDP 规范里的进 `midp`，两者都不认识的内核机制进 `jvm`。
 
 - [x] `String` 全量方法：`toCharArray` / `getChars` / `startsWith` / `endsWith` / `trim` / `toLowerCase` / `toUpperCase` / `compareTo` / `equalsIgnoreCase` / `replace(char, char)` / `intern` / 字节与字符数组构造；**没有 `split` / `replaceAll`**
 - [x] `StringBuffer`：`append`（String/int/char/long/float/double/boolean/Object/char[] 及区间）、`insert`、`delete` / `deleteCharAt`、`reverse`、`setCharAt` / `setLength` / `capacity`；`StringBuilder` 不提供（CLDC 没有）
@@ -416,7 +469,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] 播放控制：暂停/继续、重置、FPS 面板、1×/1.5×/2× 缩放、PNG 截图
 - [x] 无障碍与移动端：触屏方向键/FIRE/软键、横屏并排布局、`touch-action: none` 与 `pointer` 事件
 - [x] 文档完备：README（架构/快速开始/设计要点/截图）、CONTEXT、COMPATIBILITY、CHANGELOG、ADR 索引（`docs/adr/README.md`）
-- [x] 包体预算：core + midp + 宿主 JS/CSS gzip **约 88 KB**（≤ 800 KB，`apps/web/dist` 实测）
+- [x] 包体预算：六包 + 宿主 JS/CSS gzip **约 110 KB**（≤ 800 KB，`apps/web/dist` 实测：
+      `index.js` 352.72 KB / gzip 103.25 KB + CSS 4.79 KB + 宿主小模块 1.99 KB）
 
 **验收**：Pages 可玩演示；CI 全绿；新克隆仓库 `pnpm install && pnpm test` 一次通过；
 从 README 能独立走通「拖入 JAR → 选 MIDlet → 游戏可操作」。
@@ -527,6 +581,36 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
 
+## 阶段 11：Symbian OS 外壳 · 规模 L · S0–S3 已完成
+
+> [ADR-0015](docs/adr/0015-symbian-shell-and-ams.md)；详细方案见 [symbian-os-plan.md](docs/symbian-os-plan.md)。
+> 目标：把「拖入 JAR 就直接全屏跑一个 MIDlet」改成「拖入 JAR 会**安装**进一个 S60 系统，
+> 出现在菜单里，点图标才启动；退出回菜单」。
+>
+> 归属：OS 逻辑在 `packages/symbian`（DOM-free）；只有 `apps/web` 允许碰 canvas 与 rAF。
+
+| 步 | 内容 | 状态 |
+|---|---|---|
+| S0 | 包与系统存储：`OsStorage` 接口、IndexedDB/内存两种实现、旧库迁移、uid | ✅ |
+| S1 | 安装链路：解析清单、uid 去重、图标、版本升降级判定 | ✅ |
+| S2 | 屏幕合成与 S60 界面：待机、九宫格主菜单、状态栏、软键栏、主题 | ✅ |
+| S3 | 接入运行时：`RuntimeSession`、240×272 应用区、应用帧合成、全屏切换 | ✅ |
+| S4 | 安装 UI：拖放 → 确认 → 进度 → 完成/失败 | 待做 |
+| S5 | 多应用与生命周期：切后台 `pauseApp`、任务列表、内存上限 | 待做 |
+| S6 | 卸载 / 升级 / 每应用存档隔离 + 设置页 | 待做 |
+
+**S3 的关键实现约束**（后续阶段要遵守）：
+
+- `DisplayHost.setSize` 换缓冲后必须重置 `graphicsHandle`，否则 Java 侧 `Graphics`
+  仍指向旧 surface，表现为「尺寸变了但画面不更新」；
+- 全屏尺寸策略（320 vs 272）留在平台层，`DisplayHost` 只转发 `onFullScreenChange` 意图；
+- 按键归属按真机约定：右软键（挂断）退出、左软键交给应用、方向/确认/数字透传。
+
+**验收**：浏览器实测「待机 → 菜单 → 安装 → 启动 → 应用区合成 → 挂断退出」全链路，
+控制台零错误（`scripts/os-shell-e2e.mjs`）。
+
+---
+
 ## 可选扩展（v2+，不进 v1 验收）
 
 | 方向 | 内容 | 前置 |
@@ -551,6 +635,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | M5 | 音频与 RMS | M | `rms-acid` / `tone-acid` / 刷新恢复 | ✅ |
 | M6 | 真实游戏兼容 | L | 3 个免费 JAR 可玩 + 彩虹城堡卡点登记 | ✅ |
 | M7 | 工程化与发布 | M | Pages 演示 + 文档完备 | ✅ |
+| M-OS | Symbian OS 外壳 | L | 待机/菜单/合成 + 应用启动与退出（S0–S3 完成） | ✅ S3 完成 |
 | M8 | MMAPI 补全（JSR-135） | L | 状态机矩阵 + 监听器事件 + MP3 可播 | 规划中 |
 | M9 | Nokia UI 补全 | M | DirectGraphics 逐像素断言 + Sound/DeviceControl 降级 | 规划中 |
 | M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | 规划中 |
@@ -559,6 +644,9 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 **关键路径**：M1 → M2 → M3 串行（M3 依赖 M2 的类库与线程）；M4 与 M5 可在 M3 后半段并行；
 M6 依赖真实 JAR 反馈，最后做；M7 收尾。
+
+**OS 外壳（M-OS）**：独立于 M1–M7，S0–S6 分步实施，不阻塞主线；
+它复用 `j2me` 的平台装配能力，因此必须排在阶段 0.5（包拆分）之后。
 
 **v1.1 扩展（M8–M10，不阻塞 v1）**：M9（Nokia UI）与 M8（MMAPI）互相独立，可并行；
 M10-1（M3G 优雅失败）成本极低，可随时插入；M10-2/M10-3 依赖新的软件光栅器，
@@ -584,6 +672,7 @@ M10-1（M3G 优雅失败）成本极低，可随时插入；M10-2/M10-3 依赖�
 | [0012](docs/adr/0012-split-jvm-package.md) | 拆出 `jvm` 包，`Runtime` 接受类库注入 | ✅ 已实施 |
 | [0013](docs/adr/0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件 + 组装根，不是分层栈 | ✅ 已实施 |
 | [0014](docs/adr/0014-extend-scope-optional-packages.md) | 范围扩展：补全 MMAPI(JSR-135)、Nokia UI、M3G(JSR-184) 三档 | 提议 |
+| [0015](docs/adr/0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | ✅ 已接受 |
 
 ---
 
@@ -591,11 +680,21 @@ M10-1（M3G 优雅失败）成本极低，可随时插入；M10-2/M10-3 依赖�
 
 J2ME 没有 blargg 那样的公开「硬件行为测试包」，所以验收资产必须自己造，分四层：
 
-### 1. 语义套件（自写 Java）
+### 1. 语义套件（自写 Java + 自造字节码）
 
-- `test/java/**` 放测试 MIDlet 与普通类源码；`test/java/api/**` 放 `javax.microedition.*` 的编译桩（只给 javac 类型检查，不参与运行）
-- `scripts/build-test-jars.mjs` 用 `javac --release 8` 编译，产物写 `test/fixtures/jars/` 并生成 `sha256` 清单；fixture 提交进仓库
-- 覆盖：指令语义、异常、线程/同步、String、IO、集合、LCDUI 图形、Game API、RMS
+包拆分后测试按**被测层**就近放置，不再集中在一处：
+
+| 目录 | 覆盖 | 形态 |
+|---|---|---|
+| `packages/jvm/test/` | 解释器指令、异常、线程调度、ClassFile 解析、**分层守卫** | 构造字节码（`helpers/classfile.ts`）+ 自写 Java 类 |
+| `packages/cldc/test/` | `java.lang`/`io`/`util` 原生方法逐条往返 | 直接调 native + 构造字节码 |
+| `packages/midp/test/` | LCDUI、`lcdui.game`、RMS、media、PNG/GIF 解码、Canvas/Display 规范用例 | 构造字节码 + 像素断言 |
+| `packages/symbian/test/` | AMS 安装、屏幕合成、`RuntimeSession`、OS 外壳端到端 | 假应用 + 构造 JAR |
+| `packages/j2me/test/` | 套件装配、设备档案、真实 JAR 冒烟、黄金图、**纯 Node 宿主** | 完整 JAR |
+
+- 字节码构造 helper 统一在 `packages/jvm/test/helpers/`（最底层），其余包相对引用；
+- `scripts/build-test-jars.mjs` 编译 `test/java/**`，产物进 `test/fixtures/jars/` 并生成 `sha256` 清单；
+- 覆盖率用 `@vitest/coverage-v8` 度量（`pnpm vitest run --coverage`），核心三包为 `jvm`/`cldc`/`midp`。
 
 ### 2. Acid 套件（逐像素 / 逐事件）
 
@@ -661,10 +760,12 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 ## 已知偏差（占位，随阶段回填 COMPATIBILITY.md）
 
 1. 字体用内置位图字体，字形与真机不同（度量对齐，字形可能不一致）。
-2. `long` 走 `BigInt`，极端密集的 long 运算比真机慢。
+2. `long` 早期用 `BigInt`，已改为 hi/lo 双槽（[ADR-0007](docs/adr/0007-long-representation-hi-lo.md)）；
+   极端密集的 long 运算仍比真机慢，但不再有 `BigInt` 的分配开销。
 3. 音频合成与设备声音芯片不同，MIDI 音色为近似。
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
-5. 无 JSR-75/82/120/135 完整能力，`Connector` 只保留 HTTP 占位（v2）。
+5. 无 JSR-75/82/120 能力，`Connector` 只保留 HTTP 占位（v2）。
+   JSR-135 已纳入 v1.1 计划（阶段 8），当前只有 `Manager`/`Player` 等骨架。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用，会延长对象寿命）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`）；`Connector` 实现为立即抛 `IOException`，
