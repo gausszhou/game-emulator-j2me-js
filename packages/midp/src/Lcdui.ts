@@ -9,7 +9,7 @@ import {
   type Runtime,
 } from "@gausszhou/jvm";
 import { Font } from "./Font.ts";
-import { Graphics } from "./Graphics.ts";
+import { AnchorError, Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { Surface } from "@gausszhou/pal";
 import { installGame } from "./Game.ts";
@@ -2228,14 +2228,28 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     graphicsOf(args[0]).fillTriangle(args[1], args[2], args[3], args[4], args[5], args[6]);
     return undefined;
   });
-  runtime.registerNative(GRAPHICS, "drawString", "(Ljava/lang/String;III)V", (runtime_, args) => {
-    graphicsOf(args[0]).drawString(runtime_.stringAt(args[1]), args[2], args[3], args[4]);
+  /**
+   * 把宿主侧的绘图调用包起来：锚点非法时 `Graphics` 抛 `AnchorError`，
+   * 这里转成规范的 `java.lang.IllegalArgumentException`。
+   */
+  const draw = (run: () => void): undefined => {
+    try {
+      run();
+    } catch (error) {
+      if (error instanceof AnchorError) {
+        throwJava("java/lang/IllegalArgumentException", error.message);
+      }
+      throw error;
+    }
     return undefined;
-  });
-  runtime.registerNative(GRAPHICS, "drawChar", "(CIII)V", (_runtime, args) => {
-    graphicsOf(args[0]).drawChar(String.fromCharCode(args[1]), args[2], args[3], args[4]);
-    return undefined;
-  });
+  };
+
+  runtime.registerNative(GRAPHICS, "drawString", "(Ljava/lang/String;III)V", (runtime_, args) =>
+    draw(() => graphicsOf(args[0]).drawString(runtime_.stringAt(args[1]), args[2], args[3], args[4])),
+  );
+  runtime.registerNative(GRAPHICS, "drawChar", "(CIII)V", (_runtime, args) =>
+    draw(() => graphicsOf(args[0]).drawChar(String.fromCharCode(args[1]), args[2], args[3], args[4])),
+  );
   runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};II)V`, (_runtime, args) => {
     // MIDP: 传入 null 图片抛 NullPointerException。
     if (args[1] === 0) return throwJava("java/lang/NullPointerException", "drawImage 的 img 为 null");
@@ -2244,8 +2258,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};III)V`, (_runtime, args) => {
     if (args[1] === 0) return throwJava("java/lang/NullPointerException", "drawImage 的 img 为 null");
-    graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3], args[4]);
-    return undefined;
+    return draw(() => graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3], args[4]));
   });
   runtime.registerNative(GRAPHICS, "setClip", "(IIII)V", (_runtime, args) => {
     graphicsOf(args[0]).setClip(args[1], args[2], args[3], args[4]);

@@ -71,8 +71,9 @@ const classBytes = buildClassWithMethods({
         0x2b,
         0x12, stringConstant("HI"),
         0x10, 0x78,
-        0x11, 0x00, 0xa0,
-        0x06,
+        // 垂直居中：MIDP 的文本锚点不允许 VCENTER，用 TOP 把 y 上移半个字高
+        0x11, 0x00, 0x9c,
+        0x04, // iconst_1 = HCENTER（文本锚点不能用 VCENTER）
         0xb6, 0x00, methodRefTo(GRAPHICS, "drawString", "(Ljava/lang/String;III)V"),
         0xb1,
       ],

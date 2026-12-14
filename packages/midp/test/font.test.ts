@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Font, Graphics, Surface } from "../src/index.ts";
+import { Font, Graphics, Image, Surface } from "../src/index.ts";
 
 function pixel(surface: Surface, x: number, y: number): number {
   return surface.pixels[(y * surface.width + x) * 4 + 3];
@@ -155,5 +155,38 @@ describe("drawString 的锚点矩阵（MIDP-GRAPHICS-004）", () => {
     const corner = render(20, 18, Graphics.RIGHT | Graphics.BOTTOM);
     expect(corner.left - origin.left).toBe(20 - width);
     expect(corner.top - origin.top).toBe(18 - height);
+  });
+});
+
+describe("锚点组合的合法性（MIDP-GRAPHICS-005）", () => {
+  it("文本不允许 VCENTER，图像不允许 BASELINE", () => {
+    const { graphics } = makeGraphics();
+    // 文本：TOP/BASELINE/BOTTOM 三者其一
+    expect(() => graphics.drawString("A", 0, 0, Graphics.LEFT | Graphics.VCENTER)).toThrow();
+    // 图像：TOP/VCENTER/BOTTOM 三者其一
+    const image = Image.createImage(4, 4);
+    expect(() => graphics.drawImage(image, 0, 0, Graphics.LEFT | Graphics.BASELINE)).toThrow();
+  });
+
+  it("同一方向给了多个锚点算非法", () => {
+    const { graphics } = makeGraphics();
+    expect(() => graphics.drawString("A", 0, 0, Graphics.LEFT | Graphics.RIGHT)).toThrow();
+    expect(() => graphics.drawString("A", 0, 0, Graphics.TOP | Graphics.BOTTOM)).toThrow();
+  });
+
+  it("合法组合与 0（等价 TOP|LEFT）都不受影响", () => {
+    const { graphics } = makeGraphics();
+    for (const anchor of [
+      0,
+      Graphics.TOP | Graphics.LEFT,
+      Graphics.BASELINE | Graphics.HCENTER,
+      Graphics.BOTTOM | Graphics.RIGHT,
+    ]) {
+      expect(() => graphics.drawString("A", 0, 0, anchor), `anchor=${anchor}`).not.toThrow();
+    }
+    const image = Image.createImage(4, 4);
+    for (const anchor of [0, Graphics.TOP | Graphics.LEFT, Graphics.VCENTER | Graphics.HCENTER]) {
+      expect(() => graphics.drawImage(image, 0, 0, anchor), `anchor=${anchor}`).not.toThrow();
+    }
   });
 });

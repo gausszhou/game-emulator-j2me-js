@@ -1,6 +1,14 @@
 import { Font } from "./Font.ts";
 import type { Image } from "./Image.ts";
 
+/** 非法的锚点组合。原生层把它转成 `java/lang/IllegalArgumentException`。 */
+export class AnchorError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AnchorError";
+  }
+}
+
 /** 任何可作为绘制目标的 RGBA 缓冲（Surface 或 Image）。 */
 export interface PixelBuffer {
   readonly width: number;
@@ -15,6 +23,38 @@ export interface PixelBuffer {
  * 所有绘制都写进 `Surface` 的 RGBA 缓冲；文本与图片在后续迭代补上。
  * 坐标语义按 MIDP：先应用 translate，再按用户坐标绘制，裁剪区在设备坐标里保存。
  */
+/** 文本锚点允许：LEFT/HCENTER/RIGHT × TOP/BASELINE/BOTTOM（VCENTER 不允许）。 */
+function checkTextAnchor(anchor: number): void {
+  checkAnchor(anchor, "text", [Graphics.LEFT, Graphics.HCENTER, Graphics.RIGHT], [
+    Graphics.TOP,
+    Graphics.BASELINE,
+    Graphics.BOTTOM,
+  ]);
+}
+
+/** 图像锚点允许：LEFT/HCENTER/RIGHT × TOP/VCENTER/BOTTOM（BASELINE 不允许）。 */
+function checkImageAnchor(anchor: number): void {
+  checkAnchor(anchor, "image", [Graphics.LEFT, Graphics.HCENTER, Graphics.RIGHT], [
+    Graphics.TOP,
+    Graphics.VCENTER,
+    Graphics.BOTTOM,
+  ]);
+}
+
+function checkAnchor(
+  anchor: number,
+  kind: "text" | "image",
+  horizontals: readonly number[],
+  verticals: readonly number[],
+): void {
+  const horizontalCount = horizontals.filter((value) => (anchor & value) !== 0).length;
+  const verticalCount = verticals.filter((value) => (anchor & value) !== 0).length;
+  const known = horizontals.concat(verticals).reduce((all, value) => all | value, 0);
+  if (horizontalCount > 1 || verticalCount > 1 || (anchor & ~known) !== 0) {
+    throw new AnchorError(`非法的 ${kind} 锚点：${anchor}`);
+  }
+}
+
 export class Graphics {
   /** 文本锚点常量，数值与 javax.microedition.lcdui.Graphics 一致。 */
   static readonly HCENTER = 1;
@@ -368,6 +408,7 @@ export class Graphics {
     y: number,
     anchor = Graphics.TOP | Graphics.LEFT,
   ): void {
+    checkImageAnchor(anchor);
     let deviceX = x + this.translateX;
     let deviceY = y + this.translateY;
 
@@ -463,6 +504,7 @@ export class Graphics {
     y: number,
     anchor = Graphics.TOP | Graphics.LEFT,
   ): void {
+    checkTextAnchor(anchor);
     const width = this.font.stringWidth(text);
     let deviceX = x + this.translateX;
     let deviceY = y + this.translateY;

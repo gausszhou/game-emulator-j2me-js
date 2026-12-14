@@ -51,6 +51,7 @@
 |---|---|---|---|---|
 | MIDP-GRAPHICS-001 | `Graphics.drawRect` | 边框覆盖 **(width+1) × (height+1)** 个像素，从 (x,y) 画到 (x+width, y+height)，两端都含 | `drawRect(1,1,6,6)` 时 (1,1)、(7,7)、(1,7)、(7,1) 都着色，(8,8) 与中心不着色 | 已实现 |
 | MIDP-GRAPHICS-002 | `Graphics.drawRect` / `fillRect` | 宽或高为负时不绘制 | 不产生任何像素 | 已实现 |
+| MIDP-GRAPHICS-005 | `Graphics.drawString` / `drawImage` 的锚点组合 | 文本锚点的垂直分量只能是 TOP / BASELINE / BOTTOM（**不允许 VCENTER**）；图像只能是 TOP / VCENTER / BOTTOM（**不允许 BASELINE**）；同一方向出现两个锚点或含未知位也非法 | 非法组合抛 `IllegalArgumentException`；`0` 与合法组合照常绘制 | 已实现 |
 | MIDP-GRAPHICS-004 | `Graphics.drawString` 的锚点 | 水平锚点（LEFT / HCENTER / RIGHT）与垂直锚点（TOP / BOTTOM / BASELINE）可自由组合，各自按规范定的位移摆放 | 以 (0,0)+LEFT\|TOP 为基准，验证各锚点下包围盒的相对位移 | 已实现 |
 | MIDP-GRAPHICS-003 | `Graphics.clipRect` | 与当前裁剪区求交，只能缩小 | `setClip(0,0,10,10)` 后 `clipRect(5,5,10,10)` 的交集为 5×5 | 已实现（`clipRect 与已有裁剪区求交`） |
 
