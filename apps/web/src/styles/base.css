@@ -244,6 +244,27 @@ select {
   white-space: nowrap;
 }
 
+.library--store .library__list {
+  max-height: 240px;
+}
+
+.library__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 6px;
+}
+
+.library--store .library__list button[data-sample] {
+  flex: 0 0 auto;
+  min-width: 52px;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .library__list button[data-sample]:disabled {
   cursor: progress;
   opacity: 0.6;

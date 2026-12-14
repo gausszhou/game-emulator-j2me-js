@@ -12,7 +12,10 @@ import { AUDIO_STYLES, type AudioStyle } from "./emulator/audio.ts";
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
-const libraryOpen = ref(new URLSearchParams(window.location.search).has("library"));
+const libraryOpen = ref(
+  new URLSearchParams(window.location.search).has("library") ||
+    new URLSearchParams(window.location.search).has("store"),
+);
 const keymapOpen = ref(new URLSearchParams(window.location.search).has("keymap"));
 const showHits = ref(
   new URLSearchParams(window.location.search).has("hits") ||
@@ -90,11 +93,10 @@ const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
 
 
 /**
- * 在线游戏库条目。
+ * 应用商店条目。
  *
  * 清单放在 `public/samples.json` 而不是写死在这里：产品代码不许出现具体游戏名
  * （`packages/jvm/test/no-game-hacks.test.ts` 会拦），数据不是逻辑。
- * 它们直接合并进游戏库列表，不再在机身下方单独占一块「示例游戏」区域。
  *
  * 目标站没给 `Access-Control-Allow-Origin`，跨域会被浏览器拦下，
  * 所以失败要给出可操作的提示（换同源部署、或先下载再拖入），而不是只报 network error。
@@ -119,15 +121,16 @@ async function loadSampleCatalog(): Promise<void> {
   }
 }
 
-/** 游戏库里尚未加入的在线条目（下载安装后自动从列表里消失）。 */
-const onlineSamples = computed(() =>
-  samples.value.filter((sample) => {
-    const base = sample.name.replace(/\.jar$/i, "");
-    return !library.games.value.some(
-      (game) => game.name === sample.name || (game.name.length >= 2 && base.startsWith(game.name)),
-    );
-  }),
-);
+/** 商店里的条目就是 samples.json 的全部应用。 */
+const storeSamples = computed(() => samples.value);
+
+/** 该商店条目是否已进入本机游戏库（安装过就显示「已安装」）。 */
+function isSampleInstalled(sample: SampleGame): boolean {
+  const base = sample.name.replace(/\.jar$/i, "");
+  return library.games.value.some(
+    (game) => game.name === sample.name || (game.name.length >= 2 && base.startsWith(game.name)),
+  );
+}
 
 async function playSample(sample: SampleGame): Promise<void> {
   if (sampleLoading.value) return;
@@ -357,13 +360,13 @@ function onWindowDrop(event: DragEvent): void {
         </select>
         <button
           type="button"
-          :aria-label="libraryOpen ? '收起游戏库' : '游戏库'"
+          :aria-label="libraryOpen ? '关闭应用商店' : '应用商店'"
           :aria-expanded="libraryOpen"
           :aria-pressed="libraryOpen"
-          title="游戏库"
+          title="应用商店"
           @click="libraryOpen = !libraryOpen; keymapOpen = false"
         >
-          <ToolIcon name="library" />
+          <ToolIcon name="store" />
         </button>
         <button
           type="button"
@@ -505,31 +508,33 @@ function onWindowDrop(event: DragEvent): void {
 
     <div v-if="libraryOpen" class="library-backdrop" @click="libraryOpen = false" />
 
-    <section v-if="libraryOpen" class="library" aria-label="游戏库">
+    <section v-if="libraryOpen" class="library library--store" aria-label="应用商店">
       <header class="library__head">
-        <span>游戏库</span>
-        <button type="button" class="library__close" aria-label="关闭游戏库" @click="libraryOpen = false">✕</button>
+        <span>应用商店</span>
+        <button type="button" class="library__close" aria-label="关闭应用商店" @click="libraryOpen = false">✕</button>
       </header>
       <ul class="library__list">
-        <li v-for="game in library.games.value" :key="game.id">
-          <button type="button" :data-play="game.id" @click="library.play(game.id); closeLibraryOnMobile()">{{ game.name }}</button>
-          <button type="button" @click="library.exportGame(game.id)">导出</button>
-          <button type="button" @click="library.remove(game.id)">删除</button>
-        </li>
-        <li v-for="sample in onlineSamples" :key="sample.url">
+        <li v-for="sample in storeSamples" :key="sample.url">
+          <span class="library__name">{{ sample.name }}</span>
           <button
             type="button"
             :data-sample="sample.name"
-            :disabled="sampleLoading !== ''"
+            :disabled="sampleLoading !== '' || isSampleInstalled(sample)"
             @click="playSample(sample)"
           >
-            {{ sampleLoading === sample.name ? "载入中…" : sample.name }}
+            {{
+              sampleLoading === sample.name
+                ? "安装中…"
+                : isSampleInstalled(sample)
+                  ? "已安装"
+                  : "安装"
+            }}
           </button>
         </li>
       </ul>
       <p v-if="sampleError" class="library__error" role="alert">{{ sampleError }}</p>
-      <p v-if="library.games.value.length === 0 && onlineSamples.length === 0" class="library__empty">
-        {{ library.unavailable.value ? "游戏库不可用" : "空" }}
+      <p v-if="storeSamples.length === 0" class="library__empty">
+        {{ library.unavailable.value ? "应用商店不可用" : "应用商店暂无可安装应用" }}
       </p>
     </section>
 

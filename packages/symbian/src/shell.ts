@@ -4,11 +4,12 @@ import type { GridCell } from "./ui/grid.ts";
 import { drawStatusBar, type StatusInfo } from "./ui/statusBar.ts";
 import { drawSoftkeyBar } from "./ui/softkeyBar.ts";
 import { renderMenu, type MenuLayout } from "./views/menu.ts";
+import { OPTION_ITEMS, renderOptions } from "./views/options.ts";
 import { renderStandby } from "./views/standby.ts";
 import { appArea } from "./types.ts";
 
-/** 当前显示哪个界面。`app` 表示前台有一个应用在跑（S3）。 */
-export type ShellView = "standby" | "menu" | "app";
+/** 当前显示哪个界面。`app` 表示前台有一个应用在跑（S3），`options` 是应用选项页。 */
+export type ShellView = "standby" | "menu" | "app" | "options";
 
 /** 前台应用需要向 OS 提供的最小接口，便于测试注入假实现。 */
 export interface ShellApp {
@@ -30,8 +31,10 @@ export interface ShellOptions {
   battery?: number;
   /** 选中菜单项时回调；S3 用它启动应用，S2 只观察。 */
   onSelect?: (index: number) => void;
-  /** `soft-left` 在菜单里打开选项菜单；S2 先记录意图。 */
+  /** `soft-left` 在菜单里打开选项页前回调，宿主可记录意图。 */
   onOptions?: () => void;
+  /** 选项页选择「卸载应用」时回调，参数是当前菜单项索引。 */
+  onUninstall?: (index: number) => void;
   /** 应用退出（自己销毁或被用户挂断）后回调，宿主据此清理会话。 */
   onAppExit?: () => void;
   /** 应用列表布局，默认单列列表（`list`）；传 `grid` 可切回宫格。 */
@@ -61,8 +64,10 @@ export class Shell {
   private readonly battery: number;
   private readonly onSelect: ((index: number) => void) | undefined;
   private readonly onOptions: (() => void) | undefined;
+  private readonly onUninstall: ((index: number) => void) | undefined;
   private readonly onAppExit: (() => void) | undefined;
   private readonly menuLayout: MenuLayout;
+  private optionSelected = 0;
   private app: ShellApp | undefined;
 
   constructor(options: ShellOptions = {}) {
@@ -71,6 +76,7 @@ export class Shell {
     this.battery = options.battery ?? 100;
     this.onSelect = options.onSelect;
     this.onOptions = options.onOptions;
+    this.onUninstall = options.onUninstall;
     this.onAppExit = options.onAppExit;
     this.menuLayout = options.menuLayout ?? "list";
   }
@@ -106,6 +112,11 @@ export class Shell {
 
   get selectedIndex(): number {
     return this.selected;
+  }
+
+  /** 选项页当前高亮项，供宿主/测试观察。 */
+  get selectedOptionIndex(): number {
+    return this.optionSelected;
   }
 
   get apps(): readonly GridCell[] {
@@ -167,6 +178,10 @@ export class Shell {
       }
       return;
     }
+    if (this.view === "options") {
+      this.performOptions(action);
+      return;
+    }
     this.performMenu(action);
   }
 
@@ -191,12 +206,53 @@ export class Shell {
         break;
       case "soft-left":
         this.onOptions?.();
+        this.openOptions();
         break;
       case "soft-right":
         this.view = "standby";
         break;
       default:
         break;
+    }
+  }
+
+  /** 打开当前选中应用的选项页。 */
+  private openOptions(): void {
+    this.optionSelected = 0;
+    this.view = "options";
+  }
+
+  private performOptions(action: OsAction): void {
+    const count = OPTION_ITEMS.length;
+    switch (action) {
+      case "up":
+        this.optionSelected = (this.optionSelected + count - 1) % count;
+        break;
+      case "down":
+        this.optionSelected = (this.optionSelected + 1) % count;
+        break;
+      case "select":
+      case "soft-left":
+        this.chooseOption();
+        break;
+      case "soft-right":
+        this.view = "menu";
+        break;
+      default:
+        break;
+    }
+  }
+
+  private chooseOption(): void {
+    const index = this.selected;
+    const option = this.optionSelected;
+    this.view = "menu";
+    this.optionSelected = 0;
+    if (this.cells[index] === undefined) return;
+    if (option === 0) {
+      this.onSelect?.(index);
+    } else if (option === 1) {
+      this.onUninstall?.(index);
     }
   }
 
@@ -224,6 +280,11 @@ export class Shell {
     if (this.view === "app") {
       this.renderApp();
       if (this.app?.isFullscreen) return this.screen;
+    } else if (this.view === "options") {
+      renderOptions(this.screen, {
+        appLabel: this.cells[this.selected]?.label,
+        selected: this.optionSelected,
+      });
     } else if (this.view === "menu") {
       this.topIndex = renderMenu(this.screen, {
         cells: this.cells,

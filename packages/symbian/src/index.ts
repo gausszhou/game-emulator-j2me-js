@@ -43,6 +43,7 @@ export { drawGrid, visibleRows, GRID_TOP, GRID_BOTTOM, type GridCell } from "./u
 export { drawList, visibleListRows, LIST_TOP, LIST_BOTTOM, type ListCell } from "./ui/list.ts";
 export { decodeIcon, drawIcon, type DecodedIcon } from "./ui/icon.ts";
 export { renderMenu, type MenuState, type MenuLayout } from "./views/menu.ts";
+export { renderOptions, OPTION_ITEMS, type OptionsState } from "./views/options.ts";
 export { renderStandby, type StandbyState } from "./views/standby.ts";
 
 /* ---- S3：运行时接入 ---- */

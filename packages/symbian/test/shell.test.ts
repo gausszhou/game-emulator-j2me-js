@@ -106,6 +106,41 @@ describe("Shell 状态机", () => {
     expect(shell.handleKey(KEY.up)).toBe(true);
   });
 
+  it("菜单左软键打开选项页，上下移动，右软键返回", () => {
+    const shell = makeShell(cells(2));
+    shell.show("menu");
+    shell.handleKey(KEY.softLeft);
+    expect(shell.currentView).toBe("options");
+    expect(shell.selectedOptionIndex).toBe(0);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedOptionIndex).toBe(1);
+    shell.handleKey(KEY.up);
+    expect(shell.selectedOptionIndex).toBe(0);
+    shell.handleKey(KEY.softRight);
+    expect(shell.currentView).toBe("menu");
+  });
+
+  it("选项页的打开/卸载分别回调 onSelect / onUninstall", () => {
+    const onSelect = vi.fn();
+    const onUninstall = vi.fn();
+    const openShell = new Shell({ clock: () => FIXED, onSelect, onUninstall });
+    openShell.setApps(cells(2));
+    openShell.show("menu");
+    openShell.handleKey(KEY.softLeft);
+    openShell.handleKey(KEY.select);
+    expect(onSelect).toHaveBeenCalledWith(0);
+    expect(onUninstall).not.toHaveBeenCalled();
+
+    const removeShell = new Shell({ clock: () => FIXED, onSelect, onUninstall });
+    removeShell.setApps(cells(2));
+    removeShell.show("menu");
+    removeShell.handleKey(KEY.softLeft);
+    removeShell.handleKey(KEY.down);
+    removeShell.handleKey(KEY.select);
+    expect(onUninstall).toHaveBeenCalledWith(0);
+    expect(removeShell.currentView).toBe("menu");
+  });
+
   it("setApps 收缩时把选中项夹回合法范围", () => {
     const shell = makeShell(cells(6));
     shell.show("menu");

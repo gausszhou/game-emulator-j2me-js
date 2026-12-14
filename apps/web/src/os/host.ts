@@ -33,6 +33,7 @@ export class OsHost {
   private readonly storage: OsStorage;
   private readonly audio: BrowserAudio;
   private session: RuntimeSession | undefined;
+  private apps: AppRecord[] = [];
   private frame: number | undefined;
   private lastPaint = 0;
   private lastTick = 0;
@@ -57,6 +58,7 @@ export class OsHost {
     this.shell = new Shell({
       clock: () => new Date(),
       onSelect: (index) => void this.launch(index),
+      onUninstall: (index) => void this.uninstall(index),
       onAppExit: () => {
         this.session = undefined;
         this.running = false;
@@ -76,6 +78,7 @@ export class OsHost {
   /** 从系统存储载入已安装应用，填进菜单。 */
   async load(): Promise<void> {
     const apps = await this.storage.listApps();
+    this.apps = apps;
     this.shell.setApps(
       apps.map((app) => ({
         label: app.midletName,
@@ -83,6 +86,20 @@ export class OsHost {
         icon: app.icon ? decodeIcon(app.icon) : undefined,
       })),
     );
+  }
+
+  /** 选项页「卸载应用」：卸载整个套件并刷新菜单。 */
+  private async uninstall(index: number): Promise<void> {
+    const app = this.apps[index];
+    if (!app) return;
+    try {
+      const { uninstall } = await import("@gausszhou/j2me-symbian");
+      await uninstall(this.storage, app.uid);
+      await this.load();
+      this.shell.show("menu");
+    } catch (error) {
+      console.error("[symbian] 卸载应用失败：", error);
+    }
   }
 
   /** 安装一个 JAR（S4 会补确认与进度 UI，这里先直通）。 */
@@ -94,8 +111,7 @@ export class OsHost {
 
   /** 启动菜单里的第 index 个应用。 */
   async launch(index: number): Promise<void> {
-    const apps = await this.storage.listApps();
-    const app = apps[index];
+    const app = this.apps[index];
     if (!app) return;
     const record = await this.storage.getPackage(app.uid);
     const jar = await this.storage.getJar(app.uid);
