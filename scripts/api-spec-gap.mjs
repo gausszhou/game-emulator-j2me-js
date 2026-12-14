@@ -74,6 +74,26 @@ const FALSE_POSITIVES = new Map([
   ["java/util/Random", new Set(["currentTimeMillis"])],
   ["java/util/Calendar", new Set(["getDefault"])],
   ["java/lang/System", new Set(["println"])],
+  // 监听器接口的方法由应用实现
+  ["javax/microedition/lcdui/Command", new Set(["commandAction"])],
+  ["javax/microedition/lcdui/Ticker", new Set(["setTicker"])],
+  // See Also 把 Display / Font / Class 的方法带进了 Image
+  [
+    "javax/microedition/lcdui/Image",
+    new Set(["getDefaultFont", "getResourceAsStream", "numAlphaLevels"]),
+  ],
+  // Canvas 的 See Also 带进了 Display / Font 的方法
+  [
+    "javax/microedition/lcdui/Canvas",
+    new Set(["callSerially", "getDefaultFont"]),
+  ],
+  // Display 的 See Also 带进了 Displayable / Canvas 的生命周期方法
+  [
+    "javax/microedition/lcdui/Display",
+    new Set(["hideNotify", "showNotify", "isShown"]),
+  ],
+  // ItemStateListener 的方法由应用实现
+  ["javax/microedition/lcdui/Form", new Set(["itemStateChanged"])],
   // Graphics 的 See Also 会把 Image / Canvas / Font 的方法带进来
   [
     "javax/microedition/lcdui/Graphics",
@@ -125,6 +145,13 @@ function declaredMethods() {
     const text = readFileSync(file, "utf8");
     const declarations = [
       ...text.matchAll(/coreClass\(\s*"([^"]+)"/g),
+      ...[...text.matchAll(/new ClassFile\(\s*([A-Z][A-Z0-9_]*)\s*,/g)]
+        .filter((match) => constants.has(match[1]))
+        .map((match) => {
+          const className = constants.get(match[1]);
+          // new ClassFile(…) 里第一个数组是 interfaces，方法表在 methods: 之后
+          return { 0: match[0], 1: className, index: match.index, raw: true };
+        }),
       ...[...text.matchAll(/classDef\(\s*([A-Z][A-Z0-9_]*)\s*,/g)]
         .filter((match) => constants.has(match[1]))
         .map((match) => {
@@ -138,6 +165,10 @@ function declaredMethods() {
       // 否则描述符里的 "([B)V" 会被当成数组开始。
       let depth = 0;
       let i = match.index + match[0].length;
+      if (match.raw) {
+        const methodsAt = text.indexOf("methods:", i);
+        if (methodsAt >= 0) i = methodsAt;
+      }
       let start = -1;
       let end = -1;
       let inString = false;
@@ -154,9 +185,15 @@ function declaredMethods() {
         else if (ch === "]") { depth -= 1; if (depth === 0) { end = i; break; } }
       }
       if (start < 0 || end < 0) continue;
-      const names = new Set(
-        [...text.slice(start, end).matchAll(/nativeMethod\(\s*"([^"]+)"/g)].map((m) => m[1]),
-      );
+      const block = text.slice(start, end);
+      // abstractMethod 是**留给游戏实现**的（Canvas.paint、MIDlet.startApp、
+      // CommandListener.commandAction…），规范里有、我们不实现是正常的。
+      const names = new Set([
+        ...[...block.matchAll(/nativeMethod\(\s*"([^"]+)"/g)].map((m) => m[1]),
+        ...[...block.matchAll(/abstractMethod\(\s*"([^"]+)"/g)].map((m) => m[1]),
+        // 有些类（Connector）直接构造 MethodInfo 对象，用 `name: "open"` 的写法
+        ...[...block.matchAll(/name:\s*"([a-zA-Z_][a-zA-Z0-9_]*)"/g)].map((m) => m[1]),
+      ]);
       if (!map.has(className)) map.set(className, new Set());
       for (const name of names) map.get(className).add(name);
     }

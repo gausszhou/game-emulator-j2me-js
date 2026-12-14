@@ -34,6 +34,8 @@ interface StoreData {
   records: Map<number, Uint8Array>;
   nextId: number;
   lastModified: number;
+  /** 每次写操作自增；`getVersion()` 用它判断「记录是否变过」。 */
+  version: number;
 }
 
 /** 可 JSON 序列化的一份存档，宿主存储适配器只处理这个形状。 */
@@ -58,7 +60,7 @@ function storesOf(runtime: Runtime): Map<string, StoreData> {
 function persist(storage: RmsStorage | undefined, store: StoreData): void {
   if (!storage) return;
   storage.save(store.name, {
-    version: 1,
+    version: store.version,
     nextId: store.nextId,
     lastModified: store.lastModified,
     records: [...store.records.entries()].map(([id, data]) => ({ id, data: [...data] })),
@@ -67,13 +69,14 @@ function persist(storage: RmsStorage | undefined, store: StoreData): void {
 
 function restore(name: string, persisted: PersistedStore | undefined): StoreData {
   if (!persisted) {
-    return { name, records: new Map(), nextId: 1, lastModified: Date.now() };
+    return { name, records: new Map(), nextId: 1, lastModified: Date.now(), version: 0 };
   }
   return {
     name,
     records: new Map(persisted.records.map(({ id, data }) => [id, Uint8Array.from(data)])),
     nextId: persisted.nextId,
     lastModified: persisted.lastModified,
+    version: persisted.version ?? 0,
   };
 }
 
@@ -140,6 +143,9 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
       nativeMethod("closeRecordStore", "()V"),
       nativeMethod("getName", "()Ljava/lang/String;"),
       nativeMethod("getNumRecords", "()I"),
+      nativeMethod("getVersion", "()I"),
+      nativeMethod("setMode", "(I)V"),
+      nativeMethod("rebuild", "()V"),
       nativeMethod("getRecord", "(I)[B"),
       nativeMethod("getRecord", "(I[BI)I"),
       nativeMethod("addRecord", "([BII)I"),
@@ -244,6 +250,12 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.registerNative(RECORD_STORE, "getName", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.internString(storeOf(args[0]).name),
   );
+  // 版本号：每次写入递增；规范用它做「记录是否过期」的判据
+  runtime.registerNative(RECORD_STORE, "getVersion", "()I", (_runtime, args) =>
+    storeOf(args[0]).version,
+  );
+  runtime.registerNative(RECORD_STORE, "setMode", "(I)V", () => undefined);
+  runtime.registerNative(RECORD_STORE, "rebuild", "()V", () => undefined);
   runtime.registerNative(RECORD_STORE, "getNumRecords", "()I", (_runtime, args) =>
     storeOf(args[0]).records.size,
   );
@@ -274,6 +286,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     store.nextId += 1;
     store.records.set(id, data);
     store.lastModified = Date.now();
+    store.version += 1;
     persist(storageByRuntime.get(runtime_), store);
     diagnostics.info("rms", "写入记录", { store: store.name, id, bytes: length });
     return id;
@@ -286,6 +299,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     const data = Uint8Array.from(source.slice(args[3], args[3] + args[4]), (v) => v & 0xff);
     store.records.set(id, data);
     store.lastModified = Date.now();
+    store.version += 1;
     persist(storageByRuntime.get(runtime_), store);
     return undefined;
   });
@@ -295,6 +309,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
       throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     }
     store.lastModified = Date.now();
+    store.version += 1;
     persist(storageByRuntime.get(runtime_), store);
     return undefined;
   });

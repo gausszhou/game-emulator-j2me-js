@@ -884,6 +884,10 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       abstractMethod("destroyApp", "(Z)V"),
       nativeMethod("notifyDestroyed", "()V"),
       nativeMethod("getAppProperty", "(Ljava/lang/String;)Ljava/lang/String;"),
+      nativeMethod("notifyPaused", "()V"),
+      nativeMethod("resumeRequest", "()V"),
+      nativeMethod("platformRequest", "(Ljava/lang/String;)Z"),
+      nativeMethod("checkPermission", "(Ljava/lang/String;)V"),
     ]),
   );
 
@@ -966,6 +970,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     nativeMethod("getKeyCode", "(I)I"),
     nativeMethod("getKeyName", "(I)Ljava/lang/String;"),
     nativeMethod("setFullScreenMode", "(Z)V"),
+    nativeMethod("hasRepeatEvents", "()Z"),
   ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
   defineIfMissing(runtime, canvasClass);
   installGame(runtime, canvasClass, host.pressedBits, host);
@@ -1052,6 +1057,11 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setMaxSize", "(I)V"),
       nativeMethod("getMaxSize", "()I"),
       nativeMethod("size", "()I"),
+      nativeMethod("setChars", "(Ljava/lang/String;II)V"),
+      nativeMethod("getChars", "([CII)I"),
+      nativeMethod("insert", "(Ljava/lang/String;I)V"),
+      nativeMethod("delete", "(II)V"),
+      nativeMethod("setInitialInputMode", "(Ljava/lang/String;)V"),
     ]),
   );
 
@@ -1087,6 +1097,14 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getTimeout", "()I"),
       nativeMethod("setTimeout", "(I)V"),
       nativeMethod("getType", "()I"),
+      nativeMethod("setType", "(I)V"),
+      nativeMethod("getImage", "()Ljavax/microedition/lcdui/Image;"),
+      nativeMethod("setImage", "(Ljavax/microedition/lcdui/Image;)V"),
+      nativeMethod("getIndicator", "()Ljavax/microedition/lcdui/Gauge;"),
+      nativeMethod("setIndicator", "(Ljavax/microedition/lcdui/Gauge;)V"),
+      nativeMethod("getDefaultTimeout", "()I", true),
+      nativeMethod("setCurrent", "(Ljavax/microedition/lcdui/Alert;Ljavax/microedition/lcdui/Alert;)V", true),
+      nativeMethod("playSound", "(Ljavax/microedition/lcdui/AlertType;)V"),
     ], PUBLIC, [
       constantField("FOREVER"),
       constantField("TYPE_INFO"),
@@ -1111,6 +1129,14 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setString", "(ILjava/lang/String;)V"),
       nativeMethod("getSelectedIndex", "()I"),
       nativeMethod("setSelectedIndex", "(I)V"),
+      nativeMethod("set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
+      nativeMethod("isSelected", "(I)Z"),
+      nativeMethod("getImage", "(I)Ljavax/microedition/lcdui/Image;"),
+      nativeMethod("getFitPolicy", "()I"),
+      nativeMethod("setFitPolicy", "(I)V"),
+      nativeMethod("getFont", "(I)Ljavax/microedition/lcdui/Font;"),
+      nativeMethod("setFont", "(ILjavax/microedition/lcdui/Font;)V"),
+      nativeMethod("setSelectCommand", "(Ljavax/microedition/lcdui/Command;)V"),
       nativeMethod("getSelectedFlags", "([Z)I"),
       nativeMethod("setSelectedFlags", "([Z)V"),
       nativeMethod("getType", "()I"),
@@ -1203,6 +1229,14 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setString", "(ILjava/lang/String;)V"),
       nativeMethod("getSelectedIndex", "()I"),
       nativeMethod("setSelectedIndex", "(I)V"),
+      nativeMethod("set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
+      nativeMethod("isSelected", "(I)Z"),
+      nativeMethod("getImage", "(I)Ljavax/microedition/lcdui/Image;"),
+      nativeMethod("getFitPolicy", "()I"),
+      nativeMethod("setFitPolicy", "(I)V"),
+      nativeMethod("getFont", "(I)Ljavax/microedition/lcdui/Font;"),
+      nativeMethod("setFont", "(ILjavax/microedition/lcdui/Font;)V"),
+      nativeMethod("setSelectCommand", "(Ljavax/microedition/lcdui/Command;)V"),
       nativeMethod("isSelected", "(I)Z"),
       nativeMethod("setSelectedFlags", "([Z)V"),
       nativeMethod("getSelectedFlags", "([Z)I"),
@@ -1260,6 +1294,11 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("size", "()I"),
       nativeMethod("get", `(I)L${ITEM};`),
       nativeMethod("set", `(I L${ITEM};)V`.replace(" ", "")),
+      nativeMethod("getLayout", "()I"),
+      nativeMethod("setLayout", "(I)V"),
+      nativeMethod("getPreferredWidth", "()I"),
+      nativeMethod("getPreferredHeight", "()I"),
+      nativeMethod("setItemStateListener", `(L${ITEM_STATE_LISTENER};)V`),
     ]),
   );
 
@@ -1281,6 +1320,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getBestImageHeight", "(I)I"),
       nativeMethod("vibrate", "(I)Z"),
       nativeMethod("flashBacklight", "(I)Z"),
+      nativeMethod("setCurrentItem", "(Ljavax/microedition/lcdui/Item;)V"),
     ]),
   );
 
@@ -1386,6 +1426,8 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getLabel", "()Ljava/lang/String;"),
       nativeMethod("getType", "()I"),
       nativeMethod("getPriority", "()I"),
+      nativeMethod("getCommandType", "()I"),
+      nativeMethod("getLongLabel", "()Ljava/lang/String;"),
     ]),
   );
 
@@ -1563,6 +1605,14 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(COMMAND, "getType", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__type"),
   );
+  runtime.registerNative(COMMAND, "getCommandType", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__type"),
+  );
+  runtime.registerNative(COMMAND, "getLongLabel", "()Ljava/lang/String;", (runtime_, args) => {
+    const label = runtime_.getField(args[0], "__label");
+    const long = runtime_.getField(args[0], "__longLabel");
+    return long || label;
+  });
   runtime.registerNative(COMMAND, "getPriority", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__priority"),
   );
@@ -1598,6 +1648,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.onServiceRepaints?.();
     return undefined;
   });
+  // 宿主只派发按下/抬起，没有自动重复事件
+  runtime.registerNative(CANVAS, "hasRepeatEvents", "()Z", () => 0);
   runtime.registerNative(CANVAS, "getGameAction", "(I)I", (_runtime, args) => {
     const code = args[1];
     switch (code) {
@@ -1662,6 +1714,41 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.setField(args[0], "__text", args[1]);
     return undefined;
   });
+  // 文本编辑：setChars / getChars / insert / delete 都作用在 __text 上
+  const textBoxText = (runtime_: Runtime, handle: number): string =>
+    runtime_.stringAt(runtime_.getField(handle, "__text"));
+  const setTextBoxText = (runtime_: Runtime, handle: number, text: string): void => {
+    runtime_.setField(handle, "__text", runtime_.internString(text));
+  };
+  runtime.registerNative(TEXTBOX, "setChars", "(Ljava/lang/String;II)V", (runtime_, args) => {
+    const source = runtime_.stringAt(args[1]);
+    setTextBoxText(runtime_, args[0], source.slice(args[2], args[2] + args[3]));
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "getChars", "([CII)I", (runtime_, args) => {
+    const text = textBoxText(runtime_, args[0]);
+    const target = runtime_.arrayAt(args[1]);
+    let copied = 0;
+    for (let i = 0; i < args[3] && args[2] + i < text.length; i += 1) {
+      target.values[i] = text.charCodeAt(args[2] + i);
+      copied += 1;
+    }
+    return copied;
+  });
+  runtime.registerNative(TEXTBOX, "insert", "(Ljava/lang/String;I)V", (runtime_, args) => {
+    const text = textBoxText(runtime_, args[0]);
+    const position = Math.max(0, Math.min(args[2], text.length));
+    setTextBoxText(runtime_, args[0], text.slice(0, position) + runtime_.stringAt(args[1]) + text.slice(position));
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "delete", "(II)V", (runtime_, args) => {
+    const text = textBoxText(runtime_, args[0]);
+    const offset = Math.max(0, Math.min(args[1], text.length));
+    const length = Math.max(0, Math.min(args[2], text.length - offset));
+    setTextBoxText(runtime_, args[0], text.slice(0, offset) + text.slice(offset + length));
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "setInitialInputMode", "(Ljava/lang/String;)V", () => undefined);
   runtime.registerNative(TEXTBOX, "getCaretPosition", "()I", (runtime_, args) => {
     const text = runtime_.getField(args[0], "__text");
     return text === 0 ? 0 : [...runtime_.stringAt(text)].length;
@@ -1746,6 +1833,36 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.getField(args[0], "__type"),
   );
 
+  runtime.registerNative(ALERT, "setType", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__type", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ALERT, "getImage", "()Ljavax/microedition/lcdui/Image;", (runtime_, args) =>
+    runtime_.getField(args[0], "__image"),
+  );
+  runtime.registerNative(ALERT, "setImage", "(Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__image", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ALERT, "getIndicator", "()Ljavax/microedition/lcdui/Gauge;", (runtime_, args) =>
+    runtime_.getField(args[0], "__indicator"),
+  );
+  runtime.registerNative(ALERT, "setIndicator", "(Ljavax/microedition/lcdui/Gauge;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__indicator", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ALERT, "getDefaultTimeout", "()I", () => 2000);
+  runtime.registerNative(
+    ALERT,
+    "setCurrent",
+    "(Ljavax/microedition/lcdui/Alert;Ljavax/microedition/lcdui/Alert;)V",
+    (runtime_, args) => {
+      showCurrent(runtime_, args[1]);
+      return undefined;
+    },
+  );
+  runtime.registerNative(ALERT, "playSound", "(Ljavax/microedition/lcdui/AlertType;)V", () => undefined);
+
   runtime.registerNative(LIST, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
     runtime_.setField(args[0], "__title", args[1]);
     runtime_.setField(args[0], "__type", args[2]);
@@ -1807,6 +1924,43 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(LIST, "setSelectedIndex", "(I)V", (runtime_, args) => {
     const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
     state.selected = Math.max(0, Math.min(args[1], Math.max(0, state.items.length - 1)));
+    return undefined;
+  });
+  runtime.registerNative(LIST, "set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
+    const state = runtime_.hostAt<{ items: string[]; images?: number[] }>(args[0]);
+    if (args[1] < 0 || args[1] >= state.items.length) {
+      throwJava("java/lang/IndexOutOfBoundsException", `List.set 下标越界：${args[1]}`);
+    }
+    state.items[args[1]] = runtime_.stringAt(args[2]);
+    state.images ??= [];
+    state.images[args[1]] = args[3];
+    return undefined;
+  });
+  runtime.registerNative(LIST, "isSelected", "(I)Z", (runtime_, args) => {
+    const state = runtime_.hostAt<{ selected: number }>(args[0]);
+    return state.selected === args[1] ? 1 : 0;
+  });
+  runtime.registerNative(LIST, "getImage", "(I)Ljavax/microedition/lcdui/Image;", (runtime_, args) => {
+    const state = runtime_.hostAt<{ images?: number[] }>(args[0]);
+    return state.images?.[args[1]] ?? 0;
+  });
+  // FIT_POLICY 只影响排版，我们按默认值存取
+  runtime.registerNative(LIST, "getFitPolicy", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__fitPolicy"),
+  );
+  runtime.registerNative(LIST, "setFitPolicy", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__fitPolicy", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(LIST, "getFont", "(I)Ljavax/microedition/lcdui/Font;", (runtime_, args) =>
+    (runtime_.getField(args[0], "__font") || host.fontHandle),
+  );
+  runtime.registerNative(LIST, "setFont", "(ILjavax/microedition/lcdui/Font;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__font", args[2]);
+    return undefined;
+  });
+  runtime.registerNative(LIST, "setSelectCommand", "(Ljavax/microedition/lcdui/Command;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__selectCommand", args[1]);
     return undefined;
   });
   runtime.registerNative(LIST, "getSelectedFlags", "([Z)I", (runtime_, args) => {
@@ -2132,6 +2286,20 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.hostAt<FormState>(args[0]).items.length = 0;
     return undefined;
   });
+  // 布局与首选尺寸只影响排版，我们按默认值存取
+  runtime.registerNative(FORM, "getLayout", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__layout"),
+  );
+  runtime.registerNative(FORM, "setLayout", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__layout", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(FORM, "getPreferredWidth", "()I", () => host.width);
+  runtime.registerNative(FORM, "getPreferredHeight", "()I", () => host.height);
+  runtime.registerNative(FORM, "setItemStateListener", `(L${ITEM_STATE_LISTENER};)V`, (runtime_, args) => {
+    runtime_.setField(args[0], "__itemListener", args[1]);
+    return undefined;
+  });
   runtime.registerNative(FORM, "size", "()I", (runtime_, args) =>
     runtime_.hostAt<FormState>(args[0]).items.length,
   );
@@ -2150,19 +2318,23 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.midlet = args[0];
     return host.displayHandle;
   });
-  runtime.registerNative(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`, (runtime_, args) => {
-    if (runtime_.classNameOf(args[1]) === ALERT && host.current !== args[1]) {
+  /** 切换当前界面。`Display.setCurrent` 与 `Alert.setCurrent` 共用同一套记录逻辑。 */
+  const showCurrent = (runtime_: Runtime, target: number): void => {
+    if (runtime_.classNameOf(target) === ALERT && host.current !== target) {
       host.returnDisplay = host.current;
     }
-    if (host.current !== args[1]) {
+    if (host.current !== target) {
       diagnostics.info("display", "切换界面", {
         from: host.current === 0 ? "(none)" : runtime_.classNameOf(host.current),
-        to: args[1] === 0 ? "(none)" : runtime_.classNameOf(args[1]),
+        to: target === 0 ? "(none)" : runtime_.classNameOf(target),
       });
     }
-    host.current = args[1];
+    host.current = target;
     host.repaintRequested = true;
     host.onRepaint?.();
+  };
+  runtime.registerNative(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`, (runtime_, args) => {
+    showCurrent(runtime_, args[1]);
     return undefined;
   });
   runtime.registerNative(DISPLAY, "getCurrent", `()L${DISPLAYABLE};`, () => host.current);
@@ -2173,6 +2345,10 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return undefined;
   });
   // 我们是真彩色屏：65536 色、8 位 alpha 之外按 256 级报给游戏
+  runtime.registerNative(DISPLAY, "setCurrentItem", "(Ljavax/microedition/lcdui/Item;)V", () => {
+    // 把焦点移到 Form 上的某个 Item；我们按「保持当前界面」处理
+    return undefined;
+  });
   runtime.registerNative(DISPLAY, "numColors", "()I", () => 65536);
   runtime.registerNative(DISPLAY, "numAlphaLevels", "()I", () => 256);
   runtime.registerNative(DISPLAY, "isColor", "()Z", () => 1);

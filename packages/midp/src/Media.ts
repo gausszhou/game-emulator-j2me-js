@@ -129,6 +129,11 @@ interface PlayerState {
   volume: number;
   muted: boolean;
   loop: boolean;
+  /** 监听器句柄；状态变化时回调 `playerUpdate`。 */
+  listeners?: number[];
+  /** 媒体时间（毫秒）。我们按「从 start 起算的播放时长」估算。 */
+  mediaTime?: number;
+  duration?: number;
 }
 
 interface WavData {
@@ -268,6 +273,12 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       nativeMethod("getControl", "(Ljava/lang/String;)Ljavax/microedition/media/Control;"),
       nativeMethod("getControls", "()[Ljavax/microedition/media/Control;"),
       nativeMethod("setLoopCount", "(I)V"),
+      nativeMethod("addPlayerListener", "(Ljavax/microedition/media/PlayerListener;)V"),
+      nativeMethod("removePlayerListener", "(Ljavax/microedition/media/PlayerListener;)V"),
+      nativeMethod("getContentType", "()Ljava/lang/String;"),
+      nativeMethod("getDuration", "()J"),
+      nativeMethod("getMediaTime", "()J"),
+      nativeMethod("setMediaTime", "(J)J"),
     ], [
       "UNREALIZED",
       "REALIZED",
@@ -284,6 +295,9 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         true,
       ),
       nativeMethod("createPlayer", "(Ljava/lang/String;)Ljavax/microedition/media/Player;", true),
+      nativeMethod("playTone", "(III)Z", true),
+      nativeMethod("getSupportedContentTypes", "(Ljava/lang/String;)[Ljava/lang/String;", true),
+      nativeMethod("getSupportedProtocols", "(Ljava/lang/String;)[Ljava/lang/String;", true),
     ]),
   );
 
@@ -324,6 +338,39 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       muted: false,
       loop: false,
     } satisfies PlayerState);
+
+  runtime.registerNative(MANAGER, "playTone", "(III)Z", (_runtime, args) => {
+    // 音符 → 频率：MIDI 音高 60 = C5 = 261.63Hz
+    const note = args[0];
+    const duration = args[1];
+    const volume = args[2];
+    if (note < 0 || duration < 0) return 0;
+    const frequency = 440 * Math.pow(2, (note - 69) / 12);
+    output?.playTone(new Uint8Array([Math.round(frequency / 4) & 0xff, volume & 0x7f]));
+    return 1;
+  });
+  runtime.registerNative(
+    MANAGER,
+    "getSupportedContentTypes",
+    "(Ljava/lang/String;)[Ljava/lang/String;",
+    (runtime_) => {
+      const types = ["audio/x-wav", "audio/midi", "audio/x-tone-seq"];
+      const array = runtime_.allocateArray("Ljava/lang/String;", types.length);
+      const values = runtime_.arrayAt(array).values;
+      for (let i = 0; i < types.length; i += 1) values[i] = runtime_.internString(types[i]!);
+      return array;
+    },
+  );
+  runtime.registerNative(
+    MANAGER,
+    "getSupportedProtocols",
+    "(Ljava/lang/String;)[Ljava/lang/String;",
+    (runtime_) => {
+      // 离线模拟器不打开任何协议
+      const array = runtime_.allocateArray("Ljava/lang/String;", 0);
+      return array;
+    },
+  );
 
   runtime.registerNative(
     MANAGER,
@@ -439,6 +486,48 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       return array;
     },
   );
+  runtime.registerNative(
+    PLAYER,
+    "addPlayerListener",
+    "(Ljavax/microedition/media/PlayerListener;)V",
+    (runtime_, args) => {
+      const player = playerOf(runtime_, args[0]);
+      player.listeners ??= [];
+      if (!player.listeners.includes(args[1])) player.listeners.push(args[1]);
+      return undefined;
+    },
+  );
+  runtime.registerNative(
+    PLAYER,
+    "removePlayerListener",
+    "(Ljavax/microedition/media/PlayerListener;)V",
+    (runtime_, args) => {
+      const player = playerOf(runtime_, args[0]);
+      player.listeners = (player.listeners ?? []).filter((handle) => handle !== args[1]);
+      return undefined;
+    },
+  );
+  runtime.registerNative(PLAYER, "getContentType", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(playerOf(runtime_, args[0]).type),
+  );
+  runtime.registerNative(PLAYER, "getDuration", "()J", (runtime_, args) => {
+    const player = playerOf(runtime_, args[0]);
+    // WAV 能从采样率算时长；其它格式回 TIME_UNKNOWN = -1
+    if (player.duration !== undefined) return player.duration;
+    const wav = player.type.includes("wav") ? decodeWav(player.data) : undefined;
+    player.duration = wav ? Math.round((wav.samples.length / wav.sampleRate) * 1000) : -1;
+    return player.duration;
+  });
+  runtime.registerNative(PLAYER, "getMediaTime", "()J", (runtime_, args) =>
+    playerOf(runtime_, args[0]).mediaTime ?? 0,
+  );
+  runtime.registerNative(PLAYER, "setMediaTime", "(J)J", (runtime_, args) => {
+    const player = playerOf(runtime_, args[0]);
+    // 参数是 long（hi/lo 两槽），返回设置后的时间
+    player.mediaTime = args[1] * 4294967296 + (args[2] >>> 0);
+    return player.mediaTime;
+  });
+
   runtime.registerNative(PLAYER, "setLoopCount", "(I)V", (runtime_, args) => {
     playerOf(runtime_, args[0]).loop = args[1] === -1 || args[1] > 1;
     return undefined;

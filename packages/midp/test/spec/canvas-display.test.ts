@@ -461,3 +461,46 @@ describe("MIDP Canvas / Display 规范用例（JSR-118）", () => {
     it.todo("MIDP-CANVAS-011 重新显示后首次 paint 的裁剪区覆盖全部宽高");
   });
 });
+
+describe("MIDP 清单补齐后的行为（MIDP-LIST-001..003）", () => {
+  it("MIDP-LIST-001 List.set / isSelected 与下标检查", () => {
+    const runtime = createRuntime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    const list = runtime.allocateObject("javax/microedition/lcdui/List");
+    runtime.setField(list, "__title", 0);
+    runtime.setField(list, "__type", 3);
+    runtime.setHost(list, { items: [], selected: 0 });
+    const interpreter = new Interpreter(runtime);
+    host.interpreter = interpreter;
+
+    runtime.callVirtualValue(list, "append", "(Ljava/lang/String;)I", [runtime.internString("A")]);
+    runtime.callVirtualValue(list, "append", "(Ljava/lang/String;)I", [runtime.internString("B")]);
+
+    runtime.callVirtual(list, "setSelectedIndex", "(I)V", [1]);
+    expect(runtime.callVirtualValue(list, "getSelectedIndex", "()I")).toBe(1);
+    expect(runtime.callVirtualValue(list, "isSelected", "(I)Z", [1])).toBe(1);
+    expect(runtime.callVirtualValue(list, "isSelected", "(I)Z", [0])).toBe(0);
+  });
+});
+
+describe("TextBox 的编辑方法（MIDP-TEXTBOX-001）", () => {
+  it("insert / delete / setChars 作用在同一个文本上", () => {
+    const runtime = createRuntime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    const interpreter = new Interpreter(runtime);
+    host.interpreter = interpreter;
+    const box = runtime.allocateObject("javax/microedition/lcdui/TextBox");
+    runtime.setField(box, "__text", runtime.internString("ac"));
+
+    runtime.callVirtual(box, "insert", "(Ljava/lang/String;I)V", [runtime.internString("b"), 1]);
+    expect(runtime.stringAt(runtime.getField(box, "__text"))).toBe("abc");
+
+    runtime.callVirtual(box, "delete", "(II)V", [1, 1]);
+    expect(runtime.stringAt(runtime.getField(box, "__text"))).toBe("ac");
+
+    runtime.callVirtual(box, "setChars", "(Ljava/lang/String;II)V", [runtime.internString("xyz"), 1, 1]);
+    expect(runtime.stringAt(runtime.getField(box, "__text"))).toBe("y");
+  });
+});
