@@ -102,6 +102,13 @@ export function createIoClasses(): ClassFile[] {
       nativeMethod("<init>", "(Ljava/lang/String;)V"),
     ]),
 
+    // 读到流末尾时抛它。之前在 IoNatives 里已经 throwJava 了却没定义这个类，
+    // 结果抛出来的是宿主错误，MIDlet 的 catch (IOException) 接不住。
+    coreClass("java/io/EOFException", "java/io/IOException", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+    ]),
+
     // CLDC 1.1：String(byte[], String) / getBytes(String) 遇到不支持的编码名时抛这个
     coreClass("java/io/UnsupportedEncodingException", "java/io/IOException", [
       nativeMethod("<init>", "()V"),

@@ -504,6 +504,11 @@ export function registerIoNatives(runtime: Runtime): void {
     runtime_.setField(args[0], "__message", args[1]);
     return undefined;
   });
+  runtime.registerNative("java/io/EOFException", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/io/EOFException", "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__message", args[1]);
+    return undefined;
+  });
   runtime.registerNative("java/io/UnsupportedEncodingException", "<init>", "()V", () => undefined);
   runtime.registerNative(
     "java/io/UnsupportedEncodingException",

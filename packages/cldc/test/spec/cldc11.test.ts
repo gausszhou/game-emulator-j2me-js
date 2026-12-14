@@ -820,3 +820,53 @@ describe("CLDC-SYS arraycopy 的类型检查", () => {
     expect(() => arraycopy(h, [object, 0, ints, 0, 1])).toThrow();
   });
 });
+
+describe("CLDC-ERR 抛出的确实是 Java 异常", () => {
+  /** 捕获到的异常对象的平台类名。 */
+  const catchClassOf = (h: ReturnType<typeof harness>, run: () => void): string => {
+    try {
+      run();
+    } catch (error) {
+      // JavaException 带堆上的异常对象句柄
+      const handle = (error as { handle?: number }).handle;
+      if (handle === undefined) return `宿主错误：${(error as Error).message}`;
+      return h.runtime.classNameOf(handle);
+    }
+    return "（没有抛出）";
+  };
+
+  it("CLDC-ERR-001 EOFException / ArrayStoreException / 非法编码各有正确类型", () => {
+    const h = harness();
+
+    const bytes = h.runtime.allocateArray("B", 2);
+    h.runtime.arrayAt(bytes).values.splice(0, 2, 0x00, 0x05);
+    const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [bytes]);
+    const data = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+    expect(catchClassOf(h, () => h.call(data, "readUTF", "()Ljava/lang/String;"))).toBe("java/io/EOFException");
+
+    const ints = h.runtime.allocateArray("I", 2);
+    const objects = h.runtime.allocateArray("Ljava/lang/Object;", 2);
+    expect(
+      catchClassOf(h, () =>
+        h.callStatic(SYSTEM, "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", [
+          objects, 0, ints, 0, 2,
+        ]),
+      ),
+    ).toBe("java/lang/ArrayStoreException");
+
+    expect(
+      catchClassOf(h, () =>
+        h.callStatic("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", [h.intern("x")]),
+      ),
+    ).toBe("java/lang/NumberFormatException");
+  });
+
+  it("CLDC-ERR-002 异常能被父类捕获（继承链正确）", () => {
+    const h = harness();
+    // EOFException 的父类是 IOException，再往上是 Exception → Throwable
+    expect(h.runtime.isAssignable("java/io/EOFException", "java/io/IOException")).toBe(true);
+    expect(h.runtime.isAssignable("java/io/EOFException", "java/lang/Exception")).toBe(true);
+    expect(h.runtime.isAssignable("java/lang/ArrayStoreException", "java/lang/RuntimeException")).toBe(true);
+    expect(h.runtime.isAssignable("java/lang/IllegalMonitorStateException", "java/lang/Exception")).toBe(true);
+  });
+});
