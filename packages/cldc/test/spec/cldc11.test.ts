@@ -1334,3 +1334,155 @@ describe("CLDC-THREAD activeCount 与 exit", () => {
   });
 
 });
+
+describe("CLDC-UTIL Vector 的边界与相等语义", () => {
+  const makeVector = (h: ReturnType<typeof harness>, items: number[]) => {
+    const vector = h.make("java/util/Vector", "()V");
+    for (const item of items) h.call(vector, "addElement", "(Ljava/lang/Object;)V", [item]);
+    return vector;
+  };
+
+  it("CLDC-UTIL-006 变异方法的下标越界必须抛异常", () => {
+    const h = harness();
+    const vector = makeVector(h, [h.intern("a"), h.intern("b")]);
+    const guard = (run: () => void) => {
+      try {
+        run();
+        return "没有抛出";
+      } catch (error) {
+        return h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+      }
+    };
+
+    // setElementAt 越界：JS 的 `arr[5] = x` 会静默把数组撑长
+    expect(guard(() => h.call(vector, "setElementAt", "(Ljava/lang/Object;I)V", [h.intern("c"), 5]))).toBe(
+      "java/lang/ArrayIndexOutOfBoundsException",
+    );
+    expect(h.call(vector, "size", "()I")).toBe(2);
+
+    // removeElementAt(-1)：JS 的 splice(-1) 会删掉最后一个元素
+    expect(guard(() => h.call(vector, "removeElementAt", "(I)V", [-1]))).toBe(
+      "java/lang/ArrayIndexOutOfBoundsException",
+    );
+    expect(h.call(vector, "size", "()I")).toBe(2);
+
+    // insertElementAt 允许落在 size（等价 append），再大就越界
+    expect(() => h.call(vector, "insertElementAt", "(Ljava/lang/Object;I)V", [h.intern("c"), 2])).not.toThrow();
+    expect(h.call(vector, "size", "()I")).toBe(3);
+    expect(guard(() => h.call(vector, "insertElementAt", "(Ljava/lang/Object;I)V", [h.intern("d"), 9]))).toBe(
+      "java/lang/ArrayIndexOutOfBoundsException",
+    );
+  });
+
+  it("CLDC-UTIL-007 contains / indexOf / removeElement 走 equals 而非身份比较", () => {
+    const h = harness();
+    // 两个内容相同但**不同句柄**的字符串：身份比较会漏掉
+    const first = h.runtime.allocateString("same");
+    const second = h.runtime.allocateString("same");
+    expect(first).not.toBe(second);
+
+    const vector = makeVector(h, [first]);
+    expect(h.call(vector, "contains", "(Ljava/lang/Object;)Z", [second])).toBe(1);
+    expect(h.call(vector, "indexOf", "(Ljava/lang/Object;)I", [second])).toBe(0);
+    expect(h.call(vector, "lastIndexOf", "(Ljava/lang/Object;)I", [second])).toBe(0);
+
+    expect(h.call(vector, "removeElement", "(Ljava/lang/Object;)Z", [second])).toBe(1);
+    expect(h.call(vector, "size", "()I")).toBe(0);
+  });
+
+  it("CLDC-UTIL-008 null 元素的相等语义", () => {
+    const h = harness();
+    const vector = makeVector(h, [0, h.intern("x")]);
+    expect(h.call(vector, "indexOf", "(Ljava/lang/Object;)I", [0])).toBe(0);
+    expect(h.call(vector, "contains", "(Ljava/lang/Object;)Z", [0])).toBe(1);
+    expect(h.call(vector, "indexOf", "(Ljava/lang/Object;)I", [h.intern("x")])).toBe(1);
+  });
+});
+
+describe("CLDC-UTIL Stack.search 的相等语义", () => {
+  it("CLDC-UTIL-009 search 返回离栈顶的距离，且比较走 equals", () => {
+    const h = harness();
+    const stack = h.make("java/util/Stack", "()V");
+    const bottom = h.runtime.allocateString("v");
+    const top = h.runtime.allocateString("v");
+    h.call(stack, "push", "(Ljava/lang/Object;)Ljava/lang/Object;", [bottom]);
+    h.call(stack, "push", "(Ljava/lang/Object;)Ljava/lang/Object;", [top]);
+
+    // 栈顶元素距离 1；用另一个内容相同的句柄查，也必须命中
+    const probe = h.runtime.allocateString("v");
+    expect(h.call(stack, "search", "(Ljava/lang/Object;)I", [probe])).toBe(1);
+    expect(h.call(stack, "search", "(Ljava/lang/Object;)I", [h.intern("missing")])).toBe(-1);
+  });
+});
+
+describe("CLDC-IO 原语的符号与大端往返", () => {
+  const streams = (h: ReturnType<typeof harness>) => {
+    const buffer = h.make("java/io/ByteArrayOutputStream", "()V");
+    const output = h.make("java/io/DataOutputStream", "(Ljava/io/OutputStream;)V", [buffer]);
+    return { buffer, output };
+  };
+  const reopen = (h: ReturnType<typeof harness>, buffer: number) => {
+    const bytes = h.runtime.arrayAt(h.call(buffer, "toByteArray", "()[B")!).values;
+    const array = h.runtime.allocateArray("B", bytes.length);
+    h.runtime.arrayAt(array).values.splice(0, bytes.length, ...bytes);
+    const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [array]);
+    return h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+  };
+
+  it("CLDC-IO-010 有符号与无符号读取区分正确", () => {
+    const h = harness();
+    const { buffer, output } = streams(h);
+    h.call(output, "writeByte", "(I)V", [0xff]);
+    h.call(output, "writeByte", "(I)V", [0xff]);
+    h.call(output, "writeShort", "(I)V", [-1]);
+    h.call(output, "writeShort", "(I)V", [-1]);
+    const data = reopen(h, buffer);
+
+    expect(h.call(data, "readByte", "()B")).toBe(-1);
+    expect(h.call(data, "readUnsignedByte", "()I")).toBe(255);
+    expect(h.call(data, "readShort", "()S")).toBe(-1);
+    expect(h.call(data, "readUnsignedShort", "()I")).toBe(65535);
+  });
+
+  it("CLDC-IO-011 readBoolean 把任何非 0 都当 true", () => {
+    const h = harness();
+    const { buffer, output } = streams(h);
+    h.call(output, "writeByte", "(I)V", [0]);
+    h.call(output, "writeByte", "(I)V", [1]);
+    h.call(output, "writeByte", "(I)V", [0x7f]);
+    const data = reopen(h, buffer);
+    expect(h.call(data, "readBoolean", "()Z")).toBe(0);
+    expect(h.call(data, "readBoolean", "()Z")).toBe(1);
+    expect(h.call(data, "readBoolean", "()Z")).toBe(1);
+  });
+
+  it("CLDC-IO-012 写入时按大端并截断到低 8/16 位", () => {
+    const h = harness();
+    const { buffer, output } = streams(h);
+    h.call(output, "writeByte", "(I)V", [0x1234]);
+    h.call(output, "writeShort", "(I)V", [0x123456]);
+    // writeChar 的形参是 int，不是 char
+    h.call(output, "writeChar", "(I)V", [0x4e2d]);
+    const bytes = [...h.runtime.arrayAt(h.call(buffer, "toByteArray", "()[B")!).values];
+    // 0x1234 → 0x34；0x123456 的低 16 位是 0x3456 → 0x34 0x56；0x4e2d 原样
+    expect(bytes).toEqual([0x34, 0x34, 0x56, 0x4e, 0x2d]);
+  });
+
+  it("CLDC-IO-013 数据不足时抛 EOFException 而不是返回 0", () => {
+    const h = harness();
+    const array = h.runtime.allocateArray("B", 2);
+    h.runtime.arrayAt(array).values.splice(0, 2, 0x00, 0x01);
+    const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [array]);
+    const data = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+
+    expect(h.call(data, "readShort", "()S")).toBe(1);
+    let caught = "";
+    try {
+      h.call(data, "readInt", "()I");
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    // 差一个字节就读不到 int：必须抛，不能悄悄返回 0
+    expect(caught).toBe("java/io/EOFException");
+  });
+});

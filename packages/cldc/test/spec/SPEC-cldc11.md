@@ -307,6 +307,43 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
 
 教训：**扫描器的假阴性比没有扫描器更危险**——它会让你以为已经扫干净了。
 
+### 第十四轮：`Vector` 的边界与相等语义
+
+从「调用频次 ÷ 用例覆盖」排序挑出来的第一站：`elementAt` 三款样本共调用 168 次，
+但变异方法几乎没有用例。一测就发现四个缺陷：
+
+| 缺陷 | 后果 |
+|---|---|
+| `setElementAt` 无下标检查 | JS 的 `arr[5] = x` 会**静默把数组撑长**，Java 要抛 `ArrayIndexOutOfBoundsException` |
+| `removeElementAt(-1)` 无检查 | JS 的 `splice(-1)` 会**删掉最后一个元素** |
+| `insertElementAt` 无检查 | 越界插入被静默追加 |
+| `contains` / `indexOf` / `removeElement` / `lastIndexOf` / `Stack.search` 用**身份比较** | 两个内容相同的 `String`/`Integer` 实例查不到、删不掉，而且不报错 |
+
+前三条和第四条属于两类问题：**JS 容器的默认行为比 Java 宽松**（静默扩容、负下标从尾部算），
+以及**JS 的 `===` 不等于 Java 的 `equals()`**。
+
+| ID | 规范依据 | 断言 | 覆盖 |
+|---|---|---|---|
+| CLDC-UTIL-006 | `Vector.setElementAt/removeElementAt/insertElementAt` | 越界抛 `ArrayIndexOutOfBoundsException`；`insertElementAt` 允许落在 `size` | 已实现 |
+| CLDC-UTIL-007 | `Vector.contains/indexOf/lastIndexOf/removeElement` | 走 `equals()`：两个不同句柄的相同内容必须命中 | 已实现 |
+| CLDC-UTIL-008 | `Vector.indexOf(null)` | `null` 元素能被找到，`equals` 不会对 null 调用 | 已实现 |
+| CLDC-UTIL-009 | `Stack.search` | 返回离栈顶的距离，比较同样走 `equals()` | 已实现 |
+
+### 第十五轮：数据流原语的符号与大端
+
+`readBoolean` 调用 30 次、`readByte` 50 次、`readInt` 105 次，用例却几乎没有。补测时确认
+实现是对的，但固定住这些行为：
+
+| ID | 断言 |
+|---|---|
+| CLDC-IO-010 | 有符号/无符号读取区分：`0xff` 作为 `byte` 是 -1、作为 `unsignedByte` 是 255 |
+| CLDC-IO-011 | `readBoolean` 把任何非 0 字节都当 `true` |
+| CLDC-IO-012 | 写入大端且截断到低 8/16 位（`0x123456` 的 short 是 `0x3456`） |
+| CLDC-IO-013 | 数据不足时抛 `EOFException`，不能悄悄返回 0 |
+
+写这批用例时我自己错了两次：把 `writeChar` 的形参写成 `(C)V`（规范是 `int`），
+又把 `0x123456` 的低 16 位算成 `0x1234`——**实现是对的，测试是错的**。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

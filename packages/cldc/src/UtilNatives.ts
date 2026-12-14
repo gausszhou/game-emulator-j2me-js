@@ -77,6 +77,18 @@ function hashOf(runtime: Runtime, key: number): number {
 }
 
 /** 两个键是否等价：先比身份（省一次回调），再用 Java 的 equals。 */
+/**
+ * 容器里的元素比较。Java 的 `Vector.contains/indexOf/removeElement` 走的是
+ * `equals()`，不是引用相等——两个内容相同的 `Integer`/`String` 实例必须能命中。
+ * 用 JS 的 `Array.includes` 会退化成身份比较，游戏里「另一个内容相同的实例」
+ * 就查不到，而且日志里没有任何异常。
+ */
+function elementEquals(runtime: Runtime, a: number, b: number): boolean {
+  if (a === b) return true;
+  if (a === 0 || b === 0) return false;
+  return runtime.callVirtualValue(a, "equals", "(Ljava/lang/Object;)Z", [b]) === 1;
+}
+
 function sameKey(runtime: Runtime, a: number, b: number): boolean {
   if (a === b) return true;
   return runtime.callVirtualValue(a, "equals", "(Ljava/lang/Object;)Z", [b]) === 1;
@@ -126,23 +138,55 @@ export function registerUtilNatives(runtime: Runtime): void {
   runtime.registerNative("java/util/Vector", "elements", "()Ljava/util/Enumeration;", (runtime_, args) =>
     enumerationOf(runtime_, [...vectorOf(runtime_, args[0])]),
   );
+  /** 规范：下标越界抛 ArrayIndexOutOfBoundsException，而不是静默扩容/删除。 */
+  const requireIndex = (
+    runtime_: Runtime,
+    vector: readonly number[],
+    index: number,
+    limit: number,
+    what: string,
+  ): void => {
+    if (index < 0 || index > limit) {
+      throwJava(
+        runtime_,
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `${what} 下标越界：${index} / ${vector.length}`,
+      );
+    }
+  };
   runtime.registerNative("java/util/Vector", "setElementAt", "(Ljava/lang/Object;I)V", (runtime_, args) => {
-    vectorOf(runtime_, args[0])[args[2]] = args[1];
+    const vector = vectorOf(runtime_, args[0]);
+    // 注意上界是 size-1：JS 里 `arr[5] = x` 会静默把数组撑长
+    requireIndex(runtime_, vector, args[2], vector.length - 1, "Vector.setElementAt");
+    vector[args[2]] = args[1];
     return undefined;
   });
   runtime.registerNative("java/util/Vector", "insertElementAt", "(Ljava/lang/Object;I)V", (runtime_, args) => {
-    vectorOf(runtime_, args[0]).splice(args[2], 0, args[1]);
+    const vector = vectorOf(runtime_, args[0]);
+    // 插入允许落在 size（等价 append），再大就越界
+    requireIndex(runtime_, vector, args[2], vector.length, "Vector.insertElementAt");
+    vector.splice(args[2], 0, args[1]);
     return undefined;
   });
+  /** 按 `equals()` 找第一个匹配的下标；找不到返回 -1。 */
+  const javaIndexOf = (runtime_: Runtime, vector: readonly number[], target: number, from = 0): number => {
+    for (let i = Math.max(0, from); i < vector.length; i += 1) {
+      if (elementEquals(runtime_, vector[i] ?? 0, target)) return i;
+    }
+    return -1;
+  };
   runtime.registerNative("java/util/Vector", "removeElement", "(Ljava/lang/Object;)Z", (runtime_, args) => {
     const elements = vectorOf(runtime_, args[0]);
-    const index = elements.indexOf(args[1] ?? 0);
+    const index = javaIndexOf(runtime_, elements, args[1] ?? 0);
     if (index < 0) return 0;
     elements.splice(index, 1);
     return 1;
   });
   runtime.registerNative("java/util/Vector", "removeElementAt", "(I)V", (runtime_, args) => {
-    vectorOf(runtime_, args[0]).splice(args[1], 1);
+    const vector = vectorOf(runtime_, args[0]);
+    // JS 的 splice(-1) 会删掉最后一个元素，必须自己拦住
+    requireIndex(runtime_, vector, args[1], vector.length - 1, "Vector.removeElementAt");
+    vector.splice(args[1], 1);
     return undefined;
   });
   runtime.registerNative("java/util/Vector", "removeAllElements", "()V", (runtime_, args) => {
@@ -156,10 +200,10 @@ export function registerUtilNatives(runtime: Runtime): void {
     vectorOf(runtime_, args[0]).length === 0 ? 1 : 0,
   );
   runtime.registerNative("java/util/Vector", "contains", "(Ljava/lang/Object;)Z", (runtime_, args) =>
-    vectorOf(runtime_, args[0]).includes(args[1]) ? 1 : 0,
+    javaIndexOf(runtime_, vectorOf(runtime_, args[0]), args[1] ?? 0) >= 0 ? 1 : 0,
   );
   runtime.registerNative("java/util/Vector", "indexOf", "(Ljava/lang/Object;)I", (runtime_, args) =>
-    vectorOf(runtime_, args[0]).indexOf(args[1]),
+    javaIndexOf(runtime_, vectorOf(runtime_, args[0]), args[1] ?? 0),
   );
 
   runtime.registerNative("java/util/Stack", "<init>", "()V", (runtime_, args) => {
@@ -187,19 +231,21 @@ export function registerUtilNatives(runtime: Runtime): void {
     "java/util/Vector",
     "lastIndexOf",
     "(Ljava/lang/Object;)I",
-    (_runtime, args) => {
-      const vector = vectorOf(_runtime, args[0]);
-      return vector.lastIndexOf(args[1]);
+    (runtime_, args) => {
+      const vector = vectorOf(runtime_, args[0]);
+      for (let i = vector.length - 1; i >= 0; i -= 1) {
+        if (elementEquals(runtime_, vector[i] ?? 0, args[1] ?? 0)) return i;
+      }
+      return -1;
     },
   );
   runtime.registerNative(
     "java/util/Vector",
     "indexOf",
     "(Ljava/lang/Object;I)I",
-    (_runtime, args) => {
-      const vector = vectorOf(_runtime, args[0]);
+    (runtime_, args) => {
       // 规范：负的起始下标按 0 处理
-      return vector.indexOf(args[1], Math.max(0, args[2]));
+      return javaIndexOf(runtime_, vectorOf(runtime_, args[0]), args[1] ?? 0, args[2]);
     },
   );
   runtime.registerNative(
@@ -262,7 +308,14 @@ export function registerUtilNatives(runtime: Runtime): void {
   );
   runtime.registerNative("java/util/Stack", "search", "(Ljava/lang/Object;)I", (runtime_, args) => {
     const stack = vectorOf(runtime_, args[0]);
-    const index = stack.lastIndexOf(args[1]);
+    // 规范：返回「离栈顶的距离」（栈顶为 1），且比较走 equals
+    let index = -1;
+    for (let i = stack.length - 1; i >= 0; i -= 1) {
+      if (elementEquals(runtime_, stack[i] ?? 0, args[1] ?? 0)) {
+        index = i;
+        break;
+      }
+    }
     return index < 0 ? -1 : stack.length - index;
   });
 
