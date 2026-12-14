@@ -17,7 +17,8 @@ import { paintSkeleton } from "./skeleton.ts";
 
 const SCREEN_WIDTH = 240;
 const SCREEN_HEIGHT = 320;
-const ZOOM_LEVELS = [1, 1.5, 2] as const;
+/** 缩放档位，升序；`cycleZoom` 按这个顺序循环。 */
+const ZOOM_LEVELS = [0.5, 1, 1.25, 1.5, 2] as const;
 
 interface LastBoot {
   suite: Suite;

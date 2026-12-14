@@ -466,7 +466,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] GitHub Pages 自动部署：`.github/workflows/deploy.yml`（`build:pages`，base 为仓库名）
 - [x] 内置演示 JAR（`pnpm build:demo` 用 TS class 生成器产出，无商业内容）+ `?jar=` 参数
 - [x] 游戏库：IndexedDB 多游戏、导入/导出、删除、最近游玩（按 lastPlayed 排序）
-- [x] 播放控制：暂停/继续、重置、FPS 面板、1×/1.5×/2× 缩放、PNG 截图
+- [x] 播放控制：暂停/继续、重置、FPS 面板、0.5×/1×/1.25×/1.5×/2× 缩放、PNG 截图
 - [x] 无障碍与移动端：触屏方向键/FIRE/软键、横屏并排布局、`touch-action: none` 与 `pointer` 事件
 - [x] 文档完备：README（架构/快速开始/设计要点/截图）、CONTEXT、COMPATIBILITY、CHANGELOG、ADR 索引（`docs/adr/README.md`）
 - [x] 包体预算：六包 + 宿主 JS/CSS gzip **约 110 KB**（≤ 800 KB，`apps/web/dist` 实测：

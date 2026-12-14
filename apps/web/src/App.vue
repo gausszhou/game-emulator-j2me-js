@@ -295,7 +295,9 @@ function onWindowDrop(event: DragEvent): void {
           <option v-for="option in LISTED_THEMES" :key="option.id" :value="option.id">{{ option.label }}</option>
         </select>
         <select v-model.number="zoom" class="toolbar__zoom" aria-label="缩放倍率">
+          <option :value="0.5">0.5×</option>
           <option :value="1">1×</option>
+          <option :value="1.25">1.25×</option>
           <option :value="1.5">1.5×</option>
           <option :value="2">2×</option>
         </select>
