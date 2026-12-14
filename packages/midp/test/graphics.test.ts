@@ -165,3 +165,33 @@ describe("Graphics 的颜色与灰度范围（MIDP-GRAPHICS-006）", () => {
     expect(graphics.getGrayScale()).toBe(255);
   });
 });
+
+describe("裁剪区的坐标系往返（MIDP-GRAPHICS-007）", () => {
+  it("有平移时 getClip 与 setClip 能往返一致", () => {
+    const { graphics } = makeGraphics();
+    graphics.translate(10, 10);
+    graphics.setClip(0, 0, 50, 50);
+    // 用户坐标：平移后再设 (0,0) 的裁剪，读回来仍是 (0,0)
+    expect(graphics.getClipX()).toBe(0);
+    expect(graphics.getClipY()).toBe(0);
+
+    const saved = [graphics.getClipX(), graphics.getClipY(), graphics.getClipWidth(), graphics.getClipHeight()] as const;
+    graphics.setClip(5, 5, 10, 10);
+    graphics.setClip(saved[0], saved[1], saved[2], saved[3]);
+    // 往返之后必须回到同一个裁剪区
+    expect([graphics.getClipX(), graphics.getClipY(), graphics.getClipWidth(), graphics.getClipHeight()]).toEqual([
+      ...saved,
+    ]);
+  });
+
+  it("平移后裁剪区在设备上的位置确实偏移了", () => {
+    const { graphics, surface } = makeGraphics();
+    graphics.translate(10, 10);
+    graphics.setClip(0, 0, 4, 4);
+    graphics.fillRect(0, 0, 4, 4);
+    // 设备坐标 (10,10) 处被画到
+    expect(pixel(surface, 10, 10)).toEqual([255, 0, 0, 255]);
+    expect(pixel(surface, 9, 9)).toEqual([0, 0, 0, 0]);
+    expect(pixel(surface, 14, 14)).toEqual([0, 0, 0, 0]);
+  });
+});

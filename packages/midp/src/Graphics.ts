@@ -218,12 +218,20 @@ export class Graphics {
     this.clipHeight = Math.max(0, bottom - top);
   }
 
+  /**
+   * 规范：`getClip*` 返回的矩形「在坐标系不变时」传给 `setClip` 必须得到**同一个**裁剪区。
+   *
+   * `setClip` 的入参会叠加当前平移，所以这里要把平移减掉、返回用户坐标。
+   * 旧实现直接返回设备坐标：`translate(10,10)` 之后
+   * `setClip(getClipX(), …)` 会再偏移 10 像素——游戏里「保存裁剪区、画完再恢复」
+   * 的常见写法会把裁剪区改小甚至挪走。
+   */
   getClipX(): number {
-    return this.clipX;
+    return this.clipX - this.translateX;
   }
 
   getClipY(): number {
-    return this.clipY;
+    return this.clipY - this.translateY;
   }
 
   getClipWidth(): number {
