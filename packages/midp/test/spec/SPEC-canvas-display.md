@@ -1,0 +1,55 @@
+# MIDP 2.0 规范用例：Canvas / Display（第二版，已对照 JSR-118 Javadoc）
+
+> 依据：JSR-118 Javadoc（MIDP 2.0）。来源页：
+> [Canvas](https://docs.oracle.com/javame/config/cldc/ref-impl/midp2.0/jsr118/javax/microedition/lcdui/Canvas.html)、
+> [Display](https://docs.oracle.com/javame/config/cldc/ref-impl/midp2.0/jsr118/javax/microedition/lcdui/Display.html)、
+> [Alert](https://docs.oracle.com/javame/config/cldc/ref-impl/midp2.0/jsr118/javax/microedition/lcdui/Alert.html)。
+> 写法约束：用例是对规范的改写，不引用原文；断言只针对规范明确要求的行为，「规范未明确」的不断言。
+
+## 第一版的三处修正
+
+1. **DISPLAY-001 的跨对象顺序不是规范明确要求的。** Javadoc 只规定 `showNotify` 在 Canvas 可见前调用、`hideNotify` 在移除后调用，没有规定「旧对象 hide 必须先于新对象 show」。因此改为分别断言各自的时机。
+2. **CANVAS-006 的「合并为一次 paint」不是规范要求。** 规范写的是 `repaint` 「may result in」之后调用 `paint`，没有要求合并。改为只断言最终会调用 `paint`。
+3. **DISPLAY-002 的「setCurrent 后立即 getCurrent」不成立。** `setCurrent` 的生效可能延迟，规范明确说 `getCurrent` 在 `setCurrent` 后短时间内通常不等于刚设置的对象。断言必须等事件派发之后再做。
+
+## 用例
+
+| ID | 规范依据（Javadoc 方法） | 规范要求（改写） | 可测断言 | 类型 | 覆盖 |
+|---|---|---|---|---|---|
+| MIDP-DISPLAY-001 | `Canvas.showNotify` / `hideNotify` | 可见时调用 `showNotify`，移除后调用 `hideNotify` | 新 Canvas 在 `paint` 之前收到 `showNotify`；旧 Canvas 被移除后收到 `hideNotify` | 必须 | 已有（`切换 current 时调用 hideNotify / showNotify`），按上面修正拆分 |
+| MIDP-DISPLAY-002 | `Display.setCurrent` / `getCurrent` | 切换请求可能延迟生效；派发后 `getCurrent` 返回刚设置的对象 | 等待事件派发后，`getCurrent() === 设置的对象` | 必须 | 新增 |
+| MIDP-DISPLAY-003 | `Display.callSerially` | 每次调用的 `run()` 恰好执行一次，按请求顺序执行；`callSerially` 不阻塞等待 `run` | 多次调用后 `run` 各执行一次，顺序与请求一致；调用本身立即返回 | 必须 | 已有（`排队的 Runnable 在 dispatchSerial 时执行`），需补「恰好一次」与顺序 |
+| MIDP-DISPLAY-004 | `Display.numColors` / `isColor` | 黑白设备 `numColors()` 为 2；`numColors` 对应颜色数（彩色）或灰阶数（非彩色） | 只断言黑白设备值为 2；其他值与 `isColor` 自洽即可 | 必须（仅黑白） | 新增 |
+| MIDP-DISPLAY-005 | `Display.setCurrent(Alert, Displayable)` | `nextDisplayable` 不能为 null，也不能是 Alert；否则抛异常 | 传 null 抛 `NullPointerException`；传 Alert 抛 `IllegalArgumentException` | 必须 | 新增 |
+| MIDP-DISPLAY-006 | `Display.setCurrent(Alert, Displayable)` + `Alert` 的 Commands and Listeners | 仅当 Alert 保留默认监听器时，关闭后自动显示 `nextDisplayable`；应用设置了自己的监听器则不自动跳转 | 默认监听器下关闭 → `getCurrent() === next`；自定义监听器下关闭 → 不自动切换 | 必须 | 新增 |
+| MIDP-DISPLAY-007 | `Display.setCurrent(Alert, Displayable)` | 调用立即返回，不论超时值或是否模态 | 调用返回后 Alert 尚未被移除（超时前） | 必须 | 新增 |
+| MIDP-CANVAS-001 | `Canvas.keyPressed` | 按键事件只在 Canvas 可见期间派发 | 可见时 `keyPressed(keyCode)` 收到的 keyCode 与输入一致 | 必须 | 已有（`键事件分派到 Canvas 子类覆盖的 keyPressed`） |
+| MIDP-CANVAS-002 | `Canvas.hideNotify` + 事件方法说明 | `hideNotify` 之后，键、指针、`paint` 都不再调用，直到下一次 `showNotify` 返回 | 切换到其他 Displayable 后，按键不触发旧 Canvas 回调 | 必须 | 新增 |
+| MIDP-CANVAS-003 | `Canvas.keyReleased` | 同一键的释放事件在按下之后派发（事件串行） | 对同一键，回调顺序为 pressed → released | 必须 | 新增 |
+| MIDP-CANVAS-004 | `Canvas.UP` 等常量 | 游戏动作常量为：UP=1、DOWN=6、LEFT=2、RIGHT=5、FIRE=8、GAME_A..D=9..12 | 常量值逐一断言 | 必须 | 已有（`Canvas.UP 等常量可读`），需补全 GAME_A..D |
+| MIDP-CANVAS-005 | `Canvas.getGameAction` | 没有对应游戏动作的键返回 0；非法 keyCode 抛 `IllegalArgumentException` | 未映射键返回 0；keyCode 为 0 抛 `IllegalArgumentException` | 必须 | 新增 |
+| MIDP-CANVAS-006 | `Canvas.repaint()` | `repaint` 是异步请求，之后「可能」调用 `paint`；不阻塞调用方 | 调用 `repaint` 立即返回；之后 `paint` 被调用（至少一次） | 必须 | 新增（已有 `Canvas.paint 画出第一帧` 只覆盖首帧） |
+| MIDP-CANVAS-007 | `Canvas.serviceRepaints` | 返回前，已有的待处理重绘必须完成；若无待处理重绘或不可见，立即返回且不做事 | 有待处理重绘时，返回后 surface 已含最新 `paint` 结果；不可见时调用立即返回 | 必须 | 新增 |
+| MIDP-CANVAS-008 | `Canvas.repaint(x, y, w, h)` | `paint` 的裁剪区域「至少」包含请求矩形；宽或高 ≤ 0，或不可见，调用无效 | `paint` 中裁剪区包含请求矩形；宽为 0 时不触发 `paint` | 必须 | 新增（修正：规范是「包含」，不要求精确相等） |
+| MIDP-CANVAS-009 | `Canvas.sizeChanged` | 可见时尺寸变化，`sizeChanged` 先于 `paint`；不可见时可能推迟到 `showNotify` 之前 | 若触发，参数与 `getWidth`/`getHeight` 一致，且先于 `paint` | 必须 | 新增 |
+| MIDP-CANVAS-010 | `Canvas.setFullScreenMode` | 切换全屏/普通模式可能引发 `sizeChanged` | 切换后若尺寸变化则回调；否则不断言 | 实现相关 | 新增 |
+| MIDP-CANVAS-011 | `Canvas.paint` 与 `showNotify` | 重新显示后，`paint` 的裁剪区覆盖整个可显示区域；不保证保留隐藏前的内容 | `showNotify` 之后的首次 `paint` 裁剪区覆盖全部宽高 | 必须 | 新增（来自规范「contents are never saved」一段） |
+| MIDP-CANVAS-012 | `Canvas.isDoubleBuffered` | 返回布尔值，具体取值由实现决定 | 只断言不抛错、返回布尔 | 实现相关 | 新增 |
+
+## 实现相关条目（不做数值断言，记录到偏差表）
+
+- 字体字形与度量：参见 `COMPATIBILITY.md` 已知偏差第 1 条，用 goldens 或真机对比，不在单元测试中断言字形。
+- `isDoubleBuffered`、全屏切换是否触发 `sizeChanged`：规范允许实现决定。
+- 黑白以外设备的 `numColors` 具体值：规范只给出黑白为 2，其他只断言自洽。
+- 跨对象的 `hideNotify`/`showNotify` 先后顺序（修正前的 DISPLAY-001）：规范未明确，不断言。
+
+## 待定问题
+
+1. 规范没有明确 `setCurrent` 从 Alert 切回普通 Displayable 时的回调顺序，本版不覆盖。
+2. `setCurrent` 在系统屏幕（如命令菜单）显示期间的延迟行为，规范只说「可能延迟」，不可测。
+
+## 下一步
+
+- 已有的 6 条（DISPLAY-001、003、CANVAS-001、004 及 DISPLAY-006 的 Alert 部分相关用例）改写成带 ID 的测试名。
+- 新增的条目先写成 `it.todo`，放到 `packages/midp/test/spec/canvas-display.test.ts`。
+- 本次没有修改任何测试代码。

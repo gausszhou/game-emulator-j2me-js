@@ -211,7 +211,13 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         if (inPump) return;
         inPump = true;
         try {
-          appHost.dispatchEvents(appInterpreter);
+          // 只渲染，不分发输入事件。
+          //
+          // 这个回调是在 MIDlet 自己的 Java 栈内部被调用的（游戏主循环里的
+          // serviceRepaints()）。如果在这里 dispatchEvents，q.keyPressed 就会
+          // 在游戏循环的中间状态被重入执行，游戏的输入状态机（n.a/n.b 这套
+          // 6 槽按键数组）会被打乱——表现为「按键送达了但只有第一次有效」。
+          // 输入统一由 rAF 主循环每帧分发。
           // 忙等循环里的 serviceRepaints 一秒能被调用上千次，但一帧只该画一次。
           // 15ms 节流 ≈ 一次动画帧，避免把 CPU 全烧在重复渲染同一幅画面上。
           const now = performance.now();
