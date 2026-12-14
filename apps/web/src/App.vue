@@ -7,7 +7,7 @@ import KeymapPanel from "./components/KeymapPanel.vue";
 import ToolIcon from "./components/ToolIcon.vue";
 import ThemeFrame from "./components/ThemeFrame.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
-import { DEFAULT_THEME, THEMES, findTheme } from "./layouts/index.ts";
+import { DEFAULT_THEME, LISTED_THEMES, findTheme } from "./layouts/index.ts";
 import { useLibrary } from "./useLibrary.ts";
 import { OsHost } from "./os/host.ts";
 import { idbStorage } from "./os/idb.ts";
@@ -94,10 +94,14 @@ const theme = ref(readTheme());
 
 function readTheme(): string {
   try {
+    // URL 显式指定的主题不设限：`?theme=ngage` 仍可用来单独验证已下线的主题。
     const fromUrl = new URLSearchParams(window.location.search).get("theme");
+    if (fromUrl) return findTheme(fromUrl)?.id ?? DEFAULT_THEME;
+    // 本地记住的主题必须是下拉列表里还在的；否则（例如 N-Gage 下线后旧值还在）
+    // 回落到默认主题，避免出现「下拉显示 Classic、机身却是 N-Gage」。
     const stored = localStorage.getItem(THEME_KEY);
-    const candidate = fromUrl ?? stored ?? DEFAULT_THEME;
-    return findTheme(candidate)?.id ?? DEFAULT_THEME;
+    if (stored && LISTED_THEMES.some((option) => option.id === stored)) return stored;
+    return DEFAULT_THEME;
   } catch {
     return DEFAULT_THEME;
   }
@@ -288,7 +292,7 @@ function onWindowDrop(event: DragEvent): void {
     <header class="toolbar">
       <div class="toolbar__actions">
         <select v-model="theme" class="toolbar__theme" aria-label="手机主题">
-          <option v-for="option in THEMES" :key="option.id" :value="option.id">{{ option.label }}</option>
+          <option v-for="option in LISTED_THEMES" :key="option.id" :value="option.id">{{ option.label }}</option>
         </select>
         <select v-model.number="zoom" class="toolbar__zoom" aria-label="缩放倍率">
           <option :value="1">1×</option>

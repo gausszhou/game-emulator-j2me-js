@@ -2,9 +2,22 @@
  * 原图 400×600，裁 86,40–313,560 去黑底后作为机身贴图（227×520）。
  * 屏幕与按键为覆盖在贴图上的真实 button 命中层；贴图不含游戏画面。
  */
+/* 机身宽度由「屏幕正好 240 CSS px」反推出来：
+ * 屏幕在贴图里占 73.13% 宽（apply-area 原图 166/227），
+ * 因此 240 / 0.7313 ≈ 328px 时机身里的画布正好是 240×320，
+ * 也就是 1× 就是真实分辨率，不再被缩到 ~148px。
+ * 视口不够高时按 227/520 的机身比例回退，宁可缩小也不裁切。
+ * 预留高度 = 工具栏 48 + 顶部间距 20 + 底部状态文字约 59 ≈ 128px
+ * （原来写死的 90px 偏小，导致 800/768 高的视口出现纵向滚动）。 */
 .device[data-theme="nokia216"] {
   position: relative;
-  width: min(86vw, 288px, calc((100dvh - 90px) * 227 / 520));
+  --nokia-screen-ratio: 0.7313;
+  --nokia-canvas-width: 240px;
+  width: min(
+    86vw,
+    calc(var(--nokia-canvas-width) / var(--nokia-screen-ratio)),
+    calc((100dvh - 128px) * 227 / 520)
+  );
   aspect-ratio: 227 / 520;
   padding: 0;
   border-radius: 0;
@@ -24,7 +37,10 @@
   left: 13.66%;
   top: 12.5%;
   width: 73.13%;
-  height: 42.31%;
+  /* 用 240:320 而不是贴图上的 42.31%，让屏幕玻璃与画布的像素边长严格一致；
+   * 两者只差 2px 量级，1× 下肉眼看不出，但画布尺寸可以对得上。 */
+  height: auto;
+  aspect-ratio: 240 / 320;
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -33,7 +49,7 @@
 }
 
 .device[data-theme="nokia216"] .device__screen canvas {
-  width: auto;
+  width: 100%;
   height: 100%;
   aspect-ratio: 240 / 320;
   display: block;
