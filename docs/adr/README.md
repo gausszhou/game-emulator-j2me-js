@@ -16,7 +16,7 @@
 | [ADR-0010](./0010-media-audio-output.md) | media 解码在核心，播放交给宿主 `AudioOutput` | 接受 |
 | [ADR-0011](./0011-vue3-web-host.md) | Web 宿主采用 Vue 3 + TypeScript，核心保持 DOM-free | 接受 |
 | [ADR-0012](./0012-split-jvm-package.md) | 从 `j2me` 拆出 `jvm`；`Runtime` 改为接受类库注入，CLDC 类库独立成包 | 提议 |
-| [ADR-0013](./0013-layered-architecture.md) | 分层架构 L0–L6 与包边界；标注 6 项尚未实现的能力 | 提议 |
+| [ADR-0013](./0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件（类源/类库/平台端口）+ 组装根，不是分层栈 | 提议 |
 | — | Symbian OS 外壳与 AMS（见 [方案](../symbian-os-plan.md)）：外壳与主题解耦、仅 240×320 | 已确认，待写 ADR-0014 |
 
 ## 写作约定
