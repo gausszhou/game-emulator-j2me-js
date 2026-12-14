@@ -280,14 +280,21 @@
 
 .key--num {
   height: 32px;
+  /* 数字固定在左侧同一个槽里，字母/图标从固定位置开始，不随文字长度整体漂移 */
+  padding: 0 0 0 14px;
+  justify-content: flex-start;
   border-radius: var(--key-radius);
 }
 
 .key__cap {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
+  display: flex;
+  align-items: center;
+  width: 100%;
   line-height: 1;
+}
+
+.key__cap--text {
+  align-items: baseline;
 }
 
 .key__num,
@@ -298,12 +305,24 @@
 }
 
 .key__num {
+  flex: 0 0 20px;
   font-size: 27px;
+  text-align: center;
 }
 
 .key__legend {
   font-size: 15px;
   letter-spacing: 0.01em;
+}
+
+.key__extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.key__cap--text .key__extra {
+  align-items: baseline;
 }
 
 .key__glyph {

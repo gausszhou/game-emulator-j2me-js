@@ -435,39 +435,41 @@ function onWindowDrop(event: DragEvent): void {
             class="key key--num"
             :data-key="item.code"
           >
-            <span class="key__cap">
+            <span class="key__cap" :class="{ 'key__cap--text': item.legend }">
               <span class="key__num">{{ item.label }}</span>
-              <span v-if="item.legend" class="key__legend">{{ item.legend }}</span>
-              <svg
-                v-for="glyph in item.glyphs ?? []"
-                :key="glyph"
-                class="key__glyph"
-                :class="{ 'key__glyph--globe': glyph === 'globe' }"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <template v-if="glyph === 'globe'">
-                  <circle cx="12" cy="8" r="5" />
-                  <path d="M7 8h10M12 3c2 1.8 2 8.2 0 10M12 3c-2 1.8-2 8.2 0 10" />
-                  <path d="M8 21h8" />
-                </template>
-                <template v-else-if="glyph === 'lock'">
-                  <rect x="6" y="10" width="12" height="11" rx="2" />
-                  <path d="M9 10V7.5a3 3 0 0 1 6 0V10" />
-                </template>
-                <template v-else-if="glyph === 'tape'">
-                  <circle cx="7" cy="12" r="3.2" />
-                  <circle cx="17" cy="12" r="3.2" />
-                  <path d="M7 15.2h10" />
-                </template>
-                <template v-else-if="glyph === 'plus'">
-                  <path d="M12 4v16M4 12h16" />
-                </template>
-                <template v-else>
-                  <path d="M6 17h12l-1.5-2.5V10a4.5 4.5 0 0 0-9 0v4.5z" />
-                  <path d="M4 4l16 16M10 20h4" />
-                </template>
-              </svg>
+              <span class="key__extra">
+                <span v-if="item.legend" class="key__legend">{{ item.legend }}</span>
+                <svg
+                  v-for="glyph in item.glyphs ?? []"
+                  :key="glyph"
+                  class="key__glyph"
+                  :class="{ 'key__glyph--globe': glyph === 'globe' }"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <template v-if="glyph === 'globe'">
+                    <circle cx="12" cy="8" r="5" />
+                    <path d="M7 8h10M12 3c2 1.8 2 8.2 0 10M12 3c-2 1.8-2 8.2 0 10" />
+                    <path d="M8 21h8" />
+                  </template>
+                  <template v-else-if="glyph === 'lock'">
+                    <rect x="6" y="10" width="12" height="11" rx="2" />
+                    <path d="M9 10V7.5a3 3 0 0 1 6 0V10" />
+                  </template>
+                  <template v-else-if="glyph === 'tape'">
+                    <circle cx="7" cy="12" r="3.2" />
+                    <circle cx="17" cy="12" r="3.2" />
+                    <path d="M7 15.2h10" />
+                  </template>
+                  <template v-else-if="glyph === 'plus'">
+                    <path d="M12 4v16M4 12h16" />
+                  </template>
+                  <template v-else>
+                    <path d="M6 17h12l-1.5-2.5V10a4.5 4.5 0 0 0-9 0v4.5z" />
+                    <path d="M4 4l16 16M10 20h4" />
+                  </template>
+                </svg>
+              </span>
             </span>
           </button>
         </div>
