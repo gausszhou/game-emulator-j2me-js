@@ -201,10 +201,9 @@
   grid-column: 2;
   grid-row: 1 / span 2;
   justify-self: center;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
+  display: block;
   width: 75px;
+  height: 75px;
   border-radius: 16px;
   background: linear-gradient(180deg, #4c4a50 0%, #3f3d43 100%);
   box-shadow:
@@ -237,8 +236,9 @@
 }
 
 .device__dpad .key {
+  position: absolute;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
   padding: 0;
   background: transparent;
   box-shadow: none;
@@ -251,24 +251,34 @@
   transform: none;
 }
 
+/*
+ * 方向键命中区：外圈分成上、下、左、右四个等腰梯形，围着中间的 53×53 正方形。
+ * 外圈 75px、内方框距边 11px；梯形之间用中心方框四角到外框四角的对角线切分，
+ * 四个角和四条边都不会漏掉，也不会互相重叠。
+ */
 .key--up {
-  grid-area: 1 / 2;
+  inset: 0;
+  clip-path: polygon(0 0, 100% 0, 85.333% 14.667%, 14.667% 14.667%);
 }
 
 .key--left {
-  grid-area: 2 / 1;
+  inset: 0;
+  clip-path: polygon(0 0, 14.667% 14.667%, 14.667% 85.333%, 0 100%);
 }
 
 .key--fire {
-  grid-area: 2 / 2;
+  inset: 11px;
+  z-index: 1;
 }
 
 .key--right {
-  grid-area: 2 / 3;
+  inset: 0;
+  clip-path: polygon(100% 0, 100% 100%, 85.333% 85.333%, 85.333% 14.667%);
 }
 
 .key--down {
-  grid-area: 3 / 2;
+  inset: 0;
+  clip-path: polygon(14.667% 85.333%, 85.333% 85.333%, 100% 100%, 0 100%);
 }
 
 /* 数字键 3×4 */
