@@ -17,6 +17,9 @@ export function registerCoreNatives(runtime: Runtime): void {
     "()Ljava/lang/Class;",
     (runtime_, args) => runtime_.allocateNative("java/lang/Class", runtime_.classNameOf(args[0])),
   );
+  // Runtime.exit(int)：与 System.exit 一样，没有可退出进程，按规范静默返回
+  runtime.registerNative("java/lang/Runtime", "exit", "(I)V", () => undefined);
+
   runtime.registerNative("java/lang/Class", "getName", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.internString(runtime_.hostAt<string>(args[0]).replace(/\//g, ".")),
   );

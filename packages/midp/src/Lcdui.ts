@@ -1272,6 +1272,15 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
       nativeMethod("callSerially", "(Ljava/lang/Runnable;)V"),
+      nativeMethod("numColors", "()I"),
+      nativeMethod("numAlphaLevels", "()I"),
+      nativeMethod("isColor", "()Z"),
+      nativeMethod("getColor", "(I)I"),
+      nativeMethod("getBorderStyle", "(Z)I"),
+      nativeMethod("getBestImageWidth", "(I)I"),
+      nativeMethod("getBestImageHeight", "(I)I"),
+      nativeMethod("vibrate", "(I)Z"),
+      nativeMethod("flashBacklight", "(I)Z"),
     ]),
   );
 
@@ -1302,6 +1311,11 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("drawImage", `(L${IMAGE};II)V`),
       nativeMethod("drawImage", `(L${IMAGE};III)V`),
       nativeMethod("drawRegion", `(L${IMAGE};IIIIIIII)V`),
+      nativeMethod("drawChars", "([CIIIII)V"),
+      nativeMethod("copyArea", "(IIIIIII)V"),
+      nativeMethod("getDisplayColor", "(I)I"),
+      nativeMethod("getGrayScale", "()I"),
+      nativeMethod("setGrayScale", "(I)V"),
       nativeMethod("drawRGB", "([IIIIIIIZ)V"),
       nativeMethod("setClip", "(IIII)V"),
       nativeMethod("clipRect", "(IIII)V"),
@@ -1348,6 +1362,13 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("charWidth", "(C)I"),
       nativeMethod("charsWidth", "([CII)I"),
       nativeMethod("substringWidth", `(Ljava/lang/String;II)I`),
+      nativeMethod("getFace", "()I"),
+      nativeMethod("getStyle", "()I"),
+      nativeMethod("getSize", "()I"),
+      nativeMethod("isPlain", "()Z"),
+      nativeMethod("isBold", "()Z"),
+      nativeMethod("isItalic", "()Z"),
+      nativeMethod("isUnderlined", "()Z"),
     ]),
   );
 
@@ -2151,6 +2172,21 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.callSerially(args[1] ?? args[0]);
     return undefined;
   });
+  // 我们是真彩色屏：65536 色、8 位 alpha 之外按 256 级报给游戏
+  runtime.registerNative(DISPLAY, "numColors", "()I", () => 65536);
+  runtime.registerNative(DISPLAY, "numAlphaLevels", "()I", () => 256);
+  runtime.registerNative(DISPLAY, "isColor", "()Z", () => 1);
+  runtime.registerNative(DISPLAY, "getColor", "(I)I", (_runtime, args) => {
+    // 规范：返回设备能显示的最接近颜色，真彩色屏原样返回
+    if (args[1] === -1) return 0xffffff;
+    return args[1] & 0xffffff;
+  });
+  runtime.registerNative(DISPLAY, "getBorderStyle", "(Z)I", () => 0);
+  runtime.registerNative(DISPLAY, "getBestImageWidth", "(I)I", (_runtime) => host.width);
+  runtime.registerNative(DISPLAY, "getBestImageHeight", "(I)I", (_runtime) => host.height);
+  // 浏览器里没有振动马达与背光控制；规范允许返回 false 表示不支持
+  runtime.registerNative(DISPLAY, "vibrate", "(I)Z", () => 0);
+  runtime.registerNative(DISPLAY, "flashBacklight", "(I)Z", () => 0);
 
   // ---- Graphics -----------------------------------------------------------
   runtime.registerNative(GRAPHICS, "setColor", "(III)V", (_runtime, args) => {
@@ -2259,6 +2295,32 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};III)V`, (_runtime, args) => {
     if (args[1] === 0) return throwJava("java/lang/NullPointerException", "drawImage 的 img 为 null");
     return draw(() => graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3], args[4]));
+  });
+  runtime.registerNative(GRAPHICS, "drawChars", "([CIIIII)V", (_runtime, args) => {
+    const graphics = graphicsOf(args[0]);
+    const data = _runtime.arrayAt(args[1]).values;
+    const offset = args[2];
+    const length = args[3];
+    let text = "";
+    for (let i = 0; i < length; i += 1) {
+      text += String.fromCharCode(data[offset + i] ?? 0);
+    }
+    return draw(() => graphics.drawString(text, args[4], args[5], args[6]));
+  });
+  runtime.registerNative(GRAPHICS, "copyArea", "(IIIIIII)V", (_runtime, args) => {
+    graphicsOf(args[0]).copyArea(args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
+    return undefined;
+  });
+  runtime.registerNative(GRAPHICS, "getDisplayColor", "(I)I", (_runtime, args) =>
+    // 我们是真彩色显示，任何颜色都能原样显示
+    args[1] & 0xffffff,
+  );
+  runtime.registerNative(GRAPHICS, "getGrayScale", "()I", (_runtime, args) =>
+    graphicsOf(args[0]).getGrayScale(),
+  );
+  runtime.registerNative(GRAPHICS, "setGrayScale", "(I)V", (_runtime, args) => {
+    graphicsOf(args[0]).setGrayScale(args[1]);
+    return undefined;
   });
   runtime.registerNative(GRAPHICS, "setClip", "(IIII)V", (_runtime, args) => {
     graphicsOf(args[0]).setClip(args[1], args[2], args[3], args[4]);
@@ -2416,6 +2478,19 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return handle;
   });
   runtime.registerNative(FONT, "getHeight", "()I", (_runtime, args) => fontOf(args[0]).getHeight());
+  runtime.registerNative(FONT, "getFace", "()I", (_runtime, args) => fontOf(args[0]).face);
+  runtime.registerNative(FONT, "getStyle", "()I", (_runtime, args) => fontOf(args[0]).style);
+  runtime.registerNative(FONT, "getSize", "()I", (_runtime, args) => fontOf(args[0]).size);
+  runtime.registerNative(FONT, "isPlain", "()Z", (_runtime, args) => (fontOf(args[0]).isPlain() ? 1 : 0));
+  runtime.registerNative(FONT, "isBold", "()Z", (_runtime, args) =>
+    (fontOf(args[0]).style & Font.STYLE_BOLD) !== 0 ? 1 : 0,
+  );
+  runtime.registerNative(FONT, "isItalic", "()Z", (_runtime, args) =>
+    (fontOf(args[0]).style & Font.STYLE_ITALIC) !== 0 ? 1 : 0,
+  );
+  runtime.registerNative(FONT, "isUnderlined", "()Z", (_runtime, args) =>
+    (fontOf(args[0]).style & Font.STYLE_UNDERLINED) !== 0 ? 1 : 0,
+  );
   runtime.registerNative(FONT, "getBaselinePosition", "()I", (_runtime, args) =>
     fontOf(args[0]).getBaselinePosition(),
   );

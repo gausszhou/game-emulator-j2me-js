@@ -281,6 +281,32 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
 在源码里被 `throwJava` 引用却没有定义——正是它设计时要防的那类问题。
 两个类补上后恢复全绿。
 
+### 第十轮：CLDC 清单清零
+
+扫描器补了三处解析能力（继承链、`classDef` 常量、大小写），最终 CLDC 关注的 24 个类
+**缺口清零**。这一轮补上的：
+
+- `Thread.activeCount` / `Thread.exit`（线程状态在解释器里，按 `currentThread`/`sleep` 的既有做法特判）
+- `Calendar.getTimeInMillis/setTimeInMillis/after/before`、`TimeZone.useDaylightTime/getAvailableIDs`
+- `PrintStream.write/checkError/setError`、`Runtime.exit`
+- `Graphics.copyArea`（重叠按快照）、`drawChars`、`getDisplayColor`、`getGrayScale/setGrayScale`
+- `Font.getFace/getStyle/getSize/isPlain/isBold/isItalic/isUnderlined`
+- `Display.numColors/numAlphaLevels/isColor/getColor/getBorderStyle/getBestImageWidth/getBestImageHeight/vibrate/flashBacklight`
+
+### 扫描器的三次假阴性
+
+这个工具本身踩了三个坑，每个都会让「有缺口」变成「没缺口」：
+
+1. **旧版 javadoc 用大写 `<A HREF="…">`**，正则只写了小写 `href` → MIDP 页面解析出 0 个方法，
+   报告「无缺口」；
+2. **`javax/*` 查错了文档源**（CLDC 站没有 MIDP 类），404 页被当成空方法表；
+   现在按包名选源、缓存分目录，抓取失败单独计数并返回退出码 2；
+3. **继承来的方法被算成缺失**：`Stack` 继承 `Vector`、`Canvas` 继承 `Displayable`，
+   不解析父类链就会报 20 多个假缺口；而 MIDP 的父类也是常量
+   （`classDef(CANVAS, DISPLAYABLE, …)`），要再解析一层。
+
+教训：**扫描器的假阴性比没有扫描器更危险**——它会让你以为已经扫干净了。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

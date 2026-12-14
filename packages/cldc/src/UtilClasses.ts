@@ -82,6 +82,8 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("getOffset", "(IIIIII)I"),
       nativeMethod("getRawOffset", "()I"),
       nativeMethod("setRawOffset", "(I)V"),
+      nativeMethod("useDaylightTime", "()Z"),
+      nativeMethod("getAvailableIDs", "()[Ljava/lang/String;", true),
     ]),
     coreClass("java/util/Calendar", "java/lang/Object", [
       nativeMethod("getInstance", "()Ljava/util/Calendar;", true),
@@ -93,6 +95,10 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("setTime", "(Ljava/util/Date;)V"),
       nativeMethod("getTimeZone", "()Ljava/util/TimeZone;"),
       nativeMethod("setTimeZone", "(Ljava/util/TimeZone;)V"),
+      nativeMethod("getTimeInMillis", "()J"),
+      nativeMethod("setTimeInMillis", "(J)V"),
+      nativeMethod("after", "(Ljava/lang/Object;)Z"),
+      nativeMethod("before", "(Ljava/lang/Object;)Z"),
     ]),
     coreClass("java/util/Random", "java/lang/Object", [
       nativeMethod("<init>", "()V"),

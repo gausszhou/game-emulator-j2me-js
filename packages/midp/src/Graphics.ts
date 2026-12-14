@@ -92,8 +92,70 @@ export class Graphics {
     this.color = rgb & 0xffffff;
   }
 
+  /** 实际绘制用的颜色：应用灰度折算后的结果。 */
+  getPaintColor(): number {
+    return this.applyGrayscale(this.color);
+  }
+
   setColorWithAlpha(red: number, green: number, blue: number): void {
     this.setColor((red << 16) | (green << 8) | blue);
+  }
+
+  /**
+   * `copyArea`：把一块像素复制到另一处（可重叠）。
+   *
+   * 规范要求「源区与目标区重叠时按快照处理」，所以先整块取出再写回——
+   * 逐行直接拷会在重叠时读到已被覆盖的像素。
+   */
+  copyArea(
+    srcX: number,
+    srcY: number,
+    width: number,
+    height: number,
+    dstX: number,
+    dstY: number,
+    anchor: number = Graphics.TOP | Graphics.LEFT,
+  ): void {
+    const deviceSrcX = srcX + this.translateX;
+    const deviceSrcY = srcY + this.translateY;
+    let deviceDstX = dstX + this.translateX;
+    let deviceDstY = dstY + this.translateY;
+    if ((anchor & Graphics.HCENTER) !== 0) deviceDstX -= Math.floor(width / 2);
+    else if ((anchor & Graphics.RIGHT) !== 0) deviceDstX -= width;
+    if ((anchor & Graphics.BASELINE) !== 0) deviceDstY -= this.font.getBaselinePosition();
+    else if ((anchor & Graphics.BOTTOM) !== 0) deviceDstY -= height;
+    else if ((anchor & Graphics.VCENTER) !== 0) deviceDstY -= Math.floor(height / 2);
+
+    if (width <= 0 || height <= 0) return;
+    const snapshot: number[] = [];
+    const pixels = this.surface.pixels;
+    const stride = this.surface.width * 4;
+    for (let row = 0; row < height; row += 1) {
+      const from = (deviceSrcY + row) * stride + deviceSrcX * 4;
+      for (let column = 0; column < width; column += 1) {
+        const index = from + column * 4;
+        snapshot.push(
+          pixels[index] ?? 0,
+          pixels[index + 1] ?? 0,
+          pixels[index + 2] ?? 0,
+          pixels[index + 3] ?? 0,
+        );
+      }
+    }
+    for (let row = 0; row < height; row += 1) {
+      const targetY = deviceDstY + row;
+      if (targetY < this.clipY || targetY >= this.clipY + this.clipHeight) continue;
+      for (let column = 0; column < width; column += 1) {
+        const targetX = deviceDstX + column;
+        if (targetX < this.clipX || targetX >= this.clipX + this.clipWidth) continue;
+        const to = targetY * stride + targetX * 4;
+        const from = (row * width + column) * 4;
+        pixels[to] = snapshot[from] ?? 0;
+        pixels[to + 1] = snapshot[from + 1] ?? 0;
+        pixels[to + 2] = snapshot[from + 2] ?? 0;
+        pixels[to + 3] = snapshot[from + 3] ?? 0;
+      }
+    }
   }
 
   translate(x: number, y: number): void {
@@ -221,6 +283,32 @@ export class Graphics {
 
   getStrokeStyle(): number {
     return this.strokeStyle;
+  }
+
+  /**
+   * 灰度：MIDP 2.0 的 `getGrayScale/setGrayScale`。
+   *
+   * 非 0 时后续绘制按亮度折算成灰阶——真机上这是给单色屏用的，
+   * 我们保留彩色显示能力，但语义要跟规范一致（0 表示关掉）。
+   */
+  grayscale = 0;
+
+  setGrayScale(value: number): void {
+    this.grayscale = ((value % 256) + 256) % 256;
+  }
+
+  getGrayScale(): number {
+    return this.grayscale;
+  }
+
+  /** 按当前灰度设置折算颜色：`(r*76 + g*150 + b*29) >> 8` 是常用亮度公式。 */
+  private applyGrayscale(rgb: number): number {
+    if (this.grayscale === 0) return rgb;
+    const red = (rgb >> 16) & 0xff;
+    const green = (rgb >> 8) & 0xff;
+    const blue = rgb & 0xff;
+    const gray = (red * 76 + green * 150 + blue * 29) >> 8;
+    return (gray << 16) | (gray << 8) | gray;
   }
 
   /** 透明度：MIDP 2.0 的 `setAlpha` 影响后续所有绘制。 */

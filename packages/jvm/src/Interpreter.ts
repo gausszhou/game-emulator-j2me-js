@@ -1219,6 +1219,11 @@ export class Interpreter {
           return;
         }
 
+        if (className === "java/lang/Thread" && name === "activeCount" && descriptor === "()I") {
+          // 规范：返回当前存活线程数（含当前线程）
+          stack.push(this.threads.filter((thread) => thread.alive).length);
+          return;
+        }
         if (className === "java/lang/Thread" && name === "sleep" && descriptor === "(J)V") {
           const millis = (args[0] ?? 0) * 4294967296 + ((args[1] ?? 0) >>> 0);
           // 规范：负值抛 IllegalArgumentException。静默当成 0 会让
@@ -1290,6 +1295,16 @@ export class Interpreter {
             stack.push(targetThread && targetThread.alive && targetThread.frames.length > 0 ? 1 : 0);
             return;
           }
+          if (name === "exit" && descriptor === "()V") {
+            // 规范：终止**这个**线程（等价于 stop()）。清空帧栈并标记死亡，
+            // 调度循环的 isRunnable 会跳过它。没有匹配到线程对象时退化为
+            // 终止当前线程——总比静默无操作更接近语义。
+            const victim = targetThread ?? this.threads[this.activeThread];
+            victim.frames.length = 0;
+            victim.alive = false;
+            diagnostics.info("thread", `线程 ${victim.name} 被 exit() 终止`, {});
+            return;
+          }
           if (name === "interrupt" && descriptor === "()V") {
             if (targetThread) targetThread.sleepUntil = 0;
             return;
@@ -1348,6 +1363,16 @@ export class Interpreter {
           const targetThread = this.threadByHandle(args[0]);
           if (name === "isAlive" && descriptor === "()Z") {
             stack.push(targetThread && targetThread.alive && targetThread.frames.length > 0 ? 1 : 0);
+            return;
+          }
+          if (name === "exit" && descriptor === "()V") {
+            // 规范：终止**这个**线程（等价于 stop()）。清空帧栈并标记死亡，
+            // 调度循环的 isRunnable 会跳过它。没有匹配到线程对象时退化为
+            // 终止当前线程——总比静默无操作更接近语义。
+            const victim = targetThread ?? this.threads[this.activeThread];
+            victim.frames.length = 0;
+            victim.alive = false;
+            diagnostics.info("thread", `线程 ${victim.name} 被 exit() 终止`, {});
             return;
           }
           if (name === "interrupt" && descriptor === "()V") {

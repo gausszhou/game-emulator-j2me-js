@@ -39,6 +39,20 @@ const CLDC_CLASSES = [
   "java/io/InputStream", "java/io/OutputStream", "java/io/PrintStream",
 ];
 
+/** MIDP 2.0 里游戏最常碰的类。 */
+const MIDP_CLASSES = [
+  "javax/microedition/lcdui/Canvas", "javax/microedition/lcdui/Graphics",
+  "javax/microedition/lcdui/Display", "javax/microedition/lcdui/Displayable",
+  "javax/microedition/lcdui/Image", "javax/microedition/lcdui/Font",
+  "javax/microedition/lcdui/List", "javax/microedition/lcdui/TextBox",
+  "javax/microedition/lcdui/Form", "javax/microedition/lcdui/Alert",
+  "javax/microedition/lcdui/Command", "javax/microedition/lcdui/Ticker",
+  "javax/microedition/rms/RecordStore",
+  "javax/microedition/media/Player", "javax/microedition/media/Manager",
+  "javax/microedition/io/Connector",
+  "javax/microedition/midlet/MIDlet",
+];
+
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
   const index = args.indexOf(`--${name}`);
@@ -55,11 +69,48 @@ const INHERITED = new Set([
 
 /** Javadoc 的「See Also」链接会把别的类的方法带进来，按类名排除。 */
 const FALSE_POSITIVES = new Map([
+  // Javadoc 的「See Also」会把别的类的方法带进来
   ["java/lang/String", new Set(["append"])],
   ["java/util/Random", new Set(["currentTimeMillis"])],
+  ["java/util/Calendar", new Set(["getDefault"])],
+  ["java/lang/System", new Set(["println"])],
+  // Graphics 的 See Also 会把 Image / Canvas / Font 的方法带进来
+  [
+    "javax/microedition/lcdui/Graphics",
+    new Set(["getGraphics", "getHeight", "getWidth", "getRGB", "paint", "stringWidth"]),
+  ],
+  ["java/util/Date", new Set(["currentTimeMillis"])],
+  ["java/io/PrintStream", new Set(["valueOf"])],
   ["java/io/DataInputStream", new Set(["intBitsToFloat", "longBitsToDouble"])],
   ["java/io/DataOutputStream", new Set(["doubleToLongBits", "floatToIntBits"])],
+  // protected 方法：游戏代码调不到，不必实现
+  //   Hashtable.rehash / Calendar.computeFields / Calendar.computeTime
+  ["java/util/Hashtable", new Set(["rehash"])],
+  ["java/util/Calendar", new Set(["computeFields", "computeTime", "getDefault"])],
 ]);
+
+/**
+ * 解析 `const GRAPHICS = "javax/microedition/lcdui/Graphics"` 这类常量。
+ *
+ * MIDP 的类用 `classDef(GRAPHICS, …)` 声明，类名放在常量里，
+ * 正则直接看 `classDef("…"` 是抓不到的。
+ */
+function classConstants() {
+  const map = new Map();
+  const files = [];
+  for (const dir of ["packages/cldc/src", "packages/midp/src"]) {
+    const full = join(ROOT, dir);
+    for (const name of readdirSync(full)) if (name.endsWith(".ts")) files.push(join(full, name));
+  }
+  for (const file of files) {
+    for (const match of readFileSync(file, "utf8").matchAll(
+      /const\s+([A-Z][A-Z0-9_]*)\s*=\s*"(javax?\/[^"]+)"/g,
+    )) {
+      map.set(match[1], match[2]);
+    }
+  }
+  return map;
+}
 
 /** 从源码里统计每个类声明了哪些方法。 */
 function declaredMethods() {
@@ -69,9 +120,19 @@ function declaredMethods() {
     const full = join(ROOT, dir);
     for (const name of readdirSync(full)) if (name.endsWith(".ts")) files.push(join(full, name));
   }
+  const constants = classConstants();
   for (const file of files) {
     const text = readFileSync(file, "utf8");
-    for (const match of text.matchAll(/coreClass\(\s*"([^"]+)"/g)) {
+    const declarations = [
+      ...text.matchAll(/coreClass\(\s*"([^"]+)"/g),
+      ...[...text.matchAll(/classDef\(\s*([A-Z][A-Z0-9_]*)\s*,/g)]
+        .filter((match) => constants.has(match[1]))
+        .map((match) => {
+          const className = constants.get(match[1]);
+          return { 0: match[0], 1: className, index: match.index };
+        }),
+    ];
+    for (const match of declarations) {
       const className = match[1];
       // 方法表是 coreClass 的第一个数组参数。扫描时要跳过字符串字面量，
       // 否则描述符里的 "([B)V" 会被当成数组开始。
@@ -103,8 +164,54 @@ function declaredMethods() {
   return map;
 }
 
+/** 类名 → 父类名，用于把继承来的方法算作「已有」。 */
+function superClasses() {
+  const map = new Map();
+  const files = [];
+  for (const dir of ["packages/cldc/src", "packages/midp/src"]) {
+    const full = join(ROOT, dir);
+    for (const name of readdirSync(full)) if (name.endsWith(".ts")) files.push(join(full, name));
+  }
+  const constants = classConstants();
+  for (const file of files) {
+    const text = readFileSync(file, "utf8");
+    for (const match of text.matchAll(/coreClass\(\s*"([^"]+)",\s*(?:"([^"]+)"|null)/g)) {
+      map.set(match[1], match[2] ?? null);
+    }
+    // MIDP 用 classDef(常量, 父类常量或字面量, …)：父类也可能是个常量
+    for (const match of text.matchAll(
+      /classDef\(\s*([A-Z][A-Z0-9_]*)\s*,\s*("([^"]+)"|[A-Z][A-Z0-9_]*|null)/g,
+    )) {
+      const className = constants.get(match[1]);
+      if (!className) continue;
+      const raw = match[2];
+      const superName =
+        raw === "null" ? null : raw.startsWith('"') ? match[3] : (constants.get(raw) ?? null);
+      map.set(className, superName);
+    }
+  }
+  return map;
+}
+
+/** 这类方法由父类继承而来，子类方法表里没有是正常的。 */
+function inheritedMethods(className, declared, supers) {
+  const out = new Set();
+  let current = supers.get(className);
+  while (current) {
+    for (const name of declared.get(current) ?? []) out.add(name);
+    current = supers.get(current);
+  }
+  return out;
+}
+
+/** `javax/*` 查 MIDP 文档，其余查 CLDC。缓存按来源分目录，避免拿 404 页当答案。 */
+function sourceOf(className) {
+  return className.startsWith("javax/") ? "midp" : "cldc";
+}
+
 function specPage(className) {
-  const cached = join(CACHE, `${className.replace(/\//g, "_")}.html`);
+  const source = sourceOf(className);
+  const cached = join(CACHE, `${source}_${className.replace(/\//g, "_")}.html`);
   if (existsSync(cached) && !refresh) return readFileSync(cached, "utf8");
   mkdirSync(CACHE, { recursive: true });
   // 代理偶尔抽风（curl 退出码 56），重试一次再放弃；抓不到就跳过这个类，
@@ -113,10 +220,15 @@ function specPage(className) {
     try {
       execFileSync("curl", [
         "-s", "--max-time", "40", "--retry", "1",
-        `${BASES[spec]}${className}.html`,
+        `${BASES[source]}${className}.html`,
         "-o", cached,
       ]);
-      if (existsSync(cached)) return readFileSync(cached, "utf8");
+      if (existsSync(cached)) {
+        const html = readFileSync(cached, "utf8");
+        // 抓不到时 curl 仍会留下一个空/错误页；当成「没有缺口」是最糟的结果——
+        // 必须显式区分「页面确实没有方法」与「页面根本没抓到」。
+        if (html.length > 2000 && /<html/i.test(html)) return html;
+      }
     } catch {
       // 落到下一轮重试
     }
@@ -124,32 +236,47 @@ function specPage(className) {
   return "";
 }
 
+const simpleClassNameCheck = "class"; // 占位，实际判断在循环里用类名
 const ours = declaredMethods();
-const classes = only ? [only] : CLDC_CLASSES;
+const supers = superClasses();
+const classes = only ? [only] : [...CLDC_CLASSES, ...MIDP_CLASSES];
 const rows = [];
 
 for (const className of classes) {
   const html = specPage(className);
   if (!html) { rows.push([className, null, []]); continue; }
+  if (!html.includes(simpleClassNameCheck)) { rows.push([className, null, []]); continue; }
   const simple = className.split("/").pop();
   const specMethods = new Set();
-  for (const match of html.matchAll(/href="[^"]*#([a-zA-Z_][a-zA-Z0-9_]*)\(/g)) {
+  // 老版 javadoc（MIDP 2.0）用大写的 <A HREF="…#name(int)">，新版是小写 href
+  for (const match of html.matchAll(/href="[^"]*#([a-zA-Z_][a-zA-Z0-9_]*)\(/gi)) {
     const name = match[1];
     if (name === simple || INHERITED.has(name)) continue;
     if (FALSE_POSITIVES.get(className)?.has(name)) continue;
     specMethods.add(name);
   }
   const mine = ours.get(className) ?? new Set();
-  rows.push([className, specMethods, [...specMethods].filter((name) => !mine.has(name)).sort()]);
+  const inherited = inheritedMethods(className, ours, supers);
+  const available = new Set([...mine, ...inherited]);
+  rows.push([className, specMethods, [...specMethods].filter((name) => !available.has(name)).sort()]);
 }
 
 let total = 0;
+let failures = 0;
 for (const [className, specMethods, missing] of rows) {
-  if (specMethods === null) { console.log(`${className}: 抓取失败（检查代理或用 --refresh）`); continue; }
+  if (specMethods === null) {
+    failures += 1;
+    console.log(`${className}: 抓取失败（检查代理或用 --refresh）`);
+    continue;
+  }
   if (missing.length === 0) continue;
   total += missing.length;
   console.log(`${className}（规范 ${specMethods.size} 个方法，缺 ${missing.length}）`);
   console.log(`  ${missing.join(", ")}`);
+}
+if (failures > 0) {
+  console.log(`\n${failures} 个类没抓到文档，结论不完整`);
+  process.exit(2);
 }
 console.log(total === 0 ? "\n✅ 关注的类没有缺口" : `\n合计缺失 ${total} 个方法`);
 process.exit(total === 0 ? 0 : 1);

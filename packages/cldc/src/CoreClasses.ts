@@ -195,6 +195,7 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("freeMemory", "()J"),
       nativeMethod("totalMemory", "()J"),
       nativeMethod("maxMemory", "()J"),
+      nativeMethod("exit", "(I)V"),
     ]),
     coreClass("java/lang/Class", "java/lang/Object", [
       nativeMethod("getName", "()Ljava/lang/String;"),

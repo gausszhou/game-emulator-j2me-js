@@ -107,3 +107,39 @@ describe("Graphics", () => {
     expect(graphics.getColor()).toBe(0x123456);
   });
 });
+
+describe("Graphics 的 copyArea 与灰度", () => {
+  it("copyArea 复制像素，重叠时按快照处理", () => {
+    const { graphics, surface } = makeGraphics();
+    graphics.fillRect(0, 0, 4, 1);
+    // 把 [0,4) 拷到 [2,2+4)，源与目标重叠
+    graphics.copyArea(0, 0, 4, 1, 2, 0);
+    for (let x = 0; x < 6; x += 1) {
+      expect(pixel(surface, x, 0), `x=${x}`).toEqual([255, 0, 0, 255]);
+    }
+    // 重叠区若逐像素直接拷，第 3、4 格会读到已被覆盖的值
+    expect(pixel(surface, 6, 0)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("copyArea 的写入受裁剪区限制", () => {
+    const { graphics, surface } = makeGraphics();
+    graphics.fillRect(0, 0, 4, 1);
+    // 裁剪区宽 2，目标行 y=1 的 x>=2 部分应当写不进去
+    graphics.setClip(0, 0, 2, 2);
+    graphics.copyArea(0, 0, 4, 1, 0, 1);
+    expect(pixel(surface, 1, 1)).toEqual([255, 0, 0, 255]);
+    expect(pixel(surface, 3, 1)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("setGrayScale 后绘制按亮度折算，0 表示关闭", () => {
+    const { graphics } = makeGraphics();
+    expect(graphics.getGrayScale()).toBe(0);
+    graphics.setGrayScale(128);
+    expect(graphics.getGrayScale()).toBe(128);
+    // 纯红 (255,0,0) 按 (r*76 + g*150 + b*29) >> 8 折算：(255*76)>>8 = 75 = 0x4b
+    expect(graphics.getPaintColor()).toBe(0x4b4b4b);
+    graphics.setGrayScale(0);
+    // 关掉灰度后回到原色（辅助函数默认把画笔设成红色）
+    expect(graphics.getPaintColor()).toBe(0xff0000);
+  });
+});

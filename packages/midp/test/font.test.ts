@@ -190,3 +190,16 @@ describe("锚点组合的合法性（MIDP-GRAPHICS-005）", () => {
     }
   });
 });
+
+describe("Font 与 Display 的查询方法（MIDP-DISPLAY-005）", () => {
+  it("Font 的 face / style / size 访问器与 is* 判定", () => {
+    const font = Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_BOLD | Font.STYLE_ITALIC, Font.SIZE_LARGE);
+    expect(font.face).toBe(Font.FACE_PROPORTIONAL);
+    expect(font.style).toBe(Font.STYLE_BOLD | Font.STYLE_ITALIC);
+    expect(font.size).toBe(Font.SIZE_LARGE);
+    expect(font.isPlain()).toBe(false);
+    expect((font.style & Font.STYLE_BOLD) !== 0).toBe(true);
+    expect((font.style & Font.STYLE_ITALIC) !== 0).toBe(true);
+    expect((font.style & Font.STYLE_UNDERLINED) !== 0).toBe(false);
+  });
+});

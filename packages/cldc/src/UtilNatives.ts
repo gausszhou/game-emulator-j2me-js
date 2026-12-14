@@ -444,6 +444,16 @@ export function registerUtilNatives(runtime: Runtime): void {
   runtime.registerNative("java/util/TimeZone", "getID", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.internString(zoneOf(runtime_, args[0]).id),
   );
+  // CLDC 没有夏令时数据，规范允许返回 false
+  runtime.registerNative("java/util/TimeZone", "useDaylightTime", "()Z", () => 0);
+  runtime.registerNative("java/util/TimeZone", "getAvailableIDs", "()[Ljava/lang/String;", (runtime_) => {
+    const ids = [...zoneIds.keys()];
+    const array = runtime_.allocateArray("Ljava/lang/String;", ids.length);
+    const values = runtime_.arrayAt(array).values;
+    for (let i = 0; i < ids.length; i += 1) values[i] = runtime_.internString(ids[i]!);
+    return array;
+  });
+
   runtime.registerNative("java/util/TimeZone", "getRawOffset", "()I", (runtime_, args) =>
     zoneOf(runtime_, args[0]).offset * 60_000,
   );
@@ -564,6 +574,29 @@ export function registerUtilNatives(runtime: Runtime): void {
   runtime.registerNative("java/util/Calendar", "getTime", "()Ljava/util/Date;", (runtime_, args) =>
     allocateDate(runtime_, calendarOf(runtime_, args[0]).time),
   );
+  /** 从 Calendar 或 Date 参数取毫秒数（`after`/`before` 的形参类型是 Object）。 */
+  const calendarTime = (runtime_: Runtime, handle: number): number =>
+    runtime_.classNameOf(handle) === "java/util/Date"
+      ? dateTime(runtime_, handle)
+      : calendarOf(runtime_, handle).time;
+
+  // 毫秒数直接读写，省掉一轮 Date 对象分配——`Calendar.after/before` 会频繁用到
+  runtime.registerNative("java/util/Calendar", "getTimeInMillis", "()J", (_runtime, args) =>
+    calendarOf(_runtime, args[0]).time,
+  );
+  runtime.registerNative("java/util/Calendar", "setTimeInMillis", "(J)V", (runtime_, args) => {
+    calendarOf(runtime_, args[0]).time = args[1] * 4294967296 + (args[2] >>> 0);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Calendar", "after", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    const other = calendarTime(runtime_, args[1]);
+    return calendarOf(runtime_, args[0]).time > other ? 1 : 0;
+  });
+  runtime.registerNative("java/util/Calendar", "before", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    const other = calendarTime(runtime_, args[1]);
+    return calendarOf(runtime_, args[0]).time < other ? 1 : 0;
+  });
+
   runtime.registerNative("java/util/Calendar", "setTime", "(Ljava/util/Date;)V", (runtime_, args) => {
     calendarOf(runtime_, args[0]).time = dateTime(runtime_, args[1]);
     return undefined;

@@ -28,6 +28,8 @@ export function createThreadClasses(): ClassFile[] {
       nativeMethod("sleep", "(J)V", true),
       nativeMethod("yield", "()V", true),
       nativeMethod("currentThread", "()Ljava/lang/Thread;", true),
+      nativeMethod("activeCount", "()I", true),
+      nativeMethod("exit", "()V"),
     ]),
   ];
 }

@@ -1,6 +1,7 @@
-import { Interpreter, type Runtime } from "@gausszhou/j2me-jvm";
+import { ClassFile, Interpreter, type Runtime } from "@gausszhou/j2me-jvm";
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "../../src/index.ts";
+import { buildClassWithMethods } from "../../../jvm/test/helpers/classfile.ts";
 
 /**
  * CLDC 1.1 规范用例（依据 JSR-139，基线 JSR-30）。
@@ -1235,4 +1236,101 @@ describe("CLDC-BOXED 数值转换与 Random", () => {
     const object = h.make("java/lang/Object");
     expect(h.callStatic(SYSTEM, "identityHashCode", "(Ljava/lang/Object;)I", [object])).toBe(object);
   });
+});
+
+describe("CLDC-UTIL Calendar / TimeZone 的补充方法", () => {
+  it("CLDC-UTIL-004 getTimeInMillis / setTimeInMillis 与 after / before", () => {
+    const h = harness();
+    const make = (millis: number) => {
+      const calendar = h.callStatic("java/util/Calendar", "getInstance", "()Ljava/util/Calendar;")!;
+      const bits = new DataView(new ArrayBuffer(8));
+      bits.setFloat64(0, millis);
+      h.call(calendar, "setTimeInMillis", "(J)V", [bits.getUint32(0), bits.getUint32(4)]);
+      return calendar;
+    };
+    // setTimeInMillis 的高位槽是毫秒数的高 32 位，用普通整数方便核对
+    const early = make(0);
+    const late = make(0);
+    h.call(early, "setTimeInMillis", "(J)V", [0, 1_000]);
+    h.call(late, "setTimeInMillis", "(J)V", [0, 2_000]);
+
+    expect(h.call(early, "getTimeInMillis", "()J")).toBe(1_000);
+    expect(h.call(early, "before", "(Ljava/lang/Object;)Z", [late])).toBe(1);
+    expect(h.call(early, "after", "(Ljava/lang/Object;)Z", [late])).toBe(0);
+    expect(h.call(late, "after", "(Ljava/lang/Object;)Z", [early])).toBe(1);
+  });
+
+  it("CLDC-UTIL-005 TimeZone 的 getAvailableIDs 与 useDaylightTime", () => {
+    const h = harness();
+    const zone = h.callStatic("java/util/TimeZone", "getDefault", "()Ljava/util/TimeZone;")!;
+    expect(h.call(zone, "useDaylightTime", "()Z")).toBe(0);
+    const ids = h.callStatic("java/util/TimeZone", "getAvailableIDs", "()[Ljava/lang/String;")!;
+    const array = h.runtime.arrayAt(ids);
+    expect(array.values.length).toBeGreaterThan(0);
+    const names = [...array.values].map((handle) => h.text(handle));
+    expect(names).toContain("UTC");
+  });
+});
+
+describe("CLDC-IO PrintStream 与 Runtime", () => {
+  it("CLDC-IO-008 PrintStream.write 走低 8 位，checkError/setError 可翻转", () => {
+    const h = harness();
+    const stream = h.make("java/io/PrintStream", "()V");
+    expect(h.call(stream, "checkError", "()Z")).toBe(0);
+    h.call(stream, "setError", "()V");
+    expect(h.call(stream, "checkError", "()Z")).toBe(1);
+    expect(() => h.call(stream, "write", "(I)V", [0x141])).not.toThrow();
+  });
+
+  it("CLDC-IO-009 Runtime.exit 可调用且不抛异常", () => {
+    const h = harness();
+    const runtime = h.callStatic("java/lang/Runtime", "getRuntime", "()Ljava/lang/Runtime;")!;
+    expect(() => h.call(runtime, "exit", "(I)V", [0])).not.toThrow();
+  });
+});
+
+describe("CLDC-THREAD activeCount 与 exit", () => {
+  /** 造一个小类，调用 Thread 的静态方法；线程状态在解释器里，必须走真实字节码。 */
+  const runProbe = (methodBody: (helpers: {
+    methodRefTo: (owner: string, name: string, descriptor: string) => number;
+  }) => number[], descriptor: string) => {
+    const built = buildClassWithMethods({
+      name: "ThreadProbe",
+      methods: [
+        {
+          name: "probe",
+          descriptor,
+          maxStack: 2,
+          maxLocals: 0,
+          code: (helpers) => [...methodBody(helpers), descriptor.endsWith("V") ? 0xb1 : 0xac],
+        },
+      ],
+    });
+    const runtime = createRuntime();
+    runtime.defineClass(ClassFile.parse(built.bytes));
+    const interpreter = new Interpreter(runtime);
+    return interpreter.invokeStatic("ThreadProbe", "probe", descriptor, []);
+  };
+
+  it("CLDC-THREAD-009 activeCount 至少有 1 个存活线程", () => {
+    const count = runProbe(
+      ({ methodRefTo }) => [0xb8, 0x00, methodRefTo("java/lang/Thread", "activeCount", "()I")],
+      "()I",
+    );
+    expect(count).toBeGreaterThanOrEqual(1);
+  });
+
+  it("CLDC-THREAD-010 Thread.exit 声明在实例方法上（调用即终止线程）", () => {
+    // exit() 的语义是「终止这个线程」，真跑会把测试自己的线程杀掉，
+    // 所以这里只做结构断言：方法必须存在于实例方法表里。
+    const runtime = createRuntime();
+    const threadClass = runtime.getClass("java/lang/Thread")!;
+    const exit = threadClass.methods.find((method) => method.name === "exit");
+    expect(exit?.descriptor).toBe("()V");
+    expect(exit && (exit.access & 0x0008) !== 0).toBe(false); // 不是 static
+    const activeCount = threadClass.methods.find((method) => method.name === "activeCount");
+    expect(activeCount?.descriptor).toBe("()I");
+    expect(activeCount && (activeCount.access & 0x0008) !== 0).toBe(true); // 是 static
+  });
+
 });

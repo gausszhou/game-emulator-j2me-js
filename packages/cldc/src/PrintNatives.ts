@@ -82,6 +82,21 @@ export function registerPrintNatives(runtime: Runtime): void {
     },
   );
 
+  // write(int)：按字节写，只处理低 8 位
+  runtime.registerNative("java/io/PrintStream", "write", "(I)V", (runtime_, args) => {
+    const code = args[1] & 0xff;
+    runtime_.writeOut(String.fromCharCode(code));
+    return undefined;
+  });
+  // 我们不会写失败，但这两个方法必须存在（有些库用它探测输出流状态）
+  runtime.registerNative("java/io/PrintStream", "checkError", "()Z", (_runtime, args) =>
+    _runtime.getField(args[0], "__error") !== 0 ? 1 : 0,
+  );
+  runtime.registerNative("java/io/PrintStream", "setError", "()V", (runtime_, args) => {
+    runtime_.setField(args[0], "__error", 1);
+    return undefined;
+  });
+
   const out = runtime.allocateObject("java/io/PrintStream");
   runtime.setStatic(
     runtime.staticKey("java/lang/System", "out", "Ljava/io/PrintStream;"),
