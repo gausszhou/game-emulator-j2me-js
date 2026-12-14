@@ -121,6 +121,10 @@ export function registerUtilNatives(runtime: Runtime): void {
     runtime_.setHost(args[0], []);
     return undefined;
   });
+  runtime.registerNative("java/util/Vector", "<init>", "(II)V", (runtime_, args) => {
+    runtime_.setHost(args[0], []);
+    return undefined;
+  });
   runtime.registerNative("java/util/Vector", "addElement", "(Ljava/lang/Object;)V", (runtime_, args) => {
     vectorOf(runtime_, args[0]).push(args[1]);
     return undefined;

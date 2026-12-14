@@ -102,6 +102,7 @@ export function createCoreClasses(): ClassFile[] {
     coreClass("java/lang/String", "java/lang/Object", [
       nativeMethod("<init>", "()V", false),
       nativeMethod("<init>", "(Ljava/lang/String;)V", false),
+      nativeMethod("<init>", "(Ljava/lang/StringBuffer;)V", false),
       nativeMethod("<init>", "([B)V", false),
       nativeMethod("<init>", "([BII)V", false),
       nativeMethod("<init>", "([BLjava/lang/String;)V", false),

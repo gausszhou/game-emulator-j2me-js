@@ -21,6 +21,7 @@
     "build:acceptance-jar": "node scripts/build-acceptance-jar.mjs",
     "e2e:save-load": "node scripts/build-acceptance-jar.mjs && node scripts/e2e-save-load.mjs",
     "api:spec-gap": "node scripts/api-spec-gap.mjs",
+    "api:descriptor-gap": "node scripts/api-descriptor-gap.mjs",
     "goldens": "node scripts/render-goldens.mjs",
     "inspect": "node scripts/inspect.mjs"
   },

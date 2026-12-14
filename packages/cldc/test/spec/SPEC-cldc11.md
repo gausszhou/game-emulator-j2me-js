@@ -433,3 +433,20 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
 | `DataInput.readUTF` 其余边界 | 超长字符串（>64KB）与多字节序列截断 | 需要约定错误类型 |
 | `Throwable.printStackTrace` | 输出格式 | 规范不规定格式，只断言不抛错 |
 | `Runtime` 内存查询 | `freeMemory` 等返回值 | 规范允许返回近似值 |
+
+### 第七轮补充：Javadoc 参数描述符审计（CLDC-API-001..005）
+
+`api-spec-gap` 只比方法名和重载数量，抓不到「同名同数量但参数类型不同」。新增
+`scripts/api-descriptor-gap.mjs`：从 Javadoc 方法锚点 `#name(params)` 还原 JVM
+参数描述符，再沿父类链比较实现。首次运行抓出 5 个公开 API 缺口，已补齐：
+
+| ID | API | 缺口 | 修法 |
+|---|---|---|---|
+| CLDC-API-001 | `Integer.valueOf(String,int)` | 只有单参版本 | 按指定进制解析并返回 Integer |
+| CLDC-API-002 | `String(StringBuffer)` | 构造器缺失 | `String` 复制 buffer 当时的字符序列，之后互不影响 |
+| CLDC-API-003 | `Thread(String)` / `Thread(Runnable,String)` | 构造器缺失 | 保存名称，`getName`/`toString` 可读 |
+| CLDC-API-004 | `PrintStream(OutputStream)` | 构造器缺失 | 保存底层 OutputStream，构造不抛错 |
+| CLDC-API-005 | `Vector(int,int)` | 构造器缺失 | 接受初始容量/增量参数，元素语义不变 |
+
+剩余扫描结果只有 `Calendar.computeFields/computeTime`、`Hashtable.rehash` 三个
+protected 方法——游戏代码不能直接调用，登记为已知例外；扫描退出码为 0。

@@ -10,6 +10,10 @@ function charsOf(runtime: Runtime, handle: number): string {
 
 export function registerPrintNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/PrintStream", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/io/PrintStream", "<init>", "(Ljava/io/OutputStream;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__stream", args[1]);
+    return undefined;
+  });
 
   const print = (runtime_: Runtime, text: string): void => runtime_.writeOut(text);
 

@@ -17,6 +17,7 @@ export function createUtilClasses(): ClassFile[] {
     coreClass("java/util/Vector", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(I)V"),
+      nativeMethod("<init>", "(II)V"),
       nativeMethod("addElement", "(Ljava/lang/Object;)V"),
       nativeMethod("elementAt", "(I)Ljava/lang/Object;"),
       nativeMethod("setElementAt", "(Ljava/lang/Object;I)V"),

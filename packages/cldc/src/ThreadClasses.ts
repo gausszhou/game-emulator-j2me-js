@@ -16,6 +16,8 @@ export function createThreadClasses(): ClassFile[] {
     coreClass("java/lang/Thread", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Ljava/lang/Runnable;)V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+      nativeMethod("<init>", "(Ljava/lang/Runnable;Ljava/lang/String;)V"),
       nativeMethod("start", "()V"),
       nativeMethod("run", "()V"),
       nativeMethod("isAlive", "()Z"),
@@ -23,6 +25,7 @@ export function createThreadClasses(): ClassFile[] {
       nativeMethod("interrupt", "()V"),
       nativeMethod("setName", "(Ljava/lang/String;)V"),
       nativeMethod("getName", "()Ljava/lang/String;"),
+      nativeMethod("toString", "()Ljava/lang/String;"),
       nativeMethod("setPriority", "(I)V"),
       nativeMethod("getPriority", "()I"),
       nativeMethod("sleep", "(J)V", true),

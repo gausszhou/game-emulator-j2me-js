@@ -6,6 +6,7 @@ export function createPrintClasses(): ClassFile[] {
   return [
     coreClass("java/io/PrintStream", "java/io/OutputStream", [
       nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/io/OutputStream;)V"),
       nativeMethod("println", "()V"),
       nativeMethod("println", "(Ljava/lang/String;)V"),
       nativeMethod("println", "(Ljava/lang/Object;)V"),

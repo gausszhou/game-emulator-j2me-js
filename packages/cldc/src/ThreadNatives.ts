@@ -7,6 +7,20 @@ export function registerThreadNatives(runtime: Runtime): void {
     runtime_.setField(args[0], "__runnable", args[1]);
     return undefined;
   });
+  runtime.registerNative("java/lang/Thread", "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__name", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(
+    "java/lang/Thread",
+    "<init>",
+    "(Ljava/lang/Runnable;Ljava/lang/String;)V",
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__runnable", args[1]);
+      runtime_.setField(args[0], "__name", args[2]);
+      return undefined;
+    },
+  );
   runtime.registerNative("java/lang/Thread", "start", "()V", (runtime_, args) => {
     runtime_.requestThreadStart(args[0]);
     return undefined;
@@ -15,10 +29,19 @@ export function registerThreadNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Thread", "isAlive", "()Z", () => 1);
   runtime.registerNative("java/lang/Thread", "join", "()V", () => undefined);
   runtime.registerNative("java/lang/Thread", "interrupt", "()V", () => undefined);
-  runtime.registerNative("java/lang/Thread", "setName", "(Ljava/lang/String;)V", () => undefined);
-  runtime.registerNative("java/lang/Thread", "getName", "()Ljava/lang/String;", (runtime_) =>
-    runtime_.internString("main"),
-  );
+  runtime.registerNative("java/lang/Thread", "setName", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__name", args[1]);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Thread", "getName", "()Ljava/lang/String;", (runtime_, args) => {
+    const name = runtime_.getField(args[0], "__name");
+    return name === 0 ? runtime_.internString("main") : name;
+  });
+  runtime.registerNative("java/lang/Thread", "toString", "()Ljava/lang/String;", (runtime_, args) => {
+    const name = runtime_.getField(args[0], "__name");
+    const label = name === 0 ? "main" : runtime_.stringAt(name);
+    return runtime_.internString(`Thread[${label},5,main]`);
+  });
   runtime.registerNative("java/lang/Thread", "setPriority", "(I)V", () => undefined);
   runtime.registerNative("java/lang/Thread", "getPriority", "()I", () => 5);
   runtime.registerNative("java/lang/Thread", "sleep", "(J)V", (runtime_, args) => {

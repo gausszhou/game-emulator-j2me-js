@@ -1875,3 +1875,63 @@ describe("CLDC-TEXT 编码转换（MIDP 必选编码集）", () => {
     expect(caught).toBe("java/io/UnsupportedEncodingException");
   });
 });
+
+/**
+ * CLDC-API-OVERLOAD：Javadoc 锚点里的完整参数列表审计。
+ *
+ * `api-spec-gap` 只比方法名与重载数量，抓不到「同名同数量但参数类型写错」。
+ * 这一组用例覆盖按 JSR-139 方法锚点找出来的四个真实缺口。
+ */
+describe("CLDC-API 重载与描述符", () => {
+  it("CLDC-API-001 Integer.valueOf(String,int) 按指定进制解析", () => {
+    const h = harness();
+    const ten = h.callStatic("java/lang/Integer", "valueOf", "(Ljava/lang/String;I)Ljava/lang/Integer;", [
+      h.intern("10"),
+      16,
+    ])!;
+    expect(h.call(ten, "intValue", "()I")).toBe(16);
+    const bad = h.callStatic("java/lang/Integer", "valueOf", "(Ljava/lang/String;)Ljava/lang/Integer;", [
+      h.intern("16"),
+    ])!;
+    expect(h.call(bad, "intValue", "()I")).toBe(16);
+  });
+
+  it("CLDC-API-002 String(StringBuffer) 复制当时的内容", () => {
+    const h = harness();
+    const buffer = h.make(BUFFER);
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("abc")]);
+    const value = h.runtime.allocateString("");
+    h.call(value, "<init>", "(Ljava/lang/StringBuffer;)V", [buffer]);
+    expect(h.text(value)).toBe("abc");
+    // 复制之后修改 buffer 不应影响 String
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("def")]);
+    expect(h.text(value)).toBe("abc");
+  });
+
+  it("CLDC-API-003 Thread(String) / Thread(Runnable,String) 构造与名称", () => {
+    const h = harness();
+    const named = h.make("java/lang/Thread", "(Ljava/lang/String;)V", [h.intern("worker")]);
+    expect(h.text(h.call(named, "getName", "()Ljava/lang/String;"))).toBe("worker");
+    expect(h.text(h.call(named, "toString", "()Ljava/lang/String;"))).toContain("worker");
+
+    const both = h.runtime.allocateObject("java/lang/Thread");
+    h.call(both, "<init>", "(Ljava/lang/Runnable;Ljava/lang/String;)V", [0, h.intern("job")]);
+    expect(h.text(h.call(both, "getName", "()Ljava/lang/String;"))).toBe("job");
+  });
+
+  it("CLDC-API-004 PrintStream(OutputStream) 构造存在且不抛错", () => {
+    const h = harness();
+    const sink = h.make("java/io/ByteArrayOutputStream");
+    const out = h.runtime.allocateObject("java/io/PrintStream");
+    expect(() => h.call(out, "<init>", "(Ljava/io/OutputStream;)V", [sink])).not.toThrow();
+  });
+
+  it("CLDC-API-005 Vector(int,int) 构造存在且容量参数不影响元素语义", () => {
+    const h = harness();
+    const vector = h.make(VECTOR, "(II)V", [2, 3]);
+    h.call(vector, "addElement", "(Ljava/lang/Object;)V", [h.intern("a")]);
+    h.call(vector, "addElement", "(Ljava/lang/Object;)V", [h.intern("b")]);
+    h.call(vector, "addElement", "(Ljava/lang/Object;)V", [h.intern("c")]);
+    expect(h.call(vector, "size", "()I")).toBe(3);
+  });
+});

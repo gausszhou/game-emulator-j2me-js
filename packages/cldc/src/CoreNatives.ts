@@ -623,6 +623,17 @@ export function registerStringNatives(runtime: Runtime): void {
     return handle;
   };
 
+  runtime.registerNative(
+    "java/lang/String",
+    "<init>",
+    "(Ljava/lang/StringBuffer;)V",
+    (runtime_, args) => {
+      // 规范：复制 StringBuffer 当前的字符序列；之后 buffer 再改不影响 String。
+      const value = runtime_.getField(args[1], "__value");
+      runtime_.setStringValue(args[0], value === 0 ? "" : runtime_.stringAt(value));
+      return undefined;
+    },
+  );
   runtime.registerNative("java/lang/String", "<init>", "([B)V", (runtime_, args) => {
     runtime_.setStringValue(args[0], decodeBytes(runtime_.arrayAt(args[1]).values));
     return undefined;
