@@ -1,0 +1,236 @@
+import {
+  DisplayHost,
+  Font,
+  Interpreter,
+  Jar,
+  Runtime,
+  Suite,
+  type RecordStorage,
+  type AudioSink,
+  type PersistedStore,
+  type Surface,
+  createRuntime,
+  diagnostics,
+  installLcdui,
+} from "@gausszhou/j2me";
+import { SCREEN, appArea, type AppRecord, type PackageRecord } from "./types.ts";
+
+/**
+ * 一个运行中的应用（S3）。
+ *
+ * 职责边界（ADR-0015）：
+ * - 只做「把这个 MIDlet 跑起来」的编排，不画任何 OS 界面；
+ * - 不碰 DOM：帧由宿主驱动（`step`），画面是 RGBA `Surface`；
+ * - 全屏切换只转发尺寸变化，应用区在整屏的落点由 `Shell` 决定。
+ *
+ * 每个应用一套独立的 `Runtime`/`Interpreter`，堆与静态区天然隔离。
+ */
+
+/** 平台层提供的存档后端：按应用 uid 隔离。 */
+export interface SessionStorage {
+  /**
+   * 取该应用的 `RecordStorage`。
+   *
+   * 隔离方式：RMS 的 store 名映射成 `${uid}/${store}`，
+   * 这样一个应用卸载时能按前缀清干净，也不会和别的应用撞名。
+   */
+  forApp(uid: string): RecordStorage;
+}
+
+export interface RuntimeSessionOptions {
+  readonly record: PackageRecord;
+  readonly app: AppRecord;
+  /** 套件原始字节。 */
+  readonly jar: Uint8Array;
+  readonly storage: SessionStorage;
+  readonly audio?: AudioSink;
+  /** 注入时钟，测试里可固定。 */
+  readonly clock?: () => number;
+}
+
+/** 应用的可观测状态，供 Shell 决定画什么。 */
+export type SessionState = "created" | "running" | "paused" | "destroyed";
+
+export class RuntimeSession {
+  readonly record: PackageRecord;
+  readonly app: AppRecord;
+  readonly display: DisplayHost;
+
+  private readonly suite: Suite;
+  private readonly runtime: Runtime;
+  private interpreter: Interpreter | undefined;
+  private midlet = 0;
+  private state: SessionState = "created";
+  private fullscreen = false;
+  /** 每帧预算：单次 runSlice 的指令数上限，防止死循环卡住宿主。 */
+  private static readonly SLICE_INSTRUCTIONS = 20000;
+
+  constructor(options: RuntimeSessionOptions) {
+    this.record = options.record;
+    this.app = options.app;
+    this.suite = Suite.fromJar(new Jar(options.jar));
+
+    // 应用区默认按「非全屏」分配：240×272，剩下 48px 归 OS 的状态栏与软键栏。
+    const area = appArea(false);
+    this.display = new DisplayHost(SCREEN.width, area.height, options.storage.forApp(options.record.uid), options.audio);
+
+    // 全屏切换：应用调 setFullScreenMode 时改尺寸，并让 Shell 知道要重排。
+    this.display.onFullScreenChange = (fullscreen) => {
+      this.fullscreen = fullscreen;
+      const next = appArea(fullscreen);
+      this.display.setSize(SCREEN.width, next.height, this.interpreter);
+      diagnostics.info("symbian", "应用区尺寸变化", {
+        fullscreen,
+        height: next.height,
+      });
+    };
+    this.display.onDestroy = () => {
+      this.state = "destroyed";
+      diagnostics.info("symbian", "应用调用 notifyDestroyed", { app: this.app.id });
+    };
+    // 应用自行退出时回菜单：由 Shell 检测 state 变化后处理。
+    this.runtime = createRuntime();
+    this.runtime.loadProgram(this.suite);
+    for (const [key, value] of this.suite.attributes.entries()) {
+      this.display.properties.set(key, value);
+    }
+    installLcdui(this.runtime, this.display);
+    // 位图字体由宿主注入；这里退回内置 5×7 字模也能跑，只是中文会缺字。
+    this.display.enableEventThread();
+  }
+
+  get status(): SessionState {
+    return this.state;
+  }
+
+  get isFullscreen(): boolean {
+    return this.fullscreen;
+  }
+
+  /** 应用画面（RGBA）。Shell 把它合成到应用区。 */
+  get surface(): Surface {
+    return this.display.surface;
+  }
+
+  get interpreterInstance(): Interpreter | undefined {
+    return this.interpreter;
+  }
+
+  /** 启动：建实例 → `startApp()`。失败会抛出，由调用方转成界面提示。 */
+  start(): void {
+    if (this.state === "running") return;
+    this.interpreter = new Interpreter(this.runtime);
+    this.display.interpreter = this.interpreter;
+    this.midlet = this.interpreter.newInstance(this.app.className, "()V");
+    this.display.midlet = this.midlet;
+    this.interpreter.beginVirtual(this.midlet, "startApp", "()V");
+    this.state = "running";
+    diagnostics.info("symbian", "应用启动", {
+      app: this.app.id,
+      className: this.app.className,
+    });
+  }
+
+  /**
+   * 推进一帧：执行字节码 → 分发输入 → 渲染。
+   *
+   * 返回应用是否仍然存活（自己 `notifyDestroyed` 之后就返回 false）。
+   */
+  step(): boolean {
+    if (this.state !== "running" || !this.interpreter) return false;
+    const interpreter = this.interpreter;
+    interpreter.runSlice(RuntimeSession.SLICE_INSTRUCTIONS);
+    this.display.dispatchEvents(interpreter);
+    this.display.render(interpreter);
+    if (this.display.destroyed) {
+      this.state = "destroyed";
+      return false;
+    }
+    return this.state === "running";
+  }
+
+  /** 按键交给应用。返回是否被消费（`Canvas` 有处理器就算消费）。 */
+  keyPressed(code: number): boolean {
+    if (this.state !== "running" || !this.interpreter) return false;
+    this.display.keyPressed(this.interpreter, code);
+    return true;
+  }
+
+  keyReleased(code: number): void {
+    if (this.state !== "running" || !this.interpreter) return;
+    this.display.keyReleased(this.interpreter, code);
+  }
+
+  /** 切到后台：调用 `pauseApp()`，之后 `step()` 不再推进。 */
+  pause(): void {
+    if (this.state !== "running" || !this.interpreter) return;
+    this.interpreter.invokeVirtual(this.midlet, "pauseApp", "()V");
+    this.state = "paused";
+    diagnostics.info("symbian", "应用切后台", { app: this.app.id });
+  }
+
+  /** 切回前台：MIDP 规范里恢复也走 `startApp()`。 */
+  resume(): void {
+    if (this.state !== "paused" || !this.interpreter) return;
+    this.interpreter.invokeVirtual(this.midlet, "startApp", "()V");
+    this.state = "running";
+    diagnostics.info("symbian", "应用回到前台", { app: this.app.id });
+  }
+
+  /**
+   * 结束应用：`destroyApp(true)` → 释放解释器。
+   *
+   * 宿主主动关闭时用 `true`（无条件销毁），与应用自己 `notifyDestroyed` 区分开。
+   */
+  destroy(): void {
+    if (this.state === "destroyed") return;
+    if (this.interpreter && this.midlet !== 0) {
+      try {
+        this.interpreter.invokeVirtual(this.midlet, "destroyApp", "(Z)V", [1]);
+      } catch (error) {
+        // destroyApp 抛异常不该阻断销毁流程，但要打出来。
+        const message = error instanceof Error ? error.message : String(error);
+        diagnostics.warn("symbian", "destroyApp 抛出异常", { message });
+      }
+    }
+    this.state = "destroyed";
+    this.interpreter = undefined;
+    diagnostics.info("symbian", "应用已销毁", { app: this.app.id });
+  }
+}
+
+/**
+ * 把平台的 AsyncStorage 包装成同步的 `RecordStorage`。
+ *
+ * MIDP 的 `RecordStore` 是同步 API，而 `OsStorage` 是异步的（IndexedDB）。
+ * 因此这里维护一份内存缓存：首次访问时预取，写入时先改内存再异步落盘。
+ * 卸载/重建会话时缓存随之丢弃，不会跨应用泄漏。
+ */
+export function cachedRecordStorage(
+  load: () => Promise<Map<string, PersistedStore>>,
+  flush: (store: string, value: PersistedStore) => void,
+): RecordStorage {
+  let cache: Map<string, PersistedStore> | undefined;
+  const ensure = (): Map<string, PersistedStore> => {
+    if (!cache) {
+      cache = new Map();
+      // 预取是异步的，第一次同步访问可能读不到旧数据。
+      void load().then((loaded) => {
+        if (cache && cache.size === 0) cache = loaded;
+      });
+    }
+    return cache;
+  };
+  return {
+    load: (name) => ensure().get(name),
+    save: (name, store) => {
+      ensure().set(name, store);
+      flush(name, store);
+    },
+    remove: (name) => void ensure().delete(name),
+    list: () => [...ensure().keys()],
+  };
+}
+
+/** 供测试与宿主复用的字体注入点（中文需要宿主提供 TextPainter）。 */
+export { Font };

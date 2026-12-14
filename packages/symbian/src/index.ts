@@ -43,3 +43,8 @@ export { drawGrid, visibleRows, GRID_TOP, GRID_BOTTOM, type GridCell } from "./u
 export { decodeIcon, drawIcon, type DecodedIcon } from "./ui/icon.ts";
 export { renderMenu, type MenuState } from "./views/menu.ts";
 export { renderStandby, type StandbyState } from "./views/standby.ts";
+
+/* ---- S3：运行时接入 ---- */
+export { RuntimeSession, cachedRecordStorage } from "./runtime.ts";
+export type { RuntimeSessionOptions, SessionState, SessionStorage } from "./runtime.ts";
+export type { ShellApp } from "./shell.ts";

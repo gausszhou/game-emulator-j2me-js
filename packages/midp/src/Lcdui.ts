@@ -148,12 +148,14 @@ function constantField(name: string): FieldInfo {
 
 /** 宿主侧的显示状态：屏幕、当前 Displayable、属性与重绘标记。 */
 export class DisplayHost {
-  readonly width: number;
-  readonly height: number;
-  readonly surface: Surface;
-  readonly graphics: Graphics;
+  /* 尺寸与绘制目标可变：应用调用 `Canvas.setFullScreenMode` 时应用区高度会变
+     （240×272 ↔ 240×320），宿主据此重新分配 surface。 */
+  width: number;
+  height: number;
+  surface: Surface;
+  graphics: Graphics;
   /** 画软键栏/菜单专用，避免与 Java paint 的裁剪、平移状态互相影响。 */
-  readonly uiGraphics: Graphics;
+  uiGraphics: Graphics;
   readonly properties = new Map<string, string>();
   /** 宿主提供的 RMS 存储；缺省时只看内存。 */
   readonly storage: RmsStorage | undefined;
@@ -192,6 +194,14 @@ export class DisplayHost {
   /** 由宿主回填，serviceRepaints 需要它来重置死循环预算。 */
   interpreter: Interpreter | undefined;
 
+  /**
+   * 应用请求切换全屏模式时回调。
+   *
+   * 平台层（如 Symbian 外壳）据此决定应用区尺寸：普通模式扣掉状态栏与软键栏，
+   * 全屏模式占满整屏。`DisplayHost` 自己不知道「状态栏多高」，只负责转发意图。
+   */
+  onFullScreenChange: ((fullscreen: boolean) => void) | undefined;
+
   constructor(width = 240, height = 320, storage?: RmsStorage, audio?: AudioOutput) {
     this.width = width;
     this.height = height;
@@ -200,6 +210,31 @@ export class DisplayHost {
     this.surface = new Surface(width, height);
     this.graphics = new Graphics(this.surface);
     this.uiGraphics = new Graphics(this.surface);
+  }
+
+  /**
+   * 改变应用区尺寸并重新分配绘制目标。
+   *
+   * 传入 `interpreter` 时会触发当前 Displayable 的 `sizeChanged(w,h)`——
+   * 规范要求尺寸变化先于下一次 `paint`，游戏靠它重排界面。
+   */
+  setSize(width: number, height: number, interpreter?: Interpreter): boolean {
+    if (width === this.width && height === this.height) return false;
+    this.width = width;
+    this.height = height;
+    this.surface = new Surface(width, height);
+    this.graphics = new Graphics(this.surface);
+    this.uiGraphics = new Graphics(this.surface);
+    // Java 侧的 Graphics 对象在首次绘制时创建、绑定了旧 surface；
+    // 换缓冲后必须让它重建，否则 `paint` 会画进已经丢弃的旧缓冲，
+    // 表现为「尺寸变了但画面不更新」。
+    this.graphicsHandle = 0;
+    // 尺寸变了必须重绘，否则宿主会一直上屏旧内容。
+    this.repaintRequested = true;
+    if (interpreter && this.current !== 0 && interpreter.hasVirtual(this.current, "sizeChanged", "(II)V")) {
+      interpreter.invokeNested(this.current, "sizeChanged", "(II)V", [width, height]);
+    }
+    return true;
   }
 
   private readonly serialQueue: number[] = [];
@@ -1582,7 +1617,14 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(CANVAS, "keyPressed", "(I)V", () => undefined);
   runtime.registerNative(CANVAS, "keyReleased", "(I)V", () => undefined);
-  runtime.registerNative(CANVAS, "setFullScreenMode", "(Z)V", () => undefined);
+  // 全屏切换：只转发意图，具体尺寸由平台层决定（见 DisplayHost.onFullScreenChange）。
+  runtime.registerNative(CANVAS, "setFullScreenMode", "(Z)V", (runtime_, args) => {
+    const fullscreen = args[1] !== 0;
+    diagnostics.info("display", "应用请求全屏模式", { fullscreen });
+    host.onFullScreenChange?.(fullscreen);
+    void runtime_;
+    return undefined;
+  });
 
   // ---- TextBox / Alert / List ---------------------------------------------
   runtime.registerNative(TEXTBOX, "<init>", "(Ljava/lang/String;Ljava/lang/String;II)V", (runtime_, args) => {

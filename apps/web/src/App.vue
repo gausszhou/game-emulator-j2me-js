@@ -9,6 +9,9 @@ import ThemeFrame from "./components/ThemeFrame.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { DEFAULT_THEME, THEMES, findTheme } from "./layouts/index.ts";
 import { useLibrary } from "./useLibrary.ts";
+import { OsHost } from "./os/host.ts";
+import { idbStorage } from "./os/idb.ts";
+import { mapKey } from "./input.ts";
 
 const THEME_KEY = "j2me:theme";
 
@@ -43,6 +46,10 @@ watch(
   { immediate: true },
 );
 const capture = new URLSearchParams(window.location.search).has("capture");
+/** OS 外壳模式（S3）：`?os=1` 进入 Symbian 待机/菜单，拖入 JAR 变成「安装」。 */
+const osMode = ref(new URLSearchParams(window.location.search).get("os") === "1");
+const osCanvas = ref<HTMLCanvasElement | null>(null);
+let osHost: OsHost | null = null;
 
 const {
   status,
@@ -70,7 +77,14 @@ const {
 } = useEmulator(canvas);
 
 const library = useLibrary({
-  onPlay: (name, bytes) => loadJar(name, bytes),
+  onPlay: (name, bytes) => {
+    // OS 模式下拖入 JAR 是「安装」，不是「直接运行」。
+    if (osMode.value && osHost) {
+      void osHost.install(bytes);
+      return;
+    }
+    loadJar(name, bytes);
+  },
   onError: (error) => {
     status.value = `错误：${error instanceof Error ? error.message : String(error)}`;
   },
@@ -135,6 +149,19 @@ function onPointerDown(event: PointerEvent): void {
     togglePause();
     return;
   }
+  if (osMode.value && osHost) {
+    // OS 模式下按键先给外壳：菜单导航/选择由它处理，应用视图下再透传给应用。
+    const osKey = target.getAttribute("data-key") ?? undefined;
+    if (osKey !== undefined) {
+      osHost.handleKey(Number(osKey));
+    } else if (target.getAttribute("data-soft") === "left") {
+      osHost.handleKey(-6);
+    } else if (target.getAttribute("data-soft") === "right") {
+      osHost.handleKey(-7);
+    }
+    return;
+  }
+
   const key = target.getAttribute("data-key") ?? undefined;
   if (key !== undefined) {
     keyDown(Number(key));
@@ -154,7 +181,12 @@ function onPointerUp(event: PointerEvent): void {
   const target = (event.target as Element).closest("[data-key]");
   if (!target) return;
   const key = target.getAttribute("data-key") ?? undefined;
-  if (key !== undefined) keyUp(Number(key));
+  if (key === undefined) return;
+  if (osMode.value && osHost) {
+    osHost.handleKeyUp(Number(key));
+    return;
+  }
+  keyUp(Number(key));
 }
 
 function onPointerCancel(event: PointerEvent): void {
@@ -163,6 +195,24 @@ function onPointerCancel(event: PointerEvent): void {
   if (!target) return;
   const key = target.getAttribute("data-key") ?? undefined;
   if (key !== undefined) keyUp(Number(key));
+}
+
+function onOsKeyDown(event: KeyboardEvent): void {
+  if (!osMode.value || !osHost) return;
+  // 只拦映射得到的键，避免抢走浏览器快捷键（刷新、开发者工具等）。
+  const code = mapKey(event);
+  if (code === undefined) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  osHost.handleKey(code);
+}
+
+function onOsKeyUp(event: KeyboardEvent): void {
+  if (!osMode.value || !osHost) return;
+  const code = mapKey(event);
+  if (code === undefined) return;
+  event.preventDefault();
+  osHost.handleKeyUp(code);
 }
 
 function onMidletChange(event: Event): void {
@@ -194,13 +244,29 @@ onMounted(() => {
   if (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) {
     document.body.classList.add("has-touch");
   }
-  start();
+  if (osMode.value && osCanvas.value) {
+    // OS 外壳模式：外壳自己画待机/菜单，应用在点图标后启动。
+    osHost = new OsHost({ canvas: osCanvas.value, storage: idbStorage });
+    osHost.start();
+    void osHost.load();
+    // e2e 钩子：验收脚本用它在浏览器里装 JAR、启动应用、断言视图。
+    // 只在 OS 模式下挂载，不影响普通模式。
+    (window as unknown as { __os?: OsHost }).__os = osHost;
+    window.addEventListener("keydown", onOsKeyDown);
+    window.addEventListener("keyup", onOsKeyUp);
+  } else {
+    start();
+  }
   void library.refresh();
   window.addEventListener("dragover", preventDefault);
   window.addEventListener("drop", onWindowDrop);
 });
 
 onBeforeUnmount(() => {
+  osHost?.stop();
+  osHost = null;
+  window.removeEventListener("keydown", onOsKeyDown);
+  window.removeEventListener("keyup", onOsKeyUp);
   dispose();
   stopRepeat();
   window.removeEventListener("dragover", preventDefault);
@@ -303,7 +369,8 @@ function onWindowDrop(event: DragEvent): void {
       </div>
 
       <div class="device__screen">
-        <canvas ref="canvas" width="240" height="320" @click="pickFile" />
+        <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
+        <canvas v-else ref="canvas" width="240" height="320" @click="pickFile" />
       </div>
 
       <button type="button" class="key key--menu" data-action="pause" aria-label="暂停">MENU</button>

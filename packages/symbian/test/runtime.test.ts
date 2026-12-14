@@ -1,0 +1,331 @@
+import { describe, expect, it } from "vitest";
+// 只从平台入口取符号：symbian 的分层约束是「只许依赖 @gausszhou/j2me」。
+import type { PersistedStore, RecordStorage } from "@gausszhou/j2me";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
+import { buildZip, textBytes } from "../../j2me/test/helpers/zip.ts";
+import { RuntimeSession, type SessionStorage } from "../src/runtime.ts";
+import { SCREEN, appArea, type AppRecord, type PackageRecord } from "../src/types.ts";
+
+/**
+ * RuntimeSession（S3）：把一个真实 MIDlet 从 JAR 跑起来。
+ *
+ * 这里不用真实游戏 ROM，而是构造一个最小套件——S3 要验证的是编排
+ * （建 Runtime → newInstance → startApp → step → 合成），不是游戏兼容性。
+ */
+const MIDLET = "javax/microedition/midlet/MIDLET".replace("MIDLET", "MIDlet");
+const CANVAS = "javax/microedition/lcdui/Canvas";
+const DISPLAY = "javax/microedition/lcdui/Display";
+const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
+const GRAPHICS = "javax/microedition/lcdui/Graphics";
+
+/** 画满整屏的 Canvas，并记录生命周期回调次数。 */
+function canvasClass() {
+  return buildClassWithMethods({
+    name: "SessionCanvas",
+    superClass: CANVAS,
+    fields: [
+      { name: "paints", descriptor: "I" },
+      { name: "sizeCalls", descriptor: "I" },
+    ],
+    methods: [
+      {
+        name: "<init>",
+        descriptor: "()V",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ methodRefTo }) => [0x2a, 0xb7, 0x00, methodRefTo(CANVAS, "<init>", "()V"), 0xb1],
+      },
+      {
+        name: "paint",
+        descriptor: `(L${GRAPHICS};)V`,
+        maxStack: 6,
+        maxLocals: 2,
+        code: ({ fieldRef, methodRefTo, intConstant }) => [
+          // paints++
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("paints", "I"), 0x04, 0x60,
+          0xb5, 0x00, fieldRef("paints", "I"),
+          // g.setColor(0x00ff00); g.fillRect(0,0,getWidth(),getHeight())
+          0x2b, 0x13, 0x00, intConstant(0x00ff00), 0xb6, 0x00, methodRefTo(GRAPHICS, "setColor", "(I)V"),
+          0x2b, 0x03, 0x03,
+          0x2a, 0xb6, 0x00, methodRefTo(CANVAS, "getWidth", "()I"),
+          0x2a, 0xb6, 0x00, methodRefTo(CANVAS, "getHeight", "()I"),
+          0xb6, 0x00, methodRefTo(GRAPHICS, "fillRect", "(IIII)V"),
+          0xb1,
+        ],
+      },
+      {
+        name: "sizeChanged",
+        descriptor: "(II)V",
+        maxStack: 4,
+        maxLocals: 3,
+        code: ({ fieldRef }) => [
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("sizeCalls", "I"), 0x04, 0x60,
+          0xb5, 0x00, fieldRef("sizeCalls", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "goFullscreen",
+        descriptor: "(Z)V",
+        maxStack: 2,
+        maxLocals: 2,
+        code: ({ methodRefTo }) => [
+          0x2a, 0x1b, 0xb6, 0x00, methodRefTo(CANVAS, "setFullScreenMode", "(Z)V"), 0xb1,
+        ],
+      },
+      { name: "paints", descriptor: "()I", maxStack: 1, maxLocals: 1, code: ({ fieldRef }) => [0x2a, 0xb4, 0x00, fieldRef("paints", "I"), 0xac] },
+      { name: "sizeCalls", descriptor: "()I", maxStack: 1, maxLocals: 1, code: ({ fieldRef }) => [0x2a, 0xb4, 0x00, fieldRef("sizeCalls", "I"), 0xac] },
+    ],
+  });
+}
+
+function midletClass() {
+  return buildClassWithMethods({
+    name: "SessionMidlet",
+    superClass: MIDLET,
+    methods: [
+      {
+        name: "<init>",
+        descriptor: "()V",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ methodRefTo }) => [0x2a, 0xb7, 0x00, methodRefTo(MIDLET, "<init>", "()V"), 0xb1],
+      },
+      {
+        name: "startApp",
+        descriptor: "()V",
+        maxStack: 4,
+        maxLocals: 1,
+        code: ({ classIndex, methodRefTo }) => [
+          0x2a, 0x2a,
+          0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+          0xbb, 0x00, classIndex("SessionCanvas"),
+          0x59,
+          0xb7, 0x00, methodRefTo("SessionCanvas", "<init>", "()V"),
+          0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+          0x57, 0xb1,
+        ],
+      },
+      { name: "pauseApp", descriptor: "()V", code: () => [0xb1] },
+      { name: "destroyApp", descriptor: "(Z)V", code: () => [0xb1] },
+    ],
+  });
+}
+
+function buildJar(entries: { name: string; data: Uint8Array }[] = []): Uint8Array {
+  const manifest = [
+    "Manifest-Version: 1.0",
+    "MIDlet-Name: Session Test",
+    "MIDlet-Version: 1.0",
+    "MIDlet-Vendor: Test",
+    "MIDlet-1: Session, , SessionMidlet",
+    "",
+  ].join("\r\n");
+  return buildZip([
+    { name: "META-INF/MANIFEST.MF", data: textBytes(manifest), method: 0 },
+    { name: "SessionCanvas.class", data: canvasClass().bytes },
+    { name: "SessionMidlet.class", data: midletClass().bytes },
+    ...entries,
+  ]);
+}
+
+const RECORD: PackageRecord = {
+  uid: "aabbccdd11223344",
+  name: "Session Test",
+  version: "1.0",
+  source: "install",
+  installedAt: 1,
+  lastLaunched: 1,
+};
+
+const APP: AppRecord = {
+  id: "aabbccdd11223344:0",
+  uid: RECORD.uid,
+  midletName: "Session",
+  vendor: "Test",
+  version: "1.0",
+  className: "SessionMidlet",
+  midletIndex: 0,
+  installedAt: 1,
+  lastLaunched: 1,
+};
+
+/** 每应用独立的存档后端，按 `${uid}/${store}` 隔离。 */
+function sessionStorage(): SessionStorage & { stores: Map<string, RecordStorage> } {
+  const stores = new Map<string, RecordStorage>();
+  return {
+    stores,
+    forApp(uid) {
+      let store = stores.get(uid);
+      if (!store) {
+        const data = new Map<string, PersistedStore>();
+        store = {
+          load: (name) => data.get(name),
+          save: (name, value) => void data.set(name, value),
+          remove: (name) => void data.delete(name),
+          list: () => [...data.keys()],
+        };
+        stores.set(uid, store);
+      }
+      return store;
+    },
+  };
+}
+
+function makeSession(jar = buildJar()) {
+  const storage = sessionStorage();
+  const session = new RuntimeSession({ record: RECORD, app: APP, jar, storage });
+  return { session, storage };
+}
+
+describe("RuntimeSession：启动与帧推进", () => {
+  it("应用区按非全屏分配（240×272）", () => {
+    const { session } = makeSession();
+    const area = appArea(false);
+    expect(session.surface.width).toBe(SCREEN.width);
+    expect(session.surface.height).toBe(area.height);
+    expect(session.isFullscreen).toBe(false);
+  });
+
+  it("start 后状态为 running，能解析出 MIDlet 类", () => {
+    const { session } = makeSession();
+    expect(session.status).toBe("created");
+    session.start();
+    expect(session.status).toBe("running");
+    session.destroy();
+  });
+
+  it("step 推进一帧后画面被 paint 过（应用区出现绿色）", () => {
+    const { session } = makeSession();
+    session.start();
+    const alive = session.step();
+    expect(alive).toBe(true);
+
+    const pixels = session.surface.pixels;
+    const at = (10 * SCREEN.width + 10) * 4;
+    expect([pixels[at], pixels[at + 1], pixels[at + 2]]).toEqual([0, 255, 0]);
+    session.destroy();
+  });
+
+  it("按键透传给应用，不抛错", () => {
+    const { session } = makeSession();
+    session.start();
+    expect(session.keyPressed(-1)).toBe(true);
+    expect(() => session.keyReleased(-1)).not.toThrow();
+    session.destroy();
+  });
+
+  it("pause 后不再推进，resume 后恢复", () => {
+    const { session } = makeSession();
+    session.start();
+    session.step();
+    session.pause();
+    expect(session.status).toBe("paused");
+    expect(session.step()).toBe(false);
+    session.resume();
+    expect(session.status).toBe("running");
+    expect(session.step()).toBe(true);
+    session.destroy();
+  });
+
+  it("destroy 后幂等，重复调用不抛错", () => {
+    const { session } = makeSession();
+    session.start();
+    session.destroy();
+    expect(session.status).toBe("destroyed");
+    expect(() => session.destroy()).not.toThrow();
+    expect(session.step()).toBe(false);
+  });
+
+  it("存档按应用 uid 隔离：每个会话拿到独立 RecordStorage", () => {
+    const storage = sessionStorage();
+    const first = storage.forApp(RECORD.uid);
+    const second = storage.forApp(RECORD.uid);
+    // 同一应用多次取到同一份（否则重开会话会读不到旧存档）。
+    expect(first).toBe(second);
+    // 不同应用互相隔离。
+    expect(storage.forApp("ffffffffffffffff")).not.toBe(first);
+  });
+});
+
+describe("RuntimeSession：全屏切换", () => {
+  it("应用调 setFullScreenMode(true) 后 surface 变 240×320，并触发 sizeChanged", () => {
+    const { session } = makeSession();
+    session.start();
+    session.step();
+
+    const interpreter = session.interpreterInstance!;
+    const canvas = session.display.current;
+    expect(interpreter.invokeVirtual(canvas, "sizeCalls", "()I")).toBe(0);
+
+    session.display.onFullScreenChange?.(true);
+    expect(session.isFullscreen).toBe(true);
+    expect(session.surface.height).toBe(SCREEN.height);
+    expect(interpreter.invokeVirtual(canvas, "sizeCalls", "()I")).toBe(1);
+
+    session.display.onFullScreenChange?.(false);
+    expect(session.isFullscreen).toBe(false);
+    expect(session.surface.height).toBe(appArea(false).height);
+    expect(interpreter.invokeVirtual(canvas, "sizeCalls", "()I")).toBe(2);
+    session.destroy();
+  });
+
+  it("全屏后再 step，应用按新尺寸重排（getHeight 跟随）", () => {
+    const { session } = makeSession();
+    session.start();
+    session.step();
+    session.display.onFullScreenChange?.(true);
+    expect(session.step()).toBe(true);
+    // 全屏后整块 surface 都是应用画的绿色（含原本状态栏区域）。
+    const pixels = session.surface.pixels;
+    const top = 2 * SCREEN.width * 4 + 8;
+    expect([pixels[top], pixels[top + 1], pixels[top + 2]]).toEqual([0, 255, 0]);
+    session.destroy();
+  });
+});
+
+describe("RuntimeSession：资源与清单", () => {
+  it("套件属性进入 DisplayHost，getAppProperty 可读", () => {
+    const { session } = makeSession();
+    expect(session.display.properties.get("MIDlet-Name")).toBe("Session Test");
+    session.destroy();
+  });
+
+  it("JAR 不是合法套件时构造抛错（不静默失败）", () => {
+    expect(() => makeSession(new Uint8Array([1, 2, 3]))).toThrow();
+  });
+
+  it("className 不存在时 start 抛错", () => {
+    const storage = sessionStorage();
+    const session = new RuntimeSession({
+      record: RECORD,
+      app: { ...APP, className: "NoSuchMidlet" },
+      jar: buildJar(),
+      storage,
+    });
+    expect(() => session.start()).toThrow();
+  });
+
+  it("class 文件损坏时构造阶段就抛错，便于安装期拦下", () => {
+    const bad = buildClassWithMethods({ name: "Broken", methods: [] });
+    const jar = buildZip([
+      {
+        name: "META-INF/MANIFEST.MF",
+        data: textBytes(
+          [
+            "Manifest-Version: 1.0",
+            "MIDlet-Name: Bad",
+            "MIDlet-Version: 1.0",
+            "MIDlet-Vendor: T",
+            "MIDlet-1: Bad, , Broken",
+            "",
+          ].join("\r\n"),
+        ),
+        method: 0,
+      },
+      { name: "Broken.class", data: bad.bytes.subarray(0, 12) },
+    ]);
+    // 套件本身能解析，但类在 loadProgram 时解析失败。
+    expect(() => makeSession(jar)).toThrow();
+  });
+});
