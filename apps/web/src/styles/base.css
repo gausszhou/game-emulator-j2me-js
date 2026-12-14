@@ -635,3 +635,41 @@ html.show-hits .device .key:active {
   color: #1f6b45;
 }
 
+/* 宽屏：工具栏从顶部挪到手机左侧，按钮竖向排列。 */
+@media (min-width: 760px) {
+  body {
+    padding-top: calc(12px + var(--safe-top));
+  }
+
+  .app {
+    grid-template-columns: auto auto;
+    grid-template-areas:
+      "toolbar device"
+      "toolbar status"
+      "toolbar debug";
+    column-gap: 20px;
+    justify-content: center;
+  }
+
+  .toolbar {
+    position: static;
+    grid-area: toolbar;
+    align-self: center;
+    width: auto;
+    height: auto;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .toolbar__actions {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+    gap: 6px;
+  }
+}
