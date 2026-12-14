@@ -62,8 +62,6 @@ export class RuntimeSession {
   private midlet = 0;
   private state: SessionState = "created";
   private fullscreen = false;
-  /** 每帧预算：单次 runSlice 的指令数上限，防止死循环卡住宿主。 */
-  private static readonly SLICE_INSTRUCTIONS = 20000;
 
   constructor(options: RuntimeSessionOptions) {
     this.record = options.record;
@@ -139,9 +137,12 @@ export class RuntimeSession {
   step(): boolean {
     if (this.state !== "running" || !this.interpreter) return false;
     const interpreter = this.interpreter;
-    interpreter.runSlice(RuntimeSession.SLICE_INSTRUCTIONS);
+    // 与 Web 直接运行模式一致：每拍使用解释器默认预算，而不是放大预算，
+    // 否则同一款游戏在 OS 外壳里会比直接运行时快一截。
+    interpreter.runSlice();
     this.display.dispatchEvents(interpreter);
-    this.display.render(interpreter);
+    // 只有 MIDlet 请求过 repaint 才真正回调 paint，避免每拍空转重绘。
+    if (this.display.repaintRequested) this.display.render(interpreter);
     if (this.display.destroyed) {
       // 应用自己 notifyDestroyed 时 display 已标记销毁；这里补做宿主侧清场
       // （幂等：音频已停、事件队列已清空，不会再调 destroyApp）。

@@ -259,7 +259,7 @@ describe("S3 端到端：菜单 → 启动 → 合成 → 全屏 → 退出", ()
     expect(shell.currentView).toBe("menu");
   });
 
-  it("应用每帧都在推进（paint 次数随时间增长）", () => {
+  it("应用帧按需推进：没有 repaint 请求时不会每拍空转 paint", () => {
     const shell = machine();
     shell.handleKey(KEY.softLeft);
     shell.handleKey(KEY.select);
@@ -272,9 +272,12 @@ describe("S3 端到端：菜单 → 启动 → 合成 → 全屏 → 退出", ()
     expect(canvas).not.toBe(0);
     const after1 = interpreter.invokeVirtual(canvas, "paints", "()I")!;
     session.step();
+    expect(interpreter.invokeVirtual(canvas, "paints", "()I")).toBe(after1);
+
+    session.display.repaintRequested = true;
     session.step();
-    const after3 = interpreter.invokeVirtual(canvas, "paints", "()I")!;
-    expect(after3).toBeGreaterThan(after1);
+    const afterRepaint = interpreter.invokeVirtual(canvas, "paints", "()I")!;
+    expect(afterRepaint).toBeGreaterThan(after1);
   });
 
   it("应用区尺寸与整屏尺寸的和恒等于 320", () => {

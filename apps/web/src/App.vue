@@ -278,7 +278,13 @@ onMounted(() => {
   }
   if (osMode.value && osCanvas.value) {
     // OS 外壳模式：外壳自己画待机/菜单，应用在点图标后启动。
-    osHost = new OsHost({ canvas: osCanvas.value, storage: idbStorage });
+    osHost = new OsHost({
+      canvas: osCanvas.value,
+      storage: idbStorage,
+      onFps: (value) => {
+        fps.value = value;
+      },
+    });
     osHost.start();
     void osHost.load();
     // e2e 钩子：验收脚本用它在浏览器里装 JAR、启动应用、断言视图。

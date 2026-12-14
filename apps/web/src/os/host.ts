@@ -22,6 +22,8 @@ export interface OsHostOptions {
   readonly storage: OsStorage;
   readonly width?: number;
   readonly height?: number;
+  /** 每秒回报一次实际帧率，供界面状态行显示。 */
+  readonly onFps?: (fps: number) => void;
 }
 
 export class OsHost {
@@ -33,6 +35,11 @@ export class OsHost {
   private session: RuntimeSession | undefined;
   private frame: number | undefined;
   private lastPaint = 0;
+  private lastTick = 0;
+  private stepAccumulator = 0;
+  private fpsWindowStart = performance.now();
+  private fpsFrames = 0;
+  private readonly onFps: ((fps: number) => void) | undefined;
   /** 应用运行中：每帧都要推进字节码。 */
   private running = false;
 
@@ -42,6 +49,7 @@ export class OsHost {
     if (!context) throw new Error("canvas 2d 上下文不可用");
     this.context = context;
     this.storage = options.storage;
+    this.onFps = options.onFps;
     this.audio = new BrowserAudio(undefined, loadAudioStyle());
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
     Font.setTextPainter(createCanvasTextPainter());
@@ -163,17 +171,40 @@ export class OsHost {
   /** 启动帧循环。 */
   start(): void {
     if (this.frame !== undefined) return;
+    const FRAME_MS = 1000 / 60;
     const tick = (now: number): void => {
       this.frame = requestAnimationFrame(tick);
-      // 应用每帧推进一次；OS 界面只在需要时重绘（避免空转烧 CPU）。
-      if (this.running && this.session) {
-        const alive = this.session.step();
-        if (!alive) {
-          this.running = false;
-          this.session = undefined;
-          this.shell.closeApp();
+
+      this.fpsFrames += 1;
+      if (now - this.fpsWindowStart >= 1000) {
+        const fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsWindowStart));
+        this.fpsFrames = 0;
+        this.fpsWindowStart = now;
+        this.onFps?.(fps);
+      }
+
+      // 用时间累加把应用推进限制在 60Hz：高刷新率屏幕/无节制 rAF 不会让
+      // 游戏逻辑跟着跑到 120/144Hz，从而避免「游戏速度过快」。
+      const delta = this.lastTick === 0 ? FRAME_MS : Math.min(100, now - this.lastTick);
+      this.lastTick = now;
+      if (!this.running || !this.session) {
+        this.stepAccumulator = 0;
+      } else {
+        this.stepAccumulator = Math.min(FRAME_MS * 2, this.stepAccumulator + delta);
+        let steps = 0;
+        while (this.stepAccumulator >= FRAME_MS && steps < 2) {
+          this.stepAccumulator -= FRAME_MS;
+          steps += 1;
+          const alive = this.session.step();
+          if (!alive) {
+            this.running = false;
+            this.session = undefined;
+            this.shell.closeApp();
+            break;
+          }
         }
       }
+
       // 限到 ~60fps 上屏，避免同一帧重复拷贝。
       if (now - this.lastPaint >= 15) {
         this.lastPaint = now;
