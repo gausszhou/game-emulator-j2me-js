@@ -79,6 +79,62 @@ export class Interpreter {
    */
   traceCaughtExceptions = false;
 
+  /**
+   * 方法调用探针：形如 `"n.b"`（类名简写）或 `"com/foo/Bar.baz"`。
+   *
+   * 命中时把「调用者帧 → 被调方法」写进诊断。排查「按键被谁消费」「资源被谁读取」
+   * 这类只在运行时才清楚的问题时，比静态分析快得多。
+   * 默认 undefined，零开销。
+   */
+  watchCall: string | undefined;
+
+  /**
+   * 探针命中时额外快照的实例字段，形如 `{ className: "y", fields: ["q", "b"] }`。
+   * 只读第一个参数（this）。用于回答「命中时对象处于什么状态」。
+   */
+  watchSnapshot: { className: string; fields: string[] } | undefined;
+
+  /** 探针命中时记录一条诊断（去重，避免热循环刷屏）。 */
+  private readonly watchHits = new Set<string>();
+
+  private noteWatch(frame: Frame, target: string): void {
+    if (this.watchCall === undefined) return;
+    const hit =
+      target === this.watchCall ||
+      target.endsWith(`/${this.watchCall}`) ||
+      target.endsWith(this.watchCall);
+    if (!hit) return;
+    const caller = `${frame.classFile.name}.${frame.method.name}`;
+    const key = `${caller}->${target}`;
+    if (this.watchHits.has(key)) return;
+    this.watchHits.add(key);
+
+    // 可选：把 this 的若干字段一起记下来，便于判断「命中时处于什么状态」。
+    let snapshot: Record<string, number> | undefined;
+    const spec = this.watchSnapshot;
+    if (spec && frame.classFile.name === spec.className) {
+      const locals = frame.locals;
+      const self = locals[0] ?? 0;
+      if (self !== 0) {
+        snapshot = {};
+        for (const field of spec.fields) {
+          try {
+            snapshot[field] = this.runtime.getField(self, field);
+          } catch {
+            snapshot[field] = Number.NaN;
+          }
+        }
+      }
+    }
+
+    diagnostics.warn("watch", `调用探针：${target}`, {
+      caller,
+      pc: frame.pc,
+      ...(snapshot ? { snapshot } : {}),
+      stack: this.runtime.stackTrace(),
+    });
+  }
+
   /** 累计的让出次数，用于判断游戏是否长期空转。 */
   private yieldThrottles = 0;
   /** 本次切片是否已因忙等被中止。 */
@@ -1091,6 +1147,7 @@ export class Interpreter {
       case 0xb8: { // invokestatic
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const { className, name, descriptor } = this.resolveMethodRef(frame, index);
+        this.noteWatch(frame, `${className}.${name}`);
 
         const classFile = this.runtime.requireClass(className);
         this.ensureInitialized(classFile);
@@ -1150,7 +1207,8 @@ export class Interpreter {
 
       case 0xb6: { // invokevirtual
         const index = (code[pc + 1] << 8) | code[pc + 2];
-        const { name, descriptor } = this.resolveMethodRef(frame, index);
+        const { className, name, descriptor } = this.resolveMethodRef(frame, index);
+        this.noteWatch(frame, `${className}.${name}`);
 
         const slots = argumentSlots(descriptor);
         const args = new Array<number>(slots + 1).fill(0);
