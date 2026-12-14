@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Interpreter, Jar, Runtime, Suite } from "../packages/j2me/src/index.ts";
+import { Interpreter, Jar, Suite, createRuntime } from "../packages/j2me/src/index.ts";
 import {
   DisplayHost,
   encodePng,
@@ -17,7 +17,7 @@ const jarPath = join(root, "apps/web/public/hello-canvas.jar");
 const jar = new Jar(new Uint8Array(readFileSync(jarPath)));
 const suite = Suite.fromJar(jar);
 
-const runtime = new Runtime();
+const runtime = createRuntime();
 const host = new DisplayHost(240, 320);
 installLcdui(runtime, host);
 for (const [key, value] of suite.attributes.entries()) {

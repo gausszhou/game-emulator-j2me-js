@@ -9,7 +9,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { Interpreter, Jar, Runtime, Suite, diagnostics } from "../packages/j2me/src/index.ts";
+import { Interpreter, Jar, Suite, createRuntime, diagnostics } from "../packages/j2me/src/index.ts";
 import { DisplayHost, installLcdui } from "../packages/midp/src/index.ts";
 
 const jarPath = process.argv[2];
@@ -24,7 +24,7 @@ const storage = { load: (n) => data.get(n), save: (n, v) => void data.set(n, v) 
 const output = { playPcm: () => {}, playTone: () => {}, playMidi: () => {}, stop: () => {} };
 
 const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(jarPath))));
-const runtime = new Runtime();
+const runtime = createRuntime();
 const host = new DisplayHost(240, 320, storage, output);
 host.enableEventThread();
 installLcdui(runtime, host);

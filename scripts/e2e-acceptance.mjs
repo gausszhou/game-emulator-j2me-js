@@ -18,7 +18,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Interpreter, Jar, Runtime, Suite } from "../packages/j2me/src/index.ts";
+import { Interpreter, Jar, Suite, createRuntime } from "../packages/j2me/src/index.ts";
 import { DisplayHost, encodePng, installLcdui } from "../packages/midp/src/index.ts";
 
 const jarPath = process.argv[2] ?? join(process.cwd(), ".tmp", "roms", "仙剑奇侠传.jar");
@@ -31,7 +31,7 @@ if (!existsSync(jarPath)) {
 mkdirSync(outputDir, { recursive: true });
 
 const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(jarPath))));
-const runtime = new Runtime();
+const runtime = createRuntime();
 const host = new DisplayHost(240, 320);
 host.enableEventThread();
 installLcdui(runtime, host);
