@@ -85,7 +85,17 @@ pnpm build:pages # 构建 GitHub Pages 版本（base = /game-emulator-j2me-js/�
 MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析、不执行字节码。
 
 仓库级脚本都在 [`scripts/`](./scripts)：验收与取证（`e2e-*.mjs`）、字节码反汇编
-（`disasm.mjs`）、平台 API 缺口扫描（`api-gap.mjs`）、goldens 与基准。
+（`disasm.mjs`）、goldens 与基准，以及两个互补的 API 缺口扫描：
+
+| 脚本 | 视角 |
+|---|---|
+| `api-gap.mjs` | 样本游戏**实际调用了**哪些 API，我们有没有 |
+| `api-spec-gap.mjs` | 对着 JSR-139 / JSR-118 的 Javadoc，逐类比对**规范定义了**哪些方法 |
+
+后者能发现「规范里有、游戏没调用、我们也没实现」的方法（`Integer.toHexString`、
+`Vector.firstElement` 都是这么找出来的）。它依赖 docs.oracle.com 的可用性，
+没有接进 CI；要当守卫用，把 `pnpm api:spec-gap` 加进流水线即可
+（退出码：0 无缺口、1 有缺口、2 文档没抓到）。
 
 `pnpm e2e:save-load` 跑存档 / 读档验收：进程内写一条 RecordStore 记录落盘到 JSON，
 再起一个**全新的虚拟机**把它读回来，判据是写入诊断、落盘内容、跨启动读回三方一致

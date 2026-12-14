@@ -15,6 +15,7 @@ const STATIC = 0x0008;
 const NATIVE = 0x0100;
 
 const GAME_CANVAS = "javax/microedition/lcdui/game/GameCanvas";
+const IMAGE = "javax/microedition/lcdui/Image";
 const LAYER = "javax/microedition/lcdui/game/Layer";
 const SPRITE = "javax/microedition/lcdui/game/Sprite";
 const TILED_LAYER = "javax/microedition/lcdui/game/TiledLayer";
@@ -99,6 +100,7 @@ export function installGame(
   if (runtime.getClass(GAME_CANVAS)) return;
 
   runtime.defineCoreClass(
+    // super: javax/microedition/lcdui/Canvas
     classDef(GAME_CANVAS, canvasClass.name, [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Z)V"),
@@ -163,6 +165,8 @@ export function installGame(
       nativeMethod("setFrameSequence", "([I)V"),
       nativeMethod("getFrameSequence", "()[I"),
       nativeMethod("defineCollisionRectangle", "(IIII)V"),
+      nativeMethod("getFrameSequenceLength", "()I"),
+      nativeMethod("setImage", `(L${IMAGE};II)V`),
       nativeMethod("getCollisionRectangle", "(IIII)V", false),
       nativeMethod("defineReferencePixel", "(II)V"),
       nativeMethod("setRefPixelPosition", "(II)V"),
@@ -198,6 +202,7 @@ export function installGame(
 
   runtime.defineCoreClass(
     classDef(LAYER_MANAGER, "java/lang/Object", [
+      nativeMethod("getSize", "()I"),
       nativeMethod("<init>", "()V"),
       nativeMethod("append", `(L${LAYER};)V`),
       nativeMethod("insert", `(L${LAYER};I)V`),
@@ -385,6 +390,31 @@ export function installGame(
     const array = runtime_.allocateArray("I", sprite.sequence.length);
     runtime_.arrayAt(array).values.splice(0, sprite.sequence.length, ...sprite.sequence);
     return array;
+  });
+  runtime.registerNative(SPRITE, "getFrameSequenceLength", "()I", (runtime_, args) => {
+    const sprite = spriteOf(runtime_, args[0]);
+    if (sprite.sequence.length > 0) return sprite.sequence.length;
+    // 没有自定义序列时，帧数 = 图鉴网格
+    const image = runtime_.hostAt<Image>(sprite.image);
+    const rows = Math.max(1, Math.floor(image.height / Math.max(1, sprite.frameHeight)));
+    return sprite.columns * rows;
+  });
+  runtime.registerNative(SPRITE, "setImage", `(L${IMAGE};II)V`, (runtime_, args) => {
+    const sprite = spriteOf(runtime_, args[0]);
+    const frameWidth = args[2];
+    const frameHeight = args[3];
+    if (frameWidth <= 0 || frameHeight <= 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", "Sprite.setImage：帧尺寸必须为正");
+    }
+    sprite.image = args[1];
+    sprite.frameWidth = frameWidth;
+    sprite.frameHeight = frameHeight;
+    const image = runtime_.hostAt<Image>(args[1]);
+    sprite.columns = Math.max(1, Math.floor(image.width / frameWidth));
+    sprite.frame = 0;
+    sprite.sequence = [];
+    sprite.sequenceIndex = 0;
+    return undefined;
   });
   runtime.registerNative(SPRITE, "defineReferencePixel", "(II)V", (runtime_, args) => {
     const sprite = spriteOf(runtime_, args[0]);
@@ -710,6 +740,9 @@ export function installGame(
   runtime.registerNative(LAYER_MANAGER, "getViewY", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewY);
   runtime.registerNative(LAYER_MANAGER, "getViewWidth", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewWidth);
   runtime.registerNative(LAYER_MANAGER, "getViewHeight", "()I", (runtime_, args) => managerOf(runtime_, args[0]).viewHeight);
+  runtime.registerNative(LAYER_MANAGER, "getSize", "()I", (runtime_, args) =>
+    managerOf(runtime_, args[0]).layers.length,
+  );
   runtime.registerNative(LAYER_MANAGER, "paint", "(Ljavax/microedition/lcdui/Graphics;II)V", (runtime_, args) => {
     const graphics = runtime_.hostAt<Graphics>(args[1]);
     const manager = managerOf(runtime_, args[0]);

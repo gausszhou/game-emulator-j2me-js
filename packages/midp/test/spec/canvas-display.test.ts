@@ -504,3 +504,33 @@ describe("TextBox 的编辑方法（MIDP-TEXTBOX-001）", () => {
     expect(runtime.stringAt(runtime.getField(box, "__text"))).toBe("y");
   });
 });
+
+describe("Sprite 与 LayerManager（MIDP-GAME-001）", () => {
+  it("getFrameSequenceLength 在无自定义序列时按图鉴网格计算", () => {
+    const runtime = createRuntime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    host.interpreter = new Interpreter(runtime);
+    const image = runtime.allocateNative("javax/microedition/lcdui/Image", {
+      width: 64,
+      height: 32,
+      pixels: new Uint8ClampedArray(64 * 32 * 4),
+    });
+    const sprite = runtime.allocateObject("javax/microedition/lcdui/game/Sprite");
+    runtime.callVirtual(sprite, "<init>", "(Ljavax/microedition/lcdui/Image;II)V", [image, 16, 16]);
+    // 64×32 的图按 16×16 切 → 4 列 × 2 行 = 8 帧
+    expect(runtime.callVirtualValue(sprite, "getFrameSequenceLength", "()I")).toBe(8);
+    expect(runtime.callVirtualValue(sprite, "getWidth", "()I")).toBe(16);
+    expect(runtime.callVirtualValue(sprite, "getHeight", "()I")).toBe(16);
+  });
+
+  it("LayerManager.getSize 反映已追加的图层数", () => {
+    const runtime = createRuntime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    host.interpreter = new Interpreter(runtime);
+    const manager = runtime.allocateObject("javax/microedition/lcdui/game/LayerManager");
+    runtime.callVirtual(manager, "<init>", "()V");
+    expect(runtime.callVirtualValue(manager, "getSize", "()I")).toBe(0);
+  });
+});

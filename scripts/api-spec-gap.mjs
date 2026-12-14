@@ -15,6 +15,10 @@
  *
  * Javadoc 页面缓存到 `.tmp/api-spec/`，离线时可复用；`--refresh` 强制重下。
  * 下载走 `curl`，因此会读取 `http_proxy` / `https_proxy` 环境变量。
+ *
+ * **没有接进 CI**：它依赖 docs.oracle.com 的可用性，网络抖动会让流水线无故变红。
+ * 要当守卫用也很简单——把 `pnpm api:spec-gap` 加进 CI 即可，退出码已经分好：
+ * 0 = 无缺口、1 = 有缺口、2 = 文档没抓到（结论不完整）。
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -51,6 +55,12 @@ const MIDP_CLASSES = [
   "javax/microedition/media/Player", "javax/microedition/media/Manager",
   "javax/microedition/io/Connector",
   "javax/microedition/midlet/MIDlet",
+  // MIDP 2.0 的游戏包
+  "javax/microedition/lcdui/game/GameCanvas",
+  "javax/microedition/lcdui/game/Layer",
+  "javax/microedition/lcdui/game/Sprite",
+  "javax/microedition/lcdui/game/TiledLayer",
+  "javax/microedition/lcdui/game/LayerManager",
 ];
 
 const args = process.argv.slice(2);
@@ -82,6 +92,8 @@ const FALSE_POSITIVES = new Map([
     "javax/microedition/lcdui/Image",
     new Set(["getDefaultFont", "getResourceAsStream", "numAlphaLevels"]),
   ],
+  // See Also 带进了 Font 的方法
+  ["javax/microedition/lcdui/game/GameCanvas", new Set(["getDefaultFont"])],
   // Canvas 的 See Also 带进了 Display / Font 的方法
   [
     "javax/microedition/lcdui/Canvas",
@@ -216,14 +228,22 @@ function superClasses() {
       map.set(match[1], match[2] ?? null);
     }
     // MIDP 用 classDef(常量, 父类常量或字面量, …)：父类也可能是个常量
-    for (const match of text.matchAll(
-      /classDef\(\s*([A-Z][A-Z0-9_]*)\s*,\s*("([^"]+)"|[A-Z][A-Z0-9_]*|null)/g,
-    )) {
+    // 第二个参数可能是字面量、常量，也可能是 `canvasClass.name` 这类表达式，
+    // 所以先粗匹配到逗号，再分类解析。
+    for (const match of text.matchAll(/classDef\(\s*([A-Z][A-Z0-9_]*)\s*,\s*([^,)]+?)\s*,/g)) {
       const className = constants.get(match[1]);
       if (!className) continue;
-      const raw = match[2];
-      const superName =
-        raw === "null" ? null : raw.startsWith('"') ? match[3] : (constants.get(raw) ?? null);
+      const raw = (match[2] ?? "").trim();
+      const literal = /^"([^"]+)"$/.exec(raw)?.[1];
+      let superName = literal ?? (raw === "null" ? null : (constants.get(raw) ?? null));
+      if (!superName) {
+        // 父类写成表达式（例如 GameCanvas 的 `canvasClass.name`）时，
+        // 允许源码用 `// super: 类名` 注释说明，避免扫描器把它当成「无父类」。
+        // 注解既可写在 classDef 之前（更常见），也可写在之后
+        const around = text.slice(Math.max(0, match.index - 240), match.index + 240);
+        const annotated = /\/\/\s*super:\s*([a-z][\w/]+)/.exec(around);
+        if (annotated) superName = annotated[1] ?? null;
+      }
       map.set(className, superName);
     }
   }
