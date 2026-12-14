@@ -100,6 +100,10 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("nextInt", "()I"),
       nativeMethod("nextInt", "(I)I"),
       nativeMethod("setSeed", "(J)V"),
+      nativeMethod("next", "(I)I"),
+      nativeMethod("nextLong", "()J"),
+      nativeMethod("nextFloat", "()F"),
+      nativeMethod("nextDouble", "()D"),
     ]),
   ];
 }

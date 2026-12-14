@@ -602,6 +602,31 @@ export function registerUtilNatives(runtime: Runtime): void {
   runtime.registerNative("java/util/Random", "nextInt", "()I", (runtime_, args) =>
     nextBits(randomOf(runtime_, args[0]), 32) | 0,
   );
+  // 规范：next(bits) 是 protected 的，返回高 bits 位；沿用同一条 LCG
+  runtime.registerNative("java/util/Random", "next", "(I)I", (runtime_, args) => {
+    const bits = args[1];
+    if (bits < 1 || bits > 32) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `Random.next 位数越界：${bits}`);
+    }
+    return nextBits(randomOf(runtime_, args[0]), bits) | 0;
+  });
+  runtime.registerNative("java/util/Random", "nextLong", "()J", (runtime_, args) => {
+    const state = randomOf(runtime_, args[0]);
+    // 规范实现：(long)next(32) << 32 + next(32)
+    return Number(BigInt(nextBits(state, 32)) << 32n) + nextBits(state, 32);
+  });
+  runtime.registerNative("java/util/Random", "nextFloat", "()F", (runtime_, args) =>
+    // 规范实现：next(24) / 2^24，取值 [0, 1)
+    nextBits(randomOf(runtime_, args[0]), 24) / 16777216,
+  );
+  runtime.registerNative("java/util/Random", "nextDouble", "()D", (runtime_, args) => {
+    const state = randomOf(runtime_, args[0]);
+    // 规范实现：((next(26) << 27) + next(27)) / 2^53
+    const high = BigInt(nextBits(state, 26)) << 27n;
+    const low = BigInt(nextBits(state, 27));
+    return Number(high + low) / 9007199254740992;
+  });
+
   runtime.registerNative("java/util/Random", "nextInt", "(I)I", (runtime_, args) => {
     const bound = args[1];
     if (bound <= 0) {

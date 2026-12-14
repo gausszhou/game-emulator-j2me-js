@@ -63,6 +63,8 @@ export function createCoreClasses(): ClassFile[] {
         true,
       ),
       nativeMethod("currentTimeMillis", "()J", true),
+      nativeMethod("identityHashCode", "(Ljava/lang/Object;)I", true),
+      nativeMethod("exit", "(I)V", true),
       nativeMethod("gc", "()V", true),
       nativeMethod("getProperty", "(Ljava/lang/String;)Ljava/lang/String;", true),
     ], 0x0001, [
@@ -150,6 +152,7 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("<init>", "()V", false),
       nativeMethod("<init>", "(I)V", false),
       nativeMethod("<init>", "(Ljava/lang/String;)V", false),
+      nativeMethod("getChars", "(II[CI)V", false),
       nativeMethod("append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", false),
       nativeMethod("append", "(I)Ljava/lang/StringBuffer;", false),
       nativeMethod("append", "(C)Ljava/lang/StringBuffer;", false),
@@ -197,6 +200,12 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("getName", "()Ljava/lang/String;"),
       nativeMethod("toString", "()Ljava/lang/String;"),
       nativeMethod("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
+      nativeMethod("forName", "(Ljava/lang/String;)Ljava/lang/Class;", true),
+      nativeMethod("newInstance", "()Ljava/lang/Object;"),
+      nativeMethod("isArray", "()Z"),
+      nativeMethod("isInterface", "()Z"),
+      nativeMethod("isInstance", "(Ljava/lang/Object;)Z"),
+      nativeMethod("isAssignableFrom", "(Ljava/lang/Class;)Z"),
     ]),
   ];
 }

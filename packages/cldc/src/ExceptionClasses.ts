@@ -42,6 +42,9 @@ export function createExceptionClasses(): ClassFile[] {
     exceptionClass("java/lang/NegativeArraySizeException", "java/lang/RuntimeException"),
     // CLDC 必需：parseInt/parseLong 非法输入时抛它（继承 IllegalArgumentException）。
     exceptionClass("java/lang/NumberFormatException", "java/lang/IllegalArgumentException"),
+    // Class.forName / Class.newInstance 的规范错误类型
+    exceptionClass("java/lang/ClassNotFoundException", "java/lang/Exception"),
+    exceptionClass("java/lang/InstantiationException", "java/lang/Exception"),
     exceptionClass("java/lang/ArrayStoreException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/IllegalMonitorStateException", "java/lang/RuntimeException"),
   ];

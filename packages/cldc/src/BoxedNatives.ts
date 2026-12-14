@@ -217,6 +217,54 @@ export function registerBoxedNatives(runtime: Runtime): void {
     return value.toString(base);
   };
 
+  // ---- 装箱类的数值转换 ----------------------------------------------------
+  // CLDC 1.1 里 Integer/Long 各自有 byteValue/shortValue/floatValue/doubleValue，
+  // 以及 Integer.digit(char, int)——原先全缺，调用就是「找不到方法」。
+  const asByte = (value: number): number => ((value | 0) << 24) >> 24;
+  runtime.registerNative("java/lang/Integer", "byteValue", "()B", (runtime_, args) =>
+    asByte(runtime_.getField(args[0], "__value")),
+  );
+  runtime.registerNative("java/lang/Integer", "shortValue", "()S", (runtime_, args) => {
+    const value = runtime_.getField(args[0], "__value") | 0;
+    return (value << 16) >> 16;
+  });
+  runtime.registerNative("java/lang/Integer", "longValue", "()J", (runtime_, args) =>
+    runtime_.getField(args[0], "__value") | 0,
+  );
+  runtime.registerNative("java/lang/Integer", "floatValue", "()F", (runtime_, args) =>
+    runtime_.getField(args[0], "__value") | 0,
+  );
+  runtime.registerNative("java/lang/Integer", "doubleValue", "()D", (runtime_, args) =>
+    runtime_.getField(args[0], "__value") | 0,
+  );
+
+  // Long 的值分两个槽存
+  runtime.registerNative("java/lang/Long", "floatValue", "()F", (runtime_, args) =>
+    Number(longOf(runtime_.getField(args[0], "__valueHi"), runtime_.getField(args[0], "__value"))),
+  );
+  runtime.registerNative("java/lang/Long", "doubleValue", "()D", (runtime_, args) =>
+    Number(longOf(runtime_.getField(args[0], "__valueHi"), runtime_.getField(args[0], "__value"))),
+  );
+
+  /** `Character.digit(char, int)`：只支持 2–36 进制，非法字符与越界进制返回 -1。 */
+  runtime.registerNative("java/lang/Integer", "digit", "(CI)I", (_runtime, args) => {
+    // 静态方法没有接收者槽：args[0] 就是第一个参数
+    const radix = args[1];
+    if (radix < 2 || radix > 36) return -1;
+    const code = args[0];
+    let value = -1;
+    if (code >= 48 && code <= 57) value = code - 48;
+    else if (code >= 97 && code <= 122) value = code - 97 + 10;
+    else if (code >= 65 && code <= 90) value = code - 65 + 10;
+    return value >= 0 && value < radix ? value : -1;
+  });
+
+  runtime.registerNative("java/lang/Character", "valueOf", "(C)Ljava/lang/Character;", (runtime_, args) => {
+    const handle = runtime_.allocateObject("java/lang/Character");
+    runtime_.setField(handle, "__value", args[0]);
+    return handle;
+  });
+
   // ---- Integer / Long 的进制转换 ------------------------------------------
   // 这几个是 CLDC 1.1 的正式 API，原先完全缺失：调用会得到「找不到方法」。
   runtime.registerNative("java/lang/Integer", "toHexString", "(I)Ljava/lang/String;", (runtime_, args) =>

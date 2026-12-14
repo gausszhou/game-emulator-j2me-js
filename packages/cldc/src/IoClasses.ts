@@ -18,6 +18,10 @@ export function createIoClasses(): ClassFile[] {
       nativeMethod("read", "([BII)I"),
       nativeMethod("skip", "(J)J"),
       nativeMethod("available", "()I"),
+      nativeMethod("mark", "(I)V"),
+      nativeMethod("reset", "()V"),
+      nativeMethod("markSupported", "()Z"),
+      nativeMethod("skip", "(J)J"),
       nativeMethod("close", "()V"),
     ], PUBLIC | ABSTRACT),
 
@@ -45,6 +49,10 @@ export function createIoClasses(): ClassFile[] {
       nativeMethod("read", "([BII)I"),
       nativeMethod("skip", "(J)J"),
       nativeMethod("available", "()I"),
+      nativeMethod("mark", "(I)V"),
+      nativeMethod("reset", "()V"),
+      nativeMethod("markSupported", "()Z"),
+      nativeMethod("skip", "(J)J"),
       nativeMethod("close", "()V"),
     ]),
 
@@ -103,6 +111,10 @@ export function createIoClasses(): ClassFile[] {
       nativeMethod("readChar", "()C"),
       nativeMethod("skipBytes", "(I)I"),
       nativeMethod("available", "()I"),
+      nativeMethod("mark", "(I)V"),
+      nativeMethod("reset", "()V"),
+      nativeMethod("markSupported", "()Z"),
+      nativeMethod("skip", "(J)J"),
       nativeMethod("close", "()V"),
     ]),
 

@@ -23,6 +23,71 @@ export function registerCoreNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Class", "toString", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.internString(runtime_.hostAt<string>(args[0]).replace(/\//g, ".")),
   );
+
+  // ---- Class 的反射方法 ----------------------------------------------------
+  const classNameOf = (runtime_: Runtime, handle: number): string => runtime_.hostAt<string>(handle);
+
+  /**
+   * `Class.forName`：接受点号名（`java.lang.String`）与数组描述符两种写法。
+   *
+   * 类没定义时抛 `ClassNotFoundException`——这是规范行为，也是很多资源加载
+   * 逻辑的判据（`try { Class.forName(x) } catch (ClassNotFoundException e) {}`）。
+   */
+  runtime.registerNative(
+    "java/lang/Class",
+    "forName",
+    "(Ljava/lang/String;)Ljava/lang/Class;",
+    (runtime_, args) => {
+      const requested = runtime_.stringAt(args[0]);
+      const internal = requested.startsWith("[") ? requested : requested.replace(/\./g, "/");
+      const arrayClass = internal.startsWith("[");
+      if (!arrayClass && !runtime_.getClass(internal)) {
+        throwJava(runtime_, "java/lang/ClassNotFoundException", `找不到类：${requested}`);
+      }
+      return runtime_.allocateNative("java/lang/Class", internal);
+    },
+  );
+
+  runtime.registerNative("java/lang/Class", "isArray", "()Z", (runtime_, args) =>
+    classNameOf(runtime_, args[0]).startsWith("[") ? 1 : 0,
+  );
+  runtime.registerNative("java/lang/Class", "isInterface", "()Z", (runtime_, args) => {
+    const classFile = runtime_.getClass(classNameOf(runtime_, args[0]));
+    return classFile && (classFile.accessFlags & 0x0200) !== 0 ? 1 : 0;
+  });
+  runtime.registerNative("java/lang/Class", "isInstance", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    if (args[1] === 0) return 0;
+    return runtime_.isAssignable(runtime_.classNameOf(args[1]), classNameOf(runtime_, args[0])) ? 1 : 0;
+  });
+  runtime.registerNative(
+    "java/lang/Class",
+    "isAssignableFrom",
+    "(Ljava/lang/Class;)Z",
+    (runtime_, args) => {
+      if (args[1] === 0) return 0;
+      // A.isAssignableFrom(B) ⇔ B 可以赋给 A
+      return runtime_.isAssignable(classNameOf(runtime_, args[1]), classNameOf(runtime_, args[0]))
+        ? 1
+        : 0;
+    },
+  );
+  runtime.registerNative("java/lang/Class", "newInstance", "()Ljava/lang/Object;", (runtime_, args) => {
+    const name = classNameOf(runtime_, args[0]);
+    if (name.startsWith("[")) {
+      throwJava(runtime_, "java/lang/InstantiationException", "数组类不能 newInstance");
+    }
+    const classFile = runtime_.getClass(name);
+    if (!classFile) throwJava(runtime_, "java/lang/InstantiationException", `找不到类：${name}`);
+    const instance = runtime_.allocateObject(name);
+    const initializer = classFile.methods.find(
+      (method) => method.name === "<init>" && method.descriptor === "()V",
+    );
+    if (!initializer) {
+      throwJava(runtime_, "java/lang/InstantiationException", `${name} 没有无参构造器`);
+    }
+    runtime_.callVirtual(instance, "<init>", "()V");
+    return instance;
+  });
   runtime.registerNative(
     "java/lang/Class",
     "getResourceAsStream",
@@ -135,6 +200,11 @@ export function registerCoreNatives(runtime: Runtime): void {
     },
   );
 
+  // identityHashCode：与 Object.hashCode 一致（句柄），不受子类重写影响
+  runtime.registerNative("java/lang/System", "identityHashCode", "(Ljava/lang/Object;)I", (_runtime, args) =>
+    args[0] | 0,
+  );
+  runtime.registerNative("java/lang/System", "exit", "(I)V", () => undefined);
   runtime.registerNative("java/lang/System", "currentTimeMillis", "()J", () => Date.now());
   runtime.registerNative("java/lang/System", "gc", "()V", () => undefined);
   runtime.registerNative("java/lang/Runtime", "getRuntime", "()Ljava/lang/Runtime;", (runtime_) =>
@@ -635,6 +705,14 @@ export function registerStringNatives(runtime: Runtime): void {
   );
   runtime.registerNative("java/lang/String", "getChars", "(II[CI)V", (runtime_, args) => {
     const text = stringAt(args[0]);
+    const destination = runtime_.arrayAt(args[3]);
+    for (let i = args[1]; i < args[2]; i += 1) {
+      destination.values[args[4] + i - args[1]] = text.charCodeAt(i);
+    }
+    return undefined;
+  });
+  runtime.registerNative("java/lang/StringBuffer", "getChars", "(II[CI)V", (runtime_, args) => {
+    const text = bufferText(runtime_, args[0]);
     const destination = runtime_.arrayAt(args[3]);
     for (let i = args[1]; i < args[2]; i += 1) {
       destination.values[args[4] + i - args[1]] = text.charCodeAt(i);

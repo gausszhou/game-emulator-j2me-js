@@ -251,6 +251,36 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
   `DataInputStream`，实现却注册在 `InputStream`，调用时报「找不到原生方法」。
   两个类在 CLDC 里都声明了这些方法，所以两边都要注册。
 
+### 第九轮补充：`Class` 反射、装箱转换与 `Random`
+
+| ID | 规范依据 | 断言 | 覆盖 |
+|---|---|---|---|
+| CLDC-LANG-027 | `Class.forName` | 接受点号名（`java.lang.String`）与数组描述符；找不到抛 `ClassNotFoundException` | 已实现 |
+| CLDC-LANG-028 | `Class.isArray/isInterface/isAssignableFrom` | 数组判定；`Object.isAssignableFrom(String)` 为真、反向为假；`Object[].isAssignableFrom(String[])` 为真 | 已实现 |
+| CLDC-LANG-029 | `Class.isInstance` | 数组与对象都成立，`null` 为假 | 已实现 |
+| CLDC-BOXED-014 | `Integer.byteValue/shortValue/longValue/floatValue/doubleValue` | 按位截断并保留符号 | 已实现 |
+| CLDC-BOXED-015 | `Integer.digit(char,int)` | 只认 2–36 进制与 ASCII 数字/字母，其余返回 -1 | 已实现 |
+| CLDC-BOXED-016 | `Random.nextFloat/nextDouble/nextLong` | 落在 `[0,1)`；同种子序列可复现 | 已实现 |
+| CLDC-BOXED-017 | `Character.valueOf` / `System.identityHashCode` | 装箱值与身份哈希 | 已实现 |
+
+顺带补上 `java.lang.ClassNotFoundException` 与 `java.lang.InstantiationException`
+两个类（`Class.forName` / `newInstance` 的规范错误类型）。
+
+### 一个「静态方法没有接收者槽」的坑
+
+`Integer.digit(char,int)` 与 `System.identityHashCode(Object)` 是**静态**方法，
+参数从 `args[0]` 开始；我按实例方法的习惯从 `args[1]` 取，结果拿到的是错的槽。
+实例方法的参数表里第一个位置是接收者，静态方法没有——两者混用会让代码「跑得通
+但值不对」，比直接报错更难查。
+
+### 守卫测试抓到了我自己的疏漏
+
+加了 `Class.forName` / `newInstance` 之后，上一轮建的
+`exception-presence.test.ts` 立刻失败，指出
+`java/lang/ClassNotFoundException` 与 `java/lang/InstantiationException`
+在源码里被 `throwJava` 引用却没有定义——正是它设计时要防的那类问题。
+两个类补上后恢复全绿。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

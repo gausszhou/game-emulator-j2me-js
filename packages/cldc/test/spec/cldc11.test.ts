@@ -1134,3 +1134,105 @@ describe("CLDC-IO 浮点读写与 mark/reset", () => {
     expect(h.call(data, "read", "()I")).toBe(0x41);
   });
 });
+
+describe("CLDC-LANG Class 的反射方法", () => {
+  it("CLDC-LANG-027 forName 接受点号名，找不到抛 ClassNotFoundException", () => {
+    const h = harness();
+    const found = h.callStatic("java/lang/Class", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", [
+      h.intern("java.lang.String"),
+    ])!;
+    expect(h.runtime.hostAt<string>(found)).toBe("java/lang/String");
+    expect(h.text(h.call(found, "getName", "()Ljava/lang/String;"))).toBe("java.lang.String");
+
+    let caught = "";
+    try {
+      h.callStatic("java/lang/Class", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", [
+        h.intern("com.example.Missing"),
+      ]);
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    expect(caught).toBe("java/lang/ClassNotFoundException");
+  });
+
+  it("CLDC-LANG-028 isArray / isInterface / isAssignableFrom", () => {
+    const h = harness();
+    const stringClass = h.runtime.allocateNative("java/lang/Class", "java/lang/String");
+    const objectClass = h.runtime.allocateNative("java/lang/Class", "java/lang/Object");
+    const arrayClass = h.runtime.allocateNative("java/lang/Class", "[Ljava/lang/String;");
+
+    expect(h.call(arrayClass, "isArray", "()Z")).toBe(1);
+    expect(h.call(stringClass, "isArray", "()Z")).toBe(0);
+
+    // Object.isAssignableFrom(String) 为真，反过来为假
+    expect(h.call(objectClass, "isAssignableFrom", "(Ljava/lang/Class;)Z", [stringClass])).toBe(1);
+    expect(h.call(stringClass, "isAssignableFrom", "(Ljava/lang/Class;)Z", [objectClass])).toBe(0);
+    // String[] 可以赋给 Object[]
+    const objectArray = h.runtime.allocateNative("java/lang/Class", "[Ljava/lang/Object;");
+    expect(h.call(objectArray, "isAssignableFrom", "(Ljava/lang/Class;)Z", [arrayClass])).toBe(1);
+  });
+
+  it("CLDC-LANG-029 isInstance 对数组同样成立", () => {
+    const h = harness();
+    const objectClass = h.runtime.allocateNative("java/lang/Class", "java/lang/Object");
+    const array = h.runtime.allocateArray("Ljava/lang/String;", 2);
+    const string = h.intern("x");
+    expect(h.call(objectClass, "isInstance", "(Ljava/lang/Object;)Z", [array])).toBe(1);
+    expect(h.call(objectClass, "isInstance", "(Ljava/lang/Object;)Z", [string])).toBe(1);
+    expect(h.call(objectClass, "isInstance", "(Ljava/lang/Object;)Z", [0])).toBe(0);
+  });
+});
+
+describe("CLDC-BOXED 数值转换与 Random", () => {
+  it("CLDC-BOXED-014 Integer 的 byte/short/float/double 转换会截断", () => {
+    const h = harness();
+    const make = (value: number) => h.make("java/lang/Integer", "(I)V", [value]);
+    const boxed = make(0x12345678);
+    expect(h.call(boxed, "byteValue", "()B")).toBe(0x78);
+    expect(h.call(boxed, "shortValue", "()S")).toBe(0x5678);
+    expect(h.call(boxed, "longValue", "()J")).toBe(0x12345678);
+    expect(h.call(boxed, "floatValue", "()F")).toBe(0x12345678);
+    // 负数截断要保留符号
+    const negative = make(-2);
+    expect(h.call(negative, "byteValue", "()B")).toBe(-2);
+    expect(h.call(negative, "shortValue", "()S")).toBe(-2);
+  });
+
+  it("CLDC-BOXED-015 Integer.digit 只认 2–36 进制与 ASCII 数字字母", () => {
+    const h = harness();
+    const digit = (char: number, radix: number) =>
+      h.callStatic("java/lang/Integer", "digit", "(CI)I", [char, radix]);
+    expect(digit(0x37, 10)).toBe(7); // '7'
+    expect(digit(0x61, 16)).toBe(10); // 'a'
+    expect(digit(0x41, 16)).toBe(10); // 'A'
+    expect(digit(0x67, 16)).toBe(-1); // 'g' 超出 16 进制
+    expect(digit(0x37, 1)).toBe(-1); // 进制非法
+    expect(digit(0x37, 37)).toBe(-1);
+  });
+
+  it("CLDC-BOXED-016 Random.nextFloat/nextDouble 落在 [0,1)", () => {
+    const h = harness();
+    const random = h.make("java/util/Random", "(J)V", [0, 12345]);
+    for (let i = 0; i < 20; i += 1) {
+      const value = h.call(random, "nextFloat", "()F")!;
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(1);
+      const double = h.call(random, "nextDouble", "()D")!;
+      expect(double).toBeGreaterThanOrEqual(0);
+      expect(double).toBeLessThan(1);
+    }
+    // 同一个种子必须复现同样的序列
+    const a = h.make("java/util/Random", "(J)V", [0, 999]);
+    const b = h.make("java/util/Random", "(J)V", [0, 999]);
+    expect(h.call(a, "nextLong", "()J")).toBe(h.call(b, "nextLong", "()J"));
+  });
+
+  it("CLDC-BOXED-017 Character.valueOf 与 identityHashCode", () => {
+    const h = harness();
+    const boxed = h.callStatic("java/lang/Character", "valueOf", "(C)Ljava/lang/Character;", [0x4e2d])!;
+    expect(h.call(boxed, "charValue", "()C")).toBe(0x4e2d);
+
+    const object = h.make("java/lang/Object");
+    expect(h.callStatic(SYSTEM, "identityHashCode", "(Ljava/lang/Object;)I", [object])).toBe(object);
+  });
+});
