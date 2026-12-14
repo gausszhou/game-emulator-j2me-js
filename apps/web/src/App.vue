@@ -495,7 +495,7 @@ function onWindowDrop(event: DragEvent): void {
     </section>
     <p v-if="sampleError" class="samples__error" role="alert">{{ sampleError }}</p>
 
-    <p class="status" aria-live="polite">{{ status }}</p>
+    <p v-if="status" class="status" aria-live="polite">{{ status }}</p>
     <p class="debug">
       FPS {{ fps }} · 屏幕 240×320 · 缩放 {{ zoom }}× · 手柄{{ gamepadConnected ? "已连接" : "未连接" }}
     </p>

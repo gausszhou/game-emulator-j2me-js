@@ -27,7 +27,7 @@ interface LastBoot {
 }
 
 export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
-  const status = ref("拖入 .jar");
+  const status = ref("");
   const paused = ref(false);
   const fps = ref(0);
   const initialZoom = Number(new URLSearchParams(window.location.search).get("zoom"));
@@ -529,7 +529,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       const bytes = new Uint8Array(await response.arrayBuffer());
       loadJar(jarUrl ?? "hello-canvas.jar", bytes);
     } catch {
-      status.value = "拖入 .jar";
+      status.value = "";
     }
   }
 
