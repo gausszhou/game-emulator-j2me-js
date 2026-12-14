@@ -544,6 +544,18 @@ export function registerStringNatives(runtime: Runtime): void {
       // Java 把非 ASCII 字节解码成替换字符
       return values.map((value) => ((value & 0xff) > 0x7f ? "\ufffd" : String.fromCharCode(value & 0xff))).join("");
     }
+    if (name === "UTF16BE") return decodeUtf16(values, "be");
+    if (name === "UTF16LE") return decodeUtf16(values, "le");
+    if (name === "UTF16") {
+      // 规范：有 BOM 按 BOM，没有则按大端
+      if (values.length >= 2 && values[0] === 0xfe && values[1] === 0xff) {
+        return decodeUtf16(values.slice(2), "be");
+      }
+      if (values.length >= 2 && values[0] === 0xff && values[1] === 0xfe) {
+        return decodeUtf16(values.slice(2), "le");
+      }
+      return decodeUtf16(values, "be");
+    }
     throwJava(runtime_, "java/io/UnsupportedEncodingException", `不支持的编码：${encoding}`);
   };
 
@@ -569,7 +581,35 @@ export function registerStringNatives(runtime: Runtime): void {
         return code <= 0x7f ? code : 0x3f;
       });
     }
+    if (name === "UTF16BE") return encodeUtf16(text, "be");
+    if (name === "UTF16LE") return encodeUtf16(text, "le");
+    // 规范：UTF-16 编码时带大端 BOM
+    if (name === "UTF16") return [0xfe, 0xff, ...encodeUtf16(text, "be")];
     throwJava(runtime_, "java/io/UnsupportedEncodingException", `不支持的编码：${encoding}`);
+  };
+
+  /** UTF-16 解码：按双字节还原；落单的尾字节按 Java 的约定变成替换字符。 */
+  const decodeUtf16 = (values: readonly number[], order: "be" | "le"): string => {
+    let text = "";
+    for (let i = 0; i + 1 < values.length; i += 2) {
+      const first = values[i]! & 0xff;
+      const second = values[i + 1]! & 0xff;
+      text += String.fromCharCode(order === "be" ? (first << 8) | second : (second << 8) | first);
+    }
+    if (values.length % 2 !== 0) text += "\ufffd";
+    return text;
+  };
+
+  /** UTF-16 编码：逐个代码单元写两个字节。 */
+  const encodeUtf16 = (text: string, order: "be" | "le"): number[] => {
+    const bytes: number[] = [];
+    for (let i = 0; i < text.length; i += 1) {
+      const code = text.charCodeAt(i);
+      const high = (code >> 8) & 0xff;
+      const low = code & 0xff;
+      bytes.push(order === "be" ? high : low, order === "be" ? low : high);
+    }
+    return bytes;
   };
 
   const decodeBytes = (values: readonly number[]): string =>

@@ -1815,3 +1815,63 @@ describe("CLDC-BOXED equals / hashCode 与容器键语义", () => {
     expect(h.call(table, "containsKey", "(Ljava/lang/Object;)Z", [probe])).toBe(1);
   });
 });
+
+describe("CLDC-TEXT 编码转换（MIDP 必选编码集）", () => {
+  /** `new String(...)` 的接收者必须是字符串句柄，不能用 allocateObject 造。 */
+  const newString = (h: ReturnType<typeof harness>, descriptor: string, args: number[]) => {
+    const handle = h.runtime.allocateString("");
+    h.call(handle, "<init>", descriptor, args);
+    return handle;
+  };
+  const bytesToArray = (h: ReturnType<typeof harness>, bytes: number[]) => {
+    const array = h.runtime.allocateArray("B", bytes.length);
+    h.runtime.arrayAt(array).values.splice(0, bytes.length, ...bytes);
+    return array;
+  };
+
+  it("CLDC-TEXT-016 UTF-8 与 ISO-8859-1 往返一致", () => {
+    const h = harness();
+    const text = "中文abc";
+    const utf8 = h.call(h.intern(text), "getBytes", "(Ljava/lang/String;)[B", [h.intern("UTF-8")])!;
+    const back = newString(h, "([BLjava/lang/String;)V", [utf8, h.intern("UTF-8")]);
+    expect(h.text(back)).toBe(text);
+
+    // ISO-8859-1：不可表示的字符变成 '?'
+    const latin = h.call(h.intern("a中b"), "getBytes", "(Ljava/lang/String;)[B", [h.intern("ISO-8859-1")])!;
+    expect(h.runtime.arrayAt(latin).values).toEqual([0x61, 0x3f, 0x62]);
+  });
+
+  it("CLDC-TEXT-017 UTF-16BE / LE / 带 BOM 的 UTF-16", () => {
+    const h = harness();
+    const be = h.call(h.intern("A中"), "getBytes", "(Ljava/lang/String;)[B", [h.intern("UTF-16BE")])!;
+    expect(h.runtime.arrayAt(be).values).toEqual([0x00, 0x41, 0x4e, 0x2d]);
+    const le = h.call(h.intern("A中"), "getBytes", "(Ljava/lang/String;)[B", [h.intern("UTF-16LE")])!;
+    expect(h.runtime.arrayAt(le).values).toEqual([0x41, 0x00, 0x2d, 0x4e]);
+
+    // UTF-16 编码带大端 BOM；解码时按 BOM 判断字节序
+    const withBom = h.call(h.intern("A"), "getBytes", "(Ljava/lang/String;)[B", [h.intern("UTF-16")])!;
+    expect(h.runtime.arrayAt(withBom).values).toEqual([0xfe, 0xff, 0x00, 0x41]);
+    expect(h.text(newString(h, "([BLjava/lang/String;)V", [withBom, h.intern("UTF-16")]))).toBe("A");
+
+    // 小端 BOM
+    const littleBom = bytesToArray(h, [0xff, 0xfe, 0x41, 0x00]);
+    expect(h.text(newString(h, "([BLjava/lang/String;)V", [littleBom, h.intern("UTF-16")]))).toBe("A");
+  });
+
+  it("CLDC-TEXT-018 编码名大小写与分隔符不敏感，不支持的编码抛异常", () => {
+    const h = harness();
+    for (const name of ["utf-8", "UTF8", "Utf_8"]) {
+      expect(
+        h.text(newString(h, "([BLjava/lang/String;)V", [bytesToArray(h, [0x61]), h.intern(name)])),
+      ).toBe("a");
+    }
+    let caught = "";
+    try {
+      newString(h, "([BLjava/lang/String;)V", [bytesToArray(h, [0x61]), h.intern("EUC-JP")]);
+    } catch (error) {
+      const handle = (error as { handle?: number }).handle ?? 0;
+      caught = handle ? h.runtime.classNameOf(handle) : "宿主错误";
+    }
+    expect(caught).toBe("java/io/UnsupportedEncodingException");
+  });
+});
