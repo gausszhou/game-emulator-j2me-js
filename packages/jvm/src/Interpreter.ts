@@ -40,6 +40,18 @@ interface ThreadState {
   waitingFor?: number;
 }
 
+/**
+ * 从数组描述符里取元素类型名：`[Ljava/lang/String;` → `java/lang/String`，
+ * `[[I` → `[I`（嵌套数组的元素仍是数组类型，名字就是它自己的描述符）。
+ * 基本类型元素（`[I`、`[B` …）返回 `null`——它们不参与协变。
+ */
+function elementTypeName(arrayDescriptor: string): string | null {
+  const rest = arrayDescriptor.slice(1);
+  if (rest.startsWith("[")) return rest;
+  if (rest.startsWith("L") && rest.endsWith(";")) return rest.slice(1, -1);
+  return null;
+}
+
 interface Frame {
   readonly classFile: ClassFile;
   readonly method: MethodInfo;
@@ -2289,12 +2301,43 @@ export class Interpreter {
     return array;
   }
 
+  /**
+   * 类型可赋值判定（`instanceof` / `checkcast` / 异常匹配共用）。
+   *
+   * 数组不能简单当成「不等于就 false」：JVM 规定数组有自己的类型关系——
+   * - 任何数组都是 `Object`、`Cloneable`、`java.io.Serializable`；
+   * - 引用类型数组协变：`String[] <: Object[]`；
+   * - 基本类型数组**不**协变：`int[]` 不是 `Object[]`。
+   *
+   * 旧实现在这里对所有数组直接返回 false，于是 `obj instanceof Object[]`
+   * 对字符串数组也返回 false，`(Object[]) someStringArray` 会误抛 ClassCastException。
+   */
   private isAssignable(actual: string, target: string): boolean {
     if (actual === target) return true;
-    if (actual.startsWith("[") || target.startsWith("[")) return false;
 
+    const actualArray = actual.startsWith("[");
+    const targetArray = target.startsWith("[");
+    if (actualArray && targetArray) {
+      const from = elementTypeName(actual);
+      const to = elementTypeName(target);
+      // 基本类型元素只在完全相同（上面的 === 已处理）时可赋值
+      if (from === null || to === null) return false;
+      return this.isAssignable(from, to);
+    }
+    if (actualArray) {
+      return (
+        target === "java/lang/Object" ||
+        target === "java/lang/Cloneable" ||
+        target === "java/io/Serializable"
+      );
+    }
+    if (targetArray) return false;
+
+    // 父类链遍历带环检测：自引用或成环的类文件不该让模拟器陷入死循环
+    const visited = new Set<string>();
     let current = this.runtime.getClass(actual);
-    while (current?.superName) {
+    while (current?.superName && !visited.has(current.name)) {
+      visited.add(current.name);
       if (current.superName === target) return true;
       current = this.runtime.getClass(current.superName);
     }
