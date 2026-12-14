@@ -533,3 +533,47 @@ describe("CLDC-THREAD", () => {
     expect(first).toBe(second);
   });
 });
+
+describe("CLDC-UTIL Random 与 java.util.Random 逐位一致", () => {
+  /**
+   * 参考序列：`new java.util.Random(42)` 的输出是 Java 平台上的公开事实，
+   * 用同样的 48 位 LCG 独立算得。游戏普遍写 `new Random(seed)` 生成世界与掉落，
+   * 同一 seed 必须给出同一序列，否则玩家看到的和真机不一样。
+   */
+  const JAVA_SEED_42_INTS = [-1170105035, 234785527, -1360544799, 205897768, 1325939940];
+
+  it("CLDC-UTIL-005 nextInt() 与 Java 序列一致（含负数）", () => {
+    const h = harness();
+    const random = h.make("java/util/Random", "(J)V", longSlots(42));
+    const values: number[] = [];
+    for (let index = 0; index < JAVA_SEED_42_INTS.length; index += 1) {
+      values.push(h.call(random, "nextInt", "()I")!);
+    }
+    expect(values).toEqual(JAVA_SEED_42_INTS);
+  });
+
+  it("CLDC-UTIL-008 nextInt(n) 与 Java 序列一致", () => {
+    const h = harness();
+    const hundred = h.make("java/util/Random", "(J)V", longSlots(42));
+    expect([0, 1, 2, 3, 4].map(() => h.call(hundred, "nextInt", "(I)I", [100]))).toEqual([30, 63, 48, 84, 70]);
+
+    // 2 的幂走规范里的快速路径，结果也必须一致
+    const power = h.make("java/util/Random", "(J)V", longSlots(42));
+    expect([0, 1, 2, 3, 4].map(() => h.call(power, "nextInt", "(I)I", [64]))).toEqual([46, 3, 43, 3, 19]);
+  });
+
+  it("CLDC-UTIL-009 nextInt 的边界参数抛 IllegalArgumentException", () => {
+    const h = harness();
+    const random = h.make("java/util/Random", "(J)V", longSlots(7));
+    expect(() => h.call(random, "nextInt", "(I)I", [0])).toThrow();
+    expect(() => h.call(random, "nextInt", "(I)I", [-5])).toThrow();
+  });
+
+  it("CLDC-UTIL-010 setSeed 重置序列", () => {
+    const h = harness();
+    const random = h.make("java/util/Random", "(J)V", longSlots(1));
+    const first = h.call(random, "nextInt", "()I");
+    h.call(random, "setSeed", "(J)V", longSlots(1));
+    expect(h.call(random, "nextInt", "()I")).toBe(first);
+  });
+});

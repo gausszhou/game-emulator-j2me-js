@@ -5,13 +5,43 @@ function vectorOf(runtime: Runtime, handle: number): number[] {
   return runtime.hostAt<number[]>(handle);
 }
 
-function randomOf(runtime: Runtime, handle: number): { state: number } {
-  return runtime.hostAt<{ state: number }>(handle);
+interface RandomState {
+  /** 48 位种子（Java 规范），用 BigInt 保存以免丢精度。 */
+  seed: bigint;
 }
 
-/** 简易 LCG，保证同一 seed 序列稳定；不追求与 java.util.Random 完全一致。 */
-function nextState(state: number): number {
-  return (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+function randomOf(runtime: Runtime, handle: number): RandomState {
+  return runtime.hostAt<RandomState>(handle);
+}
+
+/**
+ * `java.util.Random` 的规范算法：48 位线性同余。
+ *
+ * 必须逐位对齐 Java，不能用「随便一个 LCG」：
+ * 游戏普遍写 `new Random(seed)` 生成世界/掉落，同一 seed 必须产生同一序列，
+ * 否则玩家看到的地图和真机不一样，而且存档里的随机结果会对不上。
+ *
+ * 另外 `nextInt()` 返回的是**完整 32 位有符号**值（可能是负数）；
+ * 早先的实现用 `& 0x7fffffff` 把符号位遮掉，导致 `nextInt()` 永远非负，
+ * 与 `Math.abs(nextInt()) % n` 这类写法在真机上的分布也不同。
+ */
+const RANDOM_MULTIPLIER = 0x5deece66dn;
+const RANDOM_ADDEND = 0xbn;
+const RANDOM_MASK = (1n << 48n) - 1n;
+
+/** long 参数在栈上占两个槽：高 32 位在前。 */
+function longArgAt(args: readonly number[], index: number): number {
+  return (args[index] ?? 0) * 4294967296 + ((args[index + 1] ?? 0) >>> 0);
+}
+
+function seedOf(runtime: Runtime, handle: number, seed: number): void {
+  runtime.setHost(handle, { seed: (BigInt(seed) ^ RANDOM_MULTIPLIER) & RANDOM_MASK } satisfies RandomState);
+}
+
+/** `next(bits)`：推进种子并取高 bits 位。 */
+function nextBits(state: RandomState, bits: number): number {
+  state.seed = (state.seed * RANDOM_MULTIPLIER + RANDOM_ADDEND) & RANDOM_MASK;
+  return Number(state.seed >> BigInt(48 - bits));
 }
 
 /** Hashtable 的一个桶条目：保留 Java 键句柄，比较时回调 equals。 */
@@ -163,9 +193,7 @@ export function registerUtilNatives(runtime: Runtime): void {
     return index < 0 ? -1 : stack.length - index;
   });
 
-  const seed = (runtime_: Runtime, handle: number, value: number): void => {
-    runtime_.setHost(handle, { state: value & 0x7fffffff });
-  };
+
   runtime.registerNative("java/util/Hashtable", "<init>", "()V", (runtime_, args) => {
     runtime_.setHost(args[0], newTable());
     return undefined;
@@ -481,27 +509,42 @@ export function registerUtilNatives(runtime: Runtime): void {
     return undefined;
   });
 
+  // 无参构造：规范只要求「与其它 Random 实例区分开」，用时钟与一个递增计数器混合。
+  let uniquifier = 0;
   runtime.registerNative("java/util/Random", "<init>", "()V", (runtime_, args) => {
-    seed(runtime_, args[0], 0x1234abcd);
+    uniquifier = (uniquifier + 1) % 100000;
+    seedOf(runtime_, args[0], Date.now() * 1000 + uniquifier);
     return undefined;
   });
   runtime.registerNative("java/util/Random", "<init>", "(J)V", (runtime_, args) => {
-    seed(runtime_, args[0], args[1]);
+    // long 占两个槽：只读 args[1] 会把种子当成高 32 位（通常是 0），
+    // 于是 new Random(42L) 实际种的是 0——序列与真机完全不同。
+    seedOf(runtime_, args[0], longArgAt(args, 1));
     return undefined;
-  });
-  runtime.registerNative("java/util/Random", "nextInt", "()I", (runtime_, args) => {
-    const state = randomOf(runtime_, args[0]);
-    state.state = nextState(state.state);
-    return state.state;
-  });
-  runtime.registerNative("java/util/Random", "nextInt", "(I)I", (runtime_, args) => {
-    if (args[1] <= 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Random.nextInt 参数必须为正：${args[1]}`);
-    const state = randomOf(runtime_, args[0]);
-    state.state = nextState(state.state);
-    return state.state % args[1];
   });
   runtime.registerNative("java/util/Random", "setSeed", "(J)V", (runtime_, args) => {
-    seed(runtime_, args[0], args[1]);
+    seedOf(runtime_, args[0], longArgAt(args, 1));
     return undefined;
+  });
+  runtime.registerNative("java/util/Random", "nextInt", "()I", (runtime_, args) =>
+    nextBits(randomOf(runtime_, args[0]), 32) | 0,
+  );
+  runtime.registerNative("java/util/Random", "nextInt", "(I)I", (runtime_, args) => {
+    const bound = args[1];
+    if (bound <= 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `Random.nextInt 参数必须为正：${bound}`);
+    }
+    const state = randomOf(runtime_, args[0]);
+    // 2 的幂走规范里的快速路径：((n * next(31)) >> 31)
+    if ((bound & -bound) === bound) {
+      return Math.floor((bound * nextBits(state, 31)) / 2147483648);
+    }
+    let bits = 0;
+    let value = 0;
+    do {
+      bits = nextBits(state, 31);
+      value = bits % bound;
+    } while (bits - value + (bound - 1) > 2147483647);
+    return value;
   });
 }
