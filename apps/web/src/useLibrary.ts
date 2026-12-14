@@ -25,12 +25,25 @@ export function useLibrary(options: {
     }
   }
 
+  async function importBytes(name: string, bytes: Uint8Array): Promise<void> {
+    await saveGame(name, bytes);
+    await refresh();
+    options.onPlay(name, bytes);
+  }
+
   async function importFile(file: File): Promise<void> {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      await saveGame(file.name, bytes);
-      await refresh();
-      options.onPlay(file.name, bytes);
+      await importBytes(file.name, bytes);
+    } catch (error) {
+      options.onError(error);
+    }
+  }
+
+  /** 导入内存中的 JAR（例如从游戏库里的在线条目下载）：先入库存档，再启动。 */
+  async function importGame(name: string, bytes: Uint8Array): Promise<void> {
+    try {
+      await importBytes(name, bytes);
     } catch (error) {
       options.onError(error);
     }
@@ -74,5 +87,5 @@ export function useLibrary(options: {
     }
   }
 
-  return { games, unavailable, refresh, importFile, play, exportGame, remove };
+  return { games, unavailable, refresh, importFile, importGame, play, exportGame, remove };
 }

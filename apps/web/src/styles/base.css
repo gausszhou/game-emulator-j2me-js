@@ -235,7 +235,8 @@ select {
   cursor: pointer;
 }
 
-.library__list button[data-play] {
+.library__list button[data-play],
+.library__list button[data-sample] {
   flex: 1;
   text-align: left;
   overflow: hidden;
@@ -243,8 +244,23 @@ select {
   white-space: nowrap;
 }
 
+.library__list button[data-sample]:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
 .library__list button:hover {
   background: #eef3f0;
+}
+
+.library__error {
+  margin: 8px 2px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fdecea;
+  color: #8c2b22;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .library__empty {

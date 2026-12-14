@@ -90,10 +90,11 @@ const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
 
 
 /**
- * 在线示例游戏。
+ * 在线游戏库条目。
  *
  * 清单放在 `public/samples.json` 而不是写死在这里：产品代码不许出现具体游戏名
- * （`packages/jvm/test/no-game-hacks.test.ts` 会拦），示例属于「数据」，不是逻辑。
+ * （`packages/jvm/test/no-game-hacks.test.ts` 会拦），数据不是逻辑。
+ * 它们直接合并进游戏库列表，不再在机身下方单独占一块「示例游戏」区域。
  *
  * 目标站没给 `Access-Control-Allow-Origin`，跨域会被浏览器拦下，
  * 所以失败要给出可操作的提示（换同源部署、或先下载再拖入），而不是只报 network error。
@@ -114,11 +115,21 @@ async function loadSampleCatalog(): Promise<void> {
     const data = (await response.json()) as { games?: SampleGame[] };
     samples.value = Array.isArray(data.games) ? data.games : [];
   } catch {
-    // 没有清单就不显示示例区，不影响正常使用
+    // 没有清单就不显示在线条目，不影响正常使用
   }
 }
 
-async function loadSample(sample: SampleGame): Promise<void> {
+/** 游戏库里尚未加入的在线条目（下载安装后自动从列表里消失）。 */
+const onlineSamples = computed(() =>
+  samples.value.filter((sample) => {
+    const base = sample.name.replace(/\.jar$/i, "");
+    return !library.games.value.some(
+      (game) => game.name === sample.name || (game.name.length >= 2 && base.startsWith(game.name)),
+    );
+  }),
+);
+
+async function playSample(sample: SampleGame): Promise<void> {
   if (sampleLoading.value) return;
   sampleLoading.value = sample.name;
   sampleError.value = "";
@@ -127,7 +138,8 @@ async function loadSample(sample: SampleGame): Promise<void> {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.length === 0) throw new Error("下载到的是空文件");
-    loadJar(sample.name, bytes);
+    await library.importGame(sample.name, bytes);
+    closeLibraryOnMobile();
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     sampleError.value =
@@ -486,21 +498,6 @@ function onWindowDrop(event: DragEvent): void {
       </div>
     </section>
 
-    <section v-if="samples.length > 0" class="samples" aria-label="在线示例游戏">
-      <span class="samples__label">示例游戏</span>
-      <button
-        v-for="sample in samples"
-        :key="sample.url"
-        type="button"
-        class="samples__item"
-        :disabled="sampleLoading !== ''"
-        @click="loadSample(sample)"
-      >
-        {{ sampleLoading === sample.name ? "载入中…" : sample.name }}
-      </button>
-    </section>
-    <p v-if="sampleError" class="samples__error" role="alert">{{ sampleError }}</p>
-
     <p v-if="status" class="status" aria-live="polite">{{ status }}</p>
     <p class="debug">
       FPS {{ fps }} · 屏幕 240×320 · 缩放 {{ zoom }}× · 手柄{{ gamepadConnected ? "已连接" : "未连接" }}
@@ -519,8 +516,19 @@ function onWindowDrop(event: DragEvent): void {
           <button type="button" @click="library.exportGame(game.id)">导出</button>
           <button type="button" @click="library.remove(game.id)">删除</button>
         </li>
+        <li v-for="sample in onlineSamples" :key="sample.url">
+          <button
+            type="button"
+            :data-sample="sample.name"
+            :disabled="sampleLoading !== ''"
+            @click="playSample(sample)"
+          >
+            {{ sampleLoading === sample.name ? "载入中…" : sample.name }}
+          </button>
+        </li>
       </ul>
-      <p v-if="library.games.value.length === 0" class="library__empty">
+      <p v-if="sampleError" class="library__error" role="alert">{{ sampleError }}</p>
+      <p v-if="library.games.value.length === 0 && onlineSamples.length === 0" class="library__empty">
         {{ library.unavailable.value ? "游戏库不可用" : "空" }}
       </p>
     </section>
