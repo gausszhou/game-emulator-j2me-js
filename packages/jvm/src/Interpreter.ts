@@ -1075,6 +1075,13 @@ export class Interpreter {
         return;
       }
 
+      case 0xc8: { // goto_w
+        // 方法体超过 32KB 分支距离时 javac 会生成 goto_w；
+        // 大型游戏方法（几千条指令的脚本 VM）确实会用到。
+        frame.pc = pc + view.getInt32(pc + 1);
+        return;
+      }
+
       case 0xaa: { // tableswitch
         const base = pc + 1 + ((4 - ((pc + 1) % 4)) % 4);
         const defaultOffset = view.getInt32(base);
@@ -1398,6 +1405,97 @@ export class Interpreter {
         }
         stack.push(this.runtime.allocateArray(`L${className};`, length));
         frame.pc = pc + 3;
+        return;
+      }
+
+      case 0xc4: { // wide
+        // 局部变量下标或 iinc 增量超过 8 位时使用：wide <opcode> <u2 index> [<s2 const>]
+        const inner = code[pc + 1];
+        const index = (code[pc + 2] << 8) | code[pc + 3];
+        switch (inner) {
+          case 0x15: // iload
+          case 0x17: // fload
+          case 0x19: // aload
+            stack.push(locals[index]);
+            frame.pc = pc + 4;
+            return;
+          case 0x16: { // lload
+            const high = locals[index];
+            const low = locals[index + 1];
+            stack.push(high);
+            stack.push(low);
+            frame.pc = pc + 4;
+            return;
+          }
+          case 0x18: { // dload
+            const high = locals[index];
+            const low = locals[index + 1];
+            stack.push(high);
+            stack.push(low);
+            frame.pc = pc + 4;
+            return;
+          }
+          case 0x36: // istore
+          case 0x38: // fstore
+          case 0x3a: // astore
+            locals[index] = stack.pop() ?? 0;
+            frame.pc = pc + 4;
+            return;
+          case 0x37: { // lstore
+            const low = stack.pop() ?? 0;
+            const high = stack.pop() ?? 0;
+            locals[index] = high;
+            locals[index + 1] = low;
+            frame.pc = pc + 4;
+            return;
+          }
+          case 0x39: { // dstore
+            const low = stack.pop() ?? 0;
+            const high = stack.pop() ?? 0;
+            locals[index] = high;
+            locals[index + 1] = low;
+            frame.pc = pc + 4;
+            return;
+          }
+          case 0x84: { // iinc
+            // 增量的高字节在前：wide 下是 16 位有符号数
+            const raw = ((code[pc + 4] & 0xff) << 8) | (code[pc + 5] & 0xff);
+            const delta = (raw << 16) >> 16;
+            locals[index] = (locals[index] + delta) | 0;
+            frame.pc = pc + 6;
+            return;
+          }
+          default:
+            throw new Error(this.context(frame, `wide 不支持的操作码 0x${inner.toString(16)}`));
+        }
+      }
+
+      case 0xc2: { // monitorenter
+        const objectref = stack.pop() ?? 0;
+        if (objectref === 0) {
+          this.raiseJava("java/lang/NullPointerException", "空指针：monitorenter", pc);
+          return;
+        }
+        if (this.acquireMonitor(objectref)) {
+          frame.pc = pc + 1;
+          return;
+        }
+        // 被别的线程占着：让出这一片时间片，pc 不动，下轮重试。
+        this.threads[this.activeThread]!.sleepUntil = Date.now() + 1;
+        return;
+      }
+
+      case 0xc3: { // monitorexit
+        const objectref = stack.pop() ?? 0;
+        if (objectref === 0) {
+          this.raiseJava("java/lang/NullPointerException", "空指针：monitorexit", pc);
+          return;
+        }
+        if (!this.releaseMonitor(objectref)) {
+          this.raiseJava("java/lang/IllegalMonitorStateException", "monitorexit 时未持有该对象的监视器", pc);
+          return;
+        }
+        frame.pc = pc + 1;
         return;
       }
 
@@ -2207,6 +2305,36 @@ export class Interpreter {
       case 0xa3: return a > b;
       default: return a <= b;
     }
+  }
+
+  /**
+   * 对象监视器（`synchronized`）。
+   *
+   * 我们的对象是句柄，没有地方挂锁，所以单独用一张表：对象句柄 → 持有线程 + 重入计数。
+   * 只做「互斥 + 可重入」，不做规范里的等待队列（CLDC 没有 `Object.wait/notify`，
+   * 游戏靠 `Thread.sleep` 轮询，争用时让出时间片即可）。
+   */
+  private readonly monitors = new Map<number, { owner: number; count: number }>();
+
+  private acquireMonitor(objectref: number): boolean {
+    const existing = this.monitors.get(objectref);
+    if (!existing) {
+      this.monitors.set(objectref, { owner: this.activeThread, count: 1 });
+      return true;
+    }
+    if (existing.owner === this.activeThread) {
+      existing.count += 1;
+      return true;
+    }
+    return false;
+  }
+
+  private releaseMonitor(objectref: number): boolean {
+    const existing = this.monitors.get(objectref);
+    if (!existing || existing.owner !== this.activeThread) return false;
+    existing.count -= 1;
+    if (existing.count === 0) this.monitors.delete(objectref);
+    return true;
   }
 
   private callNative(
