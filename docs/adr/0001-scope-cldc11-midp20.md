@@ -1,5 +1,10 @@
 # 范围：CLDC 1.1 + MIDP 2.0，不做 M3G
 
+> **部分被 [ADR-0014](./0014-extend-scope-optional-packages.md) 修订（2026-12-14）**：
+> MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 三档已纳入 v1.1 路线图。
+> 本文其余结论（不做网络 / push / 签名 / 蓝牙 / FileConnection / PIM）仍然有效。
+> 下面「不做 M3G」的原文按约定保留，作为当时决策的记录。
+
 ## Status
 
 accepted

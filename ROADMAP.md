@@ -25,15 +25,20 @@
 **基线**：CLDC 1.1 + MIDP 2.0。MIDP 2.0 向下兼容 MIDP 1.0，因此 1.0 的 MIDlet 必须能直接跑。
 CLDC 1.1 相对 1.0 增补了浮点与弱引用（JSR 139），实现按 1.1 的超集做，验收里保留 CLDC 1.0 产物。
 
+> **v1.1 起纳入范围**（[ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)）：
+> MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 分三步实现。
+> 它们排在 M0–M7 之后（M8/M9/M10），不阻塞 v1 发布。
+> 其中 M3G 分「优雅失败 → 软件光栅器子集 → 动画与光照」三档，
+> 每档有独立放行标准，不达标就不宣布支持。
+
 **非目标（v1 明确不做）**：
 
-- JSR-184（M3G / Mobile 3D Graphics）与 JSR-239（Nokia 3D），以及任何 OpenGL ES 依赖；
-- JSR-75（FileConnection / PIM）、JSR-82（蓝牙）、JSR-120（WMA）、JSR-135（MMAPI 的完整能力）；
+- JSR-75（FileConnection / PIM）、JSR-82（蓝牙）、JSR-120（WMA）；
 - OTA 安装、JAD 下载、MIDlet 签名校验、权限域与 push registry；
 - 数字版权、DRM、运营商计费；
 - 联机与多设备；
 - JVM 堆快照式「即时存档」（存档走 RMS，见阶段 5）；
-- 厂商原生 API 的完整覆盖（只做常见游戏的常用类，见阶段 6）；
+- 厂商原生 API 的**完整**覆盖：只做命中率最高的 Nokia UI 子集（见阶段 8）；
 - 设备真机级字体差异（用内置位图字体，差异记录在 COMPATIBILITY）。
 
 ### 首批测试目标（`.tmp/roms`，不进仓库）
@@ -418,12 +423,115 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
 
+## 阶段 8：MMAPI 补全（JSR-135）· 规模 L · 规划中
+
+> [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。MMAPI 不是可选包——
+> MIDP 2.0 要求一个子集，现在只有骨架。目标是「95% 的 2D 游戏声音完整可控」。
+
+### 8.1 Player 状态机严格化 · P0
+
+- 状态迁移 `UNREALIZED → REALIZED → PREFETCHED → STARTED → CLOSED`，
+  非法状态（如未 `realize` 就 `start`）抛 `IllegalStateException`；
+- `getState()` 返回 `Player` 常量值，与规范一致；
+- `setLoopCount`、`getMediaTime`/`setMediaTime`、`getDuration`。
+
+**验收**：状态机转移矩阵逐格断言（合法通过、非法抛异常）。
+
+### 8.2 PlayerListener 事件 · P0
+
+- `STARTED` / `STOPPED` / `END_OF_MEDIA` / `VOLUME_CHANGED` / `ERROR` / `DEVICE_AVAILABLE`；
+- 回调必须走 Java 层（`invokeNested`），**不允许原生层静默丢弃**——
+  很多游戏靠 `END_OF_MEDIA` 触发下一首 BGM。
+
+**验收**：播放到结尾触发一次 `END_OF_MEDIA`；`stop()` 触发 `STOPPED`。
+
+### 8.3 控制器 · P1
+
+`MIDIControl`（`setProgram`/`setChannelVolume`/`shortMidiEvent`）、`PitchControl`、
+`TempoControl`、`RateControl`、`VideoControl`（形状）、`RecordControl`（形状）。
+
+**验收**：`getControl("MIDIControl")` 返回非 null 且方法可调用。
+
+### 8.4 格式与数据源 · P1
+
+- 已有：`audio/midi`、`audio/x-wav`、`audio/x-tone-seq`；
+- 新增：`audio/mpeg`（宿主 `decodeAudioData` 解码）、`audio/amr`（不支持时抛 `MediaException`）；
+- `Manager.createPlayer(String locator)`：`resource://`（JAR 内资源）、`file://`（宿主虚拟盘）；
+- `Manager.playTone`、`getSupportedContentTypes`、`getSupportedProtocols`。
+
+**验收**：三种现有格式 + MP3 各一份样本能播；定位器能取到 JAR 内资源。
+
+---
+
+## 阶段 9：Nokia UI 补全 · 规模 M · 规划中
+
+> [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。国产游戏命中率最高的垫片，
+> 纯 JS 实现，无新子系统。
+
+### 9.1 `DirectGraphics` 像素运算 · P0
+
+`drawPixels`（含 `TYPE_*` 格式）、`drawImage`（`rotation`/`manipulation`）、
+`drawPolygon`/`fillPolygon`、`drawTriangle`/`fillTriangle`、
+`setARGBColor`/`getAlphaComponent`、`setPixel`/`getPixel`、
+`blend`（`BLEND_SRC_OVER` / `BLEND_SRC`）——直接在 RGBA surface 上做。
+
+**验收**：逐像素断言 `setARGBColor` + `drawPixels` 的 alpha 混合结果；
+`getPixels` 读回与写入一致。
+
+### 9.2 `FullCanvas` 与 `DirectUtils` · P0
+
+- `FullCanvas`：全屏模式（复用现有 `setFullScreenMode`），不画软键栏；
+- `DirectUtils.createImage(byte[], int, int)`、`getDirectGraphics(Graphics)`。
+
+**验收**：`FullCanvas` 子类能收到按键且画面铺满 240×320。
+
+### 9.3 `DeviceControl` 与 `Sound` · P1
+
+- `DeviceControl`：`setLights`/`flashLights`/`startVibra`/`stopVibra`/`getBatteryLevel`
+  → 映射到 PAL 可选能力，宿主不支持时降级为 no-op；
+- `com.nokia.mid.sound.Sound`：`FORMAT_TONE` / `FORMAT_WAV` 复用现有解码，`play`/`stop`/`release`；
+- `SoftkeyCodes` 常量。
+
+**验收**：`Sound` 播放触发 PAL 的音频调用；`DeviceControl` 缺失能力时静默降级不抛错。
+
+---
+
+## 阶段 10：M3G（JSR-184）· 规模 XL · 规划中，三档独立放行
+
+> [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。唯一需要新渲染子系统的项。
+> **技术选型：软件光栅器为基准实现，WebGL 作为可选 `RenderBackend` 通过 PAL 注入**
+> （Node 无 WebGL，只做 GL 会破坏「浏览器与 Node 都能跑」）。
+
+### 10.1 M3G-1 优雅失败 · P1（优先做，成本低）
+
+- 类形状齐全：`Graphics3D`/`World`/`Camera`/`Light`/`Mesh`/`Group`/`Transform`/
+  `VertexBuffer`/`IndexBuffer`/`Appearance`/`Texture2D`/`Image2D`/`Loader`；
+- 方法调用抛可读的 `UnsupportedOperationException`，并记录诊断。
+
+**验收**：依赖 M3G 的样本给出明确「不支持 M3G」提示，不是白屏或崩溃。
+
+### 10.2 M3G-2 软件光栅器子集 · P2
+
+- 变换管线（模型 → 视 → 投影）、透视相机、z-buffer；
+- 静态 `Mesh`（无蒙皮）、`Appearance` 的单纹理 + 基本材质；
+- `Graphics3D.render(World)` / `render(Node, Transform)` / `bindTarget`。
+
+**验收**：能加载 `.m3g` 并渲染静态场景；240×320 下不低于 **20 FPS**（`pnpm bench` 记录）。
+
+### 10.3 M3G-3 动画与光照 · P3
+
+- `KeyframeSequence` 关键帧插值、`skinned mesh` 骨骼变换；
+- 平行光 / 环境光 / 雾 / alpha 混合。
+
+**验收**：至少 2 个依赖 3D 的真实样本可玩（不只是能渲染一帧）。
+
+---
+
 ## 可选扩展（v2+，不进 v1 验收）
 
 | 方向 | 内容 | 前置 |
 |---|---|---|
 | 网络 | `HttpConnection`（`Connector.open`）、宿主 `fetch` 注入、域名白名单、超时 | M6 |
-| 3D | JSR-184 子集（Node/Transform/IndexBuffer/Appearance），WebGL 后端 | M6 + 独立 ADR |
 | 存档快照 | JVM 对象图序列化（暂停/恢复），替代 RMS-only | M5 |
 | 性能 | 热路径 AOT 到 Wasm，或字节码 → 闭包编译（不用 eval） | M2 基准不达标时 |
 | 文件 | JSR-75 FileConnection 映射到宿主虚拟盘 | M6 |
@@ -443,9 +551,18 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | M5 | 音频与 RMS | M | `rms-acid` / `tone-acid` / 刷新恢复 | ✅ |
 | M6 | 真实游戏兼容 | L | 3 个免费 JAR 可玩 + 彩虹城堡卡点登记 | ✅ |
 | M7 | 工程化与发布 | M | Pages 演示 + 文档完备 | ✅ |
+| M8 | MMAPI 补全（JSR-135） | L | 状态机矩阵 + 监听器事件 + MP3 可播 | 规划中 |
+| M9 | Nokia UI 补全 | M | DirectGraphics 逐像素断言 + Sound/DeviceControl 降级 | 规划中 |
+| M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | 规划中 |
+| M10-2 | M3G 静态场景 | XL | 渲染 `.m3g` 静态场景 ≥ 20 FPS | 规划中 |
+| M10-3 | M3G 动画与光照 | XL | 2 个真实 3D 样本可玩 | 规划中 |
 
 **关键路径**：M1 → M2 → M3 串行（M3 依赖 M2 的类库与线程）；M4 与 M5 可在 M3 后半段并行；
 M6 依赖真实 JAR 反馈，最后做；M7 收尾。
+
+**v1.1 扩展（M8–M10，不阻塞 v1）**：M9（Nokia UI）与 M8（MMAPI）互相独立，可并行；
+M10-1（M3G 优雅失败）成本极低，可随时插入；M10-2/M10-3 依赖新的软件光栅器，
+开工前先做性能基准（见「阶段 10」与 ADR-0014）。
 
 ---
 
@@ -453,7 +570,7 @@ M6 依赖真实 JAR 反馈，最后做；M7 收尾。
 
 | ADR | 决策 | 状态 |
 |---|---|---|
-| [0001](docs/adr/0001-scope-cldc11-midp20.md) | 范围：CLDC 1.1 + MIDP 2.0，兼容 1.0；不做 M3G/网络/push | ✅ 已记录 |
+| [0001](docs/adr/0001-scope-cldc11-midp20.md) | 范围：CLDC 1.1 + MIDP 2.0，兼容 1.0；不做网络/push | ✅ 已记录（M3G 部分被 0014 修订） |
 | [0002](docs/adr/0002-ts-interpreter-native-classlib.md) | 架构：自研 TS 解释器 + 原生类库，不引入 CheerpJ、不做 Java→JS 转译 | ✅ 已记录 |
 | [0003](docs/adr/0003-explicit-stack-cooperative-scheduling.md) | 线程：显式调用栈 + 协作调度，字节码预算是切换点 | ✅ 已记录 |
 | [0004](docs/adr/0004-trust-preverified-structural-check.md) | 校验与安全：信任 preverified，只做结构校验；JAR 只读、无网络、无 eval | ✅ 已记录 |
@@ -464,6 +581,9 @@ M6 依赖真实 JAR 反馈，最后做；M7 收尾。
 | [0009](docs/adr/0009-rms-persistence.md) | RMS 持久化交给宿主存储适配器 | ✅ 已接受 |
 | [0010](docs/adr/0010-media-audio-output.md) | media 解码在核心，播放交给宿主 | ✅ 已接受 |
 | [0011](docs/adr/0011-vue3-web-host.md) | Web 宿主用 Vue 3，核心保持 DOM-free | ✅ 已接受 |
+| [0012](docs/adr/0012-split-jvm-package.md) | 拆出 `jvm` 包，`Runtime` 接受类库注入 | ✅ 已实施 |
+| [0013](docs/adr/0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件 + 组装根，不是分层栈 | ✅ 已实施 |
+| [0014](docs/adr/0014-extend-scope-optional-packages.md) | 范围扩展：补全 MMAPI(JSR-135)、Nokia UI、M3G(JSR-184) 三档 | 提议 |
 
 ---
 
