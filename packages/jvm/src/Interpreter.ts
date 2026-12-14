@@ -69,6 +69,17 @@ export class Interpreter {
   private activeThread = 0;
   private readonly initialized = new Set<string>();
   private lastReturn: number | undefined;
+
+  /**
+   * 嵌套调用的「返回边界」帧深度。
+   *
+   * `invokeNested` 在 Java 执行过程中回调一个 Java 方法时，被调方法的返回值
+   * 必须回到 `lastReturn`，而不是压进**发起回调的那一层**的操作数栈——
+   * 那一层是原生实现（例如 `Hashtable.get`），它根本不会去弹这个值。
+   * 之前缺这道判断，导致所有「原生里回调 Java」的返回值丢失（`undefined`），
+   * 表现是 `Hashtable` 用对象作键时哈希恒为 0、equals 恒为 false，查表全废。
+   */
+  private nestedBoundary: number | undefined;
   /** 距离上次合法让出点执行了多少条指令，用于识别死循环。 */
   private stepsSinceYield = 0;
   /** 本次 runSlice 内的让出次数；超限就让线程睡一下，把控制权还给宿主。 */
@@ -345,15 +356,19 @@ export class Interpreter {
     }
     const depth = this.frames.length;
     const previousReturn = this.lastReturn;
+    const previousBoundary = this.nestedBoundary;
     this.lastReturn = undefined;
     try {
       if (this.runtime.isNative(target.method)) {
         return this.runtime.invokeNative(target.classFile.name, methodName, descriptor, [handle, ...args]);
       }
       this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
+      // 返回到 depth 时，返回值归 lastReturn，不进调用者的操作数栈。
+      this.nestedBoundary = depth;
       this.runToDepth(depth);
       return this.lastReturn;
     } finally {
+      this.nestedBoundary = previousBoundary;
       this.lastReturn = previousReturn;
     }
   }
@@ -553,8 +568,17 @@ export class Interpreter {
     };
   }
 
+  /** 当前返回是否正好落在嵌套调用的边界上。 */
+  private atNestedBoundary(): boolean {
+    return this.nestedBoundary !== undefined && this.frames.length === this.nestedBoundary;
+  }
+
   private finishFrame(value: number | undefined): void {
     this.frames.pop();
+    if (this.atNestedBoundary()) {
+      this.lastReturn = value;
+      return;
+    }
     const caller = this.frames.at(-1);
     if (caller) {
       if (value !== undefined) {
@@ -568,6 +592,10 @@ export class Interpreter {
   /** long 的调用帧返回值：高 32 位先入栈，低 32 位在栈顶。 */
   private finishFrameLong(high: number, low: number): void {
     this.frames.pop();
+    if (this.atNestedBoundary()) {
+      this.lastReturn = low | 0;
+      return;
+    }
     const caller = this.frames.at(-1);
     if (caller) {
       caller.stack.push(high | 0);
@@ -620,6 +648,10 @@ export class Interpreter {
   /** double 的调用帧返回值：高 32 位先入栈，低 32 位在栈顶。 */
   private finishFrameDouble(high: number, low: number): void {
     this.frames.pop();
+    if (this.atNestedBoundary()) {
+      this.lastReturn = low | 0;
+      return;
+    }
     const caller = this.frames.at(-1);
     if (caller) {
       caller.stack.push(high | 0);
