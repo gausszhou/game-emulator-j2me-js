@@ -1,6 +1,14 @@
 import { Font } from "./Font.ts";
 import type { Image } from "./Image.ts";
 
+/** 非法的绘图参数（颜色分量、灰度越界等）。原生层转成 `IllegalArgumentException`。 */
+export class ArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ArgumentError";
+  }
+}
+
 /** 非法的锚点组合。原生层把它转成 `java/lang/IllegalArgumentException`。 */
 export class AnchorError extends Error {
   constructor(message: string) {
@@ -97,7 +105,13 @@ export class Graphics {
     return this.applyGrayscale(this.color);
   }
 
+  /** 规范：三个分量必须在 0–255，越界抛 `IllegalArgumentException`。 */
   setColorWithAlpha(red: number, green: number, blue: number): void {
+    for (const [value, name] of [[red, "red"], [green, "green"], [blue, "blue"]] as const) {
+      if (value < 0 || value > 255) {
+        throw new ArgumentError(`setColor 的 ${name} 分量越界：${value}`);
+      }
+    }
     this.setColor((red << 16) | (green << 8) | blue);
   }
 
@@ -293,8 +307,12 @@ export class Graphics {
    */
   grayscale = 0;
 
+  /** 规范：value 必须在 0–255，越界抛 `IllegalArgumentException`（不是取模环绕）。 */
   setGrayScale(value: number): void {
-    this.grayscale = ((value % 256) + 256) % 256;
+    if (value < 0 || value > 255) {
+      throw new ArgumentError(`setGrayScale 的灰度值越界：${value}`);
+    }
+    this.grayscale = value;
   }
 
   getGrayScale(): number {

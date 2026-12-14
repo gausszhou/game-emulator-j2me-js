@@ -58,6 +58,24 @@
 原先 `drawRect` 少画一行一列（覆盖 width×height），是典型的差一错误；
 三款样本里 `drawRect` 出现 10 次，边框会整体细一圈。
 
+### 颜色与灰度的范围检查（MIDP-GRAPHICS-006）
+
+`setColor` 在三款样本里调用 226 次，是最高频的绘图方法。规范明确写了取值范围：
+
+> Throws: IllegalArgumentException - if any of the color components are outside of range 0-255
+
+| setId | 缺陷 | 旧行为 |
+|---|---|---|
+| `setColor(int,int,int)` | 分量越界不检查 | `(r << 16) \| (g << 8) \| b` 直接打包，`red=256` 会**串到绿色通道**变成别的颜色 |
+| `setGrayScale(int)` | 越界取模环绕 | `setGrayScale(256)` 变成 0，规范要求抛异常 |
+
+修法与锚点那次一致：校验放在 `Graphics` 的入口（抛 `ArgumentError`），原生层用
+`draw()` 包一层转成 `java.lang.IllegalArgumentException`——宿主直接调用也受同一套约束。
+
+| ID | 断言 |
+|---|---|
+| MIDP-GRAPHICS-006 | `setColor` 三个分量越界抛异常；`setGrayScale` 越界抛异常且不改变原值 |
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - 字体字形与度量：参见 `COMPATIBILITY.md` 已知偏差第 1 条，用 goldens 或真机对比，不在单元测试中断言字形。

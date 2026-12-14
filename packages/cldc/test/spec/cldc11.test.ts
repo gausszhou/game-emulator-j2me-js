@@ -1766,3 +1766,52 @@ describe("CLDC-TEXT 字符串的边角语义", () => {
     expect(h.call(text, "startsWith", "(Ljava/lang/String;I)Z", [h.intern("bc"), 9])).toBe(0);
   });
 });
+
+describe("CLDC-BOXED equals / hashCode 与容器键语义", () => {
+  it("CLDC-BOXED-018 装箱类的 equals 只认同类同值", () => {
+    const h = harness();
+    const makeInt = (value: number) => h.make("java/lang/Integer", "(I)V", [value]);
+    expect(h.call(makeInt(5), "equals", "(Ljava/lang/Object;)Z", [makeInt(5)])).toBe(1);
+    expect(h.call(makeInt(5), "equals", "(Ljava/lang/Object;)Z", [makeInt(6)])).toBe(0);
+    // 类型不同必须 false，哪怕数值相同
+    const asLong = h.make("java/lang/Long", "(J)V", [0, 5]);
+    expect(h.call(makeInt(5), "equals", "(Ljava/lang/Object;)Z", [asLong])).toBe(0);
+    expect(h.call(makeInt(5), "equals", "(Ljava/lang/Object;)Z", [0])).toBe(0);
+
+    // Boolean 的哈希是规范常数
+    const yes = h.make("java/lang/Boolean", "(Z)V", [1]);
+    expect(h.call(yes, "hashCode", "()I")).toBe(1231);
+    const no = h.make("java/lang/Boolean", "(Z)V", [0]);
+    expect(h.call(no, "hashCode", "()I")).toBe(1237);
+
+    // Long.hashCode = hi ^ lo
+    const long = h.make("java/lang/Long", "(J)V", [0x00000001, 0x00000002]);
+    expect(h.call(long, "hashCode", "()I")).toBe(3);
+  });
+
+  it("CLDC-BOXED-019 Hashtable 用装箱对象作键能查回来", () => {
+    const h = harness();
+    const table = h.make("java/util/Hashtable", "()V");
+    const key1 = h.make("java/lang/Integer", "(I)V", [7]);
+    h.call(table, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", [
+      key1,
+      h.intern("seven"),
+    ]);
+    // 另一个内容相同的实例作键：hashCode 与 equals 都对才能查到
+    const key2 = h.make("java/lang/Integer", "(I)V", [7]);
+    expect(h.text(h.call(table, "get", "(Ljava/lang/Object;)Ljava/lang/Object;", [key2]))).toBe("seven");
+    // 不同值查不到
+    const key3 = h.make("java/lang/Integer", "(I)V", [8]);
+    expect(h.call(table, "get", "(Ljava/lang/Object;)Ljava/lang/Object;", [key3])).toBe(0);
+  });
+
+  it("CLDC-BOXED-020 String 作键跨实例可查", () => {
+    const h = harness();
+    const table = h.make("java/util/Hashtable", "()V");
+    const key = h.runtime.allocateString("k");
+    h.call(table, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", [key, h.intern("v")]);
+    const probe = h.runtime.allocateString("k");
+    expect(h.text(h.call(table, "get", "(Ljava/lang/Object;)Ljava/lang/Object;", [probe]))).toBe("v");
+    expect(h.call(table, "containsKey", "(Ljava/lang/Object;)Z", [probe])).toBe(1);
+  });
+});

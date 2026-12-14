@@ -143,3 +143,25 @@ describe("Graphics 的 copyArea 与灰度", () => {
     expect(graphics.getPaintColor()).toBe(0xff0000);
   });
 });
+
+describe("Graphics 的颜色与灰度范围（MIDP-GRAPHICS-006）", () => {
+  it("setColor 的三分量越界抛 IllegalArgumentException", () => {
+    const { graphics } = makeGraphics();
+    expect(() => graphics.setColorWithAlpha(0, 0, 0)).not.toThrow();
+    expect(() => graphics.setColorWithAlpha(255, 255, 255)).not.toThrow();
+    // 越界若不拦，会静默串色到其它通道
+    expect(() => graphics.setColorWithAlpha(256, 0, 0)).toThrow();
+    expect(() => graphics.setColorWithAlpha(0, -1, 0)).toThrow();
+    expect(() => graphics.setColorWithAlpha(0, 0, 300)).toThrow();
+  });
+
+  it("setGrayScale 越界抛异常，合法值生效", () => {
+    const { graphics } = makeGraphics();
+    graphics.setGrayScale(0);
+    graphics.setGrayScale(255);
+    expect(graphics.getGrayScale()).toBe(255);
+    expect(() => graphics.setGrayScale(256)).toThrow();
+    expect(() => graphics.setGrayScale(-1)).toThrow();
+    expect(graphics.getGrayScale()).toBe(255);
+  });
+});

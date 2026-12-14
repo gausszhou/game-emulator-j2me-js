@@ -9,7 +9,7 @@ import {
   type Runtime,
 } from "@gausszhou/j2me-jvm";
 import { Font } from "./Font.ts";
-import { AnchorError, Graphics } from "./Graphics.ts";
+import { AnchorError, ArgumentError, Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { Surface } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
@@ -2394,10 +2394,9 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(DISPLAY, "flashBacklight", "(I)Z", () => 0);
 
   // ---- Graphics -----------------------------------------------------------
-  runtime.registerNative(GRAPHICS, "setColor", "(III)V", (_runtime, args) => {
-    graphicsOf(args[0]).setColor((args[1] << 16) | (args[2] << 8) | args[3]);
-    return undefined;
-  });
+  runtime.registerNative(GRAPHICS, "setColor", "(III)V", (_runtime, args) =>
+    draw(() => graphicsOf(args[0]).setColorWithAlpha(args[1], args[2], args[3])),
+  );
   runtime.registerNative(GRAPHICS, "drawSubstring", `(Ljava/lang/String;IIIII)V`, (_runtime, args) => {
     graphicsOf(args[0]).drawSubstring(
       _runtime.stringAt(args[1]),
@@ -2477,7 +2476,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     try {
       run();
     } catch (error) {
-      if (error instanceof AnchorError) {
+      if (error instanceof AnchorError || error instanceof ArgumentError) {
         throwJava("java/lang/IllegalArgumentException", error.message);
       }
       throw error;
@@ -2523,10 +2522,9 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(GRAPHICS, "getGrayScale", "()I", (_runtime, args) =>
     graphicsOf(args[0]).getGrayScale(),
   );
-  runtime.registerNative(GRAPHICS, "setGrayScale", "(I)V", (_runtime, args) => {
-    graphicsOf(args[0]).setGrayScale(args[1]);
-    return undefined;
-  });
+  runtime.registerNative(GRAPHICS, "setGrayScale", "(I)V", (_runtime, args) =>
+    draw(() => graphicsOf(args[0]).setGrayScale(args[1])),
+  );
   runtime.registerNative(GRAPHICS, "setClip", "(IIII)V", (_runtime, args) => {
     graphicsOf(args[0]).setClip(args[1], args[2], args[3], args[4]);
     return undefined;
