@@ -83,3 +83,77 @@ describe("Graphics.drawString", () => {
     expect(pixel(surface, 1, 1)).toBe(0); // 第 1 列被裁掉
   });
 });
+
+describe("drawString 的锚点矩阵（MIDP-GRAPHICS-004）", () => {
+  /** 画完扫一遍，返回非透明像素的包围盒；没画到东西返回 null。 */
+  function boundingBox(surface: Surface) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let y = 0; y < surface.height; y += 1) {
+      for (let x = 0; x < surface.width; x += 1) {
+        if (pixel(surface, x, y) === 0) continue;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    if (maxX < 0) return null;
+    return { left: minX, top: minY, right: maxX, bottom: maxY };
+  }
+
+  const font = Font.getDefaultFont();
+  const TEXT = "AB";
+  const width = font.stringWidth(TEXT);
+  const height = font.getHeight();
+
+  function render(x: number, y: number, anchor: number) {
+    const { graphics, surface } = makeGraphics();
+    graphics.drawString(TEXT, x, y, anchor);
+    return boundingBox(surface)!;
+  }
+
+  /**
+   * 判据用「相对 (0,0) 参考渲染的位移」，而不是绝对包围盒：
+   * 字形本身留了字间距（末列不着色），用步进宽度去推绝对边界会差一个像素。
+   */
+  const base = () => render(0, 0, Graphics.LEFT | Graphics.TOP);
+
+  it("水平锚点：LEFT / HCENTER / RIGHT 的位移", () => {
+    const origin = base();
+    const x = 14;
+
+    const left = render(x, 0, Graphics.LEFT | Graphics.TOP);
+    expect(left.left - origin.left).toBe(x);
+    expect(left.top).toBe(origin.top);
+
+    const center = render(x, 0, Graphics.HCENTER | Graphics.TOP);
+    expect(center.left - origin.left).toBe(x - Math.floor(width / 2));
+
+    const right = render(x, 0, Graphics.RIGHT | Graphics.TOP);
+    expect(right.left - origin.left).toBe(x - width);
+  });
+
+  it("垂直锚点：TOP / BOTTOM / BASELINE 的位移", () => {
+    const origin = base();
+    const y = 18;
+
+    const top = render(0, y, Graphics.LEFT | Graphics.TOP);
+    expect(top.top - origin.top).toBe(y);
+
+    const bottom = render(0, y, Graphics.LEFT | Graphics.BOTTOM);
+    expect(bottom.top - origin.top).toBe(y - height);
+
+    const baseline = render(0, y, Graphics.LEFT | Graphics.BASELINE);
+    expect(baseline.top - origin.top).toBe(y - font.getBaselinePosition());
+  });
+
+  it("水平与垂直锚点可以自由组合", () => {
+    const origin = base();
+    const corner = render(20, 18, Graphics.RIGHT | Graphics.BOTTOM);
+    expect(corner.left - origin.left).toBe(20 - width);
+    expect(corner.top - origin.top).toBe(18 - height);
+  });
+});
