@@ -52,6 +52,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   let frameCount = 0;
   let fpsWindowStart = performance.now();
   let listenersAttached = false;
+  /** 启动序号：等字体加载期间又切了游戏/重置时，丢弃过期的启动。 */
+  let bootGeneration = 0;
 
   let padHeldActions = new Set<ActionId>();
   let padSoftLeft = false;
@@ -216,7 +218,16 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   }
 
   function bootSuite(suite: Suite, name: string, index: number): void {
-    void preloadFont();
+    // 等点阵字体就绪再启动。只触发加载是不够的：静态画面不会自己重绘，
+    // 第一帧用回落字形画出来的糊字会一直留在屏幕上。
+    const generation = ++bootGeneration;
+    void preloadFont().then(() => {
+      if (generation !== bootGeneration) return;
+      bootSuiteNow(suite, name, index);
+    });
+  }
+
+  function bootSuiteNow(suite: Suite, name: string, index: number): void {
     try {
       teardown();
       const runtime = createRuntime();
@@ -544,6 +555,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
 
   function dispose(): void {
     detachListeners();
+    bootGeneration += 1;
     teardown();
   }
 

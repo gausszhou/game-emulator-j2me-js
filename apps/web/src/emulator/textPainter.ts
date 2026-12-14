@@ -23,6 +23,10 @@ const CJK_SIZE = 12;
 const PIXEL_FAMILY = '"Ark Pixel 12px"';
 /** 字体文件（OFL-1.1，见 public/fonts/ark-pixel-12px-OFL.txt）。 */
 const PIXEL_FONT_URL = "/fonts/ark-pixel-12px.woff2";
+/** 二值化阈值：低于它的是抗锯齿灰边，不能留。 */
+const ALPHA_THRESHOLD = 96;
+/** 斜体在 12px 点阵上的倾斜量：顶行比底行右移约 2px。 */
+const ITALIC_SLANT = 0.2;
 
 /**
  * 注入 `@font-face`。
@@ -45,6 +49,65 @@ function isWide(code: number): boolean {
   return code > 0xff;
 }
 
+/** 绘制器内部用的位图缓冲区；`ImageData` 可直接传入。 */
+export interface GlyphBuffer {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8ClampedArray;
+}
+
+/**
+ * 把抗锯齿的字形二值化，再按需在点阵上做粗体。
+ *
+ * 不能让 CSS 的 `bold` 去做：浏览器对没有粗体字重的点阵字体做的是 outline
+ * 合成，1px 笔画会被加宽成带灰边的 2–3px 色块，二值化后反而更糊。
+ * 点阵字体正确的粗体是位图膨胀——每个像素向右多占 1px。
+ */
+export function sharpenGlyphs(image: GlyphBuffer, bold: boolean): void {
+  const { width, height, data } = image;
+  for (let index = 0; index < data.length; index += 4) {
+    const alpha = data[index + 3] ?? 0;
+    data[index] = 255;
+    data[index + 1] = 255;
+    data[index + 2] = 255;
+    data[index + 3] = alpha >= ALPHA_THRESHOLD ? 255 : 0;
+  }
+  if (!bold) return;
+  // 从右往左扫，读到的左邻像素还是膨胀前的值，不会连锁加粗。
+  for (let row = 0; row < height; row += 1) {
+    for (let column = width - 1; column > 0; column -= 1) {
+      const left = (row * width + column - 1) * 4 + 3;
+      const current = (row * width + column) * 4 + 3;
+      if ((data[left] ?? 0) > 0) data[current] = 255;
+    }
+  }
+}
+
+/**
+ * 在点阵上做斜体：每行按高度向右错位，顶行移得最多。
+ *
+ * 同样避开 CSS 的 `italic`（斜切 outline 会产生灰边）。调用前字形已经二值化。
+ */
+export function slantGlyphs(image: GlyphBuffer): void {
+  const { width, height, data } = image;
+  const source = data.slice();
+  data.fill(0);
+  for (let row = 0; row < height; row += 1) {
+    const shift = Math.round((height - 1 - row) * ITALIC_SLANT);
+    for (let column = 0; column < width; column += 1) {
+      const from = (row * width + column) * 4;
+      if ((source[from + 3] ?? 0) === 0) continue;
+      const target = column + shift;
+      if (target >= width) continue;
+      const to = (row * width + target) * 4;
+      data[to] = source[from] ?? 0;
+      data[to + 1] = source[from + 1] ?? 0;
+      data[to + 2] = source[from + 2] ?? 0;
+      data[to + 3] = source[from + 3] ?? 0;
+    }
+  }
+}
+
 export function createCanvasTextPainter(): TextPainter {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -57,19 +120,19 @@ export function createCanvasTextPainter(): TextPainter {
     .then(() => cache.clear())
     .catch(() => undefined);
 
-  /** 把 MIDP 的 face/style 映射成 CSS 字体串。 */
+  /**
+   * 把 MIDP 的 face/style 映射成 CSS 字体串。
+   *
+   * face 不再分流到系统字体：Ark Pixel 12px Mono 本身就是 6px 等宽拉丁 +
+   * 12px 中文，system/monospace 都用它。粗体/斜体也不写进 CSS，而是交给
+   * `sharpenGlyphs` / `slantGlyphs` 在点阵上处理。
+   */
   const fontSpec = (size: number, font?: Font): string => {
-    const style = font
-      ? [font.isItalic?.() ? "italic" : "", font.isBold?.() ? "bold" : ""].filter(Boolean).join(" ")
-      : "";
-    const family =
-      font && font.face === 1
-        ? 'ui-monospace, "DejaVu Sans Mono", monospace'
-        : `${PIXEL_FAMILY}, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif`;
-    return `${style ? `${style} ` : ""}${size}px ${family}`;
+    void font;
+    return `${size}px ${PIXEL_FAMILY}, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif`;
   };
 
-  function measure(text: string, font: Font): number {
+  function measure(text: string, font?: Font): number {
     if (!context) return text.length * LATIN_ADVANCE;
     let width = 0;
     let run = "";
@@ -105,7 +168,12 @@ export function createCanvasTextPainter(): TextPainter {
 
   function render(text: string, font?: Font): ImageData | undefined {
     if (!context) return undefined;
-    const width = Math.max(1, Math.ceil(context.measureText(text).width));
+    const bold = font?.isBold?.() ?? false;
+    const italic = font?.isItalic?.() ?? false;
+    const baseWidth = Math.max(1, measure(text, font));
+    // 斜体顶行要右移，额外留出 2px，避免最后一列被裁掉。
+    const overhang = italic ? Math.round((CJK_SIZE - 1) * ITALIC_SLANT) : 0;
+    const width = baseWidth + overhang;
     const lineHeight = CJK_SIZE;
     canvas.width = width;
     canvas.height = lineHeight;
@@ -113,10 +181,12 @@ export function createCanvasTextPainter(): TextPainter {
     context.font = fontSpec(CJK_SIZE, font);
     context.textBaseline = "top";
     context.fillStyle = "#fff";
-    // 小字号下抗锯齿会把中文笔画糊成一片，关掉平滑让边缘硬一点。
     context.imageSmoothingEnabled = false;
     context.fillText(text, 0, 0);
-    return context.getImageData(0, 0, width, lineHeight);
+    const glyphs = context.getImageData(0, 0, width, lineHeight);
+    sharpenGlyphs(glyphs, bold);
+    if (italic) slantGlyphs(glyphs);
+    return glyphs;
   }
 
   function paint(
@@ -128,7 +198,7 @@ export function createCanvasTextPainter(): TextPainter {
     font: Font,
   ): void {
     if (!context || text.length === 0) return;
-    const cacheKey = `${text}|${font.isBold?.() ? "b" : ""}${font.isItalic?.() ? "i" : ""}`;
+    const cacheKey = `${text}|${font.face}:${font.style & 0x0f}`;
     let glyphs = cache.get(cacheKey);
     if (!glyphs) {
       context.font = fontSpec(CJK_SIZE, font);
