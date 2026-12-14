@@ -1,0 +1,92 @@
+# CLDC 1.1 规范用例（已对照 JSR-139，基线 JSR-30）
+
+> **依据**：CLDC 1.1 由 **JSR-139** 定义，基线 CLDC 1.0 由 **JSR-30** 定义。
+> 参考页：`java.lang` / `java.io` / `java.util` 的 CLDC 1.1 Javadoc
+> （`https://docs.oracle.com/javame/config/cldc/ref-impl/cldc1.1/jsr139/`）。
+>
+> **写法约束**（沿用 `packages/midp/test/spec/` 的约定）：
+> 1. 用例是对规范要求的**改写**，不引用原文；
+> 2. 只断言规范明确要求的行为；「规范未明确」或「实现自由」的不做断言；
+> 3. 每条用例的 ID 与本文表格一一对应，可用 `vitest -t CLDC-XXX-NNN` 单独运行。
+>
+> **范围**：CLDC 1.1 相对 1.0 的增补（浮点、`java.lang.ref.WeakReference`、
+> `String`/`StringBuffer`/`Math` 的扩充、`Timer`、`Reader`/`Writer`）与
+> 两个版本都要求的基础语义（异常、`System.arraycopy`、集合、装箱类）。
+
+## CLDC 1.1 相对 1.0 的增补（本套用例的重点）
+
+| 增补项 | 说明 | 对应用例 |
+|---|---|---|
+| 浮点类型 | 1.1 起 `float` / `double` 是必需类型（1.0 没有） | CLDC-NUM-001..003 |
+| `java.lang.ref.WeakReference` | 1.1 新增的弱引用 | CLDC-REF-001..002 |
+| `Math` 扩充 | 三角函数、`ceil`/`floor`/`sqrt`/`round`、`toRadians`/`toDegrees` | CLDC-MATH-001..005 |
+| `String`/`StringBuffer` 扩充 | `regionMatches`、`compareTo`、`insert`/`reverse`/`delete` 等 | CLDC-LANG-003..010 |
+| `java.util.Timer`/`TimerTask` | 1.1 新增的定时器 | CLDC-UTIL-007 |
+
+## 用例
+
+| ID | 规范依据 | 规范要求（改写） | 可测断言 | 类型 | 覆盖 |
+|---|---|---|---|---|---|
+| CLDC-LANG-001 | `Object.equals` / `hashCode` | 默认实现按同一性：同一对象相等且哈希相同 | 同一句柄断言；不同对象不因内容相同而相等 | 必须 | 新增 |
+| CLDC-LANG-002 | `String.hashCode` | 哈希按 `s[0]*31^(n-1)+…` 计算，空串为 0 | 已知值逐条比对 | 必须 | 新增 |
+| CLDC-LANG-003 | `String.equals` | 与任意 `Object` 比较返回布尔，不抛异常 | 传入非 String 返回 false | 必须 | 新增 |
+| CLDC-LANG-004 | `String.substring` | 下标越界抛 `StringIndexOutOfBoundsException` | begin<0 / end>length / begin>end 三种越界均抛 | 必须 | 新增 |
+| CLDC-LANG-005 | `String.compareTo` | 按字典序返回负/零/正 | 三类结果各断言一次 | 必须 | 新增 |
+| CLDC-LANG-006 | `String.regionMatches` | `ignoreCase` 时大小写不敏感地比较子串 | 大小写不同的两串在 ignoreCase 下相等 | 必须 | 新增 |
+| CLDC-LANG-007 | `String.trim` | 去掉首尾码值 ≤ U+0020 的字符 | 空格/制表/换行都被去掉，中间内容不变 | 必须 | 新增 |
+| CLDC-LANG-008 | `String.intern` | 内容相同的字符串驻留后是同一实例 | 两次 intern 同一内容返回同一句柄 | 必须 | 新增 |
+| CLDC-LANG-009 | `StringBuffer.append` | `append` 返回自身，可链式调用 | 返回的句柄与接收者相同 | 必须 | 新增 |
+| CLDC-LANG-010 | `StringBuffer.reverse` | 反转字符序列 | "abc" → "cba" | 必须 | 新增 |
+| CLDC-LANG-011 | `String.valueOf` | 各种类型的 `valueOf` 都返回非 null 且内容正确 | boolean/int/char/Object 各一条 | 必须 | 新增 |
+| CLDC-BOXED-001 | `Integer.parseInt` | 非法输入抛 `NumberFormatException`，不静默截断 | "12x" / "" / 非数字均抛 | 必须 | 已实现（`Integer.parseInt` 用例） |
+| CLDC-BOXED-002 | `Integer.equals` / `hashCode` | 值相同则相等、哈希相同 | 两个不同实例、同值 | 必须 | 已实现（`Hashtable` 用例间接覆盖） |
+| CLDC-BOXED-003 | `Long.hashCode` | `(int)(v ^ (v >>> 32))` | 取一个跨越高低位的值比对 | 必须 | 新增 |
+| CLDC-BOXED-004 | `Boolean.hashCode` | true→1231，false→1237 | 两个常量值 | 必须 | 新增 |
+| CLDC-BOXED-005 | `Long.parseLong` | 解析失败抛 `NumberFormatException` | 非法字符串 | 必须 | 新增 |
+| CLDC-NUM-001 | 浮点必需 | `float` 运算按 32 位精度舍入 | `0.1f + 0.2f` 的结果与 `double` 结果不同，且等于 32 位舍入值 | 必须 | 新增 |
+| CLDC-NUM-002 | 整数除法/取余 | 向零截断；余数符号与被除数一致 | `-7/2 == -3`、`-7%2 == -1`、`7%-2 == 1` | 必须 | 新增 |
+| CLDC-NUM-003 | `long` 语义 | 64 位运算、比较、移位 | 高位参与运算的用例（超出 32 位） | 必须 | 新增 |
+| CLDC-MATH-001 | `Math.abs` | `Integer.MIN_VALUE` 取绝对值回绕为自身 | 断言等于 `MIN_VALUE` | 必须 | 新增 |
+| CLDC-MATH-002 | `Math.floor` / `ceil` | 负数向负/正方向取整 | `floor(-1.5)=-2`、`ceil(-1.5)=-1` | 必须 | 新增 |
+| CLDC-MATH-003 | `Math.round` | 语义为 `floor(x+0.5)`：`round(-1.5)=-1`、`round(-1.6)=-2`、`round(-0.5)=0` | 三个边界值 | 必须 | 新增 |
+| CLDC-MATH-004 | `Math.max` / `min` | 浮点版本遇 `NaN` 结果为 `NaN` | `max(NaN,1)` 为 NaN | 必须 | 新增 |
+| CLDC-MATH-005 | `Math.sqrt` / `toRadians` | `sqrt(-1)` 为 NaN；角度换算按 π/180 | 两条 | 必须 | 新增 |
+| CLDC-IO-001 | `DataInput.readFully` | 数据不足时抛 `EOFException` | 读超过剩余字节 | 必须 | 已实现（`readFully 读满` 用例） |
+| CLDC-IO-002 | `DataInput.readUnsignedByte` / `readUnsignedShort` | 返回值范围 0..255 / 0..65535 | 读 0xFF 得 255 | 必须 | 已实现 |
+| CLDC-IO-003 | `ByteArrayInputStream.skip` | 不会跳过末尾之外 | 剩余 3 字节时 skip(10) 返回 3 | 必须 | 已实现 |
+| CLDC-IO-004 | `DataInput.readUTF` / `DataOutput.writeUTF` | 写出的内容能被读回（含非 ASCII） | 中文往返 | 必须 | 已实现 |
+| CLDC-IO-005 | `Reader` / `Writer`（1.1 新增） | `OutputStreamWriter`→`InputStreamReader` 往返 UTF-8 | 中文往返 | 必须 | 新增 |
+| CLDC-UTIL-001 | `Vector.elementAt` | 下标越界抛 `ArrayIndexOutOfBoundsException` | 空/负/过长三种 | 必须 | 已实现 |
+| CLDC-UTIL-002 | `Hashtable` null 参数 | null 键或 null 值抛 `NullPointerException` | put/get 各一条 | 必须 | 已实现 |
+| CLDC-UTIL-003 | `Hashtable.get` / `put` | 键按 `equals`/`hashCode` 判定，不是对象身份 | 两个不同实例、内容相等 → 命中同一项 | 必须 | 已实现 |
+| CLDC-UTIL-004 | `Stack.pop` / `peek` | 空栈时抛 `EmptyStackException` | 空栈 pop | 必须 | 已实现 |
+| CLDC-UTIL-005 | `Random` | 同一 seed 产生同一序列 | 两次同 seed 序列相等 | 必须 | 已实现（`Random` 用例） |
+| CLDC-UTIL-006 | `Date` / `Calendar` | `Date.getTime` 与 `Calendar.getTime` 自洽 | 往返一致 | 必须 | 新增 |
+| CLDC-UTIL-007 | `Timer` / `TimerTask` | 周期任务按周期顺延；`cancel` 后不再触发 | 假时钟下断言到期顺序 | 必须 | 已实现（`BufferPolicy` 用例） |
+| CLDC-SYS-001 | `System.arraycopy` | 区间重叠时等价于先复制到临时数组（memmove 语义） | 源与目标重叠的左移、右移各一条 | 必须 | 新增 |
+| CLDC-SYS-002 | `System.arraycopy` | 越界或 null 数组抛异常 | 目标过短抛 `ArrayIndexOutOfBoundsException` | 必须 | 新增 |
+| CLDC-SYS-003 | `System.currentTimeMillis` | 返回毫秒时间戳，单调不减 | 连续两次调用非递减 | 必须 | 新增 |
+| CLDC-REF-001 | `WeakReference`（1.1 新增） | 构造后 `get()` 返回原对象，`clear()` 后返回 null | 三条断言 | 必须 | 新增 |
+| CLDC-THREAD-001 | `Thread.sleep(long)` | 负值抛 `IllegalArgumentException` | sleep(-1) | 必须 | 新增 |
+| CLDC-THREAD-002 | `Thread.currentThread` | 同一线程内多次调用返回同一实例 | 两次句柄相等 | 必须 | 新增 |
+| CLDC-THREAD-003 | `Thread.start` / `run` | `start` 后新线程执行 `run`；直接调 `run` 不新建线程 | 断言 `run` 体被执行一次 | 必须 | 已有（`线程` 相关用例），此处仅登记 |
+
+## 实现相关条目（不做数值断言，记录到偏差表）
+
+- **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，
+  但 JS 的 number 只有 53 位精度，极值处低位不准确。只断言饱和方向，不断言精确值。
+- **`Math.random`**：规范不保证分布与算法，只断言值域 `[0,1)`。
+- **`WeakReference` 的回收时机**：规范允许实现自由决定何时清除引用，
+  因此只断言「构造后 get 返回原对象」与「clear 后 get 返回 null」。
+- **`Calendar` 的时区与夏令时**：依赖宿主时区数据库，只断言同一次运行内的自洽性。
+- **`Thread` 调度顺序**：规范不保证线程交替顺序，只断言最终结果。
+
+## 尚未覆盖（下一步）
+
+| 区域 | 缺什么 | 原因 |
+|---|---|---|
+| `String` 全量 | `lastIndexOf`、`indexOf` 各种重载、`replace`、`toLowerCase` 的 locale 无关性 | 需要逐条对照 Javadoc 的边界语义 |
+| `StringBuffer` 全量 | `insert` 各重载、`delete` 区间、`setLength` 截断 | 同上 |
+| `DataInput.readUTF` 边界 | 超长字符串、非法 UTF 序列 | 需要约定错误类型 |
+| `Throwable.printStackTrace` | 输出格式 | 规范不规定格式，只断言不抛错 |
+| `Runtime` 内存查询 | `freeMemory` 等返回值 | 规范允许返回近似值 |

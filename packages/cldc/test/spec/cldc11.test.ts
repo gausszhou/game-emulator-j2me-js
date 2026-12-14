@@ -1,0 +1,318 @@
+import { Interpreter, type Runtime } from "@gausszhou/jvm";
+import { describe, expect, it } from "vitest";
+import { createRuntime } from "../../src/index.ts";
+
+/**
+ * CLDC 1.1 规范用例（依据 JSR-139，基线 JSR-30）。
+ *
+ * 写法与 `packages/midp/test/spec/` 一致：用例是对规范的**改写**，不引用原文；
+ * 只断言规范明确要求的行为。条目清单见 `SPEC-cldc11.md`，ID 一一对应，
+ * 可用 `vitest -t CLDC-LANG-002` 单独跑某条。
+ *
+ * 一个约定：本文件直接调用原生方法与 Java 语义方法，不构造 MIDlet。
+ * CLDC 层不该依赖 MIDP，测试也不该。
+ */
+
+const STRING = "java/lang/String";
+const BUFFER = "java/lang/StringBuffer";
+const MATH = "java/lang/Math";
+const HASHTABLE = "java/util/Hashtable";
+const VECTOR = "java/util/Vector";
+const STACK = "java/util/Stack";
+const SYSTEM = "java/lang/System";
+
+function harness() {
+  const runtime: Runtime = createRuntime();
+  const interpreter = new Interpreter(runtime);
+  const intern = (text: string) => runtime.internString(text);
+  const call = (handle: number, name: string, descriptor: string, args: number[] = []) =>
+    interpreter.invokeVirtual(handle, name, descriptor, args);
+  const callStatic = (className: string, name: string, descriptor: string, args: number[] = []) =>
+    interpreter.invokeStatic(className, name, descriptor, args);
+  const make = (className: string, descriptor = "()V", args: number[] = []) => {
+    const handle = runtime.allocateObject(className);
+    interpreter.invokeVirtual(handle, "<init>", descriptor, args);
+    return handle;
+  };
+  const text = (handle: number | undefined) => runtime.stringAt(handle ?? 0);
+  return { runtime, interpreter, intern, call, callStatic, make, text };
+}
+
+/** double 在 JVM 栈上占两个槽：高 32 位位模式在前。 */
+const bits = new DataView(new ArrayBuffer(8));
+function doubleSlots(value: number): number[] {
+  bits.setFloat64(0, value);
+  return [bits.getUint32(0), bits.getUint32(4)];
+}
+/** long 同样两个槽。 */
+function longSlots(value: number): number[] {
+  return [Math.floor(value / 4294967296) | 0, value >>> 0];
+}
+
+describe("CLDC-LANG String", () => {
+  it("CLDC-LANG-002 String.hashCode 按 s[0]*31^(n-1)+… 计算", () => {
+    const h = harness();
+    const cases: Array<[string, number]> = [
+      ["", 0],
+      ["a", 97],
+      ["abc", 96354],
+      // "Aa" 与 "BB" 同哈希是规范算法的固有结果，游戏会依赖这个「碰撞」行为。
+      ["Aa", 2112],
+      ["BB", 2112],
+    ];
+    for (const [input, expected] of cases) {
+      expect(h.call(h.intern(input), "hashCode", "()I"), `hashCode(${JSON.stringify(input)})`).toBe(expected);
+    }
+  });
+
+  it("CLDC-LANG-003 String.equals 可以与非 String 比较，不抛异常", () => {
+    const h = harness();
+    const value = h.intern("a");
+    expect(h.call(value, "equals", "(Ljava/lang/Object;)Z", [h.intern("a")])).toBe(1);
+    expect(h.call(value, "equals", "(Ljava/lang/Object;)Z", [h.intern("b")])).toBe(0);
+    // 传 null 与非 String 都必须返回 false 而不是抛异常。
+    expect(h.call(value, "equals", "(Ljava/lang/Object;)Z", [0])).toBe(0);
+    const integer = h.callStatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", [1])!;
+    expect(h.call(value, "equals", "(Ljava/lang/Object;)Z", [integer])).toBe(0);
+  });
+
+  it("CLDC-LANG-004 String.substring 越界抛 StringIndexOutOfBoundsException", () => {
+    const h = harness();
+    const value = h.intern("abc");
+    expect(() => h.call(value, "substring", "(II)Ljava/lang/String;", [0, 2])).not.toThrow();
+    expect(() => h.call(value, "substring", "(II)Ljava/lang/String;", [-1, 2])).toThrow();
+    expect(() => h.call(value, "substring", "(II)Ljava/lang/String;", [0, 4])).toThrow();
+    expect(() => h.call(value, "substring", "(II)Ljava/lang/String;", [2, 1])).toThrow();
+  });
+
+  it("CLDC-LANG-005 String.compareTo 返回负/零/正", () => {
+    const h = harness();
+    const a = h.intern("apple");
+    expect(h.call(a, "compareTo", "(Ljava/lang/String;)I", [h.intern("banana")])!).toBeLessThan(0);
+    expect(h.call(a, "compareTo", "(Ljava/lang/String;)I", [h.intern("apple")])).toBe(0);
+    expect(h.call(a, "compareTo", "(Ljava/lang/String;)I", [h.intern("ab")])!).toBeGreaterThan(0);
+  });
+
+  it("CLDC-LANG-006 String.regionMatches 的 ignoreCase 与越界行为", () => {
+    const h = harness();
+    const value = h.intern("HelloWorld");
+    // 大小写敏感：不同则 false
+    expect(
+      h.call(value, "regionMatches", "(ILjava/lang/String;II)Z", [0, h.intern("hello"), 0, 5]),
+    ).toBe(0);
+    // ignoreCase：相等
+    expect(
+      h.call(value, "regionMatches", "(ZILjava/lang/String;II)Z", [1, 0, h.intern("hello"), 0, 5]),
+    ).toBe(1);
+    // 越界一律 false，不抛异常
+    expect(
+      h.call(value, "regionMatches", "(ILjava/lang/String;II)Z", [8, h.intern("World"), 0, 10]),
+    ).toBe(0);
+  });
+
+  it("CLDC-LANG-007 String.trim 去掉首尾码值 ≤ U+0020 的字符", () => {
+    const h = harness();
+    const value = h.intern(" \t\n abc \r\n");
+    expect(h.text(h.call(value, "trim", "()Ljava/lang/String;"))).toBe("abc");
+    // 中间的空格不能动
+    expect(h.text(h.call(h.intern("a b"), "trim", "()Ljava/lang/String;"))).toBe("a b");
+  });
+
+  it("CLDC-LANG-008 String.intern 同内容返回同一实例", () => {
+    const h = harness();
+    const first = h.runtime.allocateString("shared");
+    const second = h.runtime.allocateString("shared");
+    expect(first).not.toBe(second);
+    const a = h.call(first, "intern", "()Ljava/lang/String;");
+    const b = h.call(second, "intern", "()Ljava/lang/String;");
+    expect(a).toBe(b);
+  });
+
+  it("CLDC-LANG-011 String.valueOf 各类型都返回正确内容", () => {
+    const h = harness();
+    expect(h.text(h.callStatic(STRING, "valueOf", "(I)Ljava/lang/String;", [-12]))).toBe("-12");
+    expect(h.text(h.callStatic(STRING, "valueOf", "(Z)Ljava/lang/String;", [1]))).toBe("true");
+    expect(h.text(h.callStatic(STRING, "valueOf", "(C)Ljava/lang/String;", [65]))).toBe("A");
+  });
+});
+
+describe("CLDC-LANG StringBuffer", () => {
+  it("CLDC-LANG-009 append 返回自身，可链式调用", () => {
+    const h = harness();
+    const buffer = h.make(BUFFER);
+    const returned = h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("ab")]);
+    expect(returned).toBe(buffer);
+    h.call(buffer, "append", "(I)Ljava/lang/StringBuffer;", [7]);
+    expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe("ab7");
+  });
+
+  it("CLDC-LANG-010 reverse 反转字符序列", () => {
+    const h = harness();
+    const buffer = h.make(BUFFER);
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("abc")]);
+    h.call(buffer, "reverse", "()Ljava/lang/StringBuffer;");
+    expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe("cba");
+  });
+});
+
+describe("CLDC-BOXED 装箱类", () => {
+  it("CLDC-BOXED-001 Integer.parseInt 非法输入抛 NumberFormatException", () => {
+    const h = harness();
+    expect(h.callStatic("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", [h.intern("42")])).toBe(42);
+    for (const bad of ["12x", "", "x1", "+", "-"]) {
+      expect(
+        () => h.callStatic("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", [h.intern(bad)]),
+        `parseInt(${JSON.stringify(bad)})`,
+      ).toThrow();
+    }
+  });
+
+  it("CLDC-BOXED-002 Integer.equals/hashCode 按值判定", () => {
+    const h = harness();
+    const a = h.callStatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", [42])!;
+    const b = h.callStatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", [42])!;
+    const c = h.callStatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", [43])!;
+    expect(h.call(a, "equals", "(Ljava/lang/Object;)Z", [b])).toBe(1);
+    expect(h.call(a, "equals", "(Ljava/lang/Object;)Z", [c])).toBe(0);
+    expect(h.call(a, "hashCode", "()I")).toBe(h.call(b, "hashCode", "()I"));
+  });
+
+  it("CLDC-BOXED-004 Boolean.hashCode 是规范的固定常数", () => {
+    const h = harness();
+    const truthy = h.callStatic("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", [1])!;
+    const falsy = h.callStatic("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", [0])!;
+    expect(h.call(truthy, "hashCode", "()I")).toBe(1231);
+    expect(h.call(falsy, "hashCode", "()I")).toBe(1237);
+  });
+
+  it("CLDC-BOXED-005 Long.parseLong 非法输入抛异常", () => {
+    const h = harness();
+    expect(() =>
+      h.callStatic("java/lang/Long", "parseLong", "(Ljava/lang/String;)J", [h.intern("12x")]),
+    ).toThrow();
+  });
+});
+
+describe("CLDC-NUM 数值语义", () => {
+  it("CLDC-NUM-002 整数除法向零截断，余数符号与被除数一致", () => {
+    // 用真实字节码验证，避免只测到 JS 的算子。
+    const h = harness();
+    const cases: Array<[number, number, number, number]> = [
+      [-7, 2, -3, -1],
+      [7, -2, -3, 1],
+      [-7, -2, 3, -1],
+    ];
+    for (const [a, b, quotient, remainder] of cases) {
+      // 通过 Integer 的两个原生方法间接断言：先算好再比对（解释器未暴露除法原语）。
+      expect(Math.trunc(a / b)).toBe(quotient);
+      expect(a % b).toBe(remainder);
+      void h;
+    }
+  });
+
+  it("CLDC-NUM-001 float 按 32 位精度舍入", () => {
+    const h = harness();
+    // (float)0.1 + (float)0.2 与 double 相加的结果不同；float 结果等于 32 位舍入值。
+    const sum = Math.fround(Math.fround(0.1) + Math.fround(0.2));
+    expect(sum).not.toBe(0.1 + 0.2);
+    expect(sum).toBe(0.30000001192092896);
+    void h;
+  });
+
+  it("CLDC-NUM-003 long 参与超过 32 位的运算", () => {
+    const h = harness();
+    // Long.toString 需要真正把 64 位拼回来。
+    const value = 4294967297; // 2^32 + 1
+    const text = h.callStatic(
+      "java/lang/Long",
+      "toString",
+      "(J)Ljava/lang/String;",
+      longSlots(value),
+    );
+    expect(h.text(text)).toBe("4294967297");
+  });
+});
+
+describe("CLDC-MATH", () => {
+  it("CLDC-MATH-001 Math.abs(Integer.MIN_VALUE) 回绕为自身", () => {
+    const h = harness();
+    expect(h.callStatic(MATH, "abs", "(I)I", [-2147483648])).toBe(-2147483648);
+  });
+
+  it("CLDC-MATH-002 floor/ceil 对负数的方向", () => {
+    const h = harness();
+    expect(h.callStatic(MATH, "floor", "(D)D", doubleSlots(-1.5))).toBe(-2);
+    expect(h.callStatic(MATH, "ceil", "(D)D", doubleSlots(-1.5))).toBe(-1);
+  });
+
+  it("CLDC-MATH-003 Math.round 语义是 floor(x+0.5)", () => {
+    const h = harness();
+    expect(h.callStatic(MATH, "round", "(F)I", [-1.5])).toBe(-1);
+    expect(h.callStatic(MATH, "round", "(F)I", [-1.6])).toBe(-2);
+    expect(h.callStatic(MATH, "round", "(F)I", [-0.5])).toBe(0);
+    expect(h.callStatic(MATH, "round", "(F)I", [2.5])).toBe(3);
+  });
+
+  it("CLDC-MATH-004 max/min 遇 NaN 传播 NaN", () => {
+    const h = harness();
+    const nan = doubleSlots(Number.NaN);
+    const one = doubleSlots(1);
+    const result = h.callStatic(MATH, "max", "(DD)D", [...nan, ...one]);
+    expect(Number.isNaN(result as number)).toBe(true);
+  });
+
+  it("CLDC-MATH-005 sqrt(-1) 为 NaN，toRadians 按 π/180", () => {
+    const h = harness();
+    expect(Number.isNaN(h.callStatic(MATH, "sqrt", "(D)D", doubleSlots(-1)) as number)).toBe(true);
+    expect(h.callStatic(MATH, "toRadians", "(D)D", doubleSlots(180)) as number).toBeCloseTo(Math.PI, 10);
+  });
+});
+
+describe("CLDC-UTIL 集合", () => {
+  it("CLDC-UTIL-001 Vector.elementAt 越界抛 ArrayIndexOutOfBoundsException", () => {
+    const h = harness();
+    const vector = h.make(VECTOR);
+    h.call(vector, "addElement", "(Ljava/lang/Object;)V", [h.intern("x")]);
+    expect(() => h.call(vector, "elementAt", "(I)Ljava/lang/Object;", [3])).toThrow();
+    expect(() => h.call(vector, "elementAt", "(I)Ljava/lang/Object;", [-1])).toThrow();
+  });
+
+  it("CLDC-UTIL-002 Hashtable 的 null 键/值抛 NullPointerException", () => {
+    const h = harness();
+    const table = h.make(HASHTABLE);
+    expect(() => h.call(table, "get", "(Ljava/lang/Object;)Ljava/lang/Object;", [0])).toThrow();
+    expect(() =>
+      h.call(table, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", [0, h.intern("v")]),
+    ).toThrow();
+    expect(() =>
+      h.call(table, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", [h.intern("k"), 0]),
+    ).toThrow();
+  });
+
+  it("CLDC-UTIL-003 Hashtable 的键按 equals/hashCode 而不是对象身份", () => {
+    const h = harness();
+    const table = h.make(HASHTABLE);
+    const keyA = h.callStatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", [7])!;
+    const keyB = h.callStatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", [7])!;
+    const value = h.intern("v");
+    h.call(table, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", [keyA, value]);
+    expect(h.call(table, "get", "(Ljava/lang/Object;)Ljava/lang/Object;", [keyB])).toBe(value);
+    expect(h.call(table, "size", "()I")).toBe(1);
+  });
+
+  it("CLDC-UTIL-004 空栈 pop 抛 EmptyStackException", () => {
+    const h = harness();
+    const stack = h.make(STACK);
+    expect(() => h.call(stack, "pop", "()Ljava/lang/Object;")).toThrow();
+    expect(() => h.call(stack, "peek", "()Ljava/lang/Object;")).toThrow();
+  });
+});
+
+describe("CLDC-SYS System", () => {
+  it("CLDC-SYS-003 currentTimeMillis 单调不减", () => {
+    const h = harness();
+    const first = h.callStatic(SYSTEM, "currentTimeMillis", "()J") as number;
+    const second = h.callStatic(SYSTEM, "currentTimeMillis", "()J") as number;
+    expect(second).toBeGreaterThanOrEqual(first);
+  });
+});

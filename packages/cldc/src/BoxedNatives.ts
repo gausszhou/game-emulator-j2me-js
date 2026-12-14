@@ -35,6 +35,22 @@ function parseInteger(runtime: Runtime, text: string, radix: number): number {
   return value;
 }
 
+
+/**
+ * 装箱类的 `equals` / `hashCode`。
+ *
+ * 必须按规范实现，不能退化成「对象身份」：CLDC 没有 HashMap，游戏把 Integer
+ * 之类的装箱对象当 Hashtable 的键是常见写法；身份语义会让查表查不到。
+ * 返回 `null` 表示「不相等」，`undefined` 表示不支持（不该发生）。
+ */
+function boxedValueOf(runtime: Runtime, handle: number): number {
+  return runtime.getField(handle, "__value") | 0;
+}
+
+function sameClass(runtime: Runtime, handle: number, className: string): boolean {
+  return handle !== 0 && runtime.classNameOf(handle) === className;
+}
+
 export function registerBoxedNatives(runtime: Runtime): void {
   // Boolean ---------------------------------------------------------------
   runtime.registerNative("java/lang/Boolean", "<init>", "(Z)V", (runtime_, args) => {
@@ -177,4 +193,39 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Integer", "toString", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String(runtime_.getField(args[0], "__value") | 0)),
   );
+
+  // ---- 装箱类的 equals / hashCode（Hashtable 的键语义依赖它们） ----------
+  const intBoxes: ReadonlyArray<[string, string]> = [
+    ["java/lang/Integer", "int"],
+    ["java/lang/Short", "short"],
+    ["java/lang/Byte", "byte"],
+    ["java/lang/Character", "char"],
+    ["java/lang/Boolean", "boolean"],
+  ];
+  for (const [className] of intBoxes) {
+    runtime.registerNative(className, "equals", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+      const other = args[1];
+      if (!sameClass(runtime_, other, className)) return 0;
+      return boxedValueOf(runtime_, args[0]) === boxedValueOf(runtime_, other) ? 1 : 0;
+    });
+    runtime.registerNative(className, "hashCode", "()I", (runtime_, args) => {
+      const value = boxedValueOf(runtime_, args[0]);
+      // Boolean 的哈希是规范给的固定常数，其余用值本身。
+      if (className === "java/lang/Boolean") return value !== 0 ? 1231 : 1237;
+      return value;
+    });
+  }
+
+  runtime.registerNative("java/lang/Long", "equals", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    const other = args[1];
+    if (!sameClass(runtime_, other, "java/lang/Long")) return 0;
+    return longValueOf(runtime_, args[0]) === longValueOf(runtime_, other) ? 1 : 0;
+  });
+  runtime.registerNative("java/lang/Long", "hashCode", "()I", (runtime_, args) => {
+    const value = longValueOf(runtime_, args[0]);
+    // 规范：(int)(v ^ (v >>> 32))
+    const high = Math.floor(value / 4294967296) | 0;
+    const low = value >>> 0;
+    return (high ^ low) | 0;
+  });
 }

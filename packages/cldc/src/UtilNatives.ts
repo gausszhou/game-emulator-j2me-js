@@ -14,13 +14,55 @@ function nextState(state: number): number {
   return (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
 }
 
-function tableOf(runtime: Runtime, handle: number): Map<string, number> {
-  return runtime.hostAt<Map<string, number>>(handle);
+/** Hashtable 的一个桶条目：保留 Java 键句柄，比较时回调 equals。 */
+interface HashEntry {
+  readonly key: number;
+  value: number;
 }
 
-/** String 键按内容归一，其余按对象句柄（不做 Java equals 回调）。 */
-function keyOf(runtime: Runtime, handle: number): string {
-  return runtime.isStringHandle(handle) ? `s:${runtime.stringAt(handle)}` : `h:${handle}`;
+/**
+ * Hashtable 的宿主表示。
+ *
+ * 必须按 Java 的 `hashCode()` / `equals()` 语义查表：
+ * CLDC 没有 HashMap，游戏普遍拿 Hashtable 当「对象 → 对象」的索引
+ * （音效表、图元缓存、角色表）。若用对象身份当键，「另一个内容相同的实例」
+ * 就会查不到值、返回 null——而日志里没有任何异常，极难排查。
+ */
+interface HashTable {
+  readonly buckets: Map<number, HashEntry[]>;
+  size: number;
+}
+
+function tableOf(runtime: Runtime, handle: number): HashTable {
+  return runtime.hostAt<HashTable>(handle);
+}
+
+function newTable(): HashTable {
+  return { buckets: new Map(), size: 0 };
+}
+
+/** 键的 Java `hashCode()`。 */
+function hashOf(runtime: Runtime, key: number): number {
+  return (runtime.callVirtual(key, "hashCode", "()I") ?? 0) | 0;
+}
+
+/** 两个键是否等价：先比身份（省一次回调），再用 Java 的 equals。 */
+function sameKey(runtime: Runtime, a: number, b: number): boolean {
+  if (a === b) return true;
+  return runtime.callVirtual(a, "equals", "(Ljava/lang/Object;)Z", [b]) === 1;
+}
+
+function findEntry(runtime: Runtime, table: HashTable, key: number): HashEntry | undefined {
+  const bucket = table.buckets.get(hashOf(runtime, key));
+  if (!bucket) return undefined;
+  return bucket.find((entry) => sameKey(runtime, entry.key, key));
+}
+
+/** Hashtable 不接受 null 键或 null 值（规范如此，不是防御性编程）。 */
+function requireNonNull(runtime: Runtime, handle: number, what: string): void {
+  if (handle === 0) {
+    throwJava(runtime, "java/lang/NullPointerException", `Hashtable 不接受 null ${what}`);
+  }
 }
 
 function enumerationOf(runtime: Runtime, items: number[]): number {
@@ -125,11 +167,11 @@ export function registerUtilNatives(runtime: Runtime): void {
     runtime_.setHost(handle, { state: value & 0x7fffffff });
   };
   runtime.registerNative("java/util/Hashtable", "<init>", "()V", (runtime_, args) => {
-    runtime_.setHost(args[0], new Map<string, number>());
+    runtime_.setHost(args[0], newTable());
     return undefined;
   });
   runtime.registerNative("java/util/Hashtable", "<init>", "(I)V", (runtime_, args) => {
-    runtime_.setHost(args[0], new Map<string, number>());
+    runtime_.setHost(args[0], newTable());
     return undefined;
   });
   runtime.registerNative(
@@ -137,29 +179,59 @@ export function registerUtilNatives(runtime: Runtime): void {
     "put",
     "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
     (runtime_, args) => {
+      const key = args[1];
+      const value = args[2];
+      requireNonNull(runtime_, key, "键");
+      requireNonNull(runtime_, value, "值");
+
       const table = tableOf(runtime_, args[0]);
-      const key = keyOf(runtime_, args[1]);
-      const previous = table.get(key) ?? 0;
-      table.set(key, args[2]);
-      return previous;
+      const existing = findEntry(runtime_, table, key);
+      if (existing) {
+        const previous = existing.value;
+        existing.value = value;
+        return previous;
+      }
+      const hash = hashOf(runtime_, key);
+      const bucket = table.buckets.get(hash);
+      if (bucket) bucket.push({ key, value });
+      else table.buckets.set(hash, [{ key, value }]);
+      table.size += 1;
+      return 0;
     },
   );
-  runtime.registerNative("java/util/Hashtable", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", (runtime_, args) =>
-    tableOf(runtime_, args[0]).get(keyOf(runtime_, args[1])) ?? 0,
-  );
-  runtime.registerNative("java/util/Hashtable", "remove", "(Ljava/lang/Object;)Ljava/lang/Object;", (runtime_, args) => {
-    const table = tableOf(runtime_, args[0]);
-    const key = keyOf(runtime_, args[1]);
-    const previous = table.get(key) ?? 0;
-    table.delete(key);
-    return previous;
+  runtime.registerNative("java/util/Hashtable", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", (runtime_, args) => {
+    requireNonNull(runtime_, args[1], "键");
+    return findEntry(runtime_, tableOf(runtime_, args[0]), args[1])?.value ?? 0;
   });
-  runtime.registerNative("java/util/Hashtable", "containsKey", "(Ljava/lang/Object;)Z", (runtime_, args) =>
-    tableOf(runtime_, args[0]).has(keyOf(runtime_, args[1])) ? 1 : 0,
-  );
+  runtime.registerNative("java/util/Hashtable", "remove", "(Ljava/lang/Object;)Ljava/lang/Object;", (runtime_, args) => {
+    const key = args[1];
+    requireNonNull(runtime_, key, "键");
+    const table = tableOf(runtime_, args[0]);
+    const hash = hashOf(runtime_, key);
+    const bucket = table.buckets.get(hash);
+    if (!bucket) return 0;
+    const index = bucket.findIndex((entry) => sameKey(runtime_, entry.key, key));
+    if (index < 0) return 0;
+    const [removed] = bucket.splice(index, 1);
+    if (bucket.length === 0) table.buckets.delete(hash);
+    table.size -= 1;
+    return removed?.value ?? 0;
+  });
+  runtime.registerNative("java/util/Hashtable", "containsKey", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    requireNonNull(runtime_, args[1], "键");
+    return findEntry(runtime_, tableOf(runtime_, args[0]), args[1]) ? 1 : 0;
+  });
   runtime.registerNative("java/util/Hashtable", "contains", "(Ljava/lang/Object;)Z", (runtime_, args) => {
     const needle = args[1];
-    for (const value of tableOf(runtime_, args[0]).values()) if (value === needle) return 1;
+    if (needle === 0) {
+      throwJava(runtime_, "java/lang/NullPointerException", "Hashtable 不接受 null 值");
+    }
+    for (const bucket of tableOf(runtime_, args[0]).buckets.values()) {
+      for (const entry of bucket) {
+        if (entry.value === needle) return 1;
+        if (sameKey(runtime_, entry.value, needle)) return 1;
+      }
+    }
     return 0;
   });
   runtime.registerNative("java/util/Hashtable", "size", "()I", (runtime_, args) => tableOf(runtime_, args[0]).size);
@@ -167,19 +239,24 @@ export function registerUtilNatives(runtime: Runtime): void {
     tableOf(runtime_, args[0]).size === 0 ? 1 : 0,
   );
   runtime.registerNative("java/util/Hashtable", "clear", "()V", (runtime_, args) => {
-    tableOf(runtime_, args[0]).clear();
+    tableOf(runtime_, args[0]).buckets.clear();
+    tableOf(runtime_, args[0]).size = 0;
     return undefined;
   });
   runtime.registerNative("java/util/Hashtable", "keys", "()Ljava/util/Enumeration;", (runtime_, args) => {
     const items: number[] = [];
-    for (const key of tableOf(runtime_, args[0]).keys()) {
-      items.push(key.startsWith("s:") ? runtime_.internString(key.slice(2)) : Number(key.slice(2)));
+    for (const bucket of tableOf(runtime_, args[0]).buckets.values()) {
+      for (const entry of bucket) items.push(entry.key);
     }
     return enumerationOf(runtime_, items);
   });
-  runtime.registerNative("java/util/Hashtable", "elements", "()Ljava/util/Enumeration;", (runtime_, args) =>
-    enumerationOf(runtime_, [...tableOf(runtime_, args[0]).values()]),
-  );
+  runtime.registerNative("java/util/Hashtable", "elements", "()Ljava/util/Enumeration;", (runtime_, args) => {
+    const items: number[] = [];
+    for (const bucket of tableOf(runtime_, args[0]).buckets.values()) {
+      for (const entry of bucket) items.push(entry.value);
+    }
+    return enumerationOf(runtime_, items);
+  });
 
   runtime.registerNative("java/util/Enumeration", "hasMoreElements", "()Z", (runtime_, args) =>
     runtime_.hostAt<{ items: number[]; index: number }>(args[0]).index <

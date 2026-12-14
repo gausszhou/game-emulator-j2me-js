@@ -102,7 +102,9 @@ export function registerCoreNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Runtime", "totalMemory", "()J", () => 8 * 1024 * 1024);
   runtime.registerNative("java/lang/Runtime", "maxMemory", "()J", () => 16 * 1024 * 1024);
 
-  runtime.registerNative("java/lang/Math", "abs", "(I)I", (_runtime, args) => Math.abs(args[0] | 0));
+  // 末尾的 `| 0` 不能省：Integer.MIN_VALUE 取绝对值在 int 里会回绕成自身，
+  // 不转回 int32 会得到 2147483648（超出 int 范围）。
+  runtime.registerNative("java/lang/Math", "abs", "(I)I", (_runtime, args) => Math.abs(args[0] | 0) | 0);
   runtime.registerNative("java/lang/Math", "max", "(II)I", (_runtime, args) =>
     Math.max(args[0] | 0, args[1] | 0),
   );
@@ -167,6 +169,28 @@ export function registerCoreNatives(runtime: Runtime): void {
     Math.atan2(doubleAt(args, 0), doubleAt(args, 2)),
   );
   runtime.registerNative("java/lang/Math", "random", "()D", () => Math.random());
+
+  // `round` 的规范语义是 floor(x + 0.5)，不是「四舍六入五成双」：
+  // round(-1.5) 是 -1，round(-1.6) 是 -2，round(-0.5) 是 0（不是 -0）。
+  // JS 的 Math.round 在 -0.5 上返回 -0，所以统一用 floor(x+0.5) 再归一。
+  runtime.registerNative("java/lang/Math", "round", "(F)I", (_runtime, args) => {
+    const value = args[0];
+    if (Number.isNaN(value)) return 0;
+    const rounded = Math.floor(value + 0.5);
+    if (rounded >= 2147483647) return 2147483647;
+    if (rounded <= -2147483648) return -2147483648;
+    return rounded | 0;
+  });
+  runtime.registerNative("java/lang/Math", "round", "(D)J", (_runtime, args) => {
+    const value = doubleAt(args, 0);
+    if (Number.isNaN(value)) return 0;
+    const rounded = Math.floor(value + 0.5) + 0; // +0 把 -0 归一成 0
+    // 超出 long 范围时按规范饱和。JS number 只有 53 位精度，
+    // 极值处的低位不准确；这是表示层限制，记在 SPEC 的实现相关条目里。
+    if (rounded >= 9223372036854775807) return 9223372036854775807;
+    if (rounded <= -9223372036854775808) return -9223372036854775808;
+    return rounded;
+  });
 }
 
 /** Java `String.trim()` 的语义：去掉首尾 ≤ U+0020 的字符。 */
@@ -427,6 +451,45 @@ export function registerStringNatives(runtime: Runtime): void {
     "(Ljava/lang/String;)Z",
     (_runtime, args) =>
       stringAt(args[0]).toLowerCase() === stringAt(args[1]).toLowerCase() ? 1 : 0,
+  );
+  /**
+   * `regionMatches`：区间越界一律返回 false（规范如此，不抛异常）。
+   * `ignoreCase` 用逐字符大小写折叠比较，不做 locale 相关转换。
+   */
+  const regionMatches = (
+    source: string,
+    toffset: number,
+    other: string,
+    ooffset: number,
+    length: number,
+    ignoreCase: boolean,
+  ): number => {
+    if (toffset < 0 || ooffset < 0 || length < 0) return 0;
+    if (toffset + length > source.length || ooffset + length > other.length) return 0;
+    for (let i = 0; i < length; i += 1) {
+      const a = source.charCodeAt(toffset + i);
+      const b = other.charCodeAt(ooffset + i);
+      if (a === b) continue;
+      if (!ignoreCase) return 0;
+      const ua = String.fromCharCode(a).toUpperCase().charCodeAt(0);
+      const ub = String.fromCharCode(b).toUpperCase().charCodeAt(0);
+      if (ua !== ub) return 0;
+    }
+    return 1;
+  };
+  runtime.registerNative(
+    "java/lang/String",
+    "regionMatches",
+    "(ILjava/lang/String;II)Z",
+    (_runtime, args) =>
+      regionMatches(stringAt(args[0]), args[1], stringAt(args[2]), args[3], args[4], false),
+  );
+  runtime.registerNative(
+    "java/lang/String",
+    "regionMatches",
+    "(ZILjava/lang/String;II)Z",
+    (_runtime, args) =>
+      regionMatches(stringAt(args[0]), args[2], stringAt(args[3]), args[4], args[5], args[1] !== 0),
   );
   runtime.registerNative("java/lang/String", "intern", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.internString(stringAt(args[0])),

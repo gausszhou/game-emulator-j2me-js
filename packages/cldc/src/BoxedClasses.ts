@@ -10,6 +10,8 @@ export function createBoxedClasses(): ClassFile[] {
     coreClass("java/lang/Boolean", "java/lang/Object", [
       nativeMethod("<init>", "(Z)V"),
       nativeMethod("booleanValue", "()Z"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("hashCode", "()I"),
       nativeMethod("valueOf", "(Z)Ljava/lang/Boolean;", true),
       nativeMethod("parseBoolean", "(Ljava/lang/String;)Z", true),
       nativeMethod("toString", "(Z)Ljava/lang/String;", true),
@@ -18,6 +20,8 @@ export function createBoxedClasses(): ClassFile[] {
     coreClass("java/lang/Character", "java/lang/Object", [
       nativeMethod("<init>", "(C)V"),
       nativeMethod("charValue", "()C"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("hashCode", "()I"),
       nativeMethod("isDigit", "(C)Z", true),
       nativeMethod("isLetter", "(C)Z", true),
       nativeMethod("isUpperCase", "(C)Z", true),
@@ -30,18 +34,24 @@ export function createBoxedClasses(): ClassFile[] {
     coreClass("java/lang/Byte", "java/lang/Object", [
       nativeMethod("<init>", "(B)V"),
       nativeMethod("byteValue", "()B"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("hashCode", "()I"),
       nativeMethod("parseByte", "(Ljava/lang/String;)B", true),
       nativeMethod("toString", "(B)Ljava/lang/String;", true),
     ], 0x0001, [VALUE]),
     coreClass("java/lang/Short", "java/lang/Object", [
       nativeMethod("<init>", "(S)V"),
       nativeMethod("shortValue", "()S"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("hashCode", "()I"),
       nativeMethod("parseShort", "(Ljava/lang/String;)S", true),
       nativeMethod("toString", "(S)Ljava/lang/String;", true),
     ], 0x0001, [VALUE]),
     coreClass("java/lang/Long", "java/lang/Object", [
       nativeMethod("<init>", "(J)V"),
       nativeMethod("longValue", "()J"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("hashCode", "()I"),
       nativeMethod("intValue", "()I"),
       nativeMethod("parseLong", "(Ljava/lang/String;)J", true),
       nativeMethod("parseLong", "(Ljava/lang/String;I)J", true),
@@ -51,6 +61,8 @@ export function createBoxedClasses(): ClassFile[] {
     coreClass("java/lang/Integer", "java/lang/Object", [
       nativeMethod("<init>", "(I)V"),
       nativeMethod("intValue", "()I"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("hashCode", "()I"),
       nativeMethod("valueOf", "(I)Ljava/lang/Integer;", true),
       nativeMethod("parseInt", "(Ljava/lang/String;)I", true),
       nativeMethod("parseInt", "(Ljava/lang/String;I)I", true),
