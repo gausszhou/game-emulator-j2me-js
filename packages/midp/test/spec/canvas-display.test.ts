@@ -18,6 +18,9 @@ const CANVAS = "javax/microedition/lcdui/Canvas";
 const DISPLAY = "javax/microedition/lcdui/Display";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
 const GRAPHICS = "javax/microedition/lcdui/Graphics";
+const ALERT = "javax/microedition/lcdui/Alert";
+const ALERT_TYPE = "javax/microedition/lcdui/AlertType";
+const COMMAND = "javax/microedition/lcdui/Command";
 
 /**
  * 记录型 Canvas 子类。
@@ -262,6 +265,58 @@ function buildSpecRunnable() {
   });
 }
 
+/** 记录 commandAction 调用的自定义 CommandListener。 */
+function buildSpecCommandListener() {
+  return buildClassWithMethods({
+    name: "SpecCommandListener",
+    superClass: "java/lang/Object",
+    fields: [
+      { name: "calls", descriptor: "I" },
+      { name: "command", descriptor: "I" },
+      { name: "displayable", descriptor: "I" },
+    ],
+    methods: [
+      {
+        name: "<init>",
+        descriptor: "()V",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ methodRefTo }) => [
+          0x2a,
+          0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"),
+          0xb1,
+        ],
+      },
+      {
+        name: "commandAction",
+        descriptor: `(L${COMMAND};L${DISPLAYABLE};)V`,
+        maxStack: 4,
+        maxLocals: 3,
+        code: ({ fieldRef }) => [
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("calls", "I"), 0x04, 0x60, 0xb5, 0x00, fieldRef("calls", "I"),
+          0x2a, 0x1b, 0xb5, 0x00, fieldRef("command", "I"),
+          0x2a, 0x1c, 0xb5, 0x00, fieldRef("displayable", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "calls",
+        descriptor: "()I",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [0x2a, 0xb4, 0x00, fieldRef("calls", "I"), 0xac],
+      },
+      {
+        name: "lastCommand",
+        descriptor: `()L${COMMAND};`,
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [0x2a, 0xb4, 0x00, fieldRef("command", "I"), 0xb0],
+      },
+    ],
+  });
+}
+
 function setup(width = 240, height = 320) {
   const runtime = createRuntime();
   const host = new DisplayHost(width, height);
@@ -269,7 +324,9 @@ function setup(width = 240, height = 320) {
   runtime.defineClass(ClassFile.parse(buildSpecCanvas().bytes));
   runtime.defineClass(ClassFile.parse(buildSpecMidlet().bytes));
   runtime.defineClass(ClassFile.parse(buildSpecRunnable().bytes));
+  runtime.defineClass(ClassFile.parse(buildSpecCommandListener().bytes));
   const interpreter = new Interpreter(runtime);
+  host.interpreter = interpreter;
   const midlet = interpreter.newInstance("SpecMidlet", "()V");
   return { runtime, host, interpreter, midlet };
 }
@@ -446,19 +503,159 @@ describe("MIDP Canvas / Display 规范用例（JSR-118）", () => {
     });
   });
 
-  // 规范明确要求、当前实现尚未覆盖的条目：先登记，避免遗漏。
-  describe("待实现", () => {
-    it.todo("MIDP-DISPLAY-004 黑白设备 numColors() 为 2，其余与 isColor 自洽");
-    it.todo("MIDP-DISPLAY-005 setCurrent(Alert, next) 对 null 抛 NullPointerException");
-    it.todo("MIDP-DISPLAY-005 setCurrent(Alert, next) 对 Alert 抛 IllegalArgumentException");
-    it.todo("MIDP-DISPLAY-006 默认监听器下 Alert 关闭后自动显示 nextDisplayable");
-    it.todo("MIDP-DISPLAY-006 自定义监听器下 Alert 关闭后不自动跳转");
-    it.todo("MIDP-DISPLAY-007 setCurrent(Alert, next) 立即返回，超时前 Alert 仍在");
-    it.todo("MIDP-CANVAS-005 非法 keyCode 抛 IllegalArgumentException");
-    it.todo("MIDP-CANVAS-007 serviceRepaints 返回前完成待处理重绘");
-    it.todo("MIDP-CANVAS-009 sizeChanged 先于 paint，参数与 getWidth/getHeight 一致");
-    it.todo("MIDP-CANVAS-010 setFullScreenMode 引起尺寸变化时回调 sizeChanged");
-    it.todo("MIDP-CANVAS-011 重新显示后首次 paint 的裁剪区覆盖全部宽高");
+  describe("Alert / Display 规范补齐", () => {
+    const makeAlert = (
+      runtime: ReturnType<typeof createRuntime>,
+      interpreter: Interpreter,
+      text = "hello",
+    ) => {
+      const alert = runtime.allocateObject(ALERT);
+      interpreter.invokeVirtual(alert, "<init>", "(Ljava/lang/String;)V", [0]);
+      runtime.setField(alert, "__text", runtime.internString(text));
+      return alert;
+    };
+
+    it("MIDP-DISPLAY-004 彩色设备 isColor 为 true 且 numColors 与之自洽", () => {
+      const { runtime, host, interpreter } = setup();
+      const isColor = interpreter.invokeVirtual(host.displayHandle, "isColor", "()Z");
+      const colors = interpreter.invokeVirtual(host.displayHandle, "numColors", "()I");
+      expect(isColor).toBe(1);
+      expect(colors).toBeGreaterThan(2);
+      void runtime;
+    });
+
+    it("MIDP-DISPLAY-005 setCurrent(Alert, null) 抛 NullPointerException", () => {
+      const { runtime, host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const alert = makeAlert(runtime, interpreter);
+      expect(() =>
+        interpreter.invokeVirtual(
+          host.displayHandle,
+          "setCurrent",
+          "(Ljavax/microedition/lcdui/Alert;Ljavax/microedition/lcdui/Displayable;)V",
+          [alert, 0],
+        ),
+      ).toThrow();
+    });
+
+    it("MIDP-DISPLAY-005 setCurrent(Alert, Alert) 抛 IllegalArgumentException", () => {
+      const { runtime, host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const alert = makeAlert(runtime, interpreter);
+      const nextAlert = makeAlert(runtime, interpreter, "next");
+      expect(() =>
+        interpreter.invokeVirtual(
+          host.displayHandle,
+          "setCurrent",
+          "(Ljavax/microedition/lcdui/Alert;Ljavax/microedition/lcdui/Displayable;)V",
+          [alert, nextAlert],
+        ),
+      ).toThrow();
+    });
+
+    it("MIDP-DISPLAY-006 默认监听器下关闭 Alert 自动显示 nextDisplayable", () => {
+      const { runtime, host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const first = host.current;
+      const alert = makeAlert(runtime, interpreter);
+      interpreter.invokeVirtual(
+        host.displayHandle,
+        "setCurrent",
+        "(Ljavax/microedition/lcdui/Alert;Ljavax/microedition/lcdui/Displayable;)V",
+        [alert, first],
+      );
+      expect(host.current).toBe(alert);
+      host.keyPressed(interpreter, -5);
+      expect(host.current).toBe(first);
+    });
+
+    it("MIDP-DISPLAY-006 自定义监听器下不自动跳转，只回调 DISMISS_COMMAND", () => {
+      const { runtime, host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const first = host.current;
+      const alert = makeAlert(runtime, interpreter);
+      const listener = interpreter.newInstance("SpecCommandListener", "()V");
+      interpreter.invokeVirtual(alert, "setCommandListener", "(Ljavax/microedition/lcdui/CommandListener;)V", [listener]);
+      interpreter.invokeVirtual(
+        host.displayHandle,
+        "setCurrent",
+        "(Ljavax/microedition/lcdui/Alert;Ljavax/microedition/lcdui/Displayable;)V",
+        [alert, first],
+      );
+      host.keyPressed(interpreter, -5);
+      expect(host.current).toBe(alert);
+      expect(probe(interpreter, listener, "calls")).toBe(1);
+      const dismiss = runtime.getStatic(runtime.staticKey(ALERT, "DISMISS_COMMAND", `L${COMMAND};`));
+      expect(interpreter.invokeVirtual(listener, "lastCommand", `()L${COMMAND};`)).toBe(dismiss);
+    });
+
+    it("MIDP-DISPLAY-007 setCurrent(Alert, next) 立即返回，超时前 Alert 仍在", () => {
+      const { runtime, host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const alert = makeAlert(runtime, interpreter);
+      interpreter.invokeVirtual(alert, "setTimeout", "(I)V", [60000]);
+      interpreter.invokeVirtual(
+        host.displayHandle,
+        "setCurrent",
+        "(Ljavax/microedition/lcdui/Alert;Ljavax/microedition/lcdui/Displayable;)V",
+        [alert, host.current],
+      );
+      expect(host.current).toBe(alert);
+    });
+
+    it("MIDP-ALERT-001 常量与构造/超时/类型语义符合 Javadoc", () => {
+      const { runtime, interpreter } = setup();
+      expect(runtime.getStatic(runtime.staticKey(ALERT, "FOREVER", "I"))).toBe(-2);
+      const alert = runtime.allocateObject(ALERT);
+      interpreter.invokeVirtual(alert, "<init>", "(Ljava/lang/String;)V", [0]);
+      expect(interpreter.invokeVirtual(alert, "getTimeout", "()I")).toBe(2000);
+      expect(interpreter.invokeVirtual(alert, "getType", `()L${ALERT_TYPE};`)).toBe(0);
+      interpreter.invokeVirtual(alert, "setTimeout", "(I)V", [-2]);
+      expect(interpreter.invokeVirtual(alert, "getTimeout", "()I")).toBe(-2);
+      expect(() => interpreter.invokeVirtual(alert, "setTimeout", "(I)V", [0])).toThrow();
+      expect(() => interpreter.invokeVirtual(alert, "setTimeout", "(I)V", [-1])).toThrow();
+      const info = runtime.getStatic(runtime.staticKey(ALERT_TYPE, "INFO", `L${ALERT_TYPE};`));
+      interpreter.invokeVirtual(alert, "setType", `(L${ALERT_TYPE};)V`, [info]);
+      expect(interpreter.invokeVirtual(alert, "getType", `()L${ALERT_TYPE};`)).toBe(info);
+    });
+
+    it("MIDP-CANVAS-007 serviceRepaints 返回前完成待处理重绘", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const canvas = host.current;
+      host.dispatchEvents(interpreter);
+      host.render(interpreter);
+      const before = probe(interpreter, canvas, "paints");
+      interpreter.invokeVirtual(canvas, "repaint", "()V");
+      interpreter.invokeVirtual(canvas, "serviceRepaints", "()V");
+      expect(probe(interpreter, canvas, "paints")).toBe(before + 1);
+    });
+
+    it("MIDP-CANVAS-009 sizeChanged 在 paint 前触发且尺寸与 getWidth/getHeight 一致", () => {
+      const { host, interpreter, midlet } = setup(240, 272);
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      host.render(interpreter);
+      host.setSize(240, 320, interpreter);
+      const canvas = host.current;
+      expect(probe(interpreter, canvas, "sizeCalls")).toBe(1);
+      expect(probe(interpreter, canvas, "sizeW")).toBe(240);
+      expect(probe(interpreter, canvas, "sizeH")).toBe(320);
+      expect(interpreter.invokeVirtual(canvas, "getWidth", "()I")).toBe(240);
+      expect(interpreter.invokeVirtual(canvas, "getHeight", "()I")).toBe(320);
+    });
+
+    it("MIDP-CANVAS-010 setFullScreenMode 引起尺寸变化时回调 sizeChanged", () => {
+      const { host, interpreter, midlet } = setup(240, 272);
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      host.render(interpreter);
+      host.onFullScreenChange = (fullscreen) => {
+        host.setSize(240, fullscreen ? 320 : 272, interpreter);
+      };
+      const canvas = host.current;
+      interpreter.invokeVirtual(canvas, "setFullScreenMode", "(Z)V", [1]);
+      expect(probe(interpreter, canvas, "sizeCalls")).toBe(1);
+      expect(probe(interpreter, canvas, "sizeH")).toBe(320);
+    });
   });
 });
 

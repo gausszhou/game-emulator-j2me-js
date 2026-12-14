@@ -184,6 +184,8 @@ export class DisplayHost {
   private graphicsHandle = 0;
   /** Alert 关闭后要返回的 Displayable。 */
   returnDisplay = 0;
+  /** Alert.DISMISS_COMMAND 的 Java 句柄，供默认/自定义监听器回调使用。 */
+  alertDismissCommand = 0;
   onRepaint: (() => void) | undefined;
   onDestroy: (() => void) | undefined;
   /**
@@ -381,9 +383,7 @@ export class DisplayHost {
     }
     if (kind === ALERT) {
       if (code === -5 || code === 10 || code === 13 || code === -3) {
-        this.current = this.returnDisplay;
-        this.returnDisplay = 0;
-        this.repaintRequested = true;
+        this.dismissAlert(interpreter);
       }
       return;
     }
@@ -579,6 +579,29 @@ export class DisplayHost {
       `(L${COMMAND};L${DISPLAYABLE};)V`,
       [command, this.current],
     );
+  }
+
+  /**
+   * 关闭 Alert：存在应用自定义监听器时只回调 `commandAction`，由应用决定
+   * 后续显示什么；默认监听器（无监听器）才自动切回 `returnDisplay`。
+   */
+  private dismissAlert(interpreter: Interpreter): void {
+    const alert = this.current;
+    const listener = this.listeners.get(alert) ?? 0;
+    if (listener !== 0) {
+      interpreter.invokeVirtual(
+        listener,
+        "commandAction",
+        `(L${COMMAND};L${DISPLAYABLE};)V`,
+        [this.alertDismissCommand, alert],
+      );
+      return;
+    }
+    const next = this.returnDisplay;
+    this.returnDisplay = 0;
+    this.current = next;
+    this.repaintRequested = true;
+    this.onRepaint?.();
   }
 
   /** 在画面底部画软键栏；Command 多于一个时 F1 展开选择列表。 */
@@ -1029,7 +1052,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);
   }
   for (const [name, value] of [
-    ["FOREVER", -1],
+    ["FOREVER", -2],
     ["TYPE_INFO", 1],
     ["TYPE_WARNING", 2],
     ["TYPE_ERROR", 3],
@@ -1136,6 +1159,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   defineIfMissing(
     runtime,
     classDef(ALERT, DISPLAYABLE, [
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
       nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;I)V"),
       nativeMethod(
         "<init>",
@@ -1145,8 +1169,8 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setString", "(Ljava/lang/String;)V"),
       nativeMethod("getTimeout", "()I"),
       nativeMethod("setTimeout", "(I)V"),
-      nativeMethod("getType", "()I"),
-      nativeMethod("setType", "(I)V"),
+      nativeMethod("getType", `()L${ALERT_TYPE};`),
+      nativeMethod("setType", `(L${ALERT_TYPE};)V`),
       nativeMethod("getImage", "()Ljavax/microedition/lcdui/Image;"),
       nativeMethod("setImage", "(Ljavax/microedition/lcdui/Image;)V"),
       nativeMethod("getIndicator", "()Ljavax/microedition/lcdui/Gauge;"),
@@ -1161,6 +1185,12 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       constantField("TYPE_ERROR"),
       constantField("TYPE_ALARM"),
       constantField("TYPE_CONFIRMATION"),
+      {
+        access: PUBLIC | 0x0008 | 0x0010,
+        name: "DISMISS_COMMAND",
+        descriptor: `L${COMMAND};`,
+        attributes: [],
+      },
     ]),
   );
 
@@ -1697,7 +1727,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(CANVAS, "serviceRepaints", "()V", () => {
     // serviceRepaints 是合法让出点：刷帧 + 派发事件，并重置死循环预算。
     host.interpreter?.noteYield();
-    host.onServiceRepaints?.();
+    if (host.onServiceRepaints) {
+      host.onServiceRepaints();
+    } else if (host.current !== 0 && host.repaintRequested && host.interpreter) {
+      // 无宿主回调（Node/测试）时按规范同步完成待处理重绘后再返回。
+      host.render(host.interpreter);
+    }
     return undefined;
   });
   // 宿主只派发按下/抬起，没有自动重复事件
@@ -1850,6 +1885,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     },
   );
   // AlertType 的五个预定义单例，字段名与 MIDP 一致。
+  const alertTypeHandles = new Map<number, number>();
   for (const [name, type] of [
     ["INFO", 1],
     ["WARNING", 2],
@@ -1858,6 +1894,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     ["CONFIRMATION", 5],
   ] as const) {
     const instance = runtime.allocateNative(ALERT_TYPE, { type });
+    alertTypeHandles.set(type, instance);
     runtime.setStatic(runtime.staticKey(ALERT_TYPE, name, `L${ALERT_TYPE};`), instance);
   }
   runtime.registerNative(ALERT_TYPE, "getType", "()I", (runtime_, args) =>
@@ -1865,7 +1902,14 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   );
   runtime.registerNative(ALERT_TYPE, "playSound", `(L${DISPLAY};)Z`, () => 0);
 
-  // Alert(..., AlertType)：按 AlertType 对象取类型，索引与上面的整数版一致。
+  runtime.registerNative(ALERT, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__title", args[1]);
+    runtime_.setField(args[0], "__text", 0);
+    runtime_.setField(args[0], "__timeout", 2000);
+    runtime_.setField(args[0], "__type", 0);
+    return undefined;
+  });
+  // Alert(..., AlertType)：null 表示没有具体类型（__type = 0）。
   runtime.registerNative(
     ALERT,
     "<init>",
@@ -1875,7 +1919,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       runtime_.setField(args[0], "__text", args[2]);
       runtime_.setField(args[0], "__timeout", 2000);
       const typeHandle = args[4] ?? 0;
-      const type = typeHandle === 0 ? 1 : (runtime_.hostAt<{ type: number }>(typeHandle).type ?? 1);
+      const type = typeHandle === 0 ? 0 : (runtime_.hostAt<{ type: number }>(typeHandle).type ?? 0);
       runtime_.setField(args[0], "__type", type);
       return undefined;
     },
@@ -1891,15 +1935,23 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.getField(args[0], "__timeout"),
   );
   runtime.registerNative(ALERT, "setTimeout", "(I)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__timeout", args[1]);
+    const timeout = args[1];
+    // 规范：只允许正整数毫秒或 FOREVER(-2)，其余一律 IllegalArgumentException。
+    if (timeout <= 0 && timeout !== -2) {
+      throwJava("java/lang/IllegalArgumentException", "Alert.setTimeout 的超时值非法");
+    }
+    runtime_.setField(args[0], "__timeout", timeout);
     return undefined;
   });
-  runtime.registerNative(ALERT, "getType", "()I", (runtime_, args) =>
-    runtime_.getField(args[0], "__type"),
-  );
+  runtime.registerNative(ALERT, "getType", `()L${ALERT_TYPE};`, (runtime_, args) => {
+    const type = runtime_.getField(args[0], "__type");
+    return alertTypeHandles.get(type) ?? 0;
+  });
 
-  runtime.registerNative(ALERT, "setType", "(I)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__type", args[1]);
+  runtime.registerNative(ALERT, "setType", `(L${ALERT_TYPE};)V`, (runtime_, args) => {
+    const typeHandle = args[1] ?? 0;
+    const type = typeHandle === 0 ? 0 : (runtime_.hostAt<{ type: number }>(typeHandle).type ?? 0);
+    runtime_.setField(args[0], "__type", type);
     return undefined;
   });
   runtime.registerNative(ALERT, "getImage", "()Ljavax/microedition/lcdui/Image;", (runtime_, args) =>
@@ -1927,6 +1979,15 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     },
   );
   runtime.registerNative(ALERT, "playSound", "(Ljavax/microedition/lcdui/AlertType;)V", () => undefined);
+
+  // Alert.DISMISS_COMMAND：默认监听器与自定义监听器收到的是同一个 Command 实例。
+  const dismissCommand = runtime.allocateObject(COMMAND);
+  runtime.setField(dismissCommand, "__label", runtime.internString(""));
+  runtime.setField(dismissCommand, "__type", 0);
+  runtime.setField(dismissCommand, "__priority", 0);
+  runtime.setField(dismissCommand, "__longLabel", 0);
+  runtime.setStatic(runtime.staticKey(ALERT, "DISMISS_COMMAND", `L${COMMAND};`), dismissCommand);
+  host.alertDismissCommand = dismissCommand;
 
   runtime.registerNative(LIST, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
     runtime_.setField(args[0], "__title", args[1]);
@@ -2407,9 +2468,18 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "setCurrent",
     `(L${ALERT};L${DISPLAYABLE};)V`,
     (runtime_, args) => {
-      // 规范：先显示 Alert，用户确认后切到 nextDisplayable
-      host.returnDisplay = args[2];
+      if (args[1] === 0) throwJava("java/lang/NullPointerException", "Display.setCurrent 的 alert 为 null");
+      if (args[2] === 0) {
+        throwJava("java/lang/NullPointerException", "Display.setCurrent 的 nextDisplayable 为 null");
+      }
+      // 规范：nextDisplayable 不能是 Alert（含子类）。
+      if (runtime_.isAssignable(runtime_.classNameOf(args[2]), ALERT)) {
+        throwJava("java/lang/IllegalArgumentException", "Display.setCurrent 的 nextDisplayable 不能是 Alert");
+      }
+      // 规范：先显示 Alert，用户确认后切到 nextDisplayable。
+      // 注意 showCurrent 对普通 Alert 会记录旧 current，这里必须用显式 next 覆盖。
       showCurrent(runtime_, args[1]);
+      host.returnDisplay = args[2];
       return undefined;
     },
   );

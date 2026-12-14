@@ -88,8 +88,25 @@
 1. 规范没有明确 `setCurrent` 从 Alert 切回普通 Displayable 时的回调顺序，本版不覆盖。
 2. `setCurrent` 在系统屏幕（如命令菜单）显示期间的延迟行为，规范只说「可能延迟」，不可测。
 
+### 第七轮补充：Alert / 重绘 / 尺寸条目（已实现）
+
+对照 JSR-118 Javadoc 补齐原先的 `it.todo`，同时修正了实现偏差：
+
+| ID | 断言 / 修法 |
+|---|---|
+| MIDP-DISPLAY-004 | 当前宿主是真彩色：`isColor()=true`，`numColors()>2` 且二者自洽 |
+| MIDP-DISPLAY-005 | `setCurrent(Alert, next)`：alert/next 为 null 抛 `NullPointerException`；next 是 Alert 抛 `IllegalArgumentException` |
+| MIDP-DISPLAY-006 | 默认监听器关闭 Alert 后自动回到 `nextDisplayable`；应用自定义监听器时只回调 `commandAction(DISMISS_COMMAND, alert)`，不自动跳转 |
+| MIDP-DISPLAY-007 | 调用立即返回，超时前 Alert 仍为 current |
+| MIDP-ALERT-001 | `FOREVER=-2`；补齐 `Alert(String)` 构造；`setTimeout` 只接受正整数或 FOREVER；`getType`/`setType` 使用 `AlertType` 对象；提供 `DISMISS_COMMAND` |
+| MIDP-CANVAS-007 | 无宿主回调时，`serviceRepaints()` 在返回前同步完成待处理重绘 |
+| MIDP-CANVAS-009 | `sizeChanged` 先于随后的 `paint`，参数与 `getWidth/getHeight` 一致 |
+| MIDP-CANVAS-010 | 平台响应 `setFullScreenMode` 改尺寸时触发 `sizeChanged` |
+
+原先 `setCurrent(Alert, next)` 还被 `showCurrent` 把 `returnDisplay` 覆盖成旧界面，
+已经一并修正——这是「Alert 关闭后跳错界面」这类问题的通用根因，不是某款游戏的补丁。
+
 ## 下一步
 
-- 已有的 6 条（DISPLAY-001、003、CANVAS-001、004 及 DISPLAY-006 的 Alert 部分相关用例）改写成带 ID 的测试名。
-- 新增的条目先写成 `it.todo`，放到 `packages/midp/test/spec/canvas-display.test.ts`。
-- 本次没有修改任何测试代码。
+- 继续对照 JSR-118 / JSR-139 找「实现存在但语义不对」的条目，优先补能写成 Java 字节码用例的行为。
+- 表里尚未覆盖的 MIDP-CANVAS-011（重新显示后的裁剪区）需要宿主可见性事件支持后再落地。
