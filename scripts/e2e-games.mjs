@@ -128,11 +128,18 @@ async function evaluate(expression) {
  * headless 下页面没有真实焦点，原生按键事件经常到不了 window 上的监听器，
  * 表现为「脚本按了键但游戏毫无反应」，很难排查。
  */
+/**
+ * 虚拟键码 → 宿主键盘键名。
+ *
+ * 必须与 MIDP 一致：-1=UP、-2=DOWN、-3=LEFT、-4=RIGHT。
+ * 早先这张表把 -2/-3/-4 映射成了 Left/Right/Down，方向键整体错位，
+ * 「按了没反应」的排查因此被误导过。
+ */
 const KEYS = {
   "-1": "ArrowUp",
-  "-2": "ArrowLeft",
-  "-3": "ArrowRight",
-  "-4": "ArrowDown",
+  "-2": "ArrowDown",
+  "-3": "ArrowLeft",
+  "-4": "ArrowRight",
   "-5": "Enter",
   "-6": "F1",
   "-7": "F2",
