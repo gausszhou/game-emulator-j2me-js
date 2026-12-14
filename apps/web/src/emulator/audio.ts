@@ -79,6 +79,17 @@ export function saveAudioStyle(style: AudioStyle): void {
   }
 }
 
+interface PcmTrack {
+  readonly samples: Float32Array;
+  readonly sampleRate: number;
+  readonly loop: boolean;
+}
+
+interface MidiTrack {
+  readonly song: MidiSong;
+  readonly loop: boolean;
+}
+
 interface AudioStyleProfile {
   /** MIDI 音符按音高选择振荡器波形。 */
   midiWave(pitch: number): string;
@@ -100,6 +111,8 @@ interface AudioStyleProfile {
   pcmLevels?: number;
   /** 重采样时是否用最近邻（芯片音乐保留更多锯齿感）。 */
   pcmNearest?: boolean;
+  /** 是否做三点平滑，模拟老式扬声器的低通滚降。 */
+  pcmSmooth?: boolean;
 }
 
 /**
@@ -129,7 +142,8 @@ const STYLE_PROFILES: Record<AudioStyle, AudioStyleProfile> = {
     sfxPeak: 0.12,
     sfxDecay: false,
     pcmRateCap: 22050,
-    pcmLevels: 2047,
+    pcmLevels: 127,
+    pcmSmooth: true,
   },
   "8bit": {
     midiWave: () => "square",
@@ -178,6 +192,16 @@ export function transformPcm(
     output = resampled;
     rate = targetRate;
   }
+  if (profile.pcmSmooth && output.length > 2) {
+    const smoothed = new Float32Array(output.length);
+    for (let i = 0; i < output.length; i += 1) {
+      const previous = output[Math.max(0, i - 1)] ?? 0;
+      const current = output[i] ?? 0;
+      const next = output[Math.min(output.length - 1, i + 1)] ?? 0;
+      smoothed[i] = previous * 0.25 + current * 0.5 + next * 0.25;
+    }
+    output = smoothed;
+  }
   if (profile.pcmLevels !== undefined) {
     const levels = profile.pcmLevels;
     const quantized = new Float32Array(output.length);
@@ -209,6 +233,9 @@ export class BrowserAudio implements AudioOutput {
   private midiTimer: ReturnType<typeof setInterval> | undefined;
   private readonly midiNodes: OscillatorLike[] = [];
   private readonly tones: OscillatorLike[] = [];
+  /** 当前正在播放的音频，用于切换风格时按新音色重新起播。 */
+  private currentPcm: PcmTrack | undefined;
+  private currentMidi: MidiTrack | undefined;
 
   constructor(factory?: () => AudioContextLike, style: AudioStyle = "modern") {
     this.factory = factory ?? (() => new AudioContext() as unknown as AudioContextLike);
@@ -219,9 +246,27 @@ export class BrowserAudio implements AudioOutput {
     return this.style;
   }
 
-  /** 切换风格：对之后播放的音频生效（正在播放的 WebAudio 节点不重排）。 */
+  /**
+   * 切换音频风格。
+   *
+   * 不能只影响「下一首」：游戏 BGM 往往一放就是几分钟，用户切换后应当立刻听到
+   * 变化。因此保留当前正在播放的 PCM/MIDI 源，按新音色重排/重新起播；正在响的
+   * 短音效直接停掉，避免两种音色叠在一起。
+   */
   setStyle(style: AudioStyle): void {
+    if (this.style === style) return;
     this.style = style;
+    this.stopTone();
+    const pcm = this.currentPcm;
+    const midi = this.currentMidi;
+    this.stopMusic();
+    if (pcm) {
+      this.currentPcm = pcm;
+      this.startPcm(pcm);
+    } else if (midi) {
+      this.currentMidi = midi;
+      this.startMidi(midi);
+    }
   }
 
   private ensure(): AudioContextLike {
@@ -232,13 +277,19 @@ export class BrowserAudio implements AudioOutput {
 
   playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void {
     this.stopMusic();
+    this.currentPcm = { samples, sampleRate, loop };
+    this.startPcm(this.currentPcm);
+  }
+
+  /** 用当前风格把一段 PCM 变成可播放的音源。 */
+  private startPcm(track: PcmTrack): void {
     const context = this.ensure();
-    const shaped = transformPcm(samples, sampleRate, this.style);
+    const shaped = transformPcm(track.samples, track.sampleRate, this.style);
     const buffer = context.createBuffer(1, shaped.samples.length, shaped.sampleRate);
     buffer.getChannelData(0).set(shaped.samples);
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.loop = loop;
+    source.loop = track.loop;
     source.connect(context.destination);
     source.start();
     this.music = source;
@@ -313,16 +364,21 @@ export class BrowserAudio implements AudioOutput {
   playMidi(song: MidiSong, loop: boolean): void {
     this.stopMusic();
     if (song.notes.length === 0) return;
+    this.currentMidi = { song, loop };
+    this.startMidi(this.currentMidi);
+  }
+
+  private startMidi(track: MidiTrack): void {
     const context = this.ensure();
-    const seconds = Math.max(0.1, song.duration / 1000);
+    const seconds = Math.max(0.1, track.song.duration / 1000);
     const startAt = context.currentTime + 0.06;
-    this.scheduleMidiRound(song, startAt, 0);
-    if (!loop) return;
+    this.scheduleMidiRound(track.song, startAt, 0);
+    if (!track.loop) return;
 
     let round = 1;
     this.midiTimer = setInterval(
       () => {
-        this.scheduleMidiRound(song, startAt, round * seconds);
+        this.scheduleMidiRound(track.song, startAt, round * seconds);
         round += 1;
       },
       Math.max(250, seconds * 1000),
@@ -396,6 +452,8 @@ export class BrowserAudio implements AudioOutput {
     }
     this.music?.disconnect();
     this.music = undefined;
+    this.currentPcm = undefined;
+    this.currentMidi = undefined;
   }
 
   /** 只停音效。 */

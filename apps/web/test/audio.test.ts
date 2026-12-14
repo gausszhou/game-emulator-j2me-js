@@ -252,6 +252,19 @@ describe("BrowserAudio 的音频风格", () => {
     expect(distinct).toBeLessThanOrEqual(15);
   });
 
+  it("复古风格：PCM 降到 22.05kHz / 8bit 并做平滑", () => {
+    audio.setStyle("retro");
+    const samples = new Float32Array(8820);
+    for (let i = 0; i < samples.length; i += 1) samples[i] = (i % 2 === 0 ? 1 : -1) * 0.9;
+    audio.playPcm(samples, 44100, false);
+    const buffer = context.buffers[0]!;
+    expect(buffer.sampleRate).toBe(22050);
+    expect(buffer.length).toBe(4410);
+    for (const value of buffer.data) {
+      expect(Math.abs(value * 127 - Math.round(value * 127))).toBeLessThan(1e-5);
+    }
+  });
+
   it("现代风格保持原始 PCM 采样率与幅值", () => {
     const samples = new Float32Array([0.1234, -0.5678, 0.9]);
     audio.playPcm(samples, 44100, false);
@@ -259,5 +272,40 @@ describe("BrowserAudio 的音频风格", () => {
     expect(buffer.sampleRate).toBe(44100);
     expect(buffer.length).toBe(3);
     expect(Array.from(buffer.data)).toEqual(Array.from(samples));
+  });
+
+  it("切换风格会立即重播当前 PCM，而不是等下一首", () => {
+    const samples = new Float32Array(4416);
+    samples.fill(0)
+    for (let i = 0; i < samples.length; i += 1) samples[i] = Math.sin(i / 7) * 0.9;
+    audio.playPcm(samples, 44100, true);
+    const first = context.sources[0]!;
+    expect(context.buffers[0]!.sampleRate).toBe(44100);
+
+    audio.setStyle("8bit");
+    expect(first.stopped).toBe(true);
+    expect(context.sources.length).toBe(2);
+    expect(context.buffers[1]!.sampleRate).toBe(11025);
+    expect(context.sources[1]!.loop).toBe(true);
+  });
+
+  it("切换风格会立即重排当前 MIDI，并停掉旧音效", () => {
+    audio.playMidi(song(2, 1000), true);
+    const firstNote = context.oscillators[0]!;
+    audio.playBeep(440, 100, 80);
+    const sfx = context.oscillators[2]!;
+
+    audio.setStyle("8bit");
+    expect(firstNote.stopCalls).toBeGreaterThan(0);
+    expect(sfx.stopCalls).toBeGreaterThan(0);
+    // 旧的两个 MIDI 音符 + 新排的两个 = 4 个节点；新节点都应是方波。
+    expect(context.oscillators.length).toBe(5);
+    expect(context.oscillators.slice(3).every((oscillator) => oscillator.type === "square")).toBe(true);
+  });
+
+  it("风格不变时不重复起播", () => {
+    audio.playPcm(new Float32Array(100), 8000, true);
+    audio.setStyle("modern");
+    expect(context.sources.length).toBe(1);
   });
 });
