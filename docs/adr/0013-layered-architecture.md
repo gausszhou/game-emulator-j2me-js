@@ -166,9 +166,27 @@ apps/web  ──▶ midp ──▶ cldc ──▶ jvm
 | --- | --- | --- |
 | **S1** | `Runtime` 接受 `ClassLibrary[]` 注入，默认装 CLDC；新增 `core/index.ts` 导出 `cldc11` | ✅ 已完成 |
 | S2 | 建 `packages/jvm`，平移 `ClassFile`/`Interpreter`/`Runtime`/`Scheduler`/`util`/`zip`/`manifest` | 待做 |
-| S3 | 建 `packages/cldc`，`core/*` 迁入；`j2me` 降级为门面 `createRuntime()` | 待做 |
+| S3 | 建 `packages/cldc`，`core/*` 迁入；`j2me` 降级为纯门面（re-export） | 待做 |
 | S4 | 建 `packages/pal`，抽出 `AudioOutput`/`RmsStorage`/`Surface` 契约 | 待做 |
 | S5 | 分层守卫测试：扫 import 图禁止反向依赖 | 待做 |
+| **S6** | **删除 `packages/j2me`**，`midp` 改依赖 `cldc` + `jvm`，`createRuntime()` 搬到 `cldc` | 待做 |
+
+### `packages/j2me` 的归宿：最终删除
+
+现状是**唯一的实现包**；按本方案它会经历三个阶段：
+
+1. **迁移期（S2–S4）**：内容逐步搬空，只剩 re-export，作为门面让
+   `midp` 与 `apps/web` 不必与拆分同步改 import；
+2. **过渡期（S5）**：门面保留，但标注废弃，同时加守卫测试防止有人往门面里塞新代码；
+3. **删除（S6）**：`midp` 改为直接依赖 `@gausszhou/cldc` + `@gausszhou/jvm`，
+   `apps/web` 只依赖 `midp`。门面此时是纯间接层，没有存在价值。
+
+**`createRuntime()` 搬到 `cldc`**：它是「`Runtime` + `cldc11`」的组合，
+本质上属于类库侧，不是 JVM 侧。放在 `cldc` 可以避免 `jvm` 反向认识类库
+（否则 S1 的接缝等于白做）。
+
+最终仓库里**没有名为 `j2me` 的包**，5 层对应 5 个包：
+`apps/web`、`pal`、`jvm`、`cldc`、`midp`。
 
 S1 的验证：`new Runtime([])` 得到一个**裸 JVM**（`classNames()` 为空），
 `new Runtime()` 与拆分前行为一致。见 `packages/j2me/test/classlibrary.test.ts`。
@@ -181,7 +199,8 @@ S1 的验证：`new Runtime([])` 得到一个**裸 JVM**（`classNames()` 为空
    反而掩盖真实边界。
 2. **只在 `j2me` 内部按目录分 `jvm/` 与 `cldc/`。** 否决：目录约定挡不住 import，
    没有包边界就没有编译期约束（`Runtime` 的反向依赖已经证明了这一点）。
-3. **一步删除 `packages/j2me`，所有调用点直改 import。** 否决：45 处调用点集中在
-   同一提交里，出问题难以二分；门面成本几乎为零。
+3. **一步删除 `packages/j2me`，所有调用点直改 import。** 否决的是「一步」，
+   不是「删除」：45 处调用点集中在同一提交里，出问题难以二分。
+   本方案的处置是先用门面过渡、再于 S6 删除，见上文「`packages/j2me` 的归宿」。
 4. **保留 PAL 接口在 `midp`，只改文档叫它 L1。** 否决：命名不改变依赖方向，
    宿主仍要依赖 L3 才能拿到类型。
