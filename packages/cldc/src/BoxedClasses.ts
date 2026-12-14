@@ -56,6 +56,10 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("parseLong", "(Ljava/lang/String;)J", true),
       nativeMethod("parseLong", "(Ljava/lang/String;I)J", true),
       nativeMethod("toString", "(J)Ljava/lang/String;", true),
+      nativeMethod("toString", "(JI)Ljava/lang/String;", true),
+      nativeMethod("toHexString", "(J)Ljava/lang/String;", true),
+      nativeMethod("toOctalString", "(J)Ljava/lang/String;", true),
+      nativeMethod("toBinaryString", "(J)Ljava/lang/String;", true),
       nativeMethod("valueOf", "(J)Ljava/lang/Long;", true),
     ], 0x0001, [VALUE, HIGH]),
     coreClass("java/lang/Integer", "java/lang/Object", [
@@ -67,6 +71,10 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("parseInt", "(Ljava/lang/String;)I", true),
       nativeMethod("parseInt", "(Ljava/lang/String;I)I", true),
       nativeMethod("toString", "(I)Ljava/lang/String;", true),
+      nativeMethod("toString", "(II)Ljava/lang/String;", true),
+      nativeMethod("toHexString", "(I)Ljava/lang/String;", true),
+      nativeMethod("toOctalString", "(I)Ljava/lang/String;", true),
+      nativeMethod("toBinaryString", "(I)Ljava/lang/String;", true),
       nativeMethod("toString", "()Ljava/lang/String;"),
     ], 0x0001, [VALUE]),
   ];

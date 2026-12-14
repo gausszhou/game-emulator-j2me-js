@@ -943,3 +943,58 @@ describe("CLDC-IO 修改版 UTF-8", () => {
     }
   });
 });
+
+describe("CLDC-BOXED 进制转换", () => {
+  const longSlots = (value: number): [number, number] => {
+    const high = Math.floor(value / 4294967296);
+    return [high | 0, value >>> 0];
+  };
+
+  it("CLDC-BOXED-011 Integer 的十六/八/二进制串是无符号的", () => {
+    const h = harness();
+    const call = (name: string, value: number) =>
+      h.text(h.callStatic("java/lang/Integer", name, "(I)Ljava/lang/String;", [value]));
+    // 规范：这几个方法按无符号解释
+    expect(call("toHexString", -1)).toBe("ffffffff");
+    expect(call("toHexString", 255)).toBe("ff");
+    expect(call("toOctalString", 8)).toBe("10");
+    expect(call("toBinaryString", 5)).toBe("101");
+    expect(call("toBinaryString", -2147483648)).toBe("1" + "0".repeat(31));
+  });
+
+  it("CLDC-BOXED-012 Integer.toString(int,int) 的进制与符号", () => {
+    const h = harness();
+    const call = (value: number, radix: number) =>
+      h.text(h.callStatic("java/lang/Integer", "toString", "(II)Ljava/lang/String;", [value, radix]));
+    expect(call(255, 16)).toBe("ff");
+    expect(call(-255, 16)).toBe("-ff");
+    expect(call(255, 36)).toBe("73");
+    // 进制越界按 10 处理，不抛异常
+    expect(call(255, 1)).toBe("255");
+    expect(call(255, 37)).toBe("255");
+    // 极值不能因为取绝对值溢出
+    expect(call(-2147483648, 10)).toBe("-2147483648");
+    expect(call(-2147483648, 16)).toBe("-80000000");
+  });
+
+  it("CLDC-BOXED-013 Long 的进制转换", () => {
+    const h = harness();
+    const call = (name: string, value: number, descriptor: string, extra: number[] = []) => {
+      const [high, low] = longSlots(value);
+      return h.text(
+        h.callStatic("java/lang/Long", name, descriptor, [high, low, ...extra]),
+      );
+    };
+    expect(call("toHexString", -1, "(J)Ljava/lang/String;")).toBe("ffffffffffffffff");
+    expect(call("toBinaryString", 1, "(J)Ljava/lang/String;")).toBe("1");
+    expect(call("toString", 255, "(JI)Ljava/lang/String;", [16])).toBe("ff");
+    expect(call("toString", -255, "(JI)Ljava/lang/String;", [16])).toBe("-ff");
+    // 64 位值用 BigInt 拼，不受 2^53 精度限制：这里取一个低位有含义的大数
+    const [high, low] = [0x0000000f, 0x12345678];
+    expect(
+      h.text(
+        h.callStatic("java/lang/Long", "toHexString", "(J)Ljava/lang/String;", [high, low]),
+      ),
+    ).toBe("f12345678");
+  });
+});

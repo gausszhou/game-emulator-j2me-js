@@ -204,6 +204,22 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
 放开续字节校验 → `CLDC-IO-003` 失败。（第一版 `CLDC-IO-003` 只覆盖了双字节分支，
 放开三字节分支时它照样通过，补了样例才抓得住。）
 
+### 第七轮补充：装箱类的进制转换
+
+`Integer.toHexString` / `toOctalString` / `toBinaryString` / `toString(int,int)` 与
+`Long` 的同名方法**全都没有实现**——调用会得到「找不到方法」。游戏里没用到，
+但它们是 CLDC 1.1 的正式 API。
+
+| ID | 规范依据 | 断言 | 覆盖 |
+|---|---|---|---|
+| CLDC-BOXED-011 | `Integer.toHexString/toOctalString/toBinaryString` | 按**无符号**解释：`toHexString(-1)` = `ffffffff`，`toBinaryString(MIN_VALUE)` 是 1 后接 31 个 0 | 已实现 |
+| CLDC-BOXED-012 | `Integer.toString(int,int)` | 进制 2–36；负数拼 `-`；进制越界**按 10 处理而不是抛异常**；`MIN_VALUE` 取绝对值不溢出 | 已实现 |
+| CLDC-BOXED-013 | `Long` 的同名方法 | 同上，且用 BigInt 拼 hi/lo，**不受 2^53 精度限制** | 已实现 |
+
+`Long` 这几条是这次唯一在数值上**精确**的路径：内部其它地方用 `number` 表示
+64 位整数，超过 2^53 会丢低位；进制转换直接拼 `hi`/`lo` 两个槽，能准确打印
+`0xF12345678` 这种低位有含义的大数。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

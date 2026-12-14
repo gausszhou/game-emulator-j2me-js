@@ -206,6 +206,44 @@ export function registerBoxedNatives(runtime: Runtime): void {
     const value = args[0] * LONG_BASE + (args[1] >>> 0);
     return runtime_.allocateString(String(value));
   });
+  /** 把 hi/lo 两个槽拼成精确的 64 位数；超过 2^53 也不会丢低位。 */
+  const longOf = (high: number, low: number): bigint =>
+    (BigInt(high | 0) << 32n) + BigInt(low >>> 0);
+
+  /** Java 的进制转换：进制不在 2–36 时按 10 处理；负数先取绝对值再拼 "-"。 */
+  const withRadix = (value: bigint, radix: number): string => {
+    const base = radix >= 2 && radix <= 36 ? radix : 10;
+    if (value < 0n) return `-${(-value).toString(base)}`;
+    return value.toString(base);
+  };
+
+  // ---- Integer / Long 的进制转换 ------------------------------------------
+  // 这几个是 CLDC 1.1 的正式 API，原先完全缺失：调用会得到「找不到方法」。
+  runtime.registerNative("java/lang/Integer", "toHexString", "(I)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString((args[0] >>> 0).toString(16)),
+  );
+  runtime.registerNative("java/lang/Integer", "toOctalString", "(I)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString((args[0] >>> 0).toString(8)),
+  );
+  runtime.registerNative("java/lang/Integer", "toBinaryString", "(I)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString((args[0] >>> 0).toString(2)),
+  );
+  runtime.registerNative("java/lang/Integer", "toString", "(II)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(withRadix(BigInt(args[0] | 0), args[1])),
+  );
+  runtime.registerNative("java/lang/Long", "toHexString", "(J)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(BigInt.asUintN(64, longOf(args[0], args[1])).toString(16)),
+  );
+  runtime.registerNative("java/lang/Long", "toOctalString", "(J)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(BigInt.asUintN(64, longOf(args[0], args[1])).toString(8)),
+  );
+  runtime.registerNative("java/lang/Long", "toBinaryString", "(J)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(BigInt.asUintN(64, longOf(args[0], args[1])).toString(2)),
+  );
+  runtime.registerNative("java/lang/Long", "toString", "(JI)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(withRadix(longOf(args[0], args[1]), args[2])),
+  );
+
   runtime.registerNative("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", (runtime_, args) => {
     const handle = runtime_.allocateObject("java/lang/Long");
     runtime_.setField(handle, "__valueHi", args[0]);
