@@ -5,9 +5,12 @@
 > 目标：把现在的「拖入 JAR 就直接全屏跑一个 MIDlet」，改造成「拖入 JAR 会**安装**进
 > 一个 Symbian S60 系统，出现在菜单里，点图标才启动；退出回到菜单；可以卸载」。
 >
-> **已定决策**（2026-12-14 评审）：
-> - **外壳与主题完全解耦**：外壳是一个独立开关，任何主题下都能开/关（修订原 D6）；
-> - **只支持 240×320 一种分辨率**，不为 N-Gage 保留 176×208（确认 D1）。
+> **已定决策**（ADR-0012）：
+> - **OS 层是 `packages/symbian`（包名 `@gausszhou/j2me-symbian`）**，与模拟器同为
+>   DOM-free，逻辑不在宿主层；
+> - **渲染走 canvas**：一块 240×320 屏幕缓冲合成后整帧上屏，不用 Vue 组件画界面；
+> - **外壳与主题完全解耦**：外壳是独立开关，任何主题下都能开/关；
+> - **只支持 240×320 一种分辨率**，不为 N-Gage 保留 176×208。
 
 ## 1. 目标与非目标
 
@@ -71,32 +74,34 @@ export const appAreaHeight = (fullscreen: boolean): number =>
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│  OS Shell（Vue 组件，apps/web/src/os/）                   │
-│  ├ StandbyView    待机 / 时钟 / 运营商 / 软键              │
-│  ├ MenuView       九宫格应用列表、选项菜单                 │
-│  ├ InstallDialog  安装确认 / 进度 / 失败提示               │
-│  ├ StatusBar      信号、电量、时钟                        │
-│  ├ SoftkeyBar     左软键 / 右软键（文案由当前视图决定）     │
-│  └ TaskList       长按菜单键的任务列表（可选）             │
+│  宿主 apps/web（薄，只做 I/O）                              │
+│  ├ canvas 上屏（把 OS 屏幕 surface 缩放到页面）             │
+│  ├ 输入桥（键盘/手柄/触屏 → S60 键码）                      │
+│  ├ IndexedDB 适配（OsStorage 的浏览器实现）+ 拖放接管        │
+│  └ 机身 DOM/SVG（手机壳、按键、命中区，沿用现有 SvgButtons）  │
 └───────────────┬──────────────────────────────────────────┘
-                │ OsShell 状态机：standby | menu | app | install | dialog
+                │ OsStorage / 键事件 / surface.pixels
 ┌───────────────┴──────────────────────────────────────────┐
-│  AMS（apps/web/src/os/ams.ts，纯 TS，可单测）              │
-│  ├ install(file)      解析 + 校验 + 注册 + 落盘            │
-│  ├ launch(uid)        建 Runtime/Interpreter/DisplayHost   │
-│  ├ suspend()/resume() pauseApp / startApp                 │
-│  ├ terminate()        destroyApp → 回菜单                 │
-│  └ uninstall(uid)     删应用 + 删存档                     │
+│  packages/symbian（OS 层，DOM-free）                       │
+│  ├ ams.ts    安装 / 启动 / 切后台 / 卸载                    │
+│  ├ store.ts  OsStorage 接口 + 记录类型                     │
+│  ├ uid.ts    SHA-1 → 应用身份                              │
+│  ├ screen.ts 240×320 屏幕缓冲 + 合成                        │
+│  ├ ui/       状态栏、软键栏、九宫格、列表、对话框、进度条     │
+│  ├ views/    standby / menu / install / app                │
+│  ├ input.ts  S60 键 ↔ OS 动作 / MIDP 键码                  │
+│  └ theme.ts  S60 配色与度量                                │
 └───────────────┬──────────────────────────────────────────┘
                 │
 ┌───────────────┴──────────────────────────────────────────┐
 │  现有 J2ME 运行时（不改）                                  │
-│  packages/j2me  ·  packages/midp  ·  apps/web/src/emulator │
+│  packages/j2me  ·  packages/midp  ·  emulator（宿主能力）   │
 └──────────────────────────────────────────────────────────┘
 ```
 
-设计原则：**AMS 不碰 DOM，OS Shell 不碰解释器**。这样 AMS 能在 Node 里单测
-（安装、启动、切后台、卸载全都可以无浏览器验证），与现有「核心 DOM-free」的取舍一致。
+设计原则：**OS 层与模拟器同属 DOM-free**。能用像素回答的问题不要用 DOM 回答
+（ADR-0002 的判定标准），于是安装、生命周期、布局、命中判定、界面绘制都能在
+Node 里跑单测与 golden 比对，宿主只剩 I/O。
 
 ## 4. 需要决策的点（每条对应一个 ADR 草案）
 
@@ -210,35 +215,39 @@ OS 层在 `app` 状态下**不再拦截软键**（交给应用），在 `menu`/`
 ## 5. 新增模块与文件
 
 ```
-apps/web/src/os/
-├── ams.ts              安装/启动/切后台/卸载（纯 TS，可单测）
-├── store.ts            IndexedDB：apps / blobs / rms / settings
-├── fs.ts               路径映射与「安装位置」展示
-├── types.ts            InstalledApp、OsState 等类型
-├── input.ts            S60 键 → OS 动作 / MIDP 键码
-├── shell.ts            OS 状态机（standby|menu|app|install|dialog）
-└── views/
-    ├── StandbyView.vue
-    ├── MenuView.vue
-    ├── InstallDialog.vue
-    ├── StatusBar.vue
-    ├── SoftkeyBar.vue
-    └── AppHost.vue      承载 canvas + 生命周期接线
-apps/web/src/layouts/symbian.css      （可选：S60 机身主题，不是外壳启用条件）
-apps/web/src/layouts/symbian-skin.png （可选，同上）
-apps/web/test/os/ams.test.ts          （Node 跑，不依赖 DOM）
+packages/symbian/                  @gausszhou/j2me-symbian（新增包，DOM-free）
+├── package.json / tsconfig.json
+├── src/
+│   ├── types.ts      SCREEN、appArea、记录类型、默认设置
+│   ├── uid.ts        同步 SHA-1 → uid
+│   ├── store.ts      OsStorage / LegacySource 接口
+│   ├── memory.ts     MemoryStorage（Node 单测用）
+│   ├── migrate.ts    旧库迁移（幂等、失败不标记）
+│   ├── screen.ts     240×320 屏幕缓冲、矩形拷贝、合成
+│   ├── ams.ts        安装 / 启动 / 切后台 / 卸载        （S1）
+│   ├── ui/           状态栏、软键栏、九宫格、列表、对话框（S2）
+│   ├── views/        standby / menu / install / app    （S2）
+│   ├── input.ts      S60 键映射                        （S2）
+│   └── theme.ts      S60 配色与度量                     （S2）
+└── test/
+    ├── uid.test.ts        NIST 向量、padding 边界
+    ├── store.test.ts      内存存储语义、删除级联、存档隔离
+    └── migrate.test.ts    幂等、去重、失败不标记
+
+apps/web/src/os/idb.ts            OsStorage 的 IndexedDB 实现 + 旧库读取源
+apps/web/src/os/AppCanvas.vue     canvas 上屏（S2）
+apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 ```
 
 对现有文件的改动：
 
 | 文件 | 改动 |
 | --- | --- |
-| `apps/web/src/App.vue` | 按**开关**分流：`settings.osShell === "on"` 走 `<OsShell>`，否则保持现状。与 `theme` 取值无关 |
-| `apps/web/src/emulator/useEmulator.ts` | 抽出可传入 `DisplayHost` 的形态，供 AMS 复用；`canvasStyle`/缩放逻辑移到 `AppHost` |
-| `apps/web/src/library.ts` | 迁移到 `os/store.ts`；保留一个兼容读取层，旧 IndexedDB 数据自动导入 |
-| `apps/web/src/emulator/rms.ts` | 改为接受 `namespace` 前缀，实现每应用隔离 |
-| `layouts/index.ts` | 可选：增加 `symbian` 主题定义（纯外观，不参与外壳判断） |
-| `apps/web/src/os/settings.ts` | 新增：`osShell` 开关等系统设置，持久化到 IndexedDB `settings` |
+| `apps/web/src/App.vue` | 按**开关**分流：`settings.osShell === "on"` 走 OS 外壳，否则保持现状。与 `theme` 取值无关 |
+| `apps/web/src/library.ts` | 已改为适配层：对外 API 不变，内部走 `OsStorage`，首次运行自动迁移旧库 |
+| `apps/web/src/emulator/useEmulator.ts` | 抽出 `RuntimeSession`（单应用运行时封装），供 AMS 复用；`canvasStyle`/缩放移到宿主 |
+| `apps/web/src/emulator/rms.ts` | 改为对接 `OsStorage.loadRms/saveRms`，实现每应用隔离 |
+| `apps/web/package.json` | 增加依赖 `@gausszhou/j2me-symbian` |
 
 ## 6. 关键时序
 
@@ -277,8 +286,8 @@ apps/web/test/os/ams.test.ts          （Node 跑，不依赖 DOM）
 | --- | --- | --- |
 | **S0** | `os/store.ts` + `os/types.ts`；把 `library.ts` 迁到新 schema，旧数据自动导入 | 现有游戏库数据不丢；单测覆盖迁移 |
 | **S1** | `os/ams.ts` 安装链路（解析、uid、去重、图标、落盘） | Node 单测：装同一个 JAR 两次 → 一条记录；损坏 JAR → 明确错误 |
-| **S2** | OS Shell 骨架：`shell.ts` 状态机 + 待机 + 菜单 + 状态栏 + 软键栏 | 能在主题间切换；菜单列出已装应用；方向键+确认键可导航 |
-| **S3** | `AppHost` 接入运行时：启动应用、`240×272` 应用区、全屏模式切换 | 从菜单启动仙剑 → 正常跑 → 退出回菜单 |
+| **S2** | 屏幕与视图：`screen.ts` 合成 + 状态栏/软键栏/九宫格 + 待机/菜单视图 | 菜单列出已装应用；方向键+确认键可导航；golden 像素比对 |
+| **S3** | 接入运行时：启动应用、`240×272` 应用区、应用帧合成、全屏切换 | 从菜单启动仙剑 → 正常跑 → 退出回菜单 |
 | **S4** | 安装 UI：拖放→确认→进度→完成/失败提示 | 拖入 4 个样本都能装；损坏文件有提示 |
 | **S5** | 多应用与生命周期：切后台 `pauseApp`、任务列表、内存上限 | 两个应用来回切换不崩；后台应用不再吃 CPU |
 | **S6** | 卸载 / 升级 / 每应用存档隔离 + 设置页 | 卸载后存档一起清；重装能读到旧存档（若选择保留） |

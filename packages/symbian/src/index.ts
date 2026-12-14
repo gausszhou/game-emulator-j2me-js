@@ -1,0 +1,25 @@
+/**
+ * `@gausszhou/j2me-symbian` 的公共出口。
+ *
+ * OS 层与 `packages/j2me`、`packages/midp` 一样不依赖 DOM（ADR-0012）：
+ * 屏幕只写 RGBA surface，存储只依赖 `OsStorage` 接口，事件由宿主注入。
+ */
+export {
+  SCREEN,
+  STATUS_BAR_HEIGHT,
+  SOFTKEY_BAR_HEIGHT,
+  appArea,
+  appId,
+  rmsKey,
+  installPath,
+  DEFAULT_SETTINGS,
+  type AppRecord,
+  type PackageRecord,
+  type RmsEntry,
+  type SettingKey,
+} from "./types.ts";
+
+export { sha1, appUid } from "./uid.ts";
+export type { OsStorage, LegacyGame, LegacySource } from "./store.ts";
+export { MemoryStorage, MemoryLegacySource } from "./memory.ts";
+export { migrateLegacy, type MigrationResult } from "./migrate.ts";

@@ -18,7 +18,7 @@
 | [ADR-0012](./0012-split-jvm-package.md) | 从 `j2me` 拆出 `jvm`；`Runtime` 改为接受类库注入，CLDC 类库独立成包 | 提议 |
 | [ADR-0013](./0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件（类源/类库/平台端口）+ 组装根，不是分层栈 | 提议 |
 | [ADR-0014](./0014-extend-scope-optional-packages.md) | 范围扩展：MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 三档；修订 ADR-0001 | 提议 |
-| — | Symbian OS 外壳与 AMS（见 [方案](../symbian-os-plan.md)）：外壳与主题解耦、仅 240×320 | 已确认，待写 ADR-0015 |
+| [ADR-0015](./0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | 接受 |
 
 ## 写作约定
 

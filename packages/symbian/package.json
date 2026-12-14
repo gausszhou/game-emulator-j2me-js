@@ -1,0 +1,38 @@
+{
+  "name": "@gausszhou/j2me-symbian",
+  "private": true,
+  "version": "0.0.0",
+  "description": "J2ME 模拟器的 Symbian S60 OS 层：应用安装管理（AMS）、屏幕合成、S60 界面（无 DOM 依赖）",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@gausszhou/j2me": "workspace:*",
+    "@gausszhou/midp": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
