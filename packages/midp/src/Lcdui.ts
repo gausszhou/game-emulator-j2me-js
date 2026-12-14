@@ -2395,12 +2395,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
 
   // ---- Graphics -----------------------------------------------------------
   runtime.registerNative(GRAPHICS, "setColor", "(III)V", (_runtime, args) =>
-    draw(() => graphicsOf(args[0]).setColorWithAlpha(args[1], args[2], args[3])),
+    javaGuarded(() => graphicsOf(args[0]).setColorWithAlpha(args[1], args[2], args[3])),
   );
   runtime.registerNative(GRAPHICS, "drawSubstring", `(Ljava/lang/String;IIIII)V`, (_runtime, args) => {
     if (args[1] === 0) throwJava("java/lang/NullPointerException", "drawSubstring 的 str 为 null");
     // 规范：偏移与长度非法抛 StringIndexOutOfBoundsException（由 Graphics 校验）
-    return draw(() =>
+    return javaGuarded(() =>
       graphicsOf(args[0]).drawSubstring(
         _runtime.stringAt(args[1]),
         args[2],
@@ -2475,7 +2475,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
    * 把宿主侧的绘图调用包起来：锚点非法时 `Graphics` 抛 `AnchorError`，
    * 这里转成规范的 `java.lang.IllegalArgumentException`。
    */
-  const draw = (run: () => void): undefined => {
+  /** 把宿主层抛出的 `JavaError` 转成对应的 Java 异常；其余错误照原样抛出。 */
+  const javaGuarded = (run: () => void): undefined => {
     try {
       run();
     } catch (error) {
@@ -2488,10 +2489,10 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   };
 
   runtime.registerNative(GRAPHICS, "drawString", "(Ljava/lang/String;III)V", (runtime_, args) =>
-    draw(() => graphicsOf(args[0]).drawString(runtime_.stringAt(args[1]), args[2], args[3], args[4])),
+    javaGuarded(() => graphicsOf(args[0]).drawString(runtime_.stringAt(args[1]), args[2], args[3], args[4])),
   );
   runtime.registerNative(GRAPHICS, "drawChar", "(CIII)V", (_runtime, args) =>
-    draw(() => graphicsOf(args[0]).drawChar(String.fromCharCode(args[1]), args[2], args[3], args[4])),
+    javaGuarded(() => graphicsOf(args[0]).drawChar(String.fromCharCode(args[1]), args[2], args[3], args[4])),
   );
   runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};II)V`, (_runtime, args) => {
     // MIDP: 传入 null 图片抛 NullPointerException。
@@ -2501,7 +2502,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(GRAPHICS, "drawImage", `(L${IMAGE};III)V`, (_runtime, args) => {
     if (args[1] === 0) return throwJava("java/lang/NullPointerException", "drawImage 的 img 为 null");
-    return draw(() => graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3], args[4]));
+    return javaGuarded(() => graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3], args[4]));
   });
   runtime.registerNative(GRAPHICS, "drawChars", "([CIIIII)V", (_runtime, args) => {
     const graphics = graphicsOf(args[0]);
@@ -2514,7 +2515,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     for (const value of data) text += String.fromCharCode(value & 0xffff);
     const start = offset;
     const count = length;
-    return draw(() => graphics.drawChars(text, start, count, args[4], args[5], args[6]));
+    return javaGuarded(() => graphics.drawChars(text, start, count, args[4], args[5], args[6]));
   });
   runtime.registerNative(GRAPHICS, "copyArea", "(IIIIIII)V", (_runtime, args) => {
     graphicsOf(args[0]).copyArea(args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
@@ -2528,7 +2529,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     graphicsOf(args[0]).getGrayScale(),
   );
   runtime.registerNative(GRAPHICS, "setGrayScale", "(I)V", (_runtime, args) =>
-    draw(() => graphicsOf(args[0]).setGrayScale(args[1])),
+    javaGuarded(() => graphicsOf(args[0]).setGrayScale(args[1])),
   );
   runtime.registerNative(GRAPHICS, "setClip", "(IIII)V", (_runtime, args) => {
     graphicsOf(args[0]).setClip(args[1], args[2], args[3], args[4]);
@@ -2582,9 +2583,9 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     // 规范：复制一张不可变图像
     if (args[0] === 0) throwJava("java/lang/NullPointerException", "Image.createImage 的源图为 null");
     const source = imageOf(args[0]);
-    const copy = Image.createImage(source.width, source.height);
-    copy.pixels.set(source.pixels);
-    return runtime_.allocateNative(IMAGE, copy);
+    // 规范：复制结果是**不可变**图像（createImage(w,h) 造出来的可变图像不行）
+    const pixels = new Uint8ClampedArray(source.pixels);
+    return runtime_.allocateNative(IMAGE, Image.fromRgba(source.width, source.height, pixels));
   });
   runtime.registerNative(IMAGE, "createImage", `(Ljava/lang/String;)L${IMAGE};`, (runtime_, args) => {
     const name = runtime_.stringAt(args[0]);
@@ -2684,7 +2685,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(IMAGE, "getGraphics", `()L${GRAPHICS};`, (runtime_, args) => {
     const image = imageOf(args[0]);
     if (image.graphicsHandle === 0) {
-      image.graphicsHandle = runtime_.allocateNative(GRAPHICS, image.getGraphics());
+      // 不可变图像抛 IllegalStateException：宿主层的 JavaError 在这里转换
+      let graphics: Graphics | undefined;
+      javaGuarded(() => {
+        graphics = image.getGraphics();
+      });
+      image.graphicsHandle = runtime_.allocateNative(GRAPHICS, graphics!);
     }
     return image.graphicsHandle;
   });

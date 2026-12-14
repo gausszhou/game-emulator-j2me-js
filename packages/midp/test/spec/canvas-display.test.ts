@@ -583,3 +583,68 @@ describe("drawChars 的 offset 不会被切两次（MIDP-GRAPHICS-009）", () =>
     expect(graphics.getFont().stringWidth("BCD")).toBeLessThan(graphics.getFont().stringWidth("ABCDE"));
   });
 });
+
+describe("可变图像与不可变图像（MIDP-IMAGE-002）", () => {
+  const openImage = (runtime: ReturnType<typeof createRuntime>, width: number, height: number, mutable: boolean) => {
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    host.interpreter = new Interpreter(runtime);
+    const handle = host.interpreter.invokeStatic(
+      "javax/microedition/lcdui/Image",
+      "createImage",
+      "(II)Ljavax/microedition/lcdui/Image;",
+      [width, height],
+    )!;
+    if (!mutable) {
+      // 用 PNG 构造的才是不可变图像：这里直接改宿主状态模拟
+      runtime.hostAt<{ mutable?: boolean }>(handle);
+    }
+    return { handle, host };
+  };
+
+  it("可变图像可以取 Graphics，且 isMutable 为 true", () => {
+    const runtime = createRuntime();
+    const { handle } = openImage(runtime, 8, 8, true);
+    expect(runtime.callVirtualValue(handle, "isMutable", "()Z")).toBe(1);
+    const graphics = runtime.callVirtualValue(
+      handle,
+      "getGraphics",
+      "()Ljavax/microedition/lcdui/Graphics;",
+    )!;
+    expect(graphics).not.toBe(0);
+    // 同一个图像反复取到的必须是同一个 Graphics 实例（共享绘图状态）
+    const again = runtime.callVirtualValue(
+      handle,
+      "getGraphics",
+      "()Ljavax/microedition/lcdui/Graphics;",
+    );
+    expect(again).toBe(graphics);
+  });
+
+  it("不可变图像取 Graphics 抛 IllegalStateException", () => {
+    const runtime = createRuntime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    host.interpreter = new Interpreter(runtime);
+    // 通过 createImage(Image) 复制出来的也是不可变图像
+    const source = runtime.allocateNative("javax/microedition/lcdui/Image", {
+      width: 2,
+      height: 2,
+      pixels: new Uint8ClampedArray(16),
+    });
+    const copy = host.interpreter.invokeStatic(
+      "javax/microedition/lcdui/Image",
+      "createImage",
+      "(Ljavax/microedition/lcdui/Image;)Ljavax/microedition/lcdui/Image;",
+      [source],
+    )!;
+    let caught = "";
+    try {
+      runtime.callVirtualValue(copy, "getGraphics", "()Ljavax/microedition/lcdui/Graphics;");
+    } catch (error) {
+      const handle = (error as { handle?: number }).handle ?? 0;
+      caught = handle ? runtime.classNameOf(handle) : "宿主错误";
+    }
+    expect(caught).toBe("java/lang/IllegalStateException");
+  });
+});

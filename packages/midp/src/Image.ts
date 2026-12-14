@@ -1,4 +1,4 @@
-import { Graphics } from "./Graphics.ts";
+import { Graphics, JavaError } from "./Graphics.ts";
 import { isGif, decodeGif } from "./gif.ts";
 import { decodePng } from "./png.ts";
 
@@ -73,9 +73,13 @@ export class Image {
   }
 
   /** 可变图像的离屏画布；同一个 Image 复用同一个 Graphics。 */
+  /** 规范：不可变图像上调用抛 `IllegalStateException`。 */
   getGraphics(): Graphics {
     if (!this.mutable) {
-      throw new Error("不可变 Image 不能获取 Graphics");
+      throw new JavaError(
+        "java/lang/IllegalStateException",
+        "Image.getGraphics：不可变图像不能取 Graphics",
+      );
     }
     if (this.graphics === null) {
       this.graphics = new Graphics(this);
