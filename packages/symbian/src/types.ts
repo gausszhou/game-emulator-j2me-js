@@ -29,6 +29,8 @@ export interface PackageRecord {
   uid: string;
   /** 套件显示名（`MIDlet-Name`；迁移时取旧库名）。 */
   name: string;
+  /** `MIDlet-Version`，用于升级/降级判定；旧库迁移来的为空串。 */
+  version: string;
   /** 来源：正常安装，还是从旧游戏库迁移。 */
   source: "install" | "migrated";
   installedAt: number;

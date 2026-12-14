@@ -68,6 +68,8 @@ export async function saveGame(name: string, bytes: Uint8Array): Promise<StoredG
   const record: PackageRecord = {
     uid,
     name,
+    // 这一层不解析清单，版本沿用既有值；走 ams.install() 的路径才会写入真实版本。
+    version: existing?.version ?? "",
     source: existing?.source ?? "install",
     installedAt: existing?.installedAt ?? now,
     lastLaunched: now,

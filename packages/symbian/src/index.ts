@@ -23,3 +23,13 @@ export { sha1, appUid } from "./uid.ts";
 export type { OsStorage, LegacyGame, LegacySource } from "./store.ts";
 export { MemoryStorage, MemoryLegacySource } from "./memory.ts";
 export { migrateLegacy, type MigrationResult } from "./migrate.ts";
+export {
+  install,
+  uninstall,
+  listInstalled,
+  compareVersions,
+  InstallError,
+  type InstallFailure,
+  type InstallResult,
+  type InstalledPackage,
+} from "./ams.ts";

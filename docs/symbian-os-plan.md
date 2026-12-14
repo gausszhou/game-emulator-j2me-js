@@ -284,8 +284,8 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
-| **S0** | `os/store.ts` + `os/types.ts`；把 `library.ts` 迁到新 schema，旧数据自动导入 | 现有游戏库数据不丢；单测覆盖迁移 |
-| **S1** | `os/ams.ts` 安装链路（解析、uid、去重、图标、落盘） | Node 单测：装同一个 JAR 两次 → 一条记录；损坏 JAR → 明确错误 |
+| **S0** ✅ | 存储与迁移：`packages/symbian` 的 `types/store/memory/migrate/uid`；`library.ts` 改适配层，旧数据自动导入 | 已达成：18 个单测（SHA-1 向量、删除级联、存档隔离、迁移幂等/失败重试） |
+| **S1** ✅ | 安装链路：`ams.ts` 的 `install/uninstall/listInstalled` + 版本比较 | 已达成：四个真实 JAR 均装出 1 套件 + 1 菜单项 + 图标；重复安装返回 unchanged；降级被拒；31 个单测 |
 | **S2** | 屏幕与视图：`screen.ts` 合成 + 状态栏/软键栏/九宫格 + 待机/菜单视图 | 菜单列出已装应用；方向键+确认键可导航；golden 像素比对 |
 | **S3** | 接入运行时：启动应用、`240×272` 应用区、应用帧合成、全屏切换 | 从菜单启动仙剑 → 正常跑 → 退出回菜单 |
 | **S4** | 安装 UI：拖放→确认→进度→完成/失败提示 | 拖入 4 个样本都能装；损坏文件有提示 |
@@ -322,6 +322,30 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 6. **外壳与主题正交**：在 Classic / N-Gage 两个主题下分别开关外壳，四种组合都正确
    （关=拖入即运行；开=装进菜单再启动），主题外观不受外壳开关影响；
 7. `osShell = off` 时，现有两主题行为与今天完全一致，`pnpm test` 全绿。
+
+## 9.5 实施进展
+
+| 阶段 | 状态 | 落点 |
+| --- | --- | --- |
+| S0 存储与迁移 | 完成 | `packages/symbian/src/{types,uid,store,memory,migrate}.ts`、`apps/web/src/os/idb.ts`、`apps/web/src/library.ts` |
+| S1 安装链路 | 完成 | `packages/symbian/src/ams.ts` |
+
+S1 实测（四个样本，`MemoryStorage`）：
+
+```
+仙剑奇侠传.jar            uid=6d4cf64c4c3c16ae  ver=0.0.1  icon=315B
+彩虹城堡1-七彩宝石篇.jar   uid=1c17e4eca9969db4  ver=1.5.0  icon=412B
+彩虹城堡2-魔界双星篇.jar   uid=779c6ed6fc7f5cc0  ver=1.2    icon=308B
+彩虹城堡3-命运的征程.jar   uid=2fb2551c588f9f60  ver=1.1    icon=1195B
+→ 4 套件 / 4 菜单项 / 4 份 JAR
+```
+
+两个实现细节：
+
+- `Jar` 对垃圾字节很宽容（会当成空归档），所以「是不是 ZIP」必须自己判签名，
+  否则错误会从「不是 JAR」退化成含糊的「没有 MIDlet-1」；
+- 安装失败要回滚：`putJar/putPackage/putApp` 任一步抛错都 `deletePackage`，
+  不留半成品。
 
 ## 10. 下一步
 

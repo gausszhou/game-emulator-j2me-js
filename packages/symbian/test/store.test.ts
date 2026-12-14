@@ -5,6 +5,7 @@ import { appId } from "../src/types.ts";
 const pkg = (uid: string, name = "样本") => ({
   uid,
   name,
+  version: "1.0",
   source: "install" as const,
   installedAt: 1,
   lastLaunched: 2,

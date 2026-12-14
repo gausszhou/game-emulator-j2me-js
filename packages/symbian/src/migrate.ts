@@ -45,6 +45,8 @@ export async function migrateLegacy(
       const record: PackageRecord = {
         uid,
         name: game.name,
+        // 旧库没有版本信息；留空表示「未知」，安装同 uid 的新包会被判定为升级。
+        version: "",
         source: "migrated",
         // 保留旧库的时间戳，游戏库里「最近游玩」的排序才不会因为迁移被打乱。
         installedAt: game.addedAt || now,
