@@ -1,23 +1,9 @@
 import { ClassFile, type MethodInfo } from "./ClassFile.ts";
-import { createCoreClasses } from "./core/CoreClasses.ts";
-import { registerCoreNatives, registerStringNatives } from "./core/CoreNatives.ts";
+import { cldc11 } from "./core/index.ts";
 import * as diagnostics from "./Diagnostics.ts";
-import { createExceptionClasses } from "./core/ExceptionClasses.ts";
-import { registerExceptionNatives } from "./core/ExceptionNatives.ts";
-import { createIoClasses } from "./core/IoClasses.ts";
-import { registerIoNatives } from "./core/IoNatives.ts";
-import { createUtilClasses } from "./core/UtilClasses.ts";
-import { createBoxedClasses } from "./core/BoxedClasses.ts";
-import { registerBoxedNatives } from "./core/BoxedNatives.ts";
-import { createPrintClasses } from "./core/PrintClasses.ts";
-import { createTextClasses } from "./core/TextClasses.ts";
-import { registerTextNatives } from "./core/TextNatives.ts";
-import { registerPrintNatives } from "./core/PrintNatives.ts";
-import { createThreadClasses } from "./core/ThreadClasses.ts";
-import { registerThreadNatives } from "./core/ThreadNatives.ts";
-import { registerUtilNatives } from "./core/UtilNatives.ts";
 import type { Suite } from "./midlet/Suite.ts";
 import type { Jar } from "./Jar.ts";
+import type { ClassLibrary } from "./ClassLibrary.ts";
 
 /** 原生方法抛出的 Java 异常：携带堆上的异常对象句柄。 */
 export class JavaException extends Error {
@@ -79,28 +65,23 @@ export class Runtime {
   ];
   private readonly internedStrings = new Map<string, number>();
 
-  constructor() {
-    for (const classFile of [
-      ...createCoreClasses(),
-      ...createExceptionClasses(),
-      ...createIoClasses(),
-      ...createUtilClasses(),
-      ...createThreadClasses(),
-      ...createBoxedClasses(),
-      ...createPrintClasses(),
-      ...createTextClasses(),
-    ]) {
-      this.core.set(classFile.name, classFile);
+  /**
+   * @param libraries 要装进来的类库。默认装 CLDC 1.1，与拆分前的行为一致；
+   *   传空数组得到一个**裸 JVM**（只有套件类，没有任何 `java.*`），
+   *   用于验证字节码执行本身不依赖具体类库。
+   *
+   * 默认值里的 `cldc11` 是过渡产物：等 `jvm` 与 `cldc` 拆成两个包后，
+   * 这处默认会搬到 `j2me` 门面的 `createRuntime()`，`Runtime` 本身不再认识 CLDC。
+   */
+  constructor(libraries: readonly ClassLibrary[] = [cldc11]) {
+    for (const library of libraries) {
+      for (const classFile of library.classes()) {
+        this.core.set(classFile.name, classFile);
+      }
     }
-    registerCoreNatives(this);
-    registerStringNatives(this);
-    registerExceptionNatives(this);
-    registerIoNatives(this);
-    registerUtilNatives(this);
-    registerThreadNatives(this);
-    registerBoxedNatives(this);
-    registerPrintNatives(this);
-    registerTextNatives(this);
+    for (const library of libraries) {
+      library.install(this);
+    }
   }
 
   defineClass(classFile: ClassFile): void {

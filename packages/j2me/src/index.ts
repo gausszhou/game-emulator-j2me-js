@@ -1,4 +1,6 @@
 export * from "./DeviceProfile.ts";
+export type { ClassLibrary } from "./ClassLibrary.ts";
+export { cldc11 } from "./core/index.ts";
 /**
  * `@gausszhou/j2me` 的公共出口。
  *
