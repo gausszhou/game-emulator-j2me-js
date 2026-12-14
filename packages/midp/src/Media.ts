@@ -4,8 +4,8 @@ import {
   diagnostics,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/jvm";
-import type { AudioSink } from "@gausszhou/pal";
+} from "@gausszhou/j2me-jvm";
+import type { AudioSink } from "@gausszhou/j2me-pal";
 import { parseMidi } from "./midi.ts";
 
 /**
@@ -118,7 +118,7 @@ export function decodeTtl(sequence: ArrayLike<number>): ToneEvent[] {
 /**
  * 宿主音频输出。
  *
- * 定义已上移到 `@gausszhou/pal`（PAL 层），这里保留别名以兼容既有代码。
+ * 定义已上移到 `@gausszhou/j2me-pal`（PAL 层），这里保留别名以兼容既有代码。
  */
 export type AudioOutput = AudioSink;
 

@@ -18,10 +18,10 @@
 
 | 包 | 路径 | 职责 |
 |---|---|---|
-| `@gausszhou/pal` | `packages/pal` | 平台端口：`RgbaSurface`、`AudioSink`、`RecordStorage`、`Clock`、`LogSink`。**零依赖**，只有接口 |
-| `@gausszhou/jvm` | `packages/jvm` | 内核：`ClassFile` / `Interpreter` / `Runtime` / `Scheduler` / `Diagnostics`。**零依赖**，不认识任何 `java.*` 具体类，也不认识 JAR |
-| `@gausszhou/cldc` | `packages/cldc` | CLDC 1.1 类库：`java.lang` / `java.io` / `java.util` / `java.lang.ref`，并提供 `createRuntime()` |
-| `@gausszhou/midp` | `packages/midp` | MIDP 2.0 类库：MIDlet、LCDUI、`lcdui.game`、RMS、media、厂商垫片 |
+| `@gausszhou/j2me-pal` | `packages/pal` | 平台端口：`RgbaSurface`、`AudioSink`、`RecordStorage`、`Clock`、`LogSink`。**零依赖**，只有接口 |
+| `@gausszhou/j2me-jvm` | `packages/jvm` | 内核：`ClassFile` / `Interpreter` / `Runtime` / `Scheduler` / `Diagnostics`。**零依赖**，不认识任何 `java.*` 具体类，也不认识 JAR |
+| `@gausszhou/j2me-cldc` | `packages/cldc` | CLDC 1.1 类库：`java.lang` / `java.io` / `java.util` / `java.lang.ref`，并提供 `createRuntime()` |
+| `@gausszhou/j2me-midp` | `packages/midp` | MIDP 2.0 类库：MIDlet、LCDUI、`lcdui.game`、RMS、media、厂商垫片 |
 | `@gausszhou/j2me` | `packages/j2me` | 平台装配：`Jar` / `Suite` / `Manifest` / `ClassPath` / `DeviceProfile`，并透传下层 |
 | `@gausszhou/j2me-symbian` | `packages/symbian` | OS 外壳：AMS 安装管理、S60 界面、屏幕合成、`RuntimeSession`（DOM-free） |
 | `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：canvas 上屏、键盘/触屏/手柄、Web Audio、IndexedDB 游戏库 |

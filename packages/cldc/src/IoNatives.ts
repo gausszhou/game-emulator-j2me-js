@@ -1,4 +1,4 @@
-import { JavaException, type Runtime } from "@gausszhou/jvm";
+import { JavaException, type Runtime } from "@gausszhou/j2me-jvm";
 import { throwJava } from "./errors.ts";
 
 /** ByteArrayInputStream 的读取状态存在对象字段里，原生方法直接读写。 */

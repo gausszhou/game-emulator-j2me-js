@@ -1,4 +1,4 @@
-import type { MidiNote, MidiSong } from "@gausszhou/pal";
+import type { MidiNote, MidiSong } from "@gausszhou/j2me-pal";
 
 export type { MidiNote, MidiSong };
 

@@ -1,9 +1,9 @@
-# @gausszhou/cldc
+# @gausszhou/j2me-cldc
 
 J2ME 模拟器的 **CLDC 1.1 类库**：`java.lang` / `java.io` / `java.util` 的 TypeScript 原生实现。
 
 规范依据是 **JSR-139**（CLDC 1.1），基线是 JSR-30（CLDC 1.0）。
-只依赖 `@gausszhou/jvm`，不认识 MIDP，也不认识屏幕。
+只依赖 `@gausszhou/j2me-jvm`，不认识 MIDP，也不认识屏幕。
 
 ## 能力
 
@@ -21,7 +21,7 @@ J2ME 模拟器的 **CLDC 1.1 类库**：`java.lang` / `java.io` / `java.util` �
 通常不直接用它，而是用组装好的运行时：
 
 ```ts
-import { createRuntime } from "@gausszhou/cldc";
+import { createRuntime } from "@gausszhou/j2me-cldc";
 
 const runtime = createRuntime();   // 等价于 new Runtime([cldc11])
 ```
@@ -29,8 +29,8 @@ const runtime = createRuntime();   // 等价于 new Runtime([cldc11])
 要自己组装（例如换成裁剪过的类库）：
 
 ```ts
-import { Runtime } from "@gausszhou/jvm";
-import { cldc11 } from "@gausszhou/cldc";
+import { Runtime } from "@gausszhou/j2me-jvm";
+import { cldc11 } from "@gausszhou/j2me-cldc";
 
 const runtime = new Runtime([cldc11]);
 ```
@@ -79,8 +79,8 @@ src/
 ## 开发
 
 ```bash
-pnpm --filter @gausszhou/cldc typecheck
-pnpm --filter @gausszhou/cldc build
+pnpm --filter @gausszhou/j2me-cldc typecheck
+pnpm --filter @gausszhou/j2me-cldc build
 pnpm vitest run packages/cldc
 ```
 

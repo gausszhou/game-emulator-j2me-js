@@ -4,7 +4,7 @@ import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
 import type { AudioSink, PersistedStore, RecordStorage } from "@gausszhou/j2me";
 import { BrowserAudio } from "../emulator/audio.ts";
-import { Font } from "@gausszhou/midp";
+import { Font } from "@gausszhou/j2me-midp";
 import { createCanvasTextPainter } from "../emulator/textPainter.ts";
 
 /**

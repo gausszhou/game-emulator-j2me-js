@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/jvm";
+import type { Runtime } from "@gausszhou/j2me-jvm";
 import { REFERENCE, WEAK_REFERENCE } from "./RefClasses.ts";
 
 /**

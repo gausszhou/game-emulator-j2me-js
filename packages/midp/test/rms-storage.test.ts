@@ -1,5 +1,5 @@
-import { Interpreter, Runtime } from "@gausszhou/jvm";
-import { createRuntime } from "@gausszhou/cldc";
+import { Interpreter, Runtime } from "@gausszhou/j2me-jvm";
+import { createRuntime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
 import { DisplayHost, installLcdui, type PersistedStore, type RmsStorage } from "../src/index.ts";
 

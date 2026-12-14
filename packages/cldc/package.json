@@ -1,5 +1,5 @@
 {
-  "name": "@gausszhou/cldc",
+  "name": "@gausszhou/j2me-cldc",
   "private": true,
   "version": "0.0.0",
   "description": "CLDC 1.1 类库：java.lang / java.io / java.util 的 TypeScript 原生实现",
@@ -27,7 +27,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gausszhou/jvm": "workspace:*"
+    "@gausszhou/j2me-jvm": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

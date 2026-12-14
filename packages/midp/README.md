@@ -1,4 +1,4 @@
-# @gausszhou/midp
+# @gausszhou/j2me-midp
 
 J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canvas` / `Graphics` /
 `Image` / `Font` / `Command`）、PNG 编解码与内存版 RMS。和核心包一样不依赖 DOM，
@@ -18,7 +18,7 @@ J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canv
 
 ```ts
 import { Interpreter, Runtime, Suite } from "@gausszhou/j2me";
-import { DisplayHost, installLcdui } from "@gausszhou/midp";
+import { DisplayHost, installLcdui } from "@gausszhou/j2me-midp";
 
 const runtime = new Runtime();
 const host = new DisplayHost(240, 320); // 默认 S700 尺寸
@@ -74,8 +74,8 @@ jvm ← cldc ← midp ← j2me ← symbian
 ## 开发
 
 ```bash
-pnpm --filter @gausszhou/midp typecheck
-pnpm --filter @gausszhou/midp build
+pnpm --filter @gausszhou/j2me-midp typecheck
+pnpm --filter @gausszhou/j2me-midp build
 pnpm test
 pnpm goldens          # 重新生成 hello-canvas golden
 pnpm dev              # 浏览器宿主 http://localhost:1648

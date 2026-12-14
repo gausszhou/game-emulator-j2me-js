@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/jvm";
+import type { Runtime } from "@gausszhou/j2me-jvm";
 
 function charsOf(runtime: Runtime, handle: number): string {
   return runtime

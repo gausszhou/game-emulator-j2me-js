@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Canvas, Display, Surface } from "../src/index.ts";
 
-describe("@gausszhou/midp 骨架", () => {
+describe("@gausszhou/j2me-midp 骨架", () => {
   it("Surface 按 RGBA 分配像素内存", () => {
     const surface = new Surface(2, 3);
     expect(surface.width).toBe(2);

@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/jvm";
+import type { Runtime } from "@gausszhou/j2me-jvm";
 
 /** Throwable 家族的原生实现：消息存在 `__message` 字段。 */
 export function registerExceptionNatives(runtime: Runtime): void {

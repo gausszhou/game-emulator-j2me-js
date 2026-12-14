@@ -1,5 +1,5 @@
 {
-  "name": "@gausszhou/jvm",
+  "name": "@gausszhou/j2me-jvm",
   "private": true,
   "version": "0.0.0",
   "description": "JVM 内核：class 文件解析 / 字节码解释器 / 对象堆 / 线程调度（不认识任何 java.* 具体类）",

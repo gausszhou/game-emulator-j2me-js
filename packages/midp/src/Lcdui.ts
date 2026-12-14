@@ -7,11 +7,11 @@ import {
   JavaException,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/jvm";
+} from "@gausszhou/j2me-jvm";
 import { Font } from "./Font.ts";
 import { AnchorError, Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";
-import { Surface } from "@gausszhou/pal";
+import { Surface } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
 import { installIo } from "./Io.ts";
 import { installVendor } from "./Vendor.ts";

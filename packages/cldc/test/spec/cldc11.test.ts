@@ -1,4 +1,4 @@
-import { Interpreter, type Runtime } from "@gausszhou/jvm";
+import { Interpreter, type Runtime } from "@gausszhou/j2me-jvm";
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "../../src/index.ts";
 

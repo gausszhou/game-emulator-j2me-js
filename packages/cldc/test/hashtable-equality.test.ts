@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Interpreter, Runtime } from "@gausszhou/jvm";
+import { Interpreter, Runtime } from "@gausszhou/j2me-jvm";
 import { createRuntime } from "../src/index.ts";
 
 /**

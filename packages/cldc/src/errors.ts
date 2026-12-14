@@ -1,4 +1,4 @@
-import { JavaException, type Runtime } from "@gausszhou/jvm";
+import { JavaException, type Runtime } from "@gausszhou/j2me-jvm";
 
 /**
  * 原生层抛 Java 异常的统一入口。

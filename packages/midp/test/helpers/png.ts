@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { crc32 } from "@gausszhou/jvm";
+import { crc32 } from "@gausszhou/j2me-jvm";
 
 /** 测试用 PNG 生成器：8 位、非隔行、filter 0。 */
 class Writer {

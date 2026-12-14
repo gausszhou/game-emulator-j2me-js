@@ -99,8 +99,8 @@ export const cldc11: ClassLibrary = {
 
 ```ts
 // packages/j2me/src/index.ts（门面）
-export * from "@gausszhou/jvm";
-export { cldc11 } from "@gausszhou/cldc";
+export * from "@gausszhou/j2me-jvm";
+export { cldc11 } from "@gausszhou/j2me-cldc";
 /** 兼容入口：等价于 new Runtime([cldc11])。 */
 export function createRuntime(): Runtime { return new Runtime([cldc11]); }
 ```
@@ -128,7 +128,7 @@ apps/web ──▶ packages/midp ──▶ packages/j2me(facade) ──▶ packa
 ### 分层守卫（防止拆完又长回去）
 
 在 `packages/jvm/test/layering.test.ts` 里扫 `src/**/*.ts` 的 import 语句，
-断言不出现 `@gausszhou/cldc`、`@gausszhou/midp`、`../../midp`、`../../apps` 等字样。
+断言不出现 `@gausszhou/j2me-cldc`、`@gausszhou/j2me-midp`、`../../midp`、`../../apps` 等字样。
 `packages/cldc` 加同样的守卫，禁止指向 `midp`。这比人工评审可靠。
 
 ## 后果

@@ -1,4 +1,4 @@
-import { type ClassFile } from "@gausszhou/jvm";
+import { type ClassFile } from "@gausszhou/j2me-jvm";
 import { ABSTRACT, PUBLIC, coreClass, nativeMethod } from "./CoreClasses.ts";
 
 /** 线程与 Runnable 的最小占位（调度器在 M2 后续实现）。 */

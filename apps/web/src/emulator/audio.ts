@@ -1,4 +1,4 @@
-import { decodeTtl, type AudioOutput, type MidiSong } from "@gausszhou/midp";
+import { decodeTtl, type AudioOutput, type MidiSong } from "@gausszhou/j2me-midp";
 
 /** 浏览器端音频输出：首次播放时才创建 AudioContext（受自动播放策略限制）。 */
 export class BrowserAudio implements AudioOutput {

@@ -230,7 +230,7 @@
 - **工具** `scripts/inspect.mjs`（`pnpm inspect`）：不启动 VM 检视套件、MIDlet、类版本、StackMap 与资源
 - **测试**：zip / inflate / manifest / classfile / classpath 共 39 条
 
-- pnpm workspace：`@gausszhou/j2me`（无头核心）、`@gausszhou/midp`（MIDP 层）与 `@gausszhou/j2me-web`（浏览器宿主），共享依赖走 catalog
+- pnpm workspace：`@gausszhou/j2me`（无头核心）、`@gausszhou/j2me-midp`（MIDP 层）与 `@gausszhou/j2me-web`（浏览器宿主），共享依赖走 catalog
 - 两个库的 tsconfig 不含 DOM lib：核心一旦引用 `document` / `AudioContext` 即编译失败
 - 核心骨架：`Jar` / `ClassFile` / `Runtime` / `Interpreter`（含单帧指令预算）/ `Scheduler`
 - MIDP 骨架：`Surface`（RGBA 像素内存）/ `Displayable` / `Canvas` / `Display`

@@ -78,7 +78,7 @@ export class Runtime {
   /**
    * @param libraries 要装进来的类库。默认为空，得到**裸 JVM**——
    *   内核不认识任何 `java.*` 具体类，装哪些由上层决定
-   *   （CLDC 侧用 `@gausszhou/cldc` 的 `createRuntime()`）。
+   *   （CLDC 侧用 `@gausszhou/j2me-cldc` 的 `createRuntime()`）。
    */
   constructor(libraries: readonly ClassLibrary[] = []) {
     for (const library of libraries) {

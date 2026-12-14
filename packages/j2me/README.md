@@ -10,9 +10,9 @@ apps/web / 脚本
      │  只 import @gausszhou/j2me
      ▼
   @gausszhou/j2me      装配：Jar / Suite / ClassPath / Attributes / DeviceProfile
-     ├──▶ @gausszhou/midp ──┬──▶ @gausszhou/jvm   解释器、对象堆、线程调度
-     ├──▶ @gausszhou/cldc ──┘                     （零依赖）
-     └──▶ @gausszhou/pal                         平台接口（零依赖）
+     ├──▶ @gausszhou/j2me-midp ──┬──▶ @gausszhou/j2me-jvm   解释器、对象堆、线程调度
+     ├──▶ @gausszhou/j2me-cldc ──┘                     （零依赖）
+     └──▶ @gausszhou/j2me-pal                         平台接口（零依赖）
 ```
 
 （依赖取自各包 `package.json`：`jvm` 与 `pal` 无依赖，`cldc → jvm`，
@@ -29,7 +29,7 @@ apps/web / 脚本
 | 设备档案 | `DEVICE_PROFILES`（Sony Ericsson S700 / Nokia 6230 / SGH-E700），`applyDeviceProfile` 写 `microedition.platform` 与屏幕属性 |
 | 透传 | `export *` 自 `jvm` / `midp` / `pal`，并把 `createRuntime`（来自 `cldc`）一并导出 |
 
-解释器、`Runtime`、线程调度、`float` / `long` 语义都在 [`@gausszhou/jvm`](../jvm/README.md)；
+解释器、`Runtime`、线程调度、`float` / `long` 语义都在 [`@gausszhou/j2me-jvm`](../jvm/README.md)；
 CLDC 与 MIDP 类库分别在 [`cldc`](../cldc/README.md) / [`midp`](../midp/README.md)。
 
 ## 快速使用
@@ -47,7 +47,7 @@ vm.invokeVirtual(midlet, "startApp", "()V");
 ```
 
 接入 MIDP 的完整流程（`DisplayHost` + `installLcdui`）见
-[`@gausszhou/midp`](../midp/README.md)；浏览器宿主的编排见
+[`@gausszhou/j2me-midp`](../midp/README.md)；浏览器宿主的编排见
 [`apps/web/README.md`](../../apps/web/README.md)。
 
 只有工具/算法类、不涉及 MIDP 时，可以跳过 `Suite`，直接

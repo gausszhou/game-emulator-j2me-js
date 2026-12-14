@@ -1,10 +1,10 @@
 export * from "./Vendor.ts";
 /**
- * `@gausszhou/midp` 的公共出口。
+ * `@gausszhou/j2me-midp` 的公共出口。
  *
  * MIDP 层与核心一样不依赖 DOM：渲染只写 RGBA surface，事件由宿主注入。
  */
-export { Surface } from "@gausszhou/pal";
+export { Surface } from "@gausszhou/j2me-pal";
 export { Displayable } from "./Displayable.ts";
 export { Canvas } from "./Canvas.ts";
 export { Display } from "./Display.ts";

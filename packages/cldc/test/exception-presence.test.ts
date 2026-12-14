@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createRuntime } from "@gausszhou/cldc";
+import { createRuntime } from "@gausszhou/j2me-cldc";
 
 /**
  * 异常类的存在性守卫。

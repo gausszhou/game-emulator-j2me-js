@@ -1,4 +1,4 @@
-import { ClassFile, Interpreter, Runtime, type MethodInfo } from "@gausszhou/jvm";
+import { ClassFile, Interpreter, Runtime, type MethodInfo } from "@gausszhou/j2me-jvm";
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "../src/index.ts";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";

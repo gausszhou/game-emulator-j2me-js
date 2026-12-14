@@ -1,6 +1,6 @@
-import { ClassFile, Interpreter } from "@gausszhou/jvm";
+import { ClassFile, Interpreter } from "@gausszhou/j2me-jvm";
 import { describe, expect, it } from "vitest";
-import { createRuntime } from "@gausszhou/cldc";
+import { createRuntime } from "@gausszhou/j2me-cldc";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { DisplayHost, Surface, installLcdui } from "../src/index.ts";
 

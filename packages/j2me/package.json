@@ -32,9 +32,9 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@gausszhou/cldc": "workspace:*",
-    "@gausszhou/jvm": "workspace:*",
-    "@gausszhou/midp": "workspace:*",
-    "@gausszhou/pal": "workspace:*"
+    "@gausszhou/j2me-cldc": "workspace:*",
+    "@gausszhou/j2me-jvm": "workspace:*",
+    "@gausszhou/j2me-midp": "workspace:*",
+    "@gausszhou/j2me-pal": "workspace:*"
   }
 }

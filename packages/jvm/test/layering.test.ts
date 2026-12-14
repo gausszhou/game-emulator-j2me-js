@@ -40,11 +40,11 @@ const ALLOWED: Record<string, readonly string[]> = {
 
 /** 包目录 → 作用域包名。 */
 const PACKAGES: Record<string, string> = {
-  pal: "@gausszhou/pal",
+  pal: "@gausszhou/j2me-pal",
   symbian: "@gausszhou/j2me-symbian",
-  jvm: "@gausszhou/jvm",
-  cldc: "@gausszhou/cldc",
-  midp: "@gausszhou/midp",
+  jvm: "@gausszhou/j2me-jvm",
+  cldc: "@gausszhou/j2me-cldc",
+  midp: "@gausszhou/j2me-midp",
   j2me: "@gausszhou/j2me",
 };
 
@@ -117,7 +117,10 @@ describe("依赖方向守卫（ADR-0013）", () => {
     const src = join(repoRoot, "packages", "jvm", "src");
     // 只看真实的 import/export 语句，不看注释里的文字。
     const offenders = collectSources(src).filter((file) =>
-      importsOf(file).some(({ specifier }) => /^@gausszhou\/(cldc|midp|j2me)/.test(specifier)),
+      importsOf(file).some(({ specifier }) =>
+        /^@gausszhou\/(j2me-cldc|j2me-midp|j2me-symbian)$/.test(specifier) ||
+        specifier === "@gausszhou/j2me",
+      ),
     );
     expect(offenders.map((file) => relative(repoRoot, file))).toEqual([]);
   });
@@ -150,10 +153,10 @@ describe("依赖方向守卫（ADR-0013）", () => {
 
   it("package.json 的运行时 dependencies 也遵守同一条链", () => {
     const expected: Record<string, readonly string[]> = {
-      cldc: ["@gausszhou/jvm"],
-      midp: ["@gausszhou/jvm", "@gausszhou/pal"],
+      cldc: ["@gausszhou/j2me-jvm"],
+      midp: ["@gausszhou/j2me-jvm", "@gausszhou/j2me-pal"],
       symbian: ["@gausszhou/j2me"],
-      j2me: ["@gausszhou/cldc", "@gausszhou/jvm", "@gausszhou/midp", "@gausszhou/pal"],
+      j2me: ["@gausszhou/j2me-cldc", "@gausszhou/j2me-jvm", "@gausszhou/j2me-midp", "@gausszhou/j2me-pal"],
     };
     for (const [packageName, deps] of Object.entries(expected)) {
       const manifest = JSON.parse(

@@ -50,7 +50,7 @@ importers:
       '@gausszhou/j2me-symbian':
         specifier: workspace:*
         version: link:../../packages/symbian
-      '@gausszhou/midp':
+      '@gausszhou/j2me-midp':
         specifier: workspace:*
         version: link:../../packages/midp
       vue:
@@ -75,7 +75,7 @@ importers:
 
   packages/cldc:
     dependencies:
-      '@gausszhou/jvm':
+      '@gausszhou/j2me-jvm':
         specifier: workspace:*
         version: link:../jvm
     devDependencies:
@@ -91,16 +91,16 @@ importers:
 
   packages/j2me:
     dependencies:
-      '@gausszhou/cldc':
+      '@gausszhou/j2me-cldc':
         specifier: workspace:*
         version: link:../cldc
-      '@gausszhou/jvm':
+      '@gausszhou/j2me-jvm':
         specifier: workspace:*
         version: link:../jvm
-      '@gausszhou/midp':
+      '@gausszhou/j2me-midp':
         specifier: workspace:*
         version: link:../midp
-      '@gausszhou/pal':
+      '@gausszhou/j2me-pal':
         specifier: workspace:*
         version: link:../pal
     devDependencies:
@@ -128,14 +128,14 @@ importers:
 
   packages/midp:
     dependencies:
-      '@gausszhou/jvm':
+      '@gausszhou/j2me-jvm':
         specifier: workspace:*
         version: link:../jvm
-      '@gausszhou/pal':
+      '@gausszhou/j2me-pal':
         specifier: workspace:*
         version: link:../pal
     devDependencies:
-      '@gausszhou/cldc':
+      '@gausszhou/j2me-cldc':
         specifier: workspace:*
         version: link:../cldc
       '@types/node':

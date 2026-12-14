@@ -1,4 +1,4 @@
-import type { Surface } from "@gausszhou/pal";
+import type { Surface } from "@gausszhou/j2me-pal";
 
 /**
  * LCDUI 的可显示对象（`Canvas`、后续的 `Screen` 家族）。

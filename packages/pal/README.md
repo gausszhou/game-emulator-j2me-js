@@ -1,11 +1,11 @@
-# @gausszhou/pal
+# @gausszhou/j2me-pal
 
 J2ME 模拟器的 **平台抽象层（PAL）**：宿主必须实现的最小能力集。
 
 这一层只回答一个问题：**换一个宿主（浏览器 / Node / Electron），需要改哪些代码？**
 答案应该是「实现这几个接口，核心一行都不用碰」。
 
-**零依赖**——只有接口和一块 RGBA 像素缓冲，连 `@gausszhou/jvm` 都不引用。
+**零依赖**——只有接口和一块 RGBA 像素缓冲，连 `@gausszhou/j2me-jvm` 都不引用。
 
 ## 能力
 
@@ -25,7 +25,7 @@ J2ME 模拟器的 **平台抽象层（PAL）**：宿主必须实现的最小能�
 宿主侧只需要实现 `Platform`：
 
 ```ts
-import { Surface, type Platform } from "@gausszhou/pal";
+import { Surface, type Platform } from "@gausszhou/j2me-pal";
 
 const platform: Platform = {
   screen: new Surface(240, 320),
@@ -67,8 +67,8 @@ src/
 ## 开发
 
 ```bash
-pnpm --filter @gausszhou/pal typecheck
-pnpm --filter @gausszhou/pal build
+pnpm --filter @gausszhou/j2me-pal typecheck
+pnpm --filter @gausszhou/j2me-pal build
 ```
 
 本包没有测试文件：它是纯接口 + 一块被各层间接覆盖的缓冲实现（`Surface` 的

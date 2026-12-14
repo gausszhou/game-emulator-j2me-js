@@ -10,7 +10,7 @@ import {
   type PersistedStore,
   type RecordStorage,
 } from "../src/index.ts";
-import { ClassFile, Interpreter } from "@gausszhou/jvm";
+import { ClassFile, Interpreter } from "@gausszhou/j2me-jvm";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 /**

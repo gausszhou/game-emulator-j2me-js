@@ -1,4 +1,4 @@
-import { ClassFile, ConstantPool, type FieldInfo, type MethodInfo } from "@gausszhou/jvm";
+import { ClassFile, ConstantPool, type FieldInfo, type MethodInfo } from "@gausszhou/j2me-jvm";
 
 /**
  * 核心类库的「原生类」：J2ME 不把 java.lang 打进 JAR，由实现提供。

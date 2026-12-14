@@ -1,4 +1,4 @@
-import { type Font, type TextPainter } from "@gausszhou/midp";
+import { type Font, type TextPainter } from "@gausszhou/j2me-midp";
 
 /**
  * Web 端字形渲染：ASCII 继续用内置 5×7 点阵（与 J2ME 原布局一致），

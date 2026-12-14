@@ -1,6 +1,6 @@
-import { ClassFile, ConstantPool, JavaException, type MethodInfo, type Runtime } from "@gausszhou/jvm";
+import { ClassFile, ConstantPool, JavaException, type MethodInfo, type Runtime } from "@gausszhou/j2me-jvm";
 import { Graphics } from "./Graphics.ts";
-import { Surface } from "@gausszhou/pal";
+import { Surface } from "@gausszhou/j2me-pal";
 import type { Image } from "./Image.ts";
 
 /**

@@ -1,5 +1,5 @@
 {
-  "name": "@gausszhou/pal",
+  "name": "@gausszhou/j2me-pal",
   "private": true,
   "version": "0.0.0",
   "description": "平台抽象层：宿主必须实现的屏幕/音频/存储/时钟接口（不依赖任何包）",

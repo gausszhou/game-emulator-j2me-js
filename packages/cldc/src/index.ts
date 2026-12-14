@@ -16,7 +16,7 @@ import { createThreadClasses } from "./ThreadClasses.ts";
 import { registerThreadNatives } from "./ThreadNatives.ts";
 import { createUtilClasses } from "./UtilClasses.ts";
 import { registerUtilNatives } from "./UtilNatives.ts";
-import { Runtime, type ClassLibrary } from "@gausszhou/jvm";
+import { Runtime, type ClassLibrary } from "@gausszhou/j2me-jvm";
 
 /**
  * CLDC 1.1 的 `java.*` 类库实现。

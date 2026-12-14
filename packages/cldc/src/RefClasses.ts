@@ -1,4 +1,4 @@
-import type { ClassFile, MethodInfo } from "@gausszhou/jvm";
+import type { ClassFile, MethodInfo } from "@gausszhou/j2me-jvm";
 
 /**
  * CLDC 1.1 的 `java.lang.ref`：`Reference` 与 `WeakReference`。

@@ -1,4 +1,4 @@
-import type { PersistedStore as PalPersistedStore, RecordStorage as PalRecordStorage } from "@gausszhou/pal";
+import type { PersistedStore as PalPersistedStore, RecordStorage as PalRecordStorage } from "@gausszhou/j2me-pal";
 import {
   ClassFile,
   ConstantPool,
@@ -6,7 +6,7 @@ import {
   JavaException,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/jvm";
+} from "@gausszhou/j2me-jvm";
 
 /**
  * 最小 RMS（M1 联调用）：内存版 RecordStore。

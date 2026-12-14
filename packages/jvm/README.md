@@ -1,4 +1,4 @@
-# @gausszhou/jvm
+# @gausszhou/j2me-jvm
 
 J2ME 模拟器的 **JVM 内核**：class 文件解析、字节码解释器、对象堆、线程调度。
 
@@ -20,7 +20,7 @@ J2ME 模拟器的 **JVM 内核**：class 文件解析、字节码解释器、对
 ## 快速使用
 
 ```ts
-import { ClassFile, Interpreter, Runtime } from "@gausszhou/jvm";
+import { ClassFile, Interpreter, Runtime } from "@gausszhou/j2me-jvm";
 
 const runtime = new Runtime([]);            // 空类库：一个裸 JVM
 runtime.defineClass(ClassFile.parse(bytes));
@@ -30,10 +30,10 @@ const vm = new Interpreter(runtime);
 vm.invokeStatic("TestClass", "main", "()I");
 ```
 
-要能跑真实程序，需要注入类库（这正是 `@gausszhou/cldc` 做的事）：
+要能跑真实程序，需要注入类库（这正是 `@gausszhou/j2me-cldc` 做的事）：
 
 ```ts
-import { createRuntime } from "@gausszhou/cldc";
+import { createRuntime } from "@gausszhou/j2me-cldc";
 
 const runtime = createRuntime();            // Runtime + cldc11 类库
 ```
@@ -81,8 +81,8 @@ jvm ← cldc ← midp ← j2me ← symbian
 ## 开发
 
 ```bash
-pnpm --filter @gausszhou/jvm typecheck
-pnpm --filter @gausszhou/jvm build
+pnpm --filter @gausszhou/j2me-jvm typecheck
+pnpm --filter @gausszhou/j2me-jvm build
 pnpm vitest run packages/jvm
 ```
 

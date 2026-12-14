@@ -1,4 +1,4 @@
-import type { Surface } from "@gausszhou/midp";
+import type { Surface } from "@gausszhou/j2me-midp";
 
 /** 在 surface 上画一个能在 240×320 下一眼看清的占位画面。 */
 export function paintSkeleton(surface: Surface): void {

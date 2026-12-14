@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/jvm";
+import type { Runtime } from "@gausszhou/j2me-jvm";
 import { throwJava } from "./errors.ts";
 
 export function registerThreadNatives(runtime: Runtime): void {

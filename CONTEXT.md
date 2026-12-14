@@ -49,7 +49,7 @@ _避免使用_: 编译、混淆
 _避免使用_: 前端、外壳（外壳指 UI 造型）
 
 **无头核心（headless core）**:
-不依赖 DOM、可在 Node 中直接实例化的部分（`@gausszhou/j2me` 与 `@gausszhou/midp`）。
+不依赖 DOM、可在 Node 中直接实例化的部分（`@gausszhou/j2me` 与 `@gausszhou/j2me-midp`）。
 _避免使用_: 引擎、backend
 
 **surface**:
