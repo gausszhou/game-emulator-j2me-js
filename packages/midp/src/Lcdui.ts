@@ -9,7 +9,7 @@ import {
   type Runtime,
 } from "@gausszhou/j2me-jvm";
 import { Font } from "./Font.ts";
-import { AnchorError, ArgumentError, Graphics } from "./Graphics.ts";
+import { Graphics, JavaError } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { Surface } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
@@ -2398,15 +2398,18 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     draw(() => graphicsOf(args[0]).setColorWithAlpha(args[1], args[2], args[3])),
   );
   runtime.registerNative(GRAPHICS, "drawSubstring", `(Ljava/lang/String;IIIII)V`, (_runtime, args) => {
-    graphicsOf(args[0]).drawSubstring(
-      _runtime.stringAt(args[1]),
-      args[2],
-      args[3],
-      args[4],
-      args[5],
-      Graphics.TOP | Graphics.LEFT,
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "drawSubstring 的 str 为 null");
+    // 规范：偏移与长度非法抛 StringIndexOutOfBoundsException（由 Graphics 校验）
+    return draw(() =>
+      graphicsOf(args[0]).drawSubstring(
+        _runtime.stringAt(args[1]),
+        args[2],
+        args[3],
+        args[4],
+        args[5],
+        Graphics.TOP | Graphics.LEFT,
+      ),
     );
-    return undefined;
   });
   runtime.registerNative(GRAPHICS, "fillArc", "(IIIIII)V", (_runtime, args) => {
     graphicsOf(args[0]).fillArc(args[1], args[2], args[3], args[4], args[5], args[6]);
@@ -2476,8 +2479,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     try {
       run();
     } catch (error) {
-      if (error instanceof AnchorError || error instanceof ArgumentError) {
-        throwJava("java/lang/IllegalArgumentException", error.message);
+      if (error instanceof JavaError) {
+        throwJava(error.javaClass, error.message);
       }
       throw error;
     }
@@ -2505,11 +2508,13 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const data = _runtime.arrayAt(args[1]).values;
     const offset = args[2];
     const length = args[3];
+    // 传整段文本 + offset/length，让 Graphics.drawChars 按规范校验区间。
+    // 如果这里先切好片段再传 offset，会被切两次。
     let text = "";
-    for (let i = 0; i < length; i += 1) {
-      text += String.fromCharCode(data[offset + i] ?? 0);
-    }
-    return draw(() => graphics.drawString(text, args[4], args[5], args[6]));
+    for (const value of data) text += String.fromCharCode(value & 0xffff);
+    const start = offset;
+    const count = length;
+    return draw(() => graphics.drawChars(text, start, count, args[4], args[5], args[6]));
   });
   runtime.registerNative(GRAPHICS, "copyArea", "(IIIIIII)V", (_runtime, args) => {
     graphicsOf(args[0]).copyArea(args[1], args[2], args[3], args[4], args[5], args[6], args[7]);

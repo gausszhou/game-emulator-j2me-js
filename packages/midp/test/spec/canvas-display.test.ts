@@ -2,7 +2,7 @@ import { ClassFile, Interpreter } from "@gausszhou/j2me-jvm";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
 import { buildClassWithMethods } from "../../../jvm/test/helpers/classfile.ts";
-import { DisplayHost, installLcdui } from "../../src/index.ts";
+import { DisplayHost, Font, Graphics, installLcdui, Surface } from "../../src/index.ts";
 
 /**
  * MIDP 2.0 规范用例：Canvas / Display。
@@ -558,5 +558,28 @@ describe("Image.createImage 的重载（MIDP-IMAGE-001）", () => {
     const copied = runtime.hostAt<{ width: number; pixels: Uint8ClampedArray }>(copy);
     expect(copied.width).toBe(2);
     expect(copied.pixels[0]).toBe(200);
+  });
+});
+
+describe("drawChars 的 offset 不会被切两次（MIDP-GRAPHICS-009）", () => {
+  it("Java 侧调用 drawChars 时只画指定区间", () => {
+    const runtime = createRuntime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    host.interpreter = new Interpreter(runtime);
+    const surface = new Surface(20, 12);
+    const graphics = new Graphics(surface);
+    graphics.setColor(0xff0000);
+    graphics.setFont(Font.getDefaultFont());
+
+    const chars = runtime.allocateArray("C", 5);
+    runtime.arrayAt(chars).values.splice(0, 5, 0x41, 0x42, 0x43, 0x44, 0x45); // ABCDE
+    // 只画 "BCD"（offset 1、length 3）：起点应与整个 "ABCDE" 从 1 开始一致
+    const handle = runtime.allocateNative("javax/microedition/lcdui/Graphics", graphics);
+    runtime.callVirtual(handle, "drawChars", "([CIIIII)V", [chars, 1, 3, 0, 0, 20]);
+    const drawn = [...surface.pixels].some((value, index) => index % 4 === 3 && value !== 0);
+    expect(drawn).toBe(true);
+    // 若被切两次，offset=1 作用在 "BCD" 上会变成 "CD"，宽度更窄
+    expect(graphics.getFont().stringWidth("BCD")).toBeLessThan(graphics.getFont().stringWidth("ABCDE"));
   });
 });

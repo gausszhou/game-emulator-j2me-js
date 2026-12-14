@@ -1,18 +1,34 @@
 import { Font } from "./Font.ts";
 import type { Image } from "./Image.ts";
 
-/** 非法的绘图参数（颜色分量、灰度越界等）。原生层转成 `IllegalArgumentException`。 */
-export class ArgumentError extends Error {
-  constructor(message: string) {
+/**
+ * 宿主层抛出的「要变成 Java 异常」的错误。
+ *
+ * 绘图代码在 `Graphics` 里做参数校验，但校验结果必须变成游戏能 catch 的 Java 异常。
+ * 用一个带类名的载体，比在原生层逐处 if 判断更不容易漏。
+ */
+export class JavaError extends Error {
+  readonly javaClass: string;
+
+  constructor(javaClass: string, message: string) {
     super(message);
+    this.name = "JavaError";
+    this.javaClass = javaClass;
+  }
+}
+
+/** 非法的绘图参数（颜色分量、灰度越界等）。原生层转成 `IllegalArgumentException`。 */
+export class ArgumentError extends JavaError {
+  constructor(message: string) {
+    super("java/lang/IllegalArgumentException", message);
     this.name = "ArgumentError";
   }
 }
 
 /** 非法的锚点组合。原生层把它转成 `java/lang/IllegalArgumentException`。 */
-export class AnchorError extends Error {
+export class AnchorError extends JavaError {
   constructor(message: string) {
-    super(message);
+    super("java/lang/IllegalArgumentException", message);
     this.name = "AnchorError";
   }
 }
@@ -597,8 +613,15 @@ export class Graphics {
     y: number,
     anchor = Graphics.TOP | Graphics.LEFT,
   ): void {
-    const safeOffset = Math.max(0, Math.min(offset, text.length));
-    this.drawString(text.slice(safeOffset, safeOffset + length), x, y, anchor);
+    // 规范：offset ∈ [0, length]、len ≥ 0 且 offset+len ≤ length，否则抛
+    // StringIndexOutOfBoundsException。静默夹取会让「算错偏移」变成「画错内容」。
+    if (offset < 0 || length < 0 || offset + length > text.length) {
+      throw new JavaError(
+        "java/lang/StringIndexOutOfBoundsException",
+        `drawSubstring 区间非法 [${offset}, ${offset + length}) / ${text.length}`,
+      );
+    }
+    this.drawString(text.slice(offset, offset + length), x, y, anchor);
   }
 
   drawChars(
@@ -609,6 +632,12 @@ export class Graphics {
     y: number,
     anchor = Graphics.TOP | Graphics.LEFT,
   ): void {
+    if (offset < 0 || length < 0 || offset + length > data.length) {
+      throw new JavaError(
+        "java/lang/StringIndexOutOfBoundsException",
+        `drawChars 区间非法 [${offset}, ${offset + length}) / ${data.length}`,
+      );
+    }
     this.drawString(data.slice(offset, offset + length), x, y, anchor);
   }
 

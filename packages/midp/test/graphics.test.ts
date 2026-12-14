@@ -195,3 +195,23 @@ describe("裁剪区的坐标系往返（MIDP-GRAPHICS-007）", () => {
     expect(pixel(surface, 14, 14)).toEqual([0, 0, 0, 0]);
   });
 });
+
+describe("text 绘制的区间与空值（MIDP-GRAPHICS-008）", () => {
+  it("drawSubstring 越界抛 StringIndexOutOfBoundsException", () => {
+    const { graphics } = makeGraphics();
+    expect(() => graphics.drawSubstring("abcdef", 0, 6, 0, 0)).not.toThrow();
+    expect(() => graphics.drawSubstring("abcdef", 2, 3, 0, 0)).not.toThrow();
+    // 越界不能静默夹取：游戏算错偏移时会画错内容而不是报错
+    expect(() => graphics.drawSubstring("abcdef", 4, 5, 0, 0)).toThrow();
+    expect(() => graphics.drawSubstring("abcdef", -1, 2, 0, 0)).toThrow();
+    expect(() => graphics.drawSubstring("abcdef", 0, -1, 0, 0)).toThrow();
+    expect(() => graphics.drawSubstring("abcdef", 7, 0, 0, 0)).toThrow();
+  });
+
+  it("drawChars 的区间同样受检查", () => {
+    const { graphics } = makeGraphics();
+    expect(() => graphics.drawChars("abc", 0, 3, 0, 0)).not.toThrow();
+    expect(() => graphics.drawChars("abc", 1, 3, 0, 0)).toThrow();
+    expect(() => graphics.drawChars("abc", -1, 1, 0, 0)).toThrow();
+  });
+});
