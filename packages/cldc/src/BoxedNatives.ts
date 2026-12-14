@@ -292,6 +292,18 @@ export function registerBoxedNatives(runtime: Runtime): void {
     runtime_.allocateString(withRadix(longOf(args[0], args[1]), args[2])),
   );
 
+  runtime.registerNative(
+    "java/lang/Integer",
+    "valueOf",
+    "(Ljava/lang/String;)Ljava/lang/Integer;",
+    (runtime_, args) => {
+      // 规范：等价于 parseInt，解析失败抛 NumberFormatException
+      const value = parseInteger(runtime_, runtime_.stringAt(args[0]), 10);
+      const handle = runtime_.allocateObject("java/lang/Integer");
+      runtime_.setField(handle, "__value", value);
+      return handle;
+    },
+  );
   runtime.registerNative("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", (runtime_, args) => {
     const handle = runtime_.allocateObject("java/lang/Long");
     runtime_.setField(handle, "__valueHi", args[0]);

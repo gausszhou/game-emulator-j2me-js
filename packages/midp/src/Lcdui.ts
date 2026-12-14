@@ -1307,6 +1307,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     classDef(DISPLAY, "java/lang/Object", [
       nativeMethod("getDisplay", `(L${MIDLET};)L${DISPLAY};`, true),
       nativeMethod("setCurrent", `(L${DISPLAYABLE};)V`),
+      nativeMethod("setCurrent", `(L${ALERT};L${DISPLAYABLE};)V`),
       nativeMethod("getCurrent", `()L${DISPLAYABLE};`),
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
@@ -2337,6 +2338,17 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     showCurrent(runtime_, args[1]);
     return undefined;
   });
+  runtime.registerNative(
+    DISPLAY,
+    "setCurrent",
+    `(L${ALERT};L${DISPLAYABLE};)V`,
+    (runtime_, args) => {
+      // 规范：先显示 Alert，用户确认后切到 nextDisplayable
+      host.returnDisplay = args[2];
+      showCurrent(runtime_, args[1]);
+      return undefined;
+    },
+  );
   runtime.registerNative(DISPLAY, "getCurrent", `()L${DISPLAYABLE};`, () => host.current);
   runtime.registerNative(DISPLAY, "getWidth", "()I", () => host.width);
   runtime.registerNative(DISPLAY, "getHeight", "()I", () => host.height);

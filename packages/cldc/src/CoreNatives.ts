@@ -778,6 +778,25 @@ export function registerStringNatives(runtime: Runtime): void {
     (runtime_, args) => runtime_.allocateString(objectText(runtime_, args[0])),
   );
 
+  // valueOf(char[])：整段转字符串；带 offset/count 的版本只取一段。
+  // 这两个重载原先缺失，扫描器只比方法名所以没发现。
+  runtime.registerNative("java/lang/String", "valueOf", "([C)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(charsOf(runtime_, args[0])),
+  );
+  runtime.registerNative("java/lang/String", "valueOf", "([CII)Ljava/lang/String;", (runtime_, args) => {
+    const text = charsOf(runtime_, args[0]);
+    const offset = args[1];
+    const count = args[2];
+    if (offset < 0 || count < 0 || offset + count > text.length) {
+      throwJava(
+        runtime_,
+        "java/lang/StringIndexOutOfBoundsException",
+        `String.valueOf(char[],${offset},${count}) 越界 / ${text.length}`,
+      );
+    }
+    return runtime_.allocateString(text.slice(offset, offset + count));
+  });
+
   // ---- StringBuffer：容量、插入、删除、反转 ---------------------------------
   const bufferText = (runtime_: Runtime, handle: number): string =>
     runtime_.stringAt(runtime_.getField(handle, "__value"));
@@ -904,8 +923,13 @@ export function registerStringNatives(runtime: Runtime): void {
     "(ILjava/lang/String;)Ljava/lang/StringBuffer;",
     (runtime_, args) => {
       const text = bufferText(runtime_, args[0]);
-      const index = Math.max(0, Math.min(args[1], text.length));
-      setBufferText(runtime_, args[0], text.slice(0, index) + stringAt(args[2]) + text.slice(index));
+      // 规范：offset 必须在 [0, length] 之间
+      requireBufferIndex(runtime_, text, args[1], text.length, "StringBuffer.insert");
+      setBufferText(
+        runtime_,
+        args[0],
+        text.slice(0, args[1]) + stringAt(args[2]) + text.slice(args[1]),
+      );
       return args[0];
     },
   );
@@ -915,9 +939,13 @@ export function registerStringNatives(runtime: Runtime): void {
     "(IC)Ljava/lang/StringBuffer;",
     (runtime_, args) => {
       const text = bufferText(runtime_, args[0]);
-      const index = Math.max(0, Math.min(args[1], text.length));
+      requireBufferIndex(runtime_, text, args[1], text.length, "StringBuffer.insert");
       const value = String.fromCharCode(args[2]);
-      setBufferText(runtime_, args[0], text.slice(0, index) + value + text.slice(index));
+      setBufferText(
+        runtime_,
+        args[0],
+        text.slice(0, args[1]) + value + text.slice(args[1]),
+      );
       return args[0];
     },
   );
@@ -927,6 +955,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "(I)Ljava/lang/StringBuffer;",
     (runtime_, args) => {
       const text = bufferText(runtime_, args[0]);
+      requireBufferIndex(runtime_, text, args[1], text.length - 1, "StringBuffer.deleteCharAt");
       setBufferText(runtime_, args[0], text.slice(0, args[1]) + text.slice(args[1] + 1));
       return args[0];
     },
@@ -937,8 +966,16 @@ export function registerStringNatives(runtime: Runtime): void {
     "(II)Ljava/lang/StringBuffer;",
     (runtime_, args) => {
       const text = bufferText(runtime_, args[0]);
-      const start = Math.max(0, Math.min(args[1], text.length));
-      const end = Math.max(start, Math.min(args[2], text.length));
+      const start = args[1];
+      const end = args[2];
+      // 规范：start >= 0、start <= end、end <= length
+      if (start < 0 || start > end || end > text.length) {
+        throwJava(
+          runtime_,
+          "java/lang/StringIndexOutOfBoundsException",
+          `StringBuffer.delete：区间非法 [${start}, ${end}) / ${text.length}`,
+        );
+      }
       setBufferText(runtime_, args[0], text.slice(0, start) + text.slice(end));
       return args[0];
     },
@@ -952,11 +989,125 @@ export function registerStringNatives(runtime: Runtime): void {
       return args[0];
     },
   );
-  runtime.registerNative("java/lang/StringBuffer", "charAt", "(I)C", (runtime_, args) =>
-    bufferText(runtime_, args[0]).charCodeAt(args[1]),
+  /**
+   * `StringBuffer` 的下标检查。
+   *
+   * 旧实现一律用 `Math.max/min` 夹取：`deleteCharAt(-1)` 会删掉最后一个字符、
+   * `delete(-1, 2)` 会静默变形、`insert` 越界被钳到末尾。真机抛
+   * `StringIndexOutOfBoundsException`——**静默变形比直接报错难查得多**。
+   */
+  const requireBufferIndex = (
+    runtime_: Runtime,
+    buffer: string,
+    index: number,
+    limit: number,
+    what: string,
+  ): void => {
+    if (index < 0 || index > limit) {
+      throwJava(
+        runtime_,
+        "java/lang/StringIndexOutOfBoundsException",
+        `${what}：下标越界 ${index} / ${buffer.length}`,
+      );
+    }
+  };
+  /** double 参数占两个槽（IEEE-754 高低字），这里还原成 JS number。 */
+  const doubleArgumentAt = (args: readonly number[], index: number): number => {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setUint32(0, args[index] >>> 0);
+    view.setUint32(4, args[index + 1] >>> 0);
+    return view.getFloat64(0);
+  };
+
+  // insert 的其余重载：把值转成文本后走同一条插入路径
+  const insertText = (
+    runtime_: Runtime,
+    handle: number,
+    offset: number,
+    value: string,
+  ): number => {
+    const text = bufferText(runtime_, handle);
+    if (offset < 0 || offset > text.length) {
+      throwJava(
+        runtime_,
+        "java/lang/StringIndexOutOfBoundsException",
+        `StringBuffer.insert：下标越界 ${offset} / ${text.length}`,
+      );
+    }
+    setBufferText(runtime_, handle, text.slice(0, offset) + value + text.slice(offset));
+    return handle;
+  };
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(ILjava/lang/Object;)Ljava/lang/StringBuffer;",
+    (runtime_, args) =>
+      insertText(runtime_, args[0], args[1], objectText(runtime_, args[2])),
   );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(I[C)Ljava/lang/StringBuffer;",
+    (runtime_, args) => insertText(runtime_, args[0], args[1], charsOf(runtime_, args[2])),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(I[CII)Ljava/lang/StringBuffer;",
+    (runtime_, args) => {
+      const text = charsOf(runtime_, args[2]);
+      const offset = args[3];
+      const count = args[4];
+      if (offset < 0 || count < 0 || offset + count > text.length) {
+        throwJava(
+          runtime_,
+          "java/lang/StringIndexOutOfBoundsException",
+          `StringBuffer.insert(char[],${offset},${count}) 越界 / ${text.length}`,
+        );
+      }
+      return insertText(runtime_, args[0], args[1], text.slice(offset, offset + count));
+    },
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(IZ)Ljava/lang/StringBuffer;",
+    (runtime_, args) => insertText(runtime_, args[0], args[1], args[2] !== 0 ? "true" : "false"),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(II)Ljava/lang/StringBuffer;",
+    (runtime_, args) => insertText(runtime_, args[0], args[1], String(args[2] | 0)),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(IJ)Ljava/lang/StringBuffer;",
+    (runtime_, args) =>
+      insertText(runtime_, args[0], args[1], String(args[2] * 4294967296 + (args[3] >>> 0))),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(IF)Ljava/lang/StringBuffer;",
+    (runtime_, args) => insertText(runtime_, args[0], args[1], javaFloatString(args[2])),
+  );
+  runtime.registerNative(
+    "java/lang/StringBuffer",
+    "insert",
+    "(ID)Ljava/lang/StringBuffer;",
+    (runtime_, args) => insertText(runtime_, args[0], args[1], javaDoubleString(doubleArgumentAt(args, 2))),
+  );
+
+  runtime.registerNative("java/lang/StringBuffer", "charAt", "(I)C", (runtime_, args) => {
+    const text = bufferText(runtime_, args[0]);
+    requireBufferIndex(runtime_, text, args[1], text.length - 1, "StringBuffer.charAt");
+    return text.charCodeAt(args[1]);
+  });
   runtime.registerNative("java/lang/StringBuffer", "setCharAt", "(IC)V", (runtime_, args) => {
     const text = bufferText(runtime_, args[0]);
+    requireBufferIndex(runtime_, text, args[1], text.length - 1, "StringBuffer.setCharAt");
     const index = args[1];
     setBufferText(
       runtime_,
@@ -966,6 +1117,13 @@ export function registerStringNatives(runtime: Runtime): void {
     return undefined;
   });
   runtime.registerNative("java/lang/StringBuffer", "setLength", "(I)V", (runtime_, args) => {
+    if (args[1] < 0) {
+      throwJava(
+        runtime_,
+        "java/lang/StringIndexOutOfBoundsException",
+        `StringBuffer.setLength 的值为负：${args[1]}`,
+      );
+    }
     const text = bufferText(runtime_, args[0]);
     const length = Math.max(0, args[1]);
     setBufferText(runtime_, args[0], text.slice(0, length) + " ".repeat(Math.max(0, length - text.length)));

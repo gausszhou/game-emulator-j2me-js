@@ -108,6 +108,7 @@ export function installGame(
       nativeMethod("paint", "(Ljavax/microedition/lcdui/Graphics;)V"),
       nativeMethod("getGraphics", "()Ljavax/microedition/lcdui/Graphics;"),
       nativeMethod("flushGraphics", "()V"),
+      nativeMethod("flushGraphics", "(IIII)V"),
     ], [
       "UP_PRESSED",
       "DOWN_PRESSED",
@@ -242,6 +243,11 @@ export function installGame(
     "()Ljavax/microedition/lcdui/Graphics;",
     (runtime_, args) => runtime_.allocateNative("javax/microedition/lcdui/Graphics", new Graphics(surfaceFor(args[0]))),
   );
+  runtime.registerNative(GAME_CANVAS, "flushGraphics", "(IIII)V", (runtime_, args) => {
+    // 只刷新指定区域：我们整块上屏，区域参数不影响结果
+    runtime_.callVirtual(args[0], "flushGraphics", "()V");
+    return undefined;
+  });
   runtime.registerNative(GAME_CANVAS, "flushGraphics", "()V", (_runtime, args) => {
     const source = surfaceFor(args[0]).pixels;
     const target = host.surface.pixels;

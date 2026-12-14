@@ -144,6 +144,9 @@ function classConstants() {
   return map;
 }
 
+/** 类名 → 方法名 → 我们的重载数量。 */
+const overloadCounts = new Map();
+
 /** 从源码里统计每个类声明了哪些方法。 */
 function declaredMethods() {
   const map = new Map();
@@ -206,6 +209,20 @@ function declaredMethods() {
         // 有些类（Connector）直接构造 MethodInfo 对象，用 `name: "open"` 的写法
         ...[...block.matchAll(/name:\s*"([a-zA-Z_][a-zA-Z0-9_]*)"/g)].map((m) => m[1]),
       ]);
+      // 同名方法的重载数量：`String.valueOf` 少一个 `char[]` 版本时，
+      // 只比方法名的检查会完全看不见。
+      const overloads = new Map();
+      for (const name of names) {
+        const nativeish = block.matchAll(new RegExp(`(?:nativeMethod|abstractMethod)\\(\\s*"${name}"`, "g"));
+        const rawish = block.matchAll(new RegExp(`name:\\s*"${name}"`, "g"));
+        const count = [...nativeish].length + [...rawish].length;
+        overloads.set(name, Math.max(1, count));
+      }
+      if (!overloadCounts.has(className)) overloadCounts.set(className, new Map());
+      const merged = overloadCounts.get(className);
+      for (const [name, count] of overloads) {
+        merged.set(name, Math.max(merged.get(name) ?? 0, count));
+      }
       if (!map.has(className)) map.set(className, new Set());
       for (const name of names) map.get(className).add(name);
     }
@@ -306,8 +323,17 @@ for (const className of classes) {
   const simple = className.split("/").pop();
   const specMethods = new Set();
   // 老版 javadoc（MIDP 2.0）用大写的 <A HREF="…#name(int)">，新版是小写 href
-  for (const match of html.matchAll(/href="[^"]*#([a-zA-Z_][a-zA-Z0-9_]*)\(/gi)) {
-    const name = match[1];
+  /** 锚点是否指向本类（排除 Character.toLowerCase(char) 这类跨类 See Also）。 */
+  // href 已经去掉了 `#方法名` 部分，这里只比较文件名
+  const ownAnchor = (href) => {
+    if (href === "" || href.startsWith("#")) return true;
+    const file = href.slice(href.lastIndexOf("/") + 1);
+    return file === `${simple}.html`;
+  };
+
+  for (const match of html.matchAll(/href="([^"]*)#([a-zA-Z_][a-zA-Z0-9_]*)\(/gi)) {
+    const [, href, name] = match;
+    if (!ownAnchor(href)) continue;
     if (name === simple || INHERITED.has(name)) continue;
     if (FALSE_POSITIVES.get(className)?.has(name)) continue;
     specMethods.add(name);
@@ -315,21 +341,52 @@ for (const className of classes) {
   const mine = ours.get(className) ?? new Set();
   const inherited = inheritedMethods(className, ours, supers);
   const available = new Set([...mine, ...inherited]);
-  rows.push([className, specMethods, [...specMethods].filter((name) => !available.has(name)).sort()]);
+  const missing = [...specMethods].filter((name) => !available.has(name)).sort();
+
+  // 规范里的重载数 vs 我们的重载数
+  const specOverloads = new Map();
+  for (const match of html.matchAll(/href="([^"]*)#([a-zA-Z_][a-zA-Z0-9_]*)\(([^)]*)\)/gi)) {
+    const [, href, name, params] = match;
+    if (!ownAnchor(href)) continue;
+    if (INHERITED.has(name) || FALSE_POSITIVES.get(className)?.has(name)) continue;
+    if (!specOverloads.has(name)) specOverloads.set(name, new Set());
+    specOverloads.get(name).add(params);
+  }
+  const oursCounts = overloadCounts.get(className) ?? new Map();
+  if (process.env.DEBUG_OVERLOAD) {
+    console.error(`[debug] ${className}: spec 重载组=${specOverloads.size} 我方=${JSON.stringify([...oursCounts].slice(0, 4))}`);
+  }
+  const fewOverloads = [];
+  for (const [name, signatures] of specOverloads) {
+    if (!available.has(name)) continue; // 整个方法都缺，上面已经报过
+    // 继承来的方法不归这个类管，别拿子类的 0 去比规范的 1
+    if (!mine.has(name)) continue;
+    const expected = signatures.size;
+    const actual = oursCounts.get(name) ?? 0;
+    if (expected > actual) fewOverloads.push(`${name}（规范 ${expected} 个重载，我们 ${actual} 个）`);
+  }
+
+  rows.push([className, specMethods, missing, fewOverloads.sort()]);
 }
 
 let total = 0;
 let failures = 0;
-for (const [className, specMethods, missing] of rows) {
+for (const [className, specMethods, missing, fewOverloads] of rows) {
   if (specMethods === null) {
     failures += 1;
     console.log(`${className}: 抓取失败（检查代理或用 --refresh）`);
     continue;
   }
-  if (missing.length === 0) continue;
+  if (missing.length === 0 && (fewOverloads?.length ?? 0) === 0) continue;
   total += missing.length;
-  console.log(`${className}（规范 ${specMethods.size} 个方法，缺 ${missing.length}）`);
-  console.log(`  ${missing.join(", ")}`);
+  if (missing.length > 0) {
+    console.log(`${className}（规范 ${specMethods.size} 个方法，缺 ${missing.length}）`);
+    console.log(`  ${missing.join(", ")}`);
+  }
+  for (const line of fewOverloads ?? []) {
+    total += 1;
+    console.log(`${className}：⚠ 重载不足 — ${line}`);
+  }
 }
 if (failures > 0) {
   console.log(`\n${failures} 个类没抓到文档，结论不完整`);

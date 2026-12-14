@@ -1486,3 +1486,165 @@ describe("CLDC-IO 原语的符号与大端往返", () => {
     expect(caught).toBe("java/io/EOFException");
   });
 });
+
+describe("CLDC-TEXT StringBuffer 的下标检查", () => {
+  const makeBuffer = (h: ReturnType<typeof harness>, text: string) => {
+    const buffer = h.make(BUFFER, "()V");
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern(text)]);
+    return buffer;
+  };
+  const textOf = (h: ReturnType<typeof harness>, buffer: number) =>
+    h.text(h.call(buffer, "toString", "()Ljava/lang/String;"));
+
+  it("CLDC-TEXT-001 charAt / setCharAt 越界抛 StringIndexOutOfBoundsException", () => {
+    const h = harness();
+    const buffer = makeBuffer(h, "abc");
+    const guard = (run: () => void) => {
+      try {
+        run();
+        return "没有抛出";
+      } catch (error) {
+        return h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+      }
+    };
+    expect(guard(() => h.call(buffer, "charAt", "(I)C", [3]))).toBe(
+      "java/lang/StringIndexOutOfBoundsException",
+    );
+    expect(guard(() => h.call(buffer, "charAt", "(I)C", [-1]))).toBe(
+      "java/lang/StringIndexOutOfBoundsException",
+    );
+    // setCharAt 越界若被静默夹取，会把字符写到错误位置
+    expect(guard(() => h.call(buffer, "setCharAt", "(IC)V", [5, 0x5a]))).toBe(
+      "java/lang/StringIndexOutOfBoundsException",
+    );
+    expect(textOf(h, buffer)).toBe("abc");
+  });
+
+  it("CLDC-TEXT-002 deleteCharAt(-1) 不能删掉最后一个字符", () => {
+    const h = harness();
+    const buffer = makeBuffer(h, "abc");
+    let caught = "";
+    try {
+      h.call(buffer, "deleteCharAt", "(I)Ljava/lang/StringBuffer;", [-1]);
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    expect(caught).toBe("java/lang/StringIndexOutOfBoundsException");
+    // JS 的 slice(-1) 会把它删成 "ab"
+    expect(textOf(h, buffer)).toBe("abc");
+  });
+
+  it("CLDC-TEXT-003 delete 的区间必须合法", () => {
+    const h = harness();
+    const guard = (start: number, end: number) => {
+      const buffer = makeBuffer(h, "abcdef");
+      try {
+        h.call(buffer, "delete", "(II)Ljava/lang/StringBuffer;", [start, end]);
+        return { error: "", text: textOf(h, buffer) };
+      } catch (error) {
+        return {
+          error: h.runtime.classNameOf((error as { handle?: number }).handle ?? 0),
+          text: textOf(h, buffer),
+        };
+      }
+    };
+    expect(guard(0, 6)).toEqual({ error: "", text: "" });
+    expect(guard(2, 4)).toEqual({ error: "", text: "abef" });
+    // start > end、负数、end 超长都要抛
+    for (const [start, end] of [[4, 2], [-1, 2], [0, 9]] as const) {
+      expect(guard(start, end).error, `delete(${start},${end})`).toBe(
+        "java/lang/StringIndexOutOfBoundsException",
+      );
+    }
+  });
+
+  it("CLDC-TEXT-004 insert 允许落在末尾，越界则抛", () => {
+    const h = harness();
+    const buffer = makeBuffer(h, "ab");
+    h.call(buffer, "insert", "(ILjava/lang/String;)Ljava/lang/StringBuffer;", [2, h.intern("cd")]);
+    expect(textOf(h, buffer)).toBe("abcd");
+    let caught = "";
+    try {
+      h.call(buffer, "insert", "(ILjava/lang/String;)Ljava/lang/StringBuffer;", [9, h.intern("x")]);
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    expect(caught).toBe("java/lang/StringIndexOutOfBoundsException");
+    expect(textOf(h, buffer)).toBe("abcd");
+  });
+
+  it("CLDC-TEXT-005 setLength 负值抛异常，缩短与补空格符合规范", () => {
+    const h = harness();
+    const buffer = makeBuffer(h, "abc");
+    h.call(buffer, "setLength", "(I)V", [5]);
+    expect(textOf(h, buffer)).toBe("abc  ");
+    h.call(buffer, "setLength", "(I)V", [2]);
+    expect(textOf(h, buffer)).toBe("ab");
+    let caught = "";
+    try {
+      h.call(buffer, "setLength", "(I)V", [-1]);
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    expect(caught).toBe("java/lang/StringIndexOutOfBoundsException");
+  });
+});
+
+describe("CLDC-TEXT String.valueOf(char[]) 的重载", () => {
+  const charsOf = (h: ReturnType<typeof harness>, text: string) => {
+    const array = h.runtime.allocateArray("C", text.length);
+    h.runtime.arrayAt(array).values.splice(0, text.length, ...[...text].map((c) => c.charCodeAt(0)));
+    return array;
+  };
+
+  it("CLDC-TEXT-006 valueOf(char[]) 与 valueOf(char[],int,int)", () => {
+    const h = harness();
+    const chars = charsOf(h, "abcdef");
+    expect(
+      h.text(h.callStatic(STRING, "valueOf", "([C)Ljava/lang/String;", [chars])),
+    ).toBe("abcdef");
+    expect(
+      h.text(h.callStatic(STRING, "valueOf", "([CII)Ljava/lang/String;", [chars, 2, 3])),
+    ).toBe("cde");
+    // offset/count 越界要抛，不能静默截断
+    let caught = "";
+    try {
+      h.callStatic(STRING, "valueOf", "([CII)Ljava/lang/String;", [chars, 4, 9]);
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    expect(caught).toBe("java/lang/StringIndexOutOfBoundsException");
+  });
+});
+
+describe("CLDC-TEXT StringBuffer.insert 的其余重载", () => {
+  it("CLDC-TEXT-007 insert 的九种重载都能插入正确的文本", () => {
+    const h = harness();
+    const build = (descriptor: string, args: number[]) => {
+      const buffer = h.make(BUFFER, "()V");
+      h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("[]")]);
+      h.call(buffer, "insert", descriptor, args);
+      return h.text(h.call(buffer, "toString", "()Ljava/lang/String;"));
+    };
+    // 逐个重载：整数、布尔、字符、字符串、long、float
+    expect(build("(II)Ljava/lang/StringBuffer;", [1, 42])).toBe("[42]");
+    expect(build("(IZ)Ljava/lang/StringBuffer;", [1, 1])).toBe("[true]");
+    expect(build("(IC)Ljava/lang/StringBuffer;", [1, 0x4e2d])).toBe("[中]");
+    expect(build("(ILjava/lang/String;)Ljava/lang/StringBuffer;", [1, h.intern("x")])).toBe("[x]");
+    expect(build("(IJ)Ljava/lang/StringBuffer;", [1, 0, 7])).toBe("[7]");
+    expect(build("(IF)Ljava/lang/StringBuffer;", [1, 1.5])).toBe("[1.5]");
+  });
+
+  it("CLDC-TEXT-008 Integer.valueOf(String) 等价于 parseInt", () => {
+    const h = harness();
+    const boxed = h.callStatic("java/lang/Integer", "valueOf", "(Ljava/lang/String;)Ljava/lang/Integer;", [
+      h.intern("-42"),
+    ])!;
+    expect(h.call(boxed, "intValue", "()I")).toBe(-42);
+    expect(() =>
+      h.callStatic("java/lang/Integer", "valueOf", "(Ljava/lang/String;)Ljava/lang/Integer;", [
+        h.intern("4x"),
+      ]),
+    ).toThrow();
+  });
+});

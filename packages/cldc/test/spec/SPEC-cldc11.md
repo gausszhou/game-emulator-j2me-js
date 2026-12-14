@@ -344,6 +344,45 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
 写这批用例时我自己错了两次：把 `writeChar` 的形参写成 `(C)V`（规范是 `int`），
 又把 `0x123456` 的低 16 位算成 `0x1234`——**实现是对的，测试是错的**。
 
+### 第十六轮：`StringBuffer` 的下标检查
+
+`charAt` 在三款样本里调用 42 次。一测就发现 `StringBuffer` 的变异方法**一律静默夹取**：
+
+| 方法 | 旧行为 | 规范 |
+|---|---|---|
+| `deleteCharAt(-1)` | JS 的 `slice(-1)` **删掉最后一个字符** | 抛 `StringIndexOutOfBoundsException` |
+| `delete(-1, 2)` / `delete(4, 2)` | 静默变形 | 同上 |
+| `insert(9, …)` | 钳到末尾 | 同上 |
+| `charAt(3)`（长度 3） | 返回 `NaN` | 同上 |
+| `setLength(-1)` | 变成 `""` | 同上 |
+
+| ID | 断言 |
+|---|---|
+| CLDC-TEXT-001 | `charAt` / `setCharAt` 越界抛异常，且文本保持不变 |
+| CLDC-TEXT-002 | `deleteCharAt(-1)` 抛异常且**不能**删掉最后一个字符 |
+| CLDC-TEXT-003 | `delete` 的 `start > end`、负数、`end > length` 都抛 |
+| CLDC-TEXT-004 | `insert` 允许落在末尾，越界抛 |
+| CLDC-TEXT-005 | `setLength` 缩短/补空格符合规范，负值抛 |
+
+### 第十七轮：扫描器补上「重载数量」比较
+
+只比方法名会漏掉**重载缺失**——`String.valueOf(char[])` 就是整个缺失却查不出来
+（我们只有 7 个 `valueOf`，规范有 9 个）。现在扫描器额外统计同名方法的重载数，
+规则是「规范的重载数 > 我们的」就报。
+
+这一改立刻暴露一批真实缺口：
+
+| 类 | 缺的重载 | 处理 |
+|---|---|---|
+| `StringBuffer.insert` | 9 个只实现了 2 个 | 补齐（Object/char[]/char[],int,int/boolean/int/long/float/double） |
+| `Integer.valueOf` | 缺 `(String)` | 补齐（等价 parseInt） |
+| `Display.setCurrent` | 缺 `(Alert, Displayable)` | 补齐（先显示 Alert，确认后切到目标屏） |
+| `GameCanvas.flushGraphics` | 缺 `(int,int,int,int)` | 补齐 |
+
+写「只认本类锚点」这条判据时也踩了坑：Javadoc 的 See Also 会链接到别的类
+（`Character.toLowerCase(char)` 出现在 `String` 页面），不排除就会报出
+「`toLowerCase` 规范 2 个、我们 1 个」这种假阳性。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

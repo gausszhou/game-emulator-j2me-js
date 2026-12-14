@@ -76,6 +76,7 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("equals", "(Ljava/lang/Object;)Z"),
       nativeMethod("hashCode", "()I"),
       nativeMethod("valueOf", "(I)Ljava/lang/Integer;", true),
+      nativeMethod("valueOf", "(Ljava/lang/String;)Ljava/lang/Integer;", true),
       nativeMethod("parseInt", "(Ljava/lang/String;)I", true),
       nativeMethod("parseInt", "(Ljava/lang/String;I)I", true),
       nativeMethod("toString", "(I)Ljava/lang/String;", true),
