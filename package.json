@@ -18,6 +18,8 @@
     "bench": "node scripts/bench.mjs",
     "build:test-jars": "node scripts/build-test-jars.mjs",
     "build:demo": "node scripts/build-demo-jar.mjs",
+    "build:acceptance-jar": "node scripts/build-acceptance-jar.mjs",
+    "e2e:save-load": "node scripts/build-acceptance-jar.mjs && node scripts/e2e-save-load.mjs",
     "goldens": "node scripts/render-goldens.mjs",
     "inspect": "node scripts/inspect.mjs"
   },

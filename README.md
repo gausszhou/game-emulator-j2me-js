@@ -86,6 +86,10 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 仓库级脚本都在 [`scripts/`](./scripts)：验收与取证（`e2e-*.mjs`）、字节码反汇编
 （`disasm.mjs`）、平台 API 缺口扫描（`api-gap.mjs`）、goldens 与基准。
 
+`pnpm e2e:save-load` 跑存档 / 读档验收：进程内写一条 RecordStore 记录落盘到 JSON，
+再起一个**全新的虚拟机**把它读回来，判据是写入诊断、落盘内容、跨启动读回三方一致
+（不依赖商业 ROM，因此也在 CI 里跑）。
+
 推送到 `main` 后，[`deploy.yml`](./.github/workflows/deploy.yml) 会自动把 `apps/web`
 发布到 GitHub Pages（`https://<user>.github.io/game-emulator-j2me-js/`）。
 
