@@ -19,6 +19,8 @@ export function createExceptionClasses(): ClassFile[] {
   return [
     // CLDC 必需：空栈 pop / peek 时抛它。
     exceptionClass("java/util/EmptyStackException", "java/lang/RuntimeException"),
+    // Vector.firstElement/lastElement 与 Enumeration.nextElement 在空集合上抛它
+    exceptionClass("java/util/NoSuchElementException", "java/lang/RuntimeException"),
     coreClass("java/lang/Throwable", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Ljava/lang/String;)V"),

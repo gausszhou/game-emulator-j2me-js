@@ -166,6 +166,79 @@ export function registerUtilNatives(runtime: Runtime): void {
     runtime_.setHost(args[0], []);
     return undefined;
   });
+  /** 规范：空集合上取首/尾元素抛 NoSuchElementException，不是返回 null。 */
+  const requireNonEmpty = (runtime_: Runtime, vector: readonly number[], what: string): void => {
+    if (vector.length === 0) {
+      throwJava(runtime_, "java/util/NoSuchElementException", `Vector 为空时调用了 ${what}`);
+    }
+  };
+
+  runtime.registerNative("java/util/Vector", "firstElement", "()Ljava/lang/Object;", (runtime_, args) => {
+    const vector = vectorOf(runtime_, args[0]);
+    requireNonEmpty(runtime_, vector, "firstElement");
+    return vector[0] ?? 0;
+  });
+  runtime.registerNative("java/util/Vector", "lastElement", "()Ljava/lang/Object;", (runtime_, args) => {
+    const vector = vectorOf(runtime_, args[0]);
+    requireNonEmpty(runtime_, vector, "lastElement");
+    return vector[vector.length - 1] ?? 0;
+  });
+  runtime.registerNative(
+    "java/util/Vector",
+    "lastIndexOf",
+    "(Ljava/lang/Object;)I",
+    (_runtime, args) => {
+      const vector = vectorOf(_runtime, args[0]);
+      return vector.lastIndexOf(args[1]);
+    },
+  );
+  runtime.registerNative(
+    "java/util/Vector",
+    "indexOf",
+    "(Ljava/lang/Object;I)I",
+    (_runtime, args) => {
+      const vector = vectorOf(_runtime, args[0]);
+      // 规范：负的起始下标按 0 处理
+      return vector.indexOf(args[1], Math.max(0, args[2]));
+    },
+  );
+  runtime.registerNative(
+    "java/util/Vector",
+    "lastIndexOf",
+    "(Ljava/lang/Object;I)I",
+    (_runtime, args) => {
+      const vector = vectorOf(_runtime, args[0]);
+      return vector.lastIndexOf(args[1], args[2]);
+    },
+  );
+  runtime.registerNative(
+    "java/util/Vector",
+    "copyInto",
+    "([Ljava/lang/Object;)V",
+    (runtime_, args) => {
+      const vector = vectorOf(runtime_, args[0]);
+      if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "Vector.copyInto 的目标数组为 null");
+      const target = runtime_.arrayAt(args[1]);
+      for (let i = 0; i < vector.length; i += 1) target.values[i] = vector[i] ?? 0;
+      return undefined;
+    },
+  );
+  runtime.registerNative("java/util/Vector", "capacity", "()I", (_runtime, args) =>
+    vectorOf(_runtime, args[0]).length,
+  );
+  // 我们不预分配容量，这三个操作在语义上是空操作；但它们必须存在，
+  // 否则调用会退化成「找不到方法」。
+  runtime.registerNative("java/util/Vector", "ensureCapacity", "(I)V", () => undefined);
+  runtime.registerNative("java/util/Vector", "trimToSize", "()V", () => undefined);
+  runtime.registerNative("java/util/Vector", "setSize", "(I)V", (runtime_, args) => {
+    const vector = vectorOf(runtime_, args[0]);
+    const size = args[1];
+    if (size < 0) throwJava(runtime_, "java/lang/ArrayIndexOutOfBoundsException", `Vector.setSize：${size}`);
+    vector.length = Math.min(vector.length, size);
+    while (vector.length < size) vector.push(0);
+    return undefined;
+  });
+
   runtime.registerNative("java/util/Stack", "push", "(Ljava/lang/Object;)Ljava/lang/Object;", (runtime_, args) => {
     vectorOf(runtime_, args[0]).push(args[1]);
     return args[1];

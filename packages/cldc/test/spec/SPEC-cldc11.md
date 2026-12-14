@@ -220,6 +220,37 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
 64 位整数，超过 2^53 会丢低位；进制转换直接拼 `hi`/`lo` 两个槽，能准确打印
 `0xF12345678` 这种低位有含义的大数。
 
+### 第八轮补充：对着规范清单扫「规范有、我们没有」
+
+新增 `scripts/api-spec-gap.mjs`：抓 JSR-139 Javadoc 的每类方法清单，与源码里的
+`coreClass(...)` / `nativeMethod(...)` 声明做差集。
+
+和 `api-gap.mjs` 的分工是互补的——后者只看**样本游戏实际调用的** API，
+所以「规范里有、游戏没调用、我们也没实现」的方法它永远看不见；
+本脚本对着文档扫，第一次跑就找出 74 个缺失方法。
+
+本轮补掉其中行为风险最高的一批：
+
+| ID | 规范依据 | 断言 | 覆盖 |
+|---|---|---|---|
+| CLDC-UTIL-001 | `Vector.firstElement/lastElement` | 空集合上抛 `NoSuchElementException`（不是返回 null） | 已实现 |
+| CLDC-UTIL-002 | `Vector.indexOf(Object,int)` / `lastIndexOf` | 负起点按 0 处理；反向查找从指定位置往前找 | 已实现 |
+| CLDC-UTIL-003 | `Vector.copyInto/capacity/setSize/ensureCapacity/trimToSize` | 复制到数组、容量查询、扩容与截断 | 已实现 |
+| CLDC-IO-004 | `DataInputStream.readFloat/readDouble` | IEEE-754 大端往返 | 已实现 |
+| CLDC-IO-005 | `DataOutputStream.writeFloat` | 字节序与 Java 一致（`1.0f` = `3F 80 00 00`） | 已实现 |
+| CLDC-IO-006 | `InputStream.mark/reset/markSupported` | 能回退到标记位置；未 mark 时 `reset` 抛 `IOException` | 已实现 |
+| CLDC-IO-007 | `writeChars` / `skip` | `writeChars` 写 UTF-16 大端；`skip` 不超过剩余字节 | 已实现 |
+
+顺带补上 `java.util.NoSuchElementException` 这个类（此前缺失）。
+
+### 两处容易踩的实现细节
+
+- **`double` 参数占两个槽**：按 IEEE-754 位模式拆成高低两个 32 位字传进来，
+  不是 JS number。`writeDouble` 直接按位写字节，绕开浮点转换；
+- **方法声明与原生注册必须落在同一个类上**：`mark/reset/skip` 的声明落到了
+  `DataInputStream`，实现却注册在 `InputStream`，调用时报「找不到原生方法」。
+  两个类在 CLDC 里都声明了这些方法，所以两边都要注册。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

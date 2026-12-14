@@ -998,3 +998,139 @@ describe("CLDC-BOXED 进制转换", () => {
     ).toBe("f12345678");
   });
 });
+
+describe("CLDC-UTIL Vector 的补齐方法", () => {
+  const makeVector = (h: ReturnType<typeof harness>, items: number[]) => {
+    const vector = h.make("java/util/Vector", "()V");
+    for (const item of items) {
+      h.call(vector, "addElement", "(Ljava/lang/Object;)V", [item]);
+    }
+    return vector;
+  };
+
+  it("CLDC-UTIL-001 firstElement / lastElement 在空集合上抛 NoSuchElementException", () => {
+    const h = harness();
+    const empty = makeVector(h, []);
+    let caught = "";
+    try {
+      h.call(empty, "firstElement", "()Ljava/lang/Object;");
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    // 旧实现这类方法压根不存在，调用会得到「找不到方法」
+    expect(caught).toBe("java/util/NoSuchElementException");
+
+    const filled = makeVector(h, [h.intern("a"), h.intern("b")]);
+    expect(h.text(h.call(filled, "firstElement", "()Ljava/lang/Object;"))).toBe("a");
+    expect(h.text(h.call(filled, "lastElement", "()Ljava/lang/Object;"))).toBe("b");
+  });
+
+  it("CLDC-UTIL-002 lastIndexOf 与带起点的 indexOf", () => {
+    const h = harness();
+    const vector = makeVector(h, [h.intern("x"), h.intern("y"), h.intern("x")]);
+    expect(h.call(vector, "lastIndexOf", "(Ljava/lang/Object;)I", [h.intern("x")])).toBe(2);
+    expect(h.call(vector, "indexOf", "(Ljava/lang/Object;)I", [h.intern("x")])).toBe(0);
+    // 负的起点按 0 处理
+    expect(h.call(vector, "indexOf", "(Ljava/lang/Object;I)I", [h.intern("x"), -5])).toBe(0);
+    expect(h.call(vector, "indexOf", "(Ljava/lang/Object;I)I", [h.intern("x"), 1])).toBe(2);
+    expect(h.call(vector, "lastIndexOf", "(Ljava/lang/Object;I)I", [h.intern("x"), 1])).toBe(0);
+  });
+
+  it("CLDC-UTIL-003 copyInto / setSize / capacity", () => {
+    const h = harness();
+    const vector = makeVector(h, [h.intern("a"), h.intern("b")]);
+    const target = h.runtime.allocateArray("Ljava/lang/Object;", 4);
+    h.call(vector, "copyInto", "([Ljava/lang/Object;)V", [target]);
+    const values = h.runtime.arrayAt(target).values;
+    expect(h.text(values[0]!)).toBe("a");
+    expect(h.text(values[1]!)).toBe("b");
+    expect(values[2]).toBe(0);
+
+    expect(h.call(vector, "capacity", "()I")).toBe(2);
+    h.call(vector, "setSize", "(I)V", [4]);
+    expect(h.call(vector, "size", "()I")).toBe(4);
+    h.call(vector, "setSize", "(I)V", [1]);
+    expect(h.call(vector, "size", "()I")).toBe(1);
+    expect(() => h.call(vector, "ensureCapacity", "(I)V", [99])).not.toThrow();
+    expect(() => h.call(vector, "trimToSize", "()V")).not.toThrow();
+  });
+});
+
+describe("CLDC-IO 浮点读写与 mark/reset", () => {
+  const streams = (h: ReturnType<typeof harness>) => {
+    const buffer = h.make("java/io/ByteArrayOutputStream", "()V");
+    const output = h.make("java/io/DataOutputStream", "(Ljava/io/OutputStream;)V", [buffer]);
+    return { buffer, output };
+  };
+  const reopen = (h: ReturnType<typeof harness>, buffer: number) => {
+    const bytes = h.runtime.arrayAt(h.call(buffer, "toByteArray", "()[B")!).values;
+    const array = h.runtime.allocateArray("B", bytes.length);
+    h.runtime.arrayAt(array).values.splice(0, bytes.length, ...bytes);
+    const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [array]);
+    return h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+  };
+
+  it("CLDC-IO-004 float / double 按 IEEE 754 大端往返", () => {
+    const h = harness();
+    const { buffer, output } = streams(h);
+    h.call(output, "writeFloat", "(F)V", [1.5]);
+    // double 参数是两个 32 位槽（IEEE-754 位模式，高字在前）
+    const bits = new DataView(new ArrayBuffer(8));
+    bits.setFloat64(0, -2.25);
+    h.call(output, "writeDouble", "(D)V", [bits.getUint32(0), bits.getUint32(4)]);
+    const data = reopen(h, buffer);
+    expect(h.call(data, "readFloat", "()F")).toBe(1.5);
+    expect(h.call(data, "readDouble", "()D")).toBe(-2.25);
+  });
+
+  it("CLDC-IO-005 writeFloat 的字节顺序与 Java 一致", () => {
+    const h = harness();
+    const { buffer, output } = streams(h);
+    h.call(output, "writeFloat", "(F)V", [1.0]);
+    // 1.0f = 0x3F800000
+    expect([...h.runtime.arrayAt(h.call(buffer, "toByteArray", "()[B")!).values]).toEqual([
+      0x3f, 0x80, 0x00, 0x00,
+    ]);
+  });
+
+  it("CLDC-IO-006 mark / reset 能回退，未 mark 时 reset 抛 IOException", () => {
+    const h = harness();
+    const bytes = [10, 20, 30];
+    const array = h.runtime.allocateArray("B", bytes.length);
+    h.runtime.arrayAt(array).values.splice(0, bytes.length, ...bytes);
+    const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [array]);
+    const data = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+
+    expect(h.call(data, "read", "()I")).toBe(10);
+    h.call(data, "mark", "(I)V", [0]);
+    expect(h.call(data, "read", "()I")).toBe(20);
+    h.call(data, "reset", "()V");
+    expect(h.call(data, "read", "()I")).toBe(20);
+
+    const fresh = reopen(h, (() => {
+      const b = h.make("java/io/ByteArrayOutputStream", "()V");
+      h.call(b, "write", "(I)V", [7]);
+      return b;
+    })());
+    let caught = "";
+    try {
+      h.call(fresh, "reset", "()V");
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    expect(caught).toBe("java/io/IOException");
+  });
+
+  it("CLDC-IO-007 writeChars 写 UTF-16 大端，skip 不超过剩余", () => {
+    const h = harness();
+    const { buffer, output } = streams(h);
+    h.call(output, "writeChars", "(Ljava/lang/String;)V", [h.intern("AB")]);
+    expect([...h.runtime.arrayAt(h.call(buffer, "toByteArray", "()[B")!).values]).toEqual([
+      0x00, 0x41, 0x00, 0x42,
+    ]);
+    const data = reopen(h, buffer);
+    // long 参数：hi/lo 两槽，这里 1L
+    expect(h.call(data, "skip", "(J)J", [0, 1])).toBe(1);
+    expect(h.call(data, "read", "()I")).toBe(0x41);
+  });
+});

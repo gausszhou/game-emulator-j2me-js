@@ -165,7 +165,7 @@ export function registerIoNatives(runtime: Runtime): void {
     return count;
   });
 
-  runtime.registerNative("java/io/InputStream", "skip", "(J)J", (runtime_, args) => {
+  runtime.registerNative("java/io/DataInputStream", "skip", "(J)J", (runtime_, args) => {
     // long 参数占两个槽：high 在 args[1]、low 在 args[2]。
     let remaining = args[1] * 4294967296 + (args[2] >>> 0);
     let skipped = 0;
@@ -437,6 +437,69 @@ export function registerIoNatives(runtime: Runtime): void {
     }
     return value;
   });
+  /** 读 n 个字节成大端整数，供 float / double 复用。 */
+  const readBigEndian = (runtime_: Runtime, input: number, count: number, what: string): bigint => {
+    let value = 0n;
+    for (let i = 0; i < count; i += 1) {
+      const byte = readByte(runtime_, input);
+      if (byte < 0) throwJava(runtime_, "java/io/EOFException", `${what}：流结束`);
+      value = (value << 8n) | BigInt(byte);
+    }
+    return value;
+  };
+  const view = new DataView(new ArrayBuffer(8));
+  const floatOf = (value: number): number => {
+    view.setFloat32(0, value, false);
+    return view.getFloat32(0, false);
+  };
+
+  runtime.registerNative("java/io/DataInputStream", "readFloat", "()F", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const bits = readBigEndian(runtime_, input, 4, "DataInputStream.readFloat");
+    view.setUint32(0, Number(bits), false);
+    return floatOf(view.getFloat32(0, false));
+  });
+  runtime.registerNative("java/io/DataInputStream", "readDouble", "()D", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const bits = readBigEndian(runtime_, input, 8, "DataInputStream.readDouble");
+    view.setBigUint64(0, bits, false);
+    return view.getFloat64(0, false);
+  });
+
+  // 标记 / 回退 / 跳过：解析器常用「读一个字节看看，不对就回退」。
+  // 旧实现这三个方法都不存在，调用会得到「找不到方法」。
+  // 标记存成「位置 + 1」：字段默认 0，正好表示「没调用过 mark」
+  for (const className of ["java/io/InputStream", "java/io/DataInputStream"]) {
+    runtime.registerNative(className, "markSupported", "()Z", () => 1);
+    runtime.registerNative(className, "mark", "(I)V", () => undefined);
+    runtime.registerNative(className, "reset", "()V", () => {
+      throwJava(runtime, "java/io/IOException", "reset：这个流不支持回退");
+    });
+    runtime.registerNative(className, "skip", "(J)J", () => 0);
+  }
+  runtime.registerNative("java/io/DataInputStream", "markSupported", "()Z", () => 1);
+  runtime.registerNative("java/io/DataInputStream", "mark", "(I)V", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    runtime_.setField(input, "__mark", streamState(runtime_, input).position + 1);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataInputStream", "reset", "()V", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const marker = runtime_.getField(input, "__mark");
+    if (marker === 0) throwJava(runtime_, "java/io/IOException", "reset：没有调用过 mark");
+    setPosition(runtime_, input, marker - 1);
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataInputStream", "skip", "(J)J", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    const state = streamState(runtime_, input);
+    // 参数是 long（hi/lo 两槽）；能跳过的不会超过剩余字节
+    const requested = args[1] > 0 ? Number.MAX_SAFE_INTEGER : args[2] >>> 0;
+    const skipped = Math.max(0, Math.min(requested, state.count - state.position));
+    setPosition(runtime_, input, state.position + skipped);
+    return skipped;
+  });
+
   runtime.registerNative("java/io/DataInputStream", "readShort", "()S", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
     const high = readByte(runtime_, input);
@@ -533,6 +596,40 @@ export function registerIoNatives(runtime: Runtime): void {
     setPosition(runtime_, input, state.position + skipped);
     return skipped;
   });
+  runtime.registerNative("java/io/DataOutputStream", "writeFloat", "(F)V", (runtime_, args) => {
+    view.setFloat32(0, floatOf(args[1]), false);
+    const bits = view.getUint32(0, false);
+    outputOf(runtime_, args[0]).bytes.push(
+      (bits >>> 24) & 0xff,
+      (bits >>> 16) & 0xff,
+      (bits >>> 8) & 0xff,
+      bits & 0xff,
+    );
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeDouble", "(D)V", (runtime_, args) => {
+    // double 参数按 IEEE-754 位模式放进两个 32 位槽（高字在前），直接按字节写
+    const [high, low] = [args[1] >>> 0, args[2] >>> 0];
+    for (const word of [high, low]) {
+      outputOf(runtime_, args[0]).bytes.push(
+        (word >>> 24) & 0xff,
+        (word >>> 16) & 0xff,
+        (word >>> 8) & 0xff,
+        word & 0xff,
+      );
+    }
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "writeChars", "(Ljava/lang/String;)V", (runtime_, args) => {
+    const text = runtime_.stringAt(args[1]);
+    const bytes = outputOf(runtime_, args[0]).bytes;
+    for (let i = 0; i < text.length; i += 1) {
+      const code = text.charCodeAt(i);
+      bytes.push((code >> 8) & 0xff, code & 0xff);
+    }
+    return undefined;
+  });
+
   runtime.registerNative("java/io/DataInputStream", "available", "()I", (runtime_, args) => {
     const state = streamState(runtime_, dataInputOf(runtime_, args[0]));
     return state.count - state.position;
