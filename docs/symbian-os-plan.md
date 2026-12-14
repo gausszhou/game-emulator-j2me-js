@@ -4,6 +4,10 @@
 >
 > 目标：把现在的「拖入 JAR 就直接全屏跑一个 MIDlet」，改造成「拖入 JAR 会**安装**进
 > 一个 Symbian S60 系统，出现在菜单里，点图标才启动；退出回到菜单；可以卸载」。
+>
+> **已定决策**（2026-12-14 评审）：
+> - **外壳与主题完全解耦**：外壳是一个独立开关，任何主题下都能开/关（修订原 D6）；
+> - **只支持 240×320 一种分辨率**，不为 N-Gage 保留 176×208（确认 D1）。
 
 ## 1. 目标与非目标
 
@@ -46,7 +50,22 @@
 | `diagnostics` | OS 层事件也走它，便于排查 |
 
 关键约束：**`DisplayHost(width, height)` 已经是参数化的**，所以「应用区比整屏小」
-这件事不需要改内核。
+这件事不需要改内核。当前唯一硬编码在 `useEmulator` 里的常量是
+`SCREEN_WIDTH/SCREEN_HEIGHT = 240/320`，方案里把它上提为「屏幕尺寸（恒定 240×320）」
+与「应用区尺寸（272 或 320，取决于全屏模式）」两个概念：
+
+```ts
+// apps/web/src/os/types.ts
+export const SCREEN = { width: 240, height: 320 } as const;   // 恒屏，唯一分辨率
+export const STATUS_BAR_HEIGHT = 24;
+export const SOFTKEY_BAR_HEIGHT = 24;
+export const appAreaHeight = (fullscreen: boolean): number =>
+  fullscreen ? SCREEN.height : SCREEN.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT;
+```
+
+`osShell = off` 时直接 `DisplayHost(240, 320)`（今天的行为，全屏跑）；
+`osShell = on` 时 `DisplayHost(240, 272)`，应用调 `setFullScreenMode(true)` 后
+切到 `240×320` 并由 OS 撤回两栏。
 
 ## 3. 总体架构
 
@@ -83,13 +102,16 @@
 
 ### D1. 目标机型与屏幕
 
-选 **S60 3rd Edition（240×320 QVGA）**：
+选 **S60 3rd Edition（240×320 QVGA）**，且**只做这一种分辨率**：
 
-| 方案 | 评价 |
+| 方案 | 结论 |
 | --- | --- |
-| **S60v3 240×320**（推荐） | 与现有 canvas 尺寸完全一致，`DisplayHost(240,272)` 只改高度；N-Gage 主题本来就是 S60 系 |
-| S60v1/v2 176×208 | N-Gage 真机分辨率，但现有资源与布局都要改，收益低 |
-| 320×240 横屏 | 与 `layouts` 的竖屏假设冲突 |
+| **S60v3 240×320** | 采用。与现有 canvas 尺寸完全一致 |
+| S60v1/v2 176×208 | **否决**：不为 N-Gage 维护第二套分辨率。N-Gage 主题仍按 240×320 屏幕工作，只是机身图不同 |
+| 320×240 横屏 | 否决：与 `layouts` 的竖屏假设冲突 |
+
+> 注意：`240×272` **不是**第二套分辨率，而是 240×320 屏幕里扣掉状态栏与软键栏后的
+> 应用区高度。整屏恒为 240×320，只有应用区高度在两种模式下变化。
 
 布局分配（S60v3 真实行为）：
 
@@ -166,13 +188,24 @@ S60 的设备键与 MIDP 键码映射：
 OS 层在 `app` 状态下**不再拦截软键**（交给应用），在 `menu`/`standby` 状态下软键由 OS 用。
 冲突处理：`Canvas` 未处理软键（没有 `Command`）时，右软键默认「退出应用」。
 
-### D6. 主题与外观
+### D6. 外壳与主题解耦（已定）
 
-- 新增 `layouts/symbian.css` + `symbian-skin.png`（S60 机身图，含状态栏区域），与
-  `nokia216` / `ngage` 并列，`DEFAULT_THEME` 不变；
-- **OS 外壳只在 `symbian` 主题下生效**：其他两个主题保持现在的「直接跑游戏」行为，
-  避免破坏既有体验；
-- 也可以做「外壳开关」，但默认跟主题绑定更符合直觉。
+两个概念**正交**，互不依赖：
+
+| 层 | 管什么 | 取值 |
+| --- | --- | --- |
+| **主题（theme）** | 机身外观：外壳图、按键形状与命中区、配色 | `classic` / `ngage` /（可选）`symbian` |
+| **系统外壳（osShell）** | 屏幕**内容**的层次：待机 → 菜单 → 应用 | `on` / `off` |
+
+- `osShell = off`：就是现在的行为——拖入 JAR 直接全屏运行，退出即结束；
+- `osShell = on`：走安装/菜单/启动那一套，**无论当前是哪个主题**；
+- 开关放在系统设置里（`settings.osShell`），**默认 `on`**；
+- 主题只管机身与按键，不参与「是否启用外壳」的判断。
+
+**解耦带来的一个观感问题**（写在这里备查）：Classic 主题是 Nokia 216
+（Series 30+，不是 Symbian），在它上面显示 S60 的九宫格菜单属于时代错位。
+处理方式：不强行拦截，但在设置项旁边标注「外壳模拟 S60 界面，与机身年代可能不符」；
+若需要，可另加 `symbian` 主题提供一致的机身，但**它不是外壳启用条件**。
 
 ## 5. 新增模块与文件
 
@@ -191,20 +224,21 @@ apps/web/src/os/
     ├── StatusBar.vue
     ├── SoftkeyBar.vue
     └── AppHost.vue      承载 canvas + 生命周期接线
-apps/web/src/layouts/symbian.css
-apps/web/src/layouts/symbian-skin.png
-packages/midp/test/ams.test.ts        （可放 web 侧，但用 Node 跑）
+apps/web/src/layouts/symbian.css      （可选：S60 机身主题，不是外壳启用条件）
+apps/web/src/layouts/symbian-skin.png （可选，同上）
+apps/web/test/os/ams.test.ts          （Node 跑，不依赖 DOM）
 ```
 
 对现有文件的改动：
 
 | 文件 | 改动 |
 | --- | --- |
-| `apps/web/src/App.vue` | 按主题分流：`symbian` 走 `<OsShell>`，其余保持现状 |
+| `apps/web/src/App.vue` | 按**开关**分流：`settings.osShell === "on"` 走 `<OsShell>`，否则保持现状。与 `theme` 取值无关 |
 | `apps/web/src/emulator/useEmulator.ts` | 抽出可传入 `DisplayHost` 的形态，供 AMS 复用；`canvasStyle`/缩放逻辑移到 `AppHost` |
 | `apps/web/src/library.ts` | 迁移到 `os/store.ts`；保留一个兼容读取层，旧 IndexedDB 数据自动导入 |
 | `apps/web/src/emulator/rms.ts` | 改为接受 `namespace` 前缀，实现每应用隔离 |
-| `layouts/index.ts` | 增加 `symbian` 主题定义 |
+| `layouts/index.ts` | 可选：增加 `symbian` 主题定义（纯外观，不参与外壳判断） |
+| `apps/web/src/os/settings.ts` | 新增：`osShell` 开关等系统设置，持久化到 IndexedDB `settings` |
 
 ## 6. 关键时序
 
@@ -258,7 +292,7 @@ packages/midp/test/ams.test.ts        （可放 web 侧，但用 Node 跑）
 | 一次保留多个 Runtime 内存暴涨 | 上限 2 个（D4），超出按 LRU 销毁并提示 |
 | `useEmulator` 与 AMS 职责重叠、改动面大 | 先抽 `RuntimeSession`（一个应用的运行时封装），`useEmulator` 改为它的薄封装 |
 | 旧 IndexedDB 数据迁移出错 | 迁移时保留旧库不删，失败则回退到旧路径并提示 |
-| 主题耦合（symbian 主题才启用外壳）可能被认为限制过强 | 留 `settings.osShell = auto|on|off`，默认 `auto` |
+| 外壳与机身年代错位（Classic 是 Series 30+，却显示 S60 菜单） | 不做技术拦截；设置项旁标注提示，另提供可选的 `symbian` 机身主题 |
 | 全屏/非全屏切换引起布局抖动 | 应用区尺寸变化走 `DisplayHost` 的 `sizeChanged` 通知，而不是重排 DOM |
 
 **被否决的备选**：
@@ -276,10 +310,14 @@ packages/midp/test/ams.test.ts        （可放 web 侧，但用 Node 跑）
 3. 两个应用来回切换 10 次不崩、不泄漏（后台应用 `runSlice` 计数为 0）；
 4. 卸载某应用后，其 RMS 与 JAR 字节都从 IndexedDB 移除；
 5. 拖入损坏文件 / 非 J2ME ZIP，给出可读提示且系统状态不被破坏；
-6. 现有两个主题（Classic / N-Gage）行为不变，`pnpm test` 全绿。
+6. **外壳与主题正交**：在 Classic / N-Gage 两个主题下分别开关外壳，四种组合都正确
+   （关=拖入即运行；开=装进菜单再启动），主题外观不受外壳开关影响；
+7. `osShell = off` 时，现有两主题行为与今天完全一致，`pnpm test` 全绿。
 
 ## 10. 下一步
 
-1. 评审本方案，确认 D1–D6；
-2. 按约定写 **ADR-0012：Web 宿主引入 Symbian OS 外壳与 AMS**；
-3. 从 S0 开始实现（先做可单测的存储与安装，最后才是界面）。
+1. ~~评审 D1–D6~~ 已完成：D1 定为「仅 240×320」，D6 定为「外壳与主题解耦」；
+2. 按约定写 **ADR-0012：Web 宿主引入 Symbian OS 外壳与 AMS**
+   （记录两条已定决策及其被否决的备选：设备分辨率绑定、外壳绑定主题）；
+3. 从 S0 开始实现：先做 `os/store.ts` 与迁移（可单测），再 `os/ams.ts`，
+   界面留到最后。
