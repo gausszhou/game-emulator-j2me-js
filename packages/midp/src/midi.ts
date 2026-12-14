@@ -1,3 +1,7 @@
+import type { MidiNote, MidiSong } from "@gausszhou/pal";
+
+export type { MidiNote, MidiSong };
+
 /**
  * 标准 MIDI 文件（SMF）解析。
  *
@@ -8,28 +12,6 @@
  * 覆盖 format 0 / 1、可变长量、running status、note on/off、program change、
  * control change（音量/声像/延音）、tempo 变化、以及常见的 meta 事件跳过。
  */
-export interface MidiNote {
-  /** 相对播放起点的毫秒数。 */
-  readonly at: number;
-  /** 持续毫秒数。 */
-  readonly duration: number;
-  /** MIDI 音高 0–127（60 = 中央 C）。 */
-  readonly pitch: number;
-  /** 力度 1–127。 */
-  readonly velocity: number;
-  /** GM 音色号，0 起。 */
-  readonly program: number;
-  /** 声道 0–15。 */
-  readonly channel: number;
-}
-
-export interface MidiSong {
-  readonly notes: readonly MidiNote[];
-  /** 整首长度（毫秒），用于循环。 */
-  readonly duration: number;
-  /** 每声道最终音量（0–127），供宿主做整体配平。 */
-  readonly channelVolume: Readonly<Record<number, number>>;
-}
 
 export class MidiError extends Error {
   constructor(message: string) {

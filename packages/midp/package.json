@@ -27,7 +27,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gausszhou/jvm": "workspace:*"
+    "@gausszhou/jvm": "workspace:*",
+    "@gausszhou/pal": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -89,7 +89,7 @@ host        ──依赖──▶ 全部（它是组装根）
 | 包 | 角色 | 说明 |
 | --- | --- | --- |
 | `packages/vm` | 内核 | `ClassFile`、`Interpreter`、`Runtime`（堆/注册表）、`Scheduler` |
-| `packages/ports` | 端口 | `Screen`、`Audio`、`Storage`、`Clock` 接口 + RGBA 画面契约 |
+| `packages/pal` | 平台端口 | `RgbaSurface`、`AudioSink`、`RecordStorage`、`Clock`、`LogSink`；**零依赖** |
 | `packages/cldc` | 类库 | `java.lang/io/util` |
 | `packages/midp` | 类库 | `javax.microedition.*`（lcdui/rms/media/io） |
 | `apps/web` | 组装根 | 实现端口、拥有帧循环、接线 |
@@ -127,15 +127,18 @@ host        ──依赖──▶ 全部（它是组装根）
 | **S2/S3** | 建 `packages/jvm`（内核）与 `packages/cldc`（`java.*`）；`jvm` 默认裸装，`cldc` 提供 `createRuntime()` | ✅ 已完成 |
 | **S4** | 切断 `midp → j2me`：`midp` 只依赖 `jvm`；集成测试上移到 `j2me` | ✅ 已完成 |
 | **S5** | 守卫测试 `packages/jvm/test/layering.test.ts`：扫 import 图与 package.json | ✅ 已完成 |
+| **S6** | 建 `packages/pal`：`AudioSink`/`RecordStorage`/`RgbaSurface`/`MidiSong` 契约上移，`midp` 改为只依赖接口 | ✅ 已完成 |
+| **S7** | `packages/j2me/test/pal-node-host.test.ts`：纯 Node 宿主跑起真实 MIDlet，证明换宿主只需实现 PAL | ✅ 已完成 |
 
 
-### `packages/j2me` 的归宿：最终删除
+### `packages/j2me` 的归宿：保留，作为平台装配层
 
-现在它是唯一实现包；迁移期降级为纯 re-export 门面，让 `midp` 与 `apps/web`
-不必与拆分同步改 import；S6 删除，因为届时它只是纯间接层。
+早期方案曾计划「拆完即删」，评审后否决：`j2me` 保留有自己的职责——
+它持有**类源**（JAR/清单/套件/类路径）与**设备档案**，并负责把
+`cldc` + `midp` + `pal` 装配成宿主可用的单一入口。
 
-`createRuntime()`（`Runtime` + `cldc11` 的组合）搬到 `cldc`——它是类库侧的便利构造。
-放进 `vm` 会让内核反向认识类库，S1 的接缝就白做了。
+`createRuntime()`（`Runtime` + `cldc11` 的组合）放在 `cldc`，由 `j2me` 透传——
+它是类库侧的便利构造，放进 `jvm` 会让内核反向认识类库，S1 的接缝就白做了。
 
 ## 被否决的备选
 
@@ -146,5 +149,5 @@ host        ──依赖──▶ 全部（它是组装根）
    包管理成本超过边界收益，且会产生空包。
 3. **只在 `j2me` 内部按目录分。** 否决：目录约定挡不住 import，
    没有包边界就没有编译期约束（`Runtime` 反向认识 CLDC 已经证明了这一点）。
-4. **一步删除 `j2me`。** 否决的是「一步」，不是「删除」：45 处调用点集中在同一提交
-   里出问题难以二分。用门面过渡，S6 再删。
+4. **删除 `j2me` 只留类库。** 否决：`j2me` 承担类源与平台装配，删掉后
+   宿主需要自己去拼 `Jar` + `Runtime` + `installLcdui`，装配知识会漏进宿主。

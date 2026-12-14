@@ -1,0 +1,101 @@
+/**
+ * 平台抽象层（PAL）：宿主必须提供的最小能力集。
+ *
+ * 这一层的存在只为回答一个问题：**换一个宿主（浏览器 / Node / Electron），
+ * 需要改哪些代码？** 答案应该是「只实现这几个接口，一行平台代码都不用碰核心」。
+ *
+ * 三条硬规则：
+ * 1. `pal` 不依赖任何其它包（纯接口 + 纯数据结构）；
+ * 2. `midp` 只依赖 `pal` 的接口，不认识任何具体宿主；
+ * 3. 宿主（`apps/web`、未来的 `apps/node`）只实现 `pal`，不反向被类库依赖。
+ *
+ * 由 `packages/jvm/test/layering.test.ts` 强制。
+ */
+
+/** 渲染目标：一块 RGBA 像素内存。 */
+export interface RgbaSurface {
+  readonly width: number;
+  readonly height: number;
+  /** 每像素 4 字节（R、G、B、A，0–255），行优先。 */
+  readonly pixels: Uint8ClampedArray;
+}
+
+/** 平台时钟。浏览器与 Node 都用 `Date.now`，但接口化后便于测试注入假时间。 */
+export interface Clock {
+  now(): number;
+}
+
+/** 一条 MIDI 音符，已换算成绝对时间。 */
+export interface MidiNote {
+  readonly at: number;
+  readonly duration: number;
+  readonly pitch: number;
+  readonly velocity: number;
+  readonly program: number;
+  readonly channel: number;
+}
+
+/** 一首解析好的 MIDI。 */
+export interface MidiSong {
+  readonly notes: readonly MidiNote[];
+  readonly duration: number;
+  readonly channelVolume: Readonly<Record<number, number>>;
+}
+
+/**
+ * 音频输出。
+ *
+ * 所有方法都必须**非阻塞**：宿主内部排队播放，不能卡住解释器。
+ * 没有音频设备的宿主可以实现空方法。
+ */
+export interface AudioSink {
+  /** 线性 PCM（单声道）。 */
+  playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void;
+  /** Nokia 的 tone sequence（TTL 字节）。 */
+  playTone(sequence: Uint8Array): void;
+  /** 解析后的 MIDI；不支持时可以不实现。 */
+  playMidi?(song: MidiSong, loop: boolean): void;
+  /** 停止一切正在播放的声音。 */
+  stop(): void;
+}
+
+/** 一份可持久化的 RecordStore 快照。 */
+export interface PersistedStore {
+  /** 快照格式版本，后续迁移用。 */
+  version?: number;
+  nextId: number;
+  lastModified: number;
+  records: ReadonlyArray<{ id: number; data: number[] }>;
+}
+
+/**
+ * RMS 存储。浏览器可用 `localStorage` / IndexedDB，Node 可用文件系统。
+ *
+ * 键是 RecordStore 名；实现必须保证 `save` 后 `load` 能读回同一份数据。
+ */
+export interface RecordStorage {
+  load(name: string): PersistedStore | undefined;
+  save(name: string, store: PersistedStore): void;
+  remove(name: string): void;
+  list(): string[];
+}
+
+/** 诊断日志的去处。宿主可打到 console、文件或远端。 */
+export interface LogSink {
+  write(level: "info" | "warn" | "error", message: string): void;
+}
+
+/**
+ * 一个完整宿主需要提供的能力。
+ *
+ * 只需要渲染的宿主可以不实现 `audio` / `storage`（MIDP 会退化为静音与内存存档）。
+ */
+export interface Platform {
+  readonly screen: RgbaSurface;
+  readonly clock?: Clock;
+  readonly audio?: AudioSink;
+  readonly storage?: RecordStorage;
+  readonly log?: LogSink;
+}
+
+export { Surface } from "./Surface.ts";

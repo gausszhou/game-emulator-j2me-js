@@ -17,5 +17,10 @@ export { Attributes } from "./manifest/Attributes.ts";
 export { Suite } from "./midlet/Suite.ts";
 export type { MidletInfo } from "./midlet/Suite.ts";
 
+/* PAL 接口透传：宿主实现这些接口即可跑在浏览器或 Node。 */
+export * from "@gausszhou/pal";
+/* PersistedStore 同时被 pal 与 midp 透传，显式取 pal 的定义消歧义。 */
+export type { PersistedStore } from "@gausszhou/pal";
+
 /* MIDP 类库透传：`j2me` 是平台的单一入口，宿主只依赖它。 */
 export * from "@gausszhou/midp";

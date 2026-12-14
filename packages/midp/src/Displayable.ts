@@ -1,4 +1,4 @@
-import type { Surface } from "./Surface.ts";
+import type { Surface } from "@gausszhou/pal";
 
 /**
  * LCDUI 的可显示对象（`Canvas`、后续的 `Screen` 家族）。

@@ -1,6 +1,6 @@
 import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/jvm";
 import { Graphics } from "./Graphics.ts";
-import { Surface } from "./Surface.ts";
+import { Surface } from "@gausszhou/pal";
 import type { Image } from "./Image.ts";
 
 /**

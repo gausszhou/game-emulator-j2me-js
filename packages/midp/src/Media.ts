@@ -5,7 +5,8 @@ import {
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/jvm";
-import { type MidiSong, parseMidi } from "./midi.ts";
+import type { AudioSink } from "@gausszhou/pal";
+import { parseMidi } from "./midi.ts";
 
 /**
  * MIDP 2.0 的最小 media 实现（M5）。
@@ -114,16 +115,12 @@ export function decodeTtl(sequence: ArrayLike<number>): ToneEvent[] {
   return events;
 }
 
-export interface AudioOutput {
-  playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void;
-  playTone(sequence: Uint8Array): void;
-  /**
-   * 播放解析后的 MIDI。J2ME 游戏的背景音乐基本都是 MIDI，
-   * 宿主用 WebAudio 调度这些音符；没有音频设备时可以不实现。
-   */
-  playMidi?(song: MidiSong, loop: boolean): void;
-  stop(): void;
-}
+/**
+ * 宿主音频输出。
+ *
+ * 定义已上移到 `@gausszhou/pal`（PAL 层），这里保留别名以兼容既有代码。
+ */
+export type AudioOutput = AudioSink;
 
 interface PlayerState {
   state: number;

@@ -94,6 +94,9 @@ importers:
       '@gausszhou/midp':
         specifier: workspace:*
         version: link:../midp
+      '@gausszhou/pal':
+        specifier: workspace:*
+        version: link:../pal
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -122,10 +125,25 @@ importers:
       '@gausszhou/jvm':
         specifier: workspace:*
         version: link:../jvm
+      '@gausszhou/pal':
+        specifier: workspace:*
+        version: link:../pal
     devDependencies:
       '@gausszhou/cldc':
         specifier: workspace:*
         version: link:../cldc
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(vite@7.3.8(@types/node@24.19.5))
+
+  packages/pal:
+    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5

@@ -22,20 +22,23 @@ const repoRoot = join(import.meta.dirname, "..", "..", "..");
 
 /** 每层允许出现的「上游包」。键是包目录名。 */
 const ALLOWED: Record<string, readonly string[]> = {
-  // 内核最底层：不许认识任何类库，也不许认识 JAR/清单
+  // PAL 最底层：纯接口，不依赖任何包
+  pal: [],
+  // 内核：不许认识任何类库，也不许认识 JAR/清单
   jvm: [],
   // CLDC 只依赖内核
   cldc: ["jvm"],
-  // MIDP 只依赖内核（CLDC 由上层装配）
-  midp: ["jvm"],
-  // 平台装配：依赖两个类库与内核
-  j2me: ["jvm", "cldc", "midp"],
+  // MIDP 依赖内核与平台接口（CLDC 由上层装配）
+  midp: ["jvm", "pal"],
+  // 平台装配：依赖两个类库、内核与 PAL（j2me 是宿主的单一入口，透传全部）
+  j2me: ["jvm", "cldc", "midp", "pal"],
   // 组装根：可以依赖全部
   web: ["jvm", "cldc", "midp", "j2me"],
 };
 
 /** 包目录 → 作用域包名。 */
 const PACKAGES: Record<string, string> = {
+  pal: "@gausszhou/pal",
   jvm: "@gausszhou/jvm",
   cldc: "@gausszhou/cldc",
   midp: "@gausszhou/midp",
@@ -116,6 +119,24 @@ describe("依赖方向守卫（ADR-0013）", () => {
     expect(offenders.map((file) => relative(repoRoot, file))).toEqual([]);
   });
 
+  it("pal 不依赖任何其它包", () => {
+    const src = join(repoRoot, "packages", "pal", "src");
+    const offenders = collectSources(src).filter((file) =>
+      importsOf(file).some(({ specifier }) => specifier.startsWith("@gausszhou/")),
+    );
+    expect(offenders.map((file) => relative(repoRoot, file))).toEqual([]);
+  });
+
+  it("midp 不再持有平台契约的定义（只从 pal 引入）", () => {
+    const src = join(repoRoot, "packages", "midp", "src");
+    const offenders = collectSources(src).filter((file) => {
+      const text = readFileSync(file, "utf8");
+      // 允许类型别名，但不允许重新 `export interface AudioSink/RecordStorage`
+      return /export interface (AudioSink|RecordStorage|PersistedStore)\b/.test(text);
+    });
+    expect(offenders.map((file) => relative(repoRoot, file))).toEqual([]);
+  });
+
   it("jvm 不认识 JAR / 清单（不出现 Jar / Suite / Manifest 类型）", () => {
     const src = join(repoRoot, "packages", "jvm", "src");
     const offenders = collectSources(src).filter((file) =>
@@ -127,8 +148,8 @@ describe("依赖方向守卫（ADR-0013）", () => {
   it("package.json 的运行时 dependencies 也遵守同一条链", () => {
     const expected: Record<string, readonly string[]> = {
       cldc: ["@gausszhou/jvm"],
-      midp: ["@gausszhou/jvm"],
-      j2me: ["@gausszhou/cldc", "@gausszhou/jvm", "@gausszhou/midp"],
+      midp: ["@gausszhou/jvm", "@gausszhou/pal"],
+      j2me: ["@gausszhou/cldc", "@gausszhou/jvm", "@gausszhou/midp", "@gausszhou/pal"],
     };
     for (const [packageName, deps] of Object.entries(expected)) {
       const manifest = JSON.parse(

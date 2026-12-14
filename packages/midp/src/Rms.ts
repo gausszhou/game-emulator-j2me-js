@@ -1,3 +1,4 @@
+import type { PersistedStore as PalPersistedStore, RecordStorage as PalRecordStorage } from "@gausszhou/pal";
 import {
   ClassFile,
   ConstantPool,
@@ -36,21 +37,11 @@ interface StoreData {
 }
 
 /** 可 JSON 序列化的一份存档，宿主存储适配器只处理这个形状。 */
-export interface PersistedStore {
-  /** 快照格式版本，后续迁移用。 */
-  version?: number;
-  nextId: number;
-  lastModified: number;
-  records: ReadonlyArray<{ id: number; data: number[] }>;
-}
+/** 快照形状由 PAL 定义，类库不再持有平台契约。 */
+export type PersistedStore = PalPersistedStore;
 
-/** 平台存储适配器：浏览器用 localStorage，Node 可用文件系统。 */
-export interface RmsStorage {
-  load(name: string): PersistedStore | undefined;
-  save(name: string, store: PersistedStore): void;
-  remove(name: string): void;
-  list(): string[];
-}
+/** 平台存储适配器：浏览器用 localStorage，Node 可用文件系统。定义在 PAL 层。 */
+export type RmsStorage = PalRecordStorage;
 
 const storesByRuntime = new WeakMap<Runtime, Map<string, StoreData>>();
 const storageByRuntime = new WeakMap<Runtime, RmsStorage>();

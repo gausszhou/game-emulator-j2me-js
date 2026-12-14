@@ -4,7 +4,7 @@ export * from "./Vendor.ts";
  *
  * MIDP 层与核心一样不依赖 DOM：渲染只写 RGBA surface，事件由宿主注入。
  */
-export { Surface } from "./Surface.ts";
+export { Surface } from "@gausszhou/pal";
 export { Displayable } from "./Displayable.ts";
 export { Canvas } from "./Canvas.ts";
 export { Display } from "./Display.ts";
