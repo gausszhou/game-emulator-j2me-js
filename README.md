@@ -5,27 +5,14 @@
 
 ![内置 hello-canvas 演示](docs/images/demo.png)
 
-> 当前进度：**M0–M7 完成，M6 真实游戏已通关第一关**——三款《彩虹城堡》都能进入
-> 标题画面并按键进入游戏（一路推进到地图 / 剧情对话）。包结构拆成六个：内核、
-> CLDC、MIDP、平台装配、OS 外壳、浏览器宿主。
+> 当前进度：**真实游戏已能玩**——三款《彩虹城堡》都能进入标题画面并按键进入游戏
+> （一路推进到地图 / 剧情对话）。包结构拆成六个：内核、CLDC、MIDP、平台装配、
+> OS 外壳、浏览器宿主。
 > 页面默认加载内置 `hello-canvas`（无商业内容），支持拖放 JAR、`?jar=` 远程地址、
 > 多 MIDlet 选择、IndexedDB 游戏库、暂停/重置/缩放/截图、RMS 存档、S60 OS 模式。
 > 路线图与剩余项见 [ROADMAP.md](./ROADMAP.md)。
 
 本仓库不附带任何商业 JAR。测试用的 JAR 放在 `.tmp/roms/`（已 gitignore），由使用者自行提供。
-
-## 里程碑
-
-| 阶段 | 状态 | 内容 |
-|---|---|---|
-| M0 | ✅ | 仓库骨架、pnpm workspace、ADR、Vitest、CI |
-| M1 | ✅ | JAR/class 解析、字节码解释器、核心类库、LCDUI 绑定、PNG 解码 |
-| M2 | ✅ | 线程与协作调度、事件队列、`Thread.sleep`/`callSerially` |
-| M3 | ✅ | TextBox / Alert / List / Form / TextField / ChoiceGroup / Gauge / DateField / Ticker |
-| M4 | ✅ | `lcdui.game`：GameCanvas、Layer、Sprite、TiledLayer、LayerManager、drawRegion/drawRGB |
-| M5 | ✅ | RMS 持久化与枚举、Player 状态机、WAV、TTL 音序 |
-| M6 | ✅ | 真实游戏：FlappyPlane 可玩、Shooter 开局、Sudoku 可操作；三款《彩虹城堡》可进标题并按键进入游戏 |
-| M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（JS/CSS gzip 约 88 KB；不再打包机身贴图） |
 
 ## 包结构
 
@@ -96,6 +83,9 @@ pnpm build:pages # 构建 GitHub Pages 版本（base = /game-emulator-j2me-js/�
 把测试 JAR 放进 `.tmp/roms/`（已 gitignore）后，可以用 `pnpm inspect` 查看套件属性、
 MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析、不执行字节码。
 
+仓库级脚本都在 [`scripts/`](./scripts)：验收与取证（`e2e-*.mjs`）、字节码反汇编
+（`disasm.mjs`）、平台 API 缺口扫描（`api-gap.mjs`）、goldens 与基准。
+
 推送到 `main` 后，[`deploy.yml`](./.github/workflows/deploy.yml) 会自动把 `apps/web`
 发布到 GitHub Pages（`https://<user>.github.io/game-emulator-j2me-js/`）。
 
@@ -106,64 +96,6 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - 键盘映射：方向键、回车（FIRE）、数字键、`F1`/`F2` 软键；
 - 触屏：方向键 / FIRE / 左右软键，横屏自动并排；
 - 地址栏 `?jar=https://…/game.jar` 可直接加载远程套件（需允许 CORS）。
-
-## 目录结构
-
-```
-apps/web/                # @gausszhou/j2me-web —— Vue 3 浏览器宿主
-├── index.html
-├── public/hello-canvas.jar
-└── src/
-    ├── main.ts          # 入口：createApp(App)
-    ├── App.vue          # 工具栏、机身、游戏库、按键事件
-    ├── emulator/        # useEmulator / Web Audio / RMS / 占位画面
-    ├── layouts/         # 手机主题布局（每个主题一个 CSS，见其中的 README）
-    ├── styles/base.css  # 宿主共享样式
-    └── style.css        # 主题入口：按顺序 @import
-
-packages/pal/            # @gausszhou/pal —— 平台端口（零依赖）
-└── src/                 # RgbaSurface / AudioSink / RecordStorage / Clock / LogSink / Surface
-
-packages/jvm/            # @gausszhou/jvm —— 内核（零依赖）
-├── src/
-│   ├── ClassFile.ts     # class 解析：常量池/方法/Code/分支校验
-│   ├── Interpreter.ts   # 字节码解释器、帧栈、异常表、线程调度入口
-│   ├── Runtime.ts       # 对象堆、类注册表、原生方法注册表
-│   ├── Scheduler.ts     # 协作调度：时间片、阻塞与唤醒
-│   ├── ClassLibrary.ts  # 可插拔类库接口
-│   ├── ProgramSource.ts # 类源接口（JAR / 目录 / 内存桩）
-│   ├── Diagnostics.ts   # 诊断事件
-│   └── util/            # inflate / CRC32 / BinaryReader
-└── test/                # 含依赖方向、通用性、脚本健康三类守卫
-
-packages/cldc/           # @gausszhou/cldc —— CLDC 1.1 类库
-├── src/                 # 按「类定义 + 原生实现」成对组织（XxxClasses/XxxNatives）
-│   ├── Core*            # Object / String / StringBuffer / Math / System
-│   ├── Boxed* / Exception* / Io* / Text* / Util* / Thread* / Ref* / Print*
-│   ├── format.ts        # 浮点转字符串（Java 排版规则）
-│   └── index.ts         # cldc11 类库装配 + createRuntime()
-└── test/spec/           # SPEC-cldc11.md + 逐条可执行用例
-
-packages/midp/           # @gausszhou/midp —— MIDP 2.0 类库
-├── src/
-│   ├── Graphics.ts      # 绘图原语：颜色/裁剪/平移/矩形/直线/三角形/文本/图片/区域
-│   ├── Font.ts          # 内置 5×7 点阵字体
-│   ├── Image.ts / png.ts# 可变图像与 PNG 编解码
-│   ├── Lcdui.ts         # LCDUI 类定义与原生绑定（DisplayHost）
-│   ├── Game.ts          # lcdui.game：GameCanvas / Layer / Sprite / TiledLayer / LayerManager
-│   ├── Rms.ts           # RecordStore / 持久化 / RecordEnumeration
-│   └── Media.ts         # Player / VolumeControl / ToneControl / WAV / TTL
-└── test/                # 含 spec/：MIDP 规范用例
-
-packages/j2me/           # @gausszhou/j2me —— 平台装配
-└── src/                 # Jar / Suite / Manifest / ClassPath / DeviceProfile
-
-packages/symbian/        # @gausszhou/j2me-symbian —— OS 外壳（DOM-free）
-└── src/                 # ams / shell / screen / runtime / ui / views
-
-docs/                    # 规格速查、ADR 与截图
-scripts/                 # 仓库级脚本：验收、反汇编、API 缺口扫描、goldens、基准
-```
 
 ## 设计要点
 
@@ -221,7 +153,7 @@ scripts/                 # 仓库级脚本：验收、反汇编、API 缺口扫�
 | `StringBuffer` 拼接 | ≈ 8.0×10⁵ 次/秒 |
 | 异常抛出 / 捕获 | ≈ 6.8×10⁵ 次/秒 |
 
-超过 M2 的 5×10⁶ 条简单字节码/秒目标；脚本同时校验基准代码的返回值。
+简单字节码吞吐已超过 5×10⁶ 条/秒；脚本同时校验基准代码的返回值。
 
 ## 文档
 
