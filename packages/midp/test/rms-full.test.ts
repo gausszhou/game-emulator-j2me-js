@@ -1,4 +1,4 @@
-import { Interpreter, Runtime } from "@gausszhou/j2me-jvm";
+import { ClassFile, ConstantPool, Interpreter, Runtime, type MethodInfo } from "@gausszhou/j2me-jvm";
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { type PersistedStore, type RecordStorage } from "@gausszhou/j2me-pal";
@@ -23,11 +23,45 @@ function memoryStorage(): RecordStorage & { boxes: Map<string, PersistedStore> }
   };
 }
 
+const RECORDING_LISTENER = "test/RecordingListener";
+
+/** 注册一个只记录事件的 RecordListener 实现，用来验证回调确实发生。 */
+function defineRecordingListener(runtime: Runtime): void {
+  const nativeMethod = (name: string): MethodInfo => ({
+    access: 0x0101 | 0x0100, // PUBLIC | NATIVE
+    name,
+    descriptor: "(Ljavax/microedition/rms/RecordStore;I)V",
+    attributes: [],
+    code: null,
+  });
+  runtime.defineCoreClass(
+    new ClassFile(RECORDING_LISTENER, new Uint8Array(0), {
+      minor: 0,
+      major: 48,
+      accessFlags: 0x0021,
+      superName: "java/lang/Object",
+      interfaces: ["javax/microedition/rms/RecordListener"],
+      fields: [],
+      methods: ["recordAdded", "recordChanged", "recordDeleted"].map(nativeMethod),
+      attributes: [],
+      constantPool: new ConstantPool([]),
+    }),
+  );
+  for (const name of ["recordAdded", "recordChanged", "recordDeleted"]) {
+    runtime.registerNative(RECORDING_LISTENER, name, "(Ljavax/microedition/rms/RecordStore;I)V", (runtime_, args) => {
+      // 槽位：[接收者, store, recordId]
+      runtime_.hostAt<number[]>(args[0]).push(args[2]);
+      return undefined;
+    });
+  }
+}
+
 function harness() {
   const runtime: Runtime = createRuntime();
   const storage = memoryStorage();
   const host = new DisplayHost(64, 64, storage);
   installLcdui(runtime, host);
+  defineRecordingListener(runtime);
   const interpreter = new Interpreter(runtime);
   const callStatic = (name: string, descriptor: string, args: number[] = []) =>
     interpreter.invokeStatic(STORE, name, descriptor, args);
@@ -226,5 +260,59 @@ describe("RMS：RecordEnumeration", () => {
       "()Ljavax/microedition/rms/RecordEnumeration;",
     )!;
     expect(h.call(enumeration, "numRecords", "()I")).toBe(1);
+  });
+});
+
+describe("RMS：区间校验与监听器（MIDP-RMS-010）", () => {
+  const openStore = (h: ReturnType<typeof harness>) =>
+    h.callStatic("openRecordStore", "(Ljava/lang/String;Z)Ljavax/microedition/rms/RecordStore;", [
+      h.intern("save"),
+      1,
+    ])!;
+
+  it("addRecord / setRecord 的区间越界抛 ArrayIndexOutOfBoundsException", () => {
+    const h = harness();
+    const store = openStore(h);
+    const payload = h.byteArray([1, 2, 3]);
+    const guard = (run: () => void) => {
+      try {
+        run();
+        return "没有抛出";
+      } catch (error) {
+        const handle = (error as { handle?: number }).handle ?? 0;
+        return handle ? h.runtime.classNameOf(handle) : "其它异常";
+      }
+    };
+
+    // 越界写入若被静默截短，存档会少几个字节，读档时才炸
+    expect(guard(() => h.call(store, "addRecord", "([BII)I", [payload, 2, 5]))).toBe(
+      "java/lang/ArrayIndexOutOfBoundsException",
+    );
+    expect(h.call(store, "getNumRecords", "()I")).toBe(0);
+
+    const id = h.call(store, "addRecord", "([BII)I", [payload, 0, 3])!;
+    expect(guard(() => h.call(store, "setRecord", "(I[BII)V", [id, payload, 1, 9]))).toBe(
+      "java/lang/ArrayIndexOutOfBoundsException",
+    );
+    // 失败的写入不能改动原记录
+    expect(h.readBytes(h.call(store, "getRecord", "(I)[B", [id])!)).toEqual([1, 2, 3]);
+  });
+
+  it("监听器在新增/修改/删除时被回调", () => {
+    const h = harness();
+    const store = openStore(h);
+
+    // 用一个记录事件的类当监听器：把收到的 recordId 追加到宿主数组
+    const events: number[] = [];
+    const listener = h.runtime.allocateObject(RECORDING_LISTENER);
+    h.runtime.setHost(listener, events);
+    h.call(store, "addRecordListener", "(Ljavax/microedition/rms/RecordListener;)V", [listener]);
+
+    const id = h.call(store, "addRecord", "([BII)I", [h.byteArray([9]), 0, 1])!;
+    h.call(store, "setRecord", "(I[BII)V", [id, h.byteArray([8]), 0, 1]);
+    h.call(store, "deleteRecord", "(I)V", [id]);
+
+    // 新增、修改、删除各回调一次，收到的都是同一个 recordId
+    expect(events).toEqual([id, id, id]);
   });
 });

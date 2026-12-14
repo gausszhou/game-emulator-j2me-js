@@ -363,6 +363,9 @@ for (const className of classes) {
     if (!mine.has(name)) continue;
     const expected = signatures.size;
     const actual = oursCounts.get(name) ?? 0;
+    if (process.env.DEBUG_OVERLOAD === "2") {
+      console.error(`  [cmp] ${className}.${name}: spec=${expected} ${JSON.stringify([...signatures])} ours=${actual}`);
+    }
     if (expected > actual) fewOverloads.push(`${name}（规范 ${expected} 个重载，我们 ${actual} 个）`);
   }
 

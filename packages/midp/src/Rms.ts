@@ -36,6 +36,8 @@ interface StoreData {
   lastModified: number;
   /** 每次写操作自增；`getVersion()` 用它判断「记录是否变过」。 */
   version: number;
+  /** 注册在档上的监听器句柄；写入/删除后要回调它们。 */
+  listeners: number[];
 }
 
 /** 可 JSON 序列化的一份存档，宿主存储适配器只处理这个形状。 */
@@ -69,7 +71,14 @@ function persist(storage: RmsStorage | undefined, store: StoreData): void {
 
 function restore(name: string, persisted: PersistedStore | undefined): StoreData {
   if (!persisted) {
-    return { name, records: new Map(), nextId: 1, lastModified: Date.now(), version: 0 };
+    return {
+      name,
+      records: new Map(),
+      nextId: 1,
+      lastModified: Date.now(),
+      version: 0,
+      listeners: [],
+    };
   }
   return {
     name,
@@ -77,6 +86,7 @@ function restore(name: string, persisted: PersistedStore | undefined): StoreData
     nextId: persisted.nextId,
     lastModified: persisted.lastModified,
     version: persisted.version ?? 0,
+    listeners: [],
   };
 }
 
@@ -259,6 +269,37 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.registerNative(RECORD_STORE, "getNumRecords", "()I", (_runtime, args) =>
     storeOf(args[0]).records.size,
   );
+  /**
+   * 规范：`offset`/`numBytes` 必须落在数组范围内，否则抛
+   * `ArrayIndexOutOfBoundsException`。旧实现直接 `slice`，越界会被静默截短——
+   * 存档写少了几个字节，读档时才炸。
+   */
+  const requireRange = (
+    runtime_: Runtime,
+    data: readonly number[],
+    offset: number,
+    length: number,
+    what: string,
+  ): void => {
+    if (offset < 0 || length < 0 || offset + length > data.length) {
+      throwRms(
+        runtime_,
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `${what} 区间非法 [${offset}, ${offset + length}) / ${data.length}`,
+      );
+    }
+  };
+  /** 规范：写入/删除后回调已注册的 `RecordListener`。 */
+  const notify = (runtime_: Runtime, store: StoreData, method: string, storeHandle: number, id: number): void => {
+    for (const listener of [...store.listeners]) {
+      if (listener === 0) continue;
+      runtime_.callVirtual(listener, method, "(Ljavax/microedition/rms/RecordStore;I)V", [
+        storeHandle,
+        id,
+      ]);
+    }
+  };
+
   runtime.registerNative(RECORD_STORE, "getRecord", "(I)[B", (runtime_, args) => {
     const store = storeOf(args[0]);
     const data = store.records.get(args[1]);
@@ -272,6 +313,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     const data = storeOf(args[0]).records.get(args[1]);
     if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     const target = runtime_.arrayAt(args[2]);
+    requireRange(runtime_, target.values, args[3], 0, "getRecord");
     const copied = Math.min(data.length, target.values.length - args[3]);
     for (let i = 0; i < copied; i += 1) target.values[args[3] + i] = data[i];
     return copied;
@@ -281,6 +323,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     const source = runtime_.arrayAt(args[1]).values;
     const offset = args[2];
     const length = args[3];
+    requireRange(runtime_, source, offset, length, "addRecord");
     const data = Uint8Array.from(source.slice(offset, offset + length), (v) => v & 0xff);
     const id = store.nextId;
     store.nextId += 1;
@@ -289,6 +332,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     store.version += 1;
     persist(storageByRuntime.get(runtime_), store);
     diagnostics.info("rms", "写入记录", { store: store.name, id, bytes: length });
+    notify(runtime_, store, "recordAdded", args[0], id);
     return id;
   });
   runtime.registerNative(RECORD_STORE, "setRecord", "(I[BII)V", (runtime_, args) => {
@@ -296,21 +340,25 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     const id = args[1];
     if (!store.records.has(id)) throwRms(runtime_, RS_BAD_ID, `记录不存在：${id}`);
     const source = runtime_.arrayAt(args[2]).values;
+    requireRange(runtime_, source, args[3], args[4], "setRecord");
     const data = Uint8Array.from(source.slice(args[3], args[3] + args[4]), (v) => v & 0xff);
     store.records.set(id, data);
     store.lastModified = Date.now();
     store.version += 1;
     persist(storageByRuntime.get(runtime_), store);
+    notify(runtime_, store, "recordChanged", args[0], id);
     return undefined;
   });
   runtime.registerNative(RECORD_STORE, "deleteRecord", "(I)V", (runtime_, args) => {
     const store = storeOf(args[0]);
-    if (!store.records.delete(args[1])) {
+    const deletedId = args[1];
+    if (!store.records.delete(deletedId)) {
       throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     }
     store.lastModified = Date.now();
     store.version += 1;
     persist(storageByRuntime.get(runtime_), store);
+    notify(runtime_, store, "recordDeleted", args[0], deletedId);
     return undefined;
   });
   runtime.registerNative(RECORD_STORE, "getRecordSize", "(I)I", (runtime_, args) => {
@@ -429,8 +477,16 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.registerNative(RECORD_STORE, "enumerateRecords", `()L${RECORD_ENUMERATION};`, (runtime_, args) =>
     createEnumeration(runtime_, args[0]),
   );
-  runtime.registerNative(RECORD_STORE, "addRecordListener", `(L${RECORD_LISTENER};)V`, () => undefined);
-  runtime.registerNative(RECORD_STORE, "removeRecordListener", `(L${RECORD_LISTENER};)V`, () => undefined);
+  runtime.registerNative(RECORD_STORE, "addRecordListener", `(L${RECORD_LISTENER};)V`, (_runtime, args) => {
+    const store = storeOf(args[0]);
+    if (args[1] !== 0 && !store.listeners.includes(args[1])) store.listeners.push(args[1]);
+    return undefined;
+  });
+  runtime.registerNative(RECORD_STORE, "removeRecordListener", `(L${RECORD_LISTENER};)V`, (_runtime, args) => {
+    const store = storeOf(args[0]);
+    store.listeners = store.listeners.filter((handle) => handle !== args[1]);
+    return undefined;
+  });
 
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "numRecords", "()I", (runtime_, args) =>
     enumOf(runtime_, args[0]).ids.length,
