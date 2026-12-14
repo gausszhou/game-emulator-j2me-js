@@ -5,7 +5,7 @@ import {
   JavaException,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me";
+} from "@gausszhou/jvm";
 
 /**
  * 最小 RMS（M1 联调用）：内存版 RecordStore。

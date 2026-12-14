@@ -1,4 +1,5 @@
-import { Interpreter, Runtime } from "@gausszhou/j2me";
+import { Interpreter, Runtime } from "@gausszhou/jvm";
+import { createRuntime } from "@gausszhou/cldc";
 import { describe, expect, it } from "vitest";
 import { DisplayHost, installLcdui, type PersistedStore, type RmsStorage } from "../src/index.ts";
 
@@ -25,7 +26,7 @@ function open(runtime: Runtime, name: string, create: boolean): number {
 }
 
 function newRuntime(storage: RmsStorage): Runtime {
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   installLcdui(runtime, new DisplayHost(16, 16, storage));
   return runtime;
 }

@@ -4,7 +4,7 @@ import {
   diagnostics,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me";
+} from "@gausszhou/jvm";
 import { type MidiSong, parseMidi } from "./midi.ts";
 
 /**

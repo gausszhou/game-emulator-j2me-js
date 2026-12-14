@@ -1,4 +1,4 @@
-import type { Runtime } from "../Runtime.ts";
+import type { Runtime } from "@gausszhou/jvm";
 
 /**
  * 核心类库的原生实现。

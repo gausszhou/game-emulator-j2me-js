@@ -1,4 +1,4 @@
-import { type ClassFile } from "../ClassFile.ts";
+import { type ClassFile } from "@gausszhou/jvm";
 import { ABSTRACT, PUBLIC, coreClass, nativeMethod } from "./CoreClasses.ts";
 
 /** `java.io` 的最小集合（M1.4）：字节数组流 + 数据流。 */

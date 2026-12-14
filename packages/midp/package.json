@@ -27,11 +27,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gausszhou/j2me": "workspace:*"
+    "@gausszhou/jvm": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "@gausszhou/cldc": "workspace:*"
   }
 }

@@ -1,5 +1,4 @@
-import { crc32 } from "./util/crc32.ts";
-import { inflateRaw } from "./util/inflate.ts";
+import { crc32, inflateRaw } from "@gausszhou/jvm";
 
 /**
  * JAR = ZIP。这里实现只读解析：EOCD → 中央目录 → 本地头 → 解压。

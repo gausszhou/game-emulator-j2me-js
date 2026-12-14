@@ -123,12 +123,11 @@ host        ──依赖──▶ 全部（它是组装根）
 
 | 步 | 内容 | 状态 |
 | --- | --- | --- |
-| **S1** | `Runtime` 接受 `ClassLibrary[]` 注入，`core/index.ts` 导出 `cldc11` | ✅ 已完成（`d304de2`） |
-| S2 | 建 `packages/vm`：`ClassFile`/`Interpreter`/`Runtime`/`Scheduler`/`util`/`zip`/`manifest`/`ClassPath` 迁入 | 待做 |
-| S3 | 建 `packages/cldc`：`core/*` 迁入，导出 `cldc11` 与 `createRuntime()` | 待做 |
-| S4 | 建 `packages/ports`：抽出 `Screen`/`Audio`/`Storage`/`Clock` 契约 | 待做 |
-| S5 | 守卫测试：扫 import 图，禁止 `vm→cldc/midp/apps`、`ports→任何包` | 待做 |
-| S6 | 删除 `packages/j2me`，`midp` 直接依赖 `cldc` + `vm` | 待做 |
+| **S1** | `Runtime` 接受 `ClassLibrary[]` 注入 | ✅ 已完成（`d304de2`） |
+| **S2/S3** | 建 `packages/jvm`（内核）与 `packages/cldc`（`java.*`）；`jvm` 默认裸装，`cldc` 提供 `createRuntime()` | ✅ 已完成 |
+| **S4** | 切断 `midp → j2me`：`midp` 只依赖 `jvm`；集成测试上移到 `j2me` | ✅ 已完成 |
+| **S5** | 守卫测试 `packages/jvm/test/layering.test.ts`：扫 import 图与 package.json | ✅ 已完成 |
+
 
 ### `packages/j2me` 的归宿：最终删除
 

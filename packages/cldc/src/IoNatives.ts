@@ -1,4 +1,4 @@
-import { JavaException, type Runtime } from "../Runtime.ts";
+import { JavaException, type Runtime } from "@gausszhou/jvm";
 
 /** ByteArrayInputStream 的读取状态存在对象字段里，原生方法直接读写。 */
 const NPE = "java/lang/NullPointerException";

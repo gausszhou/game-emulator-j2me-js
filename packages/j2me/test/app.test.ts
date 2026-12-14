@@ -1,10 +1,16 @@
+import {
+  DisplayHost,
+  Interpreter,
+  Jar,
+  Suite,
+  createRuntime,
+  installLcdui,
+} from "../src/index.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
 import { describe, expect, it } from "vitest";
-import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
-import { buildZip, textBytes } from "../../j2me/test/helpers/zip.ts";
-import { DisplayHost, installLcdui } from "../src/index.ts";
+import { buildClassWithMethods } from "./helpers/classfile.ts";
+import { buildZip, textBytes } from "./helpers/zip.ts";
 
 const MIDLET = "javax/microedition/midlet/MIDlet";
 const DISPLAY = "javax/microedition/lcdui/Display";
@@ -98,7 +104,7 @@ describe("应用启动（JAR → 第一帧）", () => {
     expect(suite.midlets).toHaveLength(1);
     expect(suite.midlets[0].className).toBe("HelloCanvas");
 
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const host = new DisplayHost(240, 320);
     installLcdui(runtime, host);
     for (const [key, value] of suite.attributes.entries()) {
@@ -129,7 +135,7 @@ describe.skipIf(!existsSync(demoPath))("内置演示 JAR（hello-canvas）", () 
   function bootDemo() {
     const jar = new Jar(new Uint8Array(readFileSync(demoPath)));
     const suite = Suite.fromJar(jar);
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const host = new DisplayHost(240, 320);
     installLcdui(runtime, host);
     for (const [key, value] of suite.attributes.entries()) {

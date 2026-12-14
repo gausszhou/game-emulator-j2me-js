@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  ClassNotFoundException,
-  ClassPath,
-  Jar,
-  Runtime,
-  Suite,
-} from "../src/index.ts";
+import { createRuntime, ClassNotFoundException, ClassPath, Jar, Suite } from "../src/index.ts";
 import { buildClass } from "./helpers/classfile.ts";
 import { buildZip, textBytes } from "./helpers/zip.ts";
 
@@ -55,7 +49,7 @@ describe("ClassPath", () => {
 
 describe("Runtime.loadSuite", () => {
   it("把套件里的类全部定义进来", () => {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.loadSuite(Suite.fromJar(suiteJar()));
     expect(runtime.classCount).toBe(2);
     expect(runtime.requireClass("engine.GameMIDlet").name).toBe(

@@ -1,13 +1,17 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { Interpreter, Jar, Suite, diagnostics, Runtime } from "@gausszhou/j2me";
-import { describe, expect, it } from "vitest";
 import {
   DisplayHost,
+  Interpreter,
+  Jar,
+  Suite,
+  createRuntime,
+  diagnostics,
   installLcdui,
   type PersistedStore,
   type RmsStorage,
 } from "../src/index.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
 
 /**
  * 存档读写验证（用游戏自己的代码路径，不是只测 RecordStore API）。
@@ -50,7 +54,7 @@ async function runGame(
   milliseconds = 6000,
 ): Promise<{ rms: string[]; exceptions: Array<{ type: string; message: string }>; threads: number }> {
   const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(jarPath))));
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   const host = new DisplayHost(240, 320, storage);
   host.enableEventThread();
   installLcdui(runtime, host);

@@ -1,4 +1,4 @@
-import type { Runtime } from "../Runtime.ts";
+import type { Runtime } from "@gausszhou/jvm";
 
 export function registerThreadNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Thread", "<init>", "()V", () => undefined);

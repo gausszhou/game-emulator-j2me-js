@@ -1,4 +1,5 @@
-import { ClassFile, Interpreter, Runtime } from "@gausszhou/j2me";
+import { ClassFile, Interpreter } from "@gausszhou/jvm";
+import { createRuntime } from "@gausszhou/cldc";
 import { describe, expect, it } from "vitest";
 import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
 import { DisplayHost, installLcdui } from "../src/index.ts";
@@ -93,7 +94,7 @@ function buildMidlet() {
 
 describe("GameCanvas（M4）", () => {
   it("getKeyStates 反映按下/释放的方向键", () => {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.defineClass(ClassFile.parse(buildCanvas().bytes));
     const host = new DisplayHost(32, 32);
     installLcdui(runtime, host);
@@ -112,7 +113,7 @@ describe("GameCanvas（M4）", () => {
   });
 
   it("TiledLayer 的单元格读写", () => {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.defineClass(ClassFile.parse(buildCanvas().bytes));
     const host = new DisplayHost(32, 32);
     installLcdui(runtime, host);
@@ -126,7 +127,7 @@ describe("GameCanvas（M4）", () => {
 
 describe("LayerManager.insert", () => {
   it("参数顺序为 (Layer, int)，插入后可按索引取回", () => {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const host = new DisplayHost(240, 320);
     installLcdui(runtime, host);
     const interpreter = new Interpreter(runtime);

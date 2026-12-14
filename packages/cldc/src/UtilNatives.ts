@@ -1,4 +1,4 @@
-import type { Runtime } from "../Runtime.ts";
+import type { Runtime } from "@gausszhou/jvm";
 
 function vectorOf(runtime: Runtime, handle: number): number[] {
   return runtime.hostAt<number[]>(handle);

@@ -1,6 +1,5 @@
 export * from "./DeviceProfile.ts";
-export type { ClassLibrary } from "./ClassLibrary.ts";
-export { cldc11 } from "./core/index.ts";
+export { cldc11, createRuntime } from "@gausszhou/cldc";
 /**
  * `@gausszhou/j2me` 的公共出口。
  *
@@ -11,31 +10,12 @@ export { Jar, ZipFormatError } from "./Jar.ts";
 export { ClassPath, ClassNotFoundException } from "./ClassPath.ts";
 export type { ZipEntryInfo } from "./Jar.ts";
 
-export {
-  ClassFile,
-  ClassFormatError,
-  ConstantPool,
-  UnsupportedClassVersionError,
-} from "./ClassFile.ts";
-export type {
-  ClassFileData,
-  CodeInfo,
-  ConstantEntry,
-  ExceptionHandler,
-  FieldInfo,
-  MethodInfo,
-} from "./ClassFile.ts";
+/* 内核符号从这里透传，保持 `@gausszhou/j2me` 的单入点不变。 */
+export * from "@gausszhou/jvm";
 
 export { Attributes } from "./manifest/Attributes.ts";
 export { Suite } from "./midlet/Suite.ts";
 export type { MidletInfo } from "./midlet/Suite.ts";
 
-export { JavaException, Runtime } from "./Runtime.ts";
-export * as diagnostics from "./Diagnostics.ts";
-export type { DiagEvent, DiagLevel } from "./Diagnostics.ts";
-export { Interpreter, INSTRUCTION_BUDGET } from "./Interpreter.ts";
-export { Scheduler } from "./Scheduler.ts";
-
-export { inflateRaw, InflateError } from "./util/inflate.ts";
-export { crc32 } from "./util/crc32.ts";
-export { BinaryReader } from "./util/BinaryReader.ts";
+/* MIDP 类库透传：`j2me` 是平台的单一入口，宿主只依赖它。 */
+export * from "@gausszhou/midp";

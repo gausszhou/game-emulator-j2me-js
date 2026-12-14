@@ -1,4 +1,5 @@
-import { Interpreter, Runtime } from "@gausszhou/j2me";
+import { Interpreter } from "@gausszhou/jvm";
+import { createRuntime } from "@gausszhou/cldc";
 import { describe, expect, it } from "vitest";
 import { decodeTtl, DisplayHost, installLcdui, type AudioOutput } from "../src/index.ts";
 
@@ -31,7 +32,7 @@ function buildWav(samples: number[]): Uint8Array {
 }
 
 function setup(output: AudioOutput) {
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   installLcdui(runtime, new DisplayHost(16, 16, undefined, output));
   const interpreter = new Interpreter(runtime);
   return { runtime, interpreter };

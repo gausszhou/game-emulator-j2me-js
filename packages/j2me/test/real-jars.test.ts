@@ -1,8 +1,14 @@
+import {
+  DisplayHost,
+  Interpreter,
+  Jar,
+  Suite,
+  createRuntime,
+  installLcdui,
+} from "../src/index.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
 import { describe, expect, it } from "vitest";
-import { DisplayHost, installLcdui } from "../src/index.ts";
 
 /** 本地免费 JAR；fixture 不进仓库，缺失时整组跳过。 */
 const SAMPLES: { name: string; paths: string[] }[] = [
@@ -21,7 +27,7 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
     it.skipIf(path === undefined)(`${sample.name} 能加载并跑 200 个切片`, () => {
       const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(path!))));
       expect(suite.midlets.length).toBeGreaterThan(0);
-      const runtime = new Runtime();
+      const runtime = createRuntime();
       const host = new DisplayHost(240, 320);
       installLcdui(runtime, host);
       for (const [key, value] of suite.attributes.entries()) host.properties.set(key, value);
@@ -43,7 +49,7 @@ describe("真实 JAR 冒烟（本地存在才跑）", () => {
   const xianjian = join(process.cwd(), ".tmp/roms/仙剑奇侠传.jar");
   it.skipIf(!existsSync(xianjian))("仙剑奇侠传 能进入游戏剧情场景", async () => {
     const suite = Suite.fromJar(new Jar(new Uint8Array(readFileSync(xianjian))));
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const host = new DisplayHost(240, 320);
     installLcdui(runtime, host);
     for (const [key, value] of suite.attributes.entries()) host.properties.set(key, value);

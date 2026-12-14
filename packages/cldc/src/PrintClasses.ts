@@ -1,4 +1,4 @@
-import type { ClassFile } from "../ClassFile.ts";
+import type { ClassFile } from "@gausszhou/jvm";
 import { coreClass, nativeMethod } from "./CoreClasses.ts";
 
 /** `System.out` / `System.err` 的最小 PrintStream。 */

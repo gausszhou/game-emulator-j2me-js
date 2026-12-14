@@ -1,4 +1,4 @@
-import { type ClassFile, type FieldInfo } from "../ClassFile.ts";
+import { type ClassFile, type FieldInfo } from "@gausszhou/jvm";
 import { coreClass, nativeMethod } from "./CoreClasses.ts";
 
 const VALUE: FieldInfo = { access: 0x0002, name: "__value", descriptor: "I", attributes: [] };

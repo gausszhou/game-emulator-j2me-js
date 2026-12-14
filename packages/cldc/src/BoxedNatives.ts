@@ -1,4 +1,4 @@
-import type { Runtime } from "../Runtime.ts";
+import type { Runtime } from "@gausszhou/jvm";
 
 const LONG_BASE = 4294967296;
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ClassFile, Interpreter, Runtime } from "../src/index.ts";
+import { createRuntime, ClassFile, Interpreter } from "../src/index.ts";
 import { buildClassWithMethods, type BuiltClass } from "./helpers/classfile.ts";
 
 function load(built: BuiltClass): Interpreter {
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   runtime.defineClass(ClassFile.parse(built.bytes));
   return new Interpreter(runtime);
 }
@@ -210,7 +210,7 @@ describe("Interpreter（对象与数组）", () => {
 
 describe("Interpreter（异常）", () => {
   function interpreterFor(built: BuiltClass): Interpreter {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.defineClass(ClassFile.parse(built.bytes));
     return new Interpreter(runtime);
   }

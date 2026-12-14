@@ -1,8 +1,14 @@
+import {
+  ClassFile,
+  DisplayHost,
+  Jar,
+  createRuntime,
+  installLcdui,
+  installMedia,
+} from "../src/index.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClassFile, Jar, Runtime } from "@gausszhou/j2me";
 import { describe, expect, it } from "vitest";
-import { DisplayHost, installLcdui, installMedia } from "../src/index.ts";
 
 /**
  * API 面回归：本地 JAR 引用到的每个外部符号都必须有实现。
@@ -28,7 +34,7 @@ const jars = existsSync(romsDirectory)
   : [];
 
 function collectImplemented() {
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   installLcdui(runtime, new DisplayHost(240, 320));
   installMedia(runtime);
 

@@ -1,8 +1,15 @@
+import {
+  DisplayHost,
+  Interpreter,
+  Jar,
+  Suite,
+  createRuntime,
+  decodePng,
+  installLcdui,
+} from "../src/index.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Interpreter, Jar, Runtime, Suite } from "@gausszhou/j2me";
 import { describe, expect, it } from "vitest";
-import { decodePng, DisplayHost, installLcdui } from "../src/index.ts";
 
 const jarPath = join(process.cwd(), "apps/web/public/hello-canvas.jar");
 const goldens = join(process.cwd(), "test/goldens");
@@ -10,7 +17,7 @@ const goldens = join(process.cwd(), "test/goldens");
 function boot() {
   const jar = new Jar(new Uint8Array(readFileSync(jarPath)));
   const suite = Suite.fromJar(jar);
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   const host = new DisplayHost(240, 320);
   installLcdui(runtime, host);
   for (const [key, value] of suite.attributes.entries()) {

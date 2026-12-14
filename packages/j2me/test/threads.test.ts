@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ClassFile, Interpreter, Runtime } from "../src/index.ts";
+import { createRuntime, ClassFile, Interpreter } from "../src/index.ts";
 import { buildClassWithMethods } from "./helpers/classfile.ts";
 
 describe("协作调度（Thread.start）", () => {
@@ -42,7 +42,7 @@ describe("协作调度（Thread.start）", () => {
       ],
     });
 
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.defineClass(ClassFile.parse(testThread.bytes));
     runtime.defineClass(ClassFile.parse(main.bytes));
     const interpreter = new Interpreter(runtime);
@@ -115,7 +115,7 @@ describe("线程状态", () => {
       ],
     });
 
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.defineClass(ClassFile.parse(testThread.bytes));
     runtime.defineClass(ClassFile.parse(main.bytes));
     return { runtime, interpreter: new Interpreter(runtime) };
@@ -193,7 +193,7 @@ describe("Runnable 线程", () => {
       ],
     });
 
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.defineClass(ClassFile.parse(runnable.bytes));
     runtime.defineClass(ClassFile.parse(main.bytes));
     const interpreter = new Interpreter(runtime);
@@ -205,7 +205,7 @@ describe("Runnable 线程", () => {
 
 describe("Timer 调度（M6）", () => {
   it("按到期时间顺序触发，单次任务移除，周期任务顺延", () => {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const now = Date.now();
     runtime.scheduleTimer(1, 10, 0, 0);
     runtime.scheduleTimer(2, 20, 5, 50);
@@ -216,7 +216,7 @@ describe("Timer 调度（M6）", () => {
   });
 
   it("cancel 移除该 Timer 的全部任务", () => {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.scheduleTimer(7, 10, 0, 10);
     runtime.cancelTimer(7);
     expect(runtime.dueTimerTasks(Date.now() + 1000)).toEqual([]);

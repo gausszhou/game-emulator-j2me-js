@@ -1,4 +1,4 @@
-import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/j2me";
+import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/jvm";
 import { Graphics } from "./Graphics.ts";
 import { Surface } from "./Surface.ts";
 import type { Image } from "./Image.ts";

@@ -14,7 +14,7 @@ import { createThreadClasses } from "./ThreadClasses.ts";
 import { registerThreadNatives } from "./ThreadNatives.ts";
 import { createUtilClasses } from "./UtilClasses.ts";
 import { registerUtilNatives } from "./UtilNatives.ts";
-import type { ClassLibrary } from "../ClassLibrary.ts";
+import { Runtime, type ClassLibrary } from "@gausszhou/jvm";
 
 /**
  * CLDC 1.1 的 `java.*` 类库实现。
@@ -52,3 +52,14 @@ export const cldc11: ClassLibrary = {
     registerTextNatives(runtime);
   },
 };
+
+/**
+ * 装好 CLDC 1.1 的 Runtime。
+ *
+ * 这是「Runtime + cldc11」的组合，属于类库侧的便利构造。
+ * 放在这里而不是 `jvm` 里，是为了让内核保持不认识任何类库——
+ * 若放到 jvm，它就要 import `cldc11`，S1 的注入接缝会失效。
+ */
+export function createRuntime(): Runtime {
+  return new Runtime([cldc11]);
+}

@@ -1,10 +1,11 @@
-import { Interpreter, Runtime } from "@gausszhou/j2me";
+import { Interpreter } from "@gausszhou/jvm";
+import { createRuntime } from "@gausszhou/cldc";
 import { describe, expect, it } from "vitest";
 import { DisplayHost, installLcdui } from "../src/index.ts";
 
 describe("Nokia UI 垫片（M6）", () => {
   it("FullCanvas / DirectUtils / DirectGraphics 可实例化并绘制", () => {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const host = new DisplayHost(240, 320);
     installLcdui(runtime, host);
     const interpreter = new Interpreter(runtime);

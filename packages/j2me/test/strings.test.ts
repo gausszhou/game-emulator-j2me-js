@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ClassFile, Interpreter, Runtime } from "../src/index.ts";
+import { createRuntime, ClassFile, Interpreter } from "../src/index.ts";
 import { buildClassWithMethods } from "./helpers/classfile.ts";
 
 type Ctx = Parameters<Parameters<typeof buildClassWithMethods>[0]["methods"][number]["code"]>[0];
@@ -8,7 +8,7 @@ function run(code: (ctx: Ctx) => number[], maxStack = 3, maxLocals = 3): number 
   const built = buildClassWithMethods({
     methods: [{ name: "run", descriptor: "()I", maxStack, maxLocals, code }],
   });
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   runtime.defineClass(ClassFile.parse(built.bytes));
   return new Interpreter(runtime).invokeStatic("TestClass", "run", "()I");
 }
@@ -186,7 +186,7 @@ describe("StringBuilder（M6，Java 8 字符串拼接）", () => {
 
 describe("String.valueOf 静态参数（M6）", () => {
   it("int/char/boolean/float 按静态参数读取", () => {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const interpreter = new Interpreter(runtime);
     const text = (descriptor: string, args: number[]): string => {
       const handle = interpreter.invokeStatic("java/lang/String", "valueOf", descriptor, args) ?? 0;

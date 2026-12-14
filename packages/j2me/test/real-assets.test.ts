@@ -1,8 +1,10 @@
+import {
+  Jar,
+  decodePng,
+} from "../src/index.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Jar } from "@gausszhou/j2me";
 import { describe, expect, it } from "vitest";
-import { decodePng } from "../src/index.ts";
 
 /**
  * 用本地 `.tmp/roms` 里的真实 JAR 验证 PNG 解码器。

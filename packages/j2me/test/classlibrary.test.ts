@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ClassLibrary, Runtime, cldc11 } from "../src/index.ts";
+import { createRuntime, Runtime, type ClassLibrary, cldc11 } from "../src/index.ts";
 
 /**
  * 类库注入接缝（ADR-0012 / ADR-0013 的 S1）。
@@ -25,7 +25,7 @@ describe("Runtime 类库注入", () => {
   });
 
   it("默认构造等价于装入 CLDC 1.1，行为与拆分前一致", () => {
-    const implicit = new Runtime();
+    const implicit = createRuntime();
     const explicit = new Runtime([cldc11]);
 
     for (const name of ["java/lang/Object", "java/lang/String", "java/util/Vector"]) {

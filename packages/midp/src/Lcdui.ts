@@ -7,7 +7,7 @@ import {
   JavaException,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me";
+} from "@gausszhou/jvm";
 import { Font } from "./Font.ts";
 import { Graphics } from "./Graphics.ts";
 import { Image } from "./Image.ts";

@@ -1,4 +1,5 @@
-import { ClassFile, Interpreter, Runtime } from "@gausszhou/j2me";
+import { ClassFile, Interpreter } from "@gausszhou/jvm";
+import { createRuntime } from "@gausszhou/cldc";
 import { describe, expect, it } from "vitest";
 import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
 import { DisplayHost, installLcdui } from "../src/index.ts";
@@ -52,7 +53,7 @@ function buildClass() {
 
 describe("RecordStore（内存实现）", () => {
   function setup() {
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const host = new DisplayHost(16, 16);
     installLcdui(runtime, host);
     runtime.defineClass(ClassFile.parse(buildClass().bytes));
@@ -98,7 +99,7 @@ describe("RecordStore 异常", () => {
       ],
     });
 
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     const host = new DisplayHost(16, 16);
     installLcdui(runtime, host);
     runtime.defineClass(ClassFile.parse(built.bytes));

@@ -2,7 +2,7 @@
   "name": "@gausszhou/j2me",
   "private": true,
   "version": "0.0.0",
-  "description": "J2ME 模拟器核心：ZIP / class 文件 / 字节码解释器 / 核心类库（无 DOM 依赖）",
+  "description": "J2ME 平台：JAR/清单/套件与类路径 + CLDC 类库装配（无 DOM 依赖）",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -30,5 +30,10 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@gausszhou/cldc": "workspace:*",
+    "@gausszhou/jvm": "workspace:*",
+    "@gausszhou/midp": "workspace:*"
   }
 }

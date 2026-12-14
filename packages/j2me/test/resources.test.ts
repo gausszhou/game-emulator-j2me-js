@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Interpreter, Jar, Runtime, Suite } from "../src/index.ts";
+import { createRuntime, Interpreter, Jar, Suite } from "../src/index.ts";
 import { buildClassWithMethods } from "./helpers/classfile.ts";
 import { buildZip, textBytes } from "./helpers/zip.ts";
 
@@ -33,7 +33,7 @@ describe("Class.getResourceAsStream", () => {
         { name: "data.txt", data: textBytes("A") },
       ]),
     );
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.loadSuite(Suite.fromJar(jar));
     const interpreter = new Interpreter(runtime);
     expect(interpreter.invokeStatic("TestClass", "run", "()I")).toBe(0x41);
@@ -65,7 +65,7 @@ describe("Class.getResourceAsStream", () => {
       ],
     });
     const jar = new Jar(buildZip([{ name: "TestClass.class", data: built.bytes }]));
-    const runtime = new Runtime();
+    const runtime = createRuntime();
     runtime.loadSuite(Suite.fromJar(jar));
     const interpreter = new Interpreter(runtime);
     expect(interpreter.invokeStatic("TestClass", "run", "()I")).toBe(0);

@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from "vue";
-import { Interpreter, Jar, Runtime, Suite, diagnostics } from "@gausszhou/j2me";
+import { createRuntime, Interpreter, Jar, Suite, diagnostics } from "@gausszhou/j2me";
 import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/midp";
 import { createCanvasTextPainter } from "./textPainter.ts";
 import {
@@ -187,7 +187,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         host = null;
         interpreter = null;
       }
-      const runtime = new Runtime();
+      const runtime = createRuntime();
       Font.setTextPainter(createCanvasTextPainter());
       installDiagnostics();
       const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, new BrowserAudio());

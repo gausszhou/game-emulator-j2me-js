@@ -1,9 +1,7 @@
 import { ClassFile, type MethodInfo } from "./ClassFile.ts";
-import { cldc11 } from "./core/index.ts";
 import * as diagnostics from "./Diagnostics.ts";
-import type { Suite } from "./midlet/Suite.ts";
-import type { Jar } from "./Jar.ts";
 import type { ClassLibrary } from "./ClassLibrary.ts";
+import type { ProgramSource, ResourceSource } from "./ProgramSource.ts";
 
 /** 原生方法抛出的 Java 异常：携带堆上的异常对象句柄。 */
 export class JavaException extends Error {
@@ -56,7 +54,7 @@ export class Runtime {
     ["line.separator", "\n"],
   ]);
   private outputHandler: ((text: string) => void) | undefined;
-  private jar: Jar | null = null;
+  private resources: ResourceSource | null = null;
   private threadStarts: number[] = [];
   private readonly timerEntries: { timer: number; task: number; due: number; period: number }[] = [];
   private readonly statics = new Map<string, number>();
@@ -66,14 +64,11 @@ export class Runtime {
   private readonly internedStrings = new Map<string, number>();
 
   /**
-   * @param libraries 要装进来的类库。默认装 CLDC 1.1，与拆分前的行为一致；
-   *   传空数组得到一个**裸 JVM**（只有套件类，没有任何 `java.*`），
-   *   用于验证字节码执行本身不依赖具体类库。
-   *
-   * 默认值里的 `cldc11` 是过渡产物：等 `jvm` 与 `cldc` 拆成两个包后，
-   * 这处默认会搬到 `j2me` 门面的 `createRuntime()`，`Runtime` 本身不再认识 CLDC。
+   * @param libraries 要装进来的类库。默认为空，得到**裸 JVM**——
+   *   内核不认识任何 `java.*` 具体类，装哪些由上层决定
+   *   （CLDC 侧用 `@gausszhou/cldc` 的 `createRuntime()`）。
    */
-  constructor(libraries: readonly ClassLibrary[] = [cldc11]) {
+  constructor(libraries: readonly ClassLibrary[] = []) {
     for (const library of libraries) {
       for (const classFile of library.classes()) {
         this.core.set(classFile.name, classFile);
@@ -289,12 +284,22 @@ export class Runtime {
     this.objectAt(handle).host = host;
   }
 
-  /** 把套件里的类全部定义进来（解析失败会立即抛出，便于尽早暴露问题）。 */
-  loadSuite(suite: Suite): void {
-    this.jar = suite.jar;
-    for (const name of suite.classes.names()) {
-      this.defineClass(suite.classes.get(name));
+  /**
+   * 装载一个程序单元：登记资源来源，并把其中的类全部定义进来。
+   *
+   * 参数是结构化接口 `ProgramSource`，不是具体的 `Suite`——内核不认识
+   * JAR/清单，只认识「有类和资源的东西」。`loadSuite` 是旧名，保留为别名。
+   */
+  loadProgram(source: ProgramSource): void {
+    this.resources = source.resources;
+    for (const name of source.classes.names()) {
+      this.defineClass(source.classes.get(name));
     }
+  }
+
+  /** @deprecated 用 `loadProgram`；保留别名以兼容既有调用点。 */
+  loadSuite(source: ProgramSource): void {
+    this.loadProgram(source);
   }
 
   /** 设置系统属性（宿主可用 MIDlet 属性覆盖）。 */
@@ -382,14 +387,14 @@ export class Runtime {
 
   readResource(path: string): Uint8Array | undefined {
     const name = path.startsWith("/") ? path.slice(1) : path;
-    if (this.jar === null || !this.jar.has(name)) {
+    if (this.resources === null || !this.resources.has(name)) {
       // 静默返回 undefined 会让「画面空白」无从排查：MIDlet 通常 catch 掉
       // 资源读取失败然后什么都不画。这里必须留下痕迹。
-      const reason = this.jar === null ? "未加载套件" : "JAR 中不存在";
+      const reason = this.resources === null ? "未装载程序" : "资源不存在";
       diagnostics.warn("resource", `读取资源失败：${path}`, { normalized: name, reason });
       return undefined;
     }
-    return this.jar.read(name);
+    return this.resources.read(name);
   }
 
   staticKey(className: string, name: string, descriptor: string): string {

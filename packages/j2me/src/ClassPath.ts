@@ -1,4 +1,4 @@
-import { ClassFile } from "./ClassFile.ts";
+import { ClassFile } from "@gausszhou/jvm";
 import { Jar } from "./Jar.ts";
 
 /** 套件里找不到类。 */

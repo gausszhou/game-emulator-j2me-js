@@ -23,6 +23,14 @@ export class Suite {
   readonly classes: ClassPath;
   readonly jar: Jar;
 
+  /**
+   * 资源来源。让 `Suite` 在结构上满足内核的 `ProgramSource`，
+   * 于是 `runtime.loadProgram(suite)` 无需内核认识 `Suite` 这个类型。
+   */
+  get resources(): Jar {
+    return this.jar;
+  }
+
   private constructor(
     attributes: Attributes,
     midlets: MidletInfo[],

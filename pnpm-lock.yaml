@@ -67,7 +67,45 @@ importers:
         specifier: 'catalog:'
         version: 3.4.1(typescript@5.9.3)
 
+  packages/cldc:
+    dependencies:
+      '@gausszhou/jvm':
+        specifier: workspace:*
+        version: link:../jvm
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(vite@7.3.8(@types/node@24.19.5))
+
   packages/j2me:
+    dependencies:
+      '@gausszhou/cldc':
+        specifier: workspace:*
+        version: link:../cldc
+      '@gausszhou/jvm':
+        specifier: workspace:*
+        version: link:../jvm
+      '@gausszhou/midp':
+        specifier: workspace:*
+        version: link:../midp
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(vite@7.3.8(@types/node@24.19.5))
+
+  packages/jvm:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -81,10 +119,13 @@ importers:
 
   packages/midp:
     dependencies:
-      '@gausszhou/j2me':
+      '@gausszhou/jvm':
         specifier: workspace:*
-        version: link:../j2me
+        version: link:../jvm
     devDependencies:
+      '@gausszhou/cldc':
+        specifier: workspace:*
+        version: link:../cldc
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5

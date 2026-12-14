@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ClassFile, Interpreter, Runtime } from "../src/index.ts";
+import { createRuntime, ClassFile, Interpreter } from "../src/index.ts";
 import { buildClassWithMethods } from "./helpers/classfile.ts";
 
 function load(built: { bytes: Uint8Array }): Interpreter {
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   runtime.defineClass(ClassFile.parse(built.bytes));
   return new Interpreter(runtime);
 }

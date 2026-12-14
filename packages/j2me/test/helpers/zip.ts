@@ -1,5 +1,5 @@
 import { deflateRawSync } from "node:zlib";
-import { crc32 } from "../../src/util/crc32.ts";
+import { crc32 } from "@gausszhou/jvm";
 
 /** 测试用的最小 ZIP 写入器（store / deflate 两种方法）。 */
 export interface TestZipEntry {

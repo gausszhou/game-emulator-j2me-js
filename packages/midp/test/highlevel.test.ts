@@ -1,4 +1,5 @@
-import { ClassFile, Interpreter, Runtime } from "@gausszhou/j2me";
+import { ClassFile, Interpreter } from "@gausszhou/jvm";
+import { createRuntime } from "@gausszhou/cldc";
 import { describe, expect, it } from "vitest";
 import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
 import { DisplayHost, installLcdui } from "../src/index.ts";
@@ -322,7 +323,7 @@ function buildMidlet() {
 }
 
 function setup() {
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   runtime.defineClass(ClassFile.parse(buildMidlet().bytes));
   const host = new DisplayHost(32, 32);
   installLcdui(runtime, host);

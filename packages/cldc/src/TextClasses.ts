@@ -1,4 +1,4 @@
-import type { ClassFile } from "../ClassFile.ts";
+import type { ClassFile } from "@gausszhou/jvm";
 import { coreClass, nativeMethod } from "./CoreClasses.ts";
 
 /** CLDC 1.1 的字符流：Reader / Writer / InputStreamReader / OutputStreamWriter。 */

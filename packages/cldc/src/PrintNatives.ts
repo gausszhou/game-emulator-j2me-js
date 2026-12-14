@@ -1,4 +1,4 @@
-import type { Runtime } from "../Runtime.ts";
+import type { Runtime } from "@gausszhou/jvm";
 
 function charsOf(runtime: Runtime, handle: number): string {
   return runtime
