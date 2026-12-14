@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, ClassFile, Interpreter } from "../src/index.ts";
-import { buildClassWithMethods } from "./helpers/classfile.ts";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 type Ctx = Parameters<Parameters<typeof buildClassWithMethods>[0]["methods"][number]["code"]>[0];
 

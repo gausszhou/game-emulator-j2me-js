@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, ClassFile, Interpreter } from "../src/index.ts";
-import { buildClassWithMethods } from "./helpers/classfile.ts";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 describe("协作调度（Thread.start）", () => {
   it("start 后 run 在 runSlice 中执行", () => {

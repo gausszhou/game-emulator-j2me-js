@@ -193,7 +193,10 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/ByteArrayInputStream", "<init>", "([BII)V", (runtime_, args) => {
     runtime_.setField(args[0], "__bytes", args[1]);
     runtime_.setField(args[0], "__offset", args[2]);
-    runtime_.setField(args[0], "__count", args[2] + args[3]);
+    // `__count` 表示「这段流有多少字节」，`__position` 相对 `__offset` 从 0 起。
+    // 早先把它写成 offset+length，会让 available() 多报 offset 个字节，
+    // 从资源中间截取字节流的游戏会静默读到错误数据（见本文件的往返测试）。
+    runtime_.setField(args[0], "__count", args[3]);
     runtime_.setField(args[0], "__position", 0);
     return undefined;
   });

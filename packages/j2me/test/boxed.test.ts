@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, Runtime, ClassFile, Interpreter } from "../src/index.ts";
-import { buildClassWithMethods } from "./helpers/classfile.ts";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 function runBuild(built: { bytes: Uint8Array }): { runtime: Runtime; interpreter: Interpreter } {
   const runtime = createRuntime();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, ClassNotFoundException, ClassPath, Jar, Suite } from "../src/index.ts";
-import { buildClass } from "./helpers/classfile.ts";
+import { buildClass } from "../../jvm/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "./helpers/zip.ts";
 
 function suiteJar(): Jar {

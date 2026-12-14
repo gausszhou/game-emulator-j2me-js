@@ -4,7 +4,7 @@ import {
   ClassFormatError,
   UnsupportedClassVersionError,
 } from "../src/index.ts";
-import { buildClass } from "./helpers/classfile.ts";
+import { buildClass } from "../../jvm/test/helpers/classfile.ts";
 
 describe("ClassFile.parse", () => {
   it("解析名字、父类与版本", () => {

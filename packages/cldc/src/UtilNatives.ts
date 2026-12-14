@@ -1,4 +1,5 @@
 import type { Runtime } from "@gausszhou/jvm";
+import { throwJava } from "./errors.ts";
 
 function vectorOf(runtime: Runtime, handle: number): number[] {
   return runtime.hostAt<number[]>(handle);
@@ -40,8 +41,18 @@ export function registerUtilNatives(runtime: Runtime): void {
     vectorOf(runtime_, args[0]).push(args[1]);
     return undefined;
   });
-  runtime.registerNative("java/util/Vector", "elementAt", "(I)Ljava/lang/Object;", (runtime_, args) =>
-    vectorOf(runtime_, args[0])[args[1]] ?? 0,
+  runtime.registerNative("java/util/Vector", "elementAt", "(I)Ljava/lang/Object;", (runtime_, args) => {
+    const vector = vectorOf(runtime_, args[0]);
+    const index = args[1];
+    // 规范要求越界抛 ArrayIndexOutOfBoundsException；返回 0 会让游戏拿到 null
+    // 却不报错，错误被推迟到某个毫不相干的地方才炸。
+    if (index < 0 || index >= vector.length) {
+      throwJava(runtime_, "java/lang/ArrayIndexOutOfBoundsException", `Vector 下标越界：${index} / ${vector.length}`);
+    }
+    return vector[index] ?? 0;
+  });
+  runtime.registerNative("java/util/Vector", "elements", "()Ljava/util/Enumeration;", (runtime_, args) =>
+    enumerationOf(runtime_, [...vectorOf(runtime_, args[0])]),
   );
   runtime.registerNative("java/util/Vector", "setElementAt", "(Ljava/lang/Object;I)V", (runtime_, args) => {
     vectorOf(runtime_, args[0])[args[2]] = args[1];
@@ -87,12 +98,19 @@ export function registerUtilNatives(runtime: Runtime): void {
     vectorOf(runtime_, args[0]).push(args[1]);
     return args[1];
   });
-  runtime.registerNative("java/util/Stack", "pop", "()Ljava/lang/Object;", (runtime_, args) =>
-    vectorOf(runtime_, args[0]).pop() ?? 0,
-  );
+  runtime.registerNative("java/util/Stack", "pop", "()Ljava/lang/Object;", (runtime_, args) => {
+    const stack = vectorOf(runtime_, args[0]);
+    if (stack.length === 0) {
+      throwJava(runtime_, "java/util/EmptyStackException", "Stack 为空时调用了 pop");
+    }
+    return stack.pop() ?? 0;
+  });
   runtime.registerNative("java/util/Stack", "peek", "()Ljava/lang/Object;", (runtime_, args) => {
     const stack = vectorOf(runtime_, args[0]);
-    return stack.length === 0 ? 0 : stack[stack.length - 1];
+    if (stack.length === 0) {
+      throwJava(runtime_, "java/util/EmptyStackException", "Stack 为空时调用了 peek");
+    }
+    return stack[stack.length - 1] ?? 0;
   });
   runtime.registerNative("java/util/Stack", "empty", "()Z", (runtime_, args) =>
     vectorOf(runtime_, args[0]).length === 0 ? 1 : 0,

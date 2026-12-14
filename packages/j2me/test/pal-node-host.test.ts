@@ -11,7 +11,7 @@ import {
   type RecordStorage,
 } from "../src/index.ts";
 import { ClassFile, Interpreter } from "@gausszhou/jvm";
-import { buildClassWithMethods } from "./helpers/classfile.ts";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 /**
  * PAL 的存在意义证明：**一个纯 Node 宿主**。

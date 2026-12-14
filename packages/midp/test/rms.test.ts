@@ -1,7 +1,7 @@
 import { ClassFile, Interpreter } from "@gausszhou/jvm";
 import { createRuntime } from "@gausszhou/cldc";
 import { describe, expect, it } from "vitest";
-import { buildClassWithMethods } from "../../j2me/test/helpers/classfile.ts";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { DisplayHost, installLcdui } from "../src/index.ts";
 
 const RECORD_STORE = "javax/microedition/rms/RecordStore";

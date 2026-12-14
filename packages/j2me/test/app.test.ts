@@ -9,7 +9,7 @@ import {
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildClassWithMethods } from "./helpers/classfile.ts";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "./helpers/zip.ts";
 
 const MIDLET = "javax/microedition/midlet/MIDlet";

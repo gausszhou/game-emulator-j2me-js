@@ -17,6 +17,8 @@ function exceptionClass(name: string, superName: string): ClassFile {
 
 export function createExceptionClasses(): ClassFile[] {
   return [
+    // CLDC 必需：空栈 pop / peek 时抛它。
+    exceptionClass("java/util/EmptyStackException", "java/lang/RuntimeException"),
     coreClass("java/lang/Throwable", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Ljava/lang/String;)V"),
@@ -36,5 +38,7 @@ export function createExceptionClasses(): ClassFile[] {
     exceptionClass("java/lang/IllegalStateException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/ArithmeticException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/NegativeArraySizeException", "java/lang/RuntimeException"),
+    // CLDC 必需：parseInt/parseLong 非法输入时抛它（继承 IllegalArgumentException）。
+    exceptionClass("java/lang/NumberFormatException", "java/lang/IllegalArgumentException"),
   ];
 }

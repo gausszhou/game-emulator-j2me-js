@@ -1,4 +1,5 @@
 import type { Runtime } from "@gausszhou/jvm";
+import { throwJava } from "./errors.ts";
 
 const LONG_BASE = 4294967296;
 
@@ -9,9 +10,28 @@ function longValueOf(runtime: Runtime, handle: number): number {
   );
 }
 
-function parseInteger(text: string, radix: number): number {
-  const value = Number.parseInt(text.trim(), radix);
-  if (Number.isNaN(value)) throw new Error(`不是合法整数：“${text}”`);
+/**
+ * 严格解析整数：整串必须完整合法。
+ *
+ * `Number.parseInt("12x")` 会返回 12——它遇到非法字符就停，不报错。
+ * 规范要求抛 `NumberFormatException`，否则存档里一个损坏字段会被静默截断，
+ * 变成看起来正常但错误的数值。抛的必须是 **Java 异常**，否则 MIDlet 接不住。
+ */
+function parseInteger(runtime: Runtime, text: string, radix: number): number {
+  const trimmed = text.trim();
+  const invalid = () =>
+    throwJava(runtime, "java/lang/NumberFormatException", `不是合法整数：“${text}”（进制 ${radix}）`);
+  if (trimmed.length === 0) invalid();
+  if (radix < 2 || radix > 36) invalid();
+  const value = Number.parseInt(trimmed, radix);
+  if (Number.isNaN(value)) invalid();
+  // 回环校验：拼回去必须与输入等价，否则说明有被忽略的字符。
+  if (value.toString(radix) !== trimmed.toLowerCase().replace(/^\+/, "")) {
+    // 允许前导零，例如 "007"
+    if (Number.parseInt(trimmed, radix).toString(radix) !== trimmed.replace(/^0+(?=\d)/, "")) {
+      invalid();
+    }
+  }
   return value;
 }
 
@@ -83,7 +103,7 @@ export function registerBoxedNatives(runtime: Runtime): void {
     (runtime_.getField(args[0], "__value") << 24) >> 24,
   );
   runtime.registerNative("java/lang/Byte", "parseByte", "(Ljava/lang/String;)B", (runtime_, args) =>
-    (parseInteger(runtime_.stringAt(args[0]), 10) << 24) >> 24,
+    (parseInteger(runtime_, runtime_.stringAt(args[0]), 10) << 24) >> 24,
   );
   runtime.registerNative("java/lang/Byte", "toString", "(B)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String((args[0] << 24) >> 24)),
@@ -97,7 +117,7 @@ export function registerBoxedNatives(runtime: Runtime): void {
     (runtime_.getField(args[0], "__value") << 16) >> 16,
   );
   runtime.registerNative("java/lang/Short", "parseShort", "(Ljava/lang/String;)S", (runtime_, args) =>
-    (parseInteger(runtime_.stringAt(args[0]), 10) << 16) >> 16,
+    (parseInteger(runtime_, runtime_.stringAt(args[0]), 10) << 16) >> 16,
   );
   runtime.registerNative("java/lang/Short", "toString", "(S)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String((args[0] << 16) >> 16)),
@@ -116,10 +136,10 @@ export function registerBoxedNatives(runtime: Runtime): void {
     runtime_.getField(args[0], "__value"),
   );
   runtime.registerNative("java/lang/Long", "parseLong", "(Ljava/lang/String;)J", (runtime_, args) =>
-    parseInteger(runtime_.stringAt(args[0]), 10),
+    parseInteger(runtime_, runtime_.stringAt(args[0]), 10),
   );
   runtime.registerNative("java/lang/Long", "parseLong", "(Ljava/lang/String;I)J", (runtime_, args) =>
-    parseInteger(runtime_.stringAt(args[0]), args[1]),
+    parseInteger(runtime_, runtime_.stringAt(args[0]), args[1]),
   );
   runtime.registerNative("java/lang/Long", "toString", "(J)Ljava/lang/String;", (runtime_, args) => {
     const value = args[0] * LONG_BASE + (args[1] >>> 0);
@@ -146,10 +166,10 @@ export function registerBoxedNatives(runtime: Runtime): void {
     return handle;
   });
   runtime.registerNative("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", (runtime_, args) =>
-    parseInteger(runtime_.stringAt(args[0]), 10),
+    parseInteger(runtime_, runtime_.stringAt(args[0]), 10),
   );
   runtime.registerNative("java/lang/Integer", "parseInt", "(Ljava/lang/String;I)I", (runtime_, args) =>
-    parseInteger(runtime_.stringAt(args[0]), args[1]),
+    parseInteger(runtime_, runtime_.stringAt(args[0]), args[1]),
   );
   runtime.registerNative("java/lang/Integer", "toString", "(I)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String(args[0] | 0)),

@@ -28,6 +28,7 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("isEmpty", "()Z"),
       nativeMethod("contains", "(Ljava/lang/Object;)Z"),
       nativeMethod("indexOf", "(Ljava/lang/Object;)I"),
+      nativeMethod("elements", "()Ljava/util/Enumeration;"),
     ]),
     coreClass("java/util/Stack", "java/util/Vector", [
       nativeMethod("<init>", "()V"),

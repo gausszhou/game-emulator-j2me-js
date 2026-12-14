@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, Interpreter, Jar, Suite } from "../src/index.ts";
-import { buildClassWithMethods } from "./helpers/classfile.ts";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "./helpers/zip.ts";
 
 describe("Class.getResourceAsStream", () => {

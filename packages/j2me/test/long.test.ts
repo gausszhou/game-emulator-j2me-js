@@ -4,7 +4,7 @@ import {
   Interpreter,
 } from "../src/index.ts";
 import { describe, expect, it } from "vitest";
-import { buildClassWithMethods } from "./helpers/classfile.ts";
+import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 function load(built: { bytes: Uint8Array }): Interpreter {
   const runtime = createRuntime();
