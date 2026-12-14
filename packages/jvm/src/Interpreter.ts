@@ -1277,7 +1277,7 @@ export class Interpreter {
         frame.pc = pc + 5;
 
         if (args[0] === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：invokeinterface", pc);
+          this.raiseJava("java/lang/NullPointerException", `空指针：invokeinterface ${name}${descriptor}`, pc);
           return;
         }
 
