@@ -157,4 +157,10 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 # 测试 JAR 与生成资产：本地放 .tmp/，不进仓库（同 gb-js 的约定）
+#
+# 带截图的测试验收报告也放这里，不进仓库：
+#   .tmp/acceptance/            验收报告（games-acceptance.md 等）
+#   .tmp/acceptance/screenshots 验收截图
+#   .tmp/roms/                  本地商业 ROM 样本（不可入库）
+# 理由：截图是逐次运行产生的证据，体积大且很快过期；仓库只保留可复现的脚本。
 .tmp/

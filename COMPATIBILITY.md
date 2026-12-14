@@ -74,7 +74,7 @@
 | HelloME（Apache-2.0，本地编译） | 52.0 | 默认 SonyEricsson | 运行 ✅，Form 标题 `Hello ME`、软键 `Hello`/`Exit` |
 | Shooter（MIT，原 JAR 无 MIDlet 清单，本地补清单） | 48.0 | 默认 SonyEricsson | 运行 ✅，List 菜单；FIRE 选 New Game → `LEVEL 1 THE BEGINNING` 开局画面 |
 | SudokuJ2ME（MIT，原 JAR） | 48.0 | 默认 SonyEricsson | 运行 ✅，数独棋盘、题面数字、底部 1–9 计数；方向键/确认键可操作 |
-| 仙剑奇侠传（`pal.GameMIDlet`，本地） | 45.3 | 默认 | 标题 ✅ → 主菜单 ✅ → 装载地图 ✅ → **客栈剧情场景 ✅**（中文对话正常，浏览器 60 FPS）。资源是 GIF 而非 PNG；详见 `docs/xianjian-acceptance.md` |
+| 仙剑奇侠传（`pal.GameMIDlet`，本地） | 45.3 | 默认 | 标题 ✅ → 主菜单 ✅ → 装载地图 ✅ → **客栈剧情场景 ✅**（中文对话正常，浏览器 60 FPS）。资源是 GIF 而非 PNG |
 
 三款都是 CLDC-1.0 / MIDP-2.0、单 MIDlet `engine.GameMIDlet`、Canvas 自绘、
 无浮点常量、带 MIDI 音乐（16–21 首）与 PNG 资源。

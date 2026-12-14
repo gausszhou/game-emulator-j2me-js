@@ -19,7 +19,7 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 const PORT = Number(process.argv[2] ?? 9222);
 const BASE = process.argv[3] ?? "http://localhost:4173";
-const OUT = process.argv[4] ?? ".tmp/accept";
+const OUT = process.argv[4] ?? ".tmp/acceptance/e2e-browser";
 mkdirSync(OUT, { recursive: true });
 
 const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();

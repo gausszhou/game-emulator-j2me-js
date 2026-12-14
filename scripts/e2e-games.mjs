@@ -22,7 +22,7 @@ import { resolve } from "node:path";
 
 const PORT = Number(process.argv[2] ?? 9224);
 const BASE = process.argv[3] ?? "http://localhost:4174";
-const OUT = resolve(process.argv[4] ?? ".tmp/e2e-games");
+const OUT = resolve(process.argv[4] ?? ".tmp/acceptance/e2e-games");
 mkdirSync(OUT, { recursive: true });
 
 /** 每个游戏：装载后等待多久、按什么键、在哪些阶段截图。 */

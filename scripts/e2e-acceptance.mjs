@@ -129,7 +129,7 @@ const report = [
   "```",
   ``,
   `> Node 环境没有安装 TextPainter，中文会渲染成 \`?\`；浏览器宿主装了 Canvas2D`,
-  `> 渲染器，中文正常显示（见 docs/screenshots/xianjian-gameplay.png）。`,
+  `> 渲染器，中文正常显示（截图见 .tmp/acceptance/）。`,
   ``,
 ];
 
