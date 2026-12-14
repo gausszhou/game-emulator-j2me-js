@@ -316,3 +316,220 @@ describe("CLDC-SYS System", () => {
     expect(second).toBeGreaterThanOrEqual(first);
   });
 });
+
+describe("CLDC-LANG Object", () => {
+  it("CLDC-LANG-001 默认 equals 是同一性，hashCode 对同一对象稳定", () => {
+    const h = harness();
+    const a = h.make("java/lang/Object");
+    const b = h.make("java/lang/Object");
+    expect(h.call(a, "equals", "(Ljava/lang/Object;)Z", [a])).toBe(1);
+    expect(h.call(a, "equals", "(Ljava/lang/Object;)Z", [b])).toBe(0);
+    expect(h.call(a, "hashCode", "()I")).toBe(h.call(a, "hashCode", "()I"));
+  });
+});
+
+describe("CLDC-LANG String 补充", () => {
+  it("CLDC-LANG-012 lastIndexOf 的三个重载", () => {
+    const h = harness();
+    const value = h.intern("abcabc");
+    expect(h.call(value, "lastIndexOf", "(I)I", [0x61])).toBe(3); // 'a'
+    expect(h.call(value, "lastIndexOf", "(II)I", [0x61, 2])).toBe(0);
+    expect(h.call(value, "lastIndexOf", "(Ljava/lang/String;)I", [h.intern("bc")])).toBe(4);
+    // 找不到返回 -1，不抛异常
+    expect(h.call(value, "lastIndexOf", "(Ljava/lang/String;)I", [h.intern("zz")])).toBe(-1);
+  });
+
+  it("CLDC-LANG-013 indexOf 的三个重载", () => {
+    const h = harness();
+    const value = h.intern("abcabc");
+    expect(h.call(value, "indexOf", "(I)I", [0x62])).toBe(1); // 'b'
+    expect(h.call(value, "indexOf", "(II)I", [0x62, 2])).toBe(4);
+    expect(h.call(value, "indexOf", "(Ljava/lang/String;I)I", [h.intern("ca"), 0])).toBe(2);
+  });
+
+  it("CLDC-LANG-014 replace 替换全部出现", () => {
+    const h = harness();
+    const value = h.intern("a-b-c");
+    expect(h.text(h.call(value, "replace", "(CC)Ljava/lang/String;", [0x2d, 0x5f]))).toBe("a_b_c");
+  });
+
+  it("CLDC-LANG-015 toUpperCase/toLowerCase 不依赖 locale 地转换 ASCII", () => {
+    const h = harness();
+    expect(h.text(h.call(h.intern("aBc"), "toUpperCase", "()Ljava/lang/String;"))).toBe("ABC");
+    expect(h.text(h.call(h.intern("aBc"), "toLowerCase", "()Ljava/lang/String;"))).toBe("abc");
+  });
+});
+
+describe("CLDC-LANG StringBuffer 补充", () => {
+  it("CLDC-LANG-016 insert 在指定位置插入", () => {
+    const h = harness();
+    const buffer = h.make(BUFFER);
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("ac")]);
+    h.call(buffer, "insert", "(ILjava/lang/String;)Ljava/lang/StringBuffer;", [1, h.intern("b")]);
+    expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe("abc");
+  });
+
+  it("CLDC-LANG-017 delete 删除区间是左闭右开", () => {
+    const h = harness();
+    const buffer = h.make(BUFFER);
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("abcdef")]);
+    h.call(buffer, "delete", "(II)Ljava/lang/StringBuffer;", [1, 4]);
+    expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe("aef");
+  });
+
+  it("CLDC-LANG-018 setLength 缩短时截断、加长时补 NUL", () => {
+    const h = harness();
+    const buffer = h.make(BUFFER);
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("abcdef")]);
+    h.call(buffer, "setLength", "(I)V", [3]);
+    expect(h.call(buffer, "length", "()I")).toBe(3);
+    expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe("abc");
+    h.call(buffer, "setLength", "(I)V", [5]);
+    expect(h.call(buffer, "length", "()I")).toBe(5);
+  });
+});
+
+describe("CLDC-BOXED 补充", () => {
+  it("CLDC-BOXED-003 Long.hashCode 是 (int)(v ^ (v >>> 32))", () => {
+    const h = harness();
+    // 0x0000000200000003 → 高 2、低 3 → 2^3 = 1
+    const value = 2 * 4294967296 + 3;
+    const boxed = h.callStatic("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", longSlots(value))!;
+    expect(h.call(boxed, "hashCode", "()I")).toBe(2 ^ 3);
+  });
+});
+
+describe("CLDC-IO 字符流与边界", () => {
+  it("CLDC-IO-005 OutputStreamWriter → InputStreamReader 往返 UTF-8", () => {
+    const h = harness();
+    const sink = h.make("java/io/ByteArrayOutputStream");
+    const writer = h.make(
+      "java/io/OutputStreamWriter",
+      "(Ljava/io/OutputStream;)V",
+      [sink],
+    );
+    const text = h.intern("中文abc");
+    const chars = h.runtime.allocateArray("C", 5);
+    for (let index = 0; index < 5; index += 1) {
+      h.runtime.arrayAt(chars).values[index] = "中文abc".charCodeAt(index);
+    }
+    h.call(writer, "write", "([C)V", [chars]);
+    h.call(writer, "flush", "()V");
+
+    const bytes = h.call(sink, "toByteArray", "()[B")!;
+    const source = h.make("java/io/ByteArrayInputStream", "([B)V", [bytes]);
+    const reader = h.make("java/io/InputStreamReader", "(Ljava/io/InputStream;)V", [source]);
+    const buffer = h.runtime.allocateArray("C", 16);
+    const read = h.call(reader, "read", "([C)I", [buffer])!;
+    expect(read).toBe(5);
+    const values = h.runtime.arrayAt(buffer).values;
+    const decoded = values.slice(0, read).map((code) => String.fromCharCode(code)).join("");
+    expect(decoded).toBe("中文abc");
+    void text;
+  });
+
+  it("CLDC-IO-006 readUTF 遇到非法长度时抛异常而不是静默返回空串", () => {
+    const h = harness();
+    // 声明长度 5 但只给 2 字节
+    const bytes = h.runtime.allocateArray("B", 4);
+    h.runtime.arrayAt(bytes).values.splice(0, 4, 0x00, 0x05, 0x41, 0x42);
+    const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [bytes]);
+    const data = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+    expect(() => h.call(data, "readUTF", "()Ljava/lang/String;")).toThrow();
+  });
+});
+
+describe("CLDC-UTIL 补充", () => {
+  it("CLDC-UTIL-006 Date 与 Calendar 的毫秒值自洽", () => {
+    const h = harness();
+    const millis = 1_700_000_000_000;
+    const date = h.make("java/util/Date", "(J)V", longSlots(millis));
+    const calendar = h.callStatic("java/util/Calendar", "getInstance", "()Ljava/util/Calendar;")!;
+    h.call(calendar, "setTime", "(Ljava/util/Date;)V", [date]);
+    const back = h.call(calendar, "getTime", "()Ljava/util/Date;")!;
+    expect(h.call(back, "getTime", "()J")).toBe(h.call(date, "getTime", "()J"));
+  });
+
+  it("CLDC-UTIL-007 Timer 的周期任务按周期顺延", () => {
+    const h = harness();
+    const now = 1_000_000;
+    h.runtime.setClock(() => now);
+    const timer = h.make("java/util/Timer");
+    const task = h.runtime.allocateObject("java/util/TimerTask");
+    // long 参数各占两个槽：(TimerTask, long delay, long period) → 1+2+2 = 5 槽
+    // schedule 是实例方法：用 call（invokeVirtual）才会带上接收者。
+    h.call(timer, "schedule", "(Ljava/util/TimerTask;JJ)V", [
+      task,
+      ...longSlots(100),
+      ...longSlots(100),
+    ]);
+    expect(h.runtime.dueTimerTasks(now), "未到期不触发").toEqual([]);
+    expect(h.runtime.dueTimerTasks(now + 100), "首次到期").toEqual([task]);
+    expect(h.runtime.dueTimerTasks(now + 199), "周期未到").toEqual([]);
+    expect(h.runtime.dueTimerTasks(now + 200), "按周期顺延").toEqual([task]);
+  });
+});
+
+describe("CLDC-SYS arraycopy", () => {
+  it("CLDC-SYS-001 区间重叠时等价于先复制到临时数组", () => {
+    const h = harness();
+    const array = h.runtime.allocateArray("I", 5);
+    const values = h.runtime.arrayAt(array).values;
+    for (let index = 0; index < 5; index += 1) values[index] = index + 1;
+    // 左移两位：1 2 3 4 5 → 3 4 5 4 5
+    h.callStatic(SYSTEM, "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", [
+      array, 2, array, 0, 3,
+    ]);
+    expect(h.runtime.arrayAt(array).values.slice(0, 5)).toEqual([3, 4, 5, 4, 5]);
+  });
+
+  it("CLDC-SYS-002 越界与 null 抛 Java 异常（不是宿主错误）", () => {
+    const h = harness();
+    const small = h.runtime.allocateArray("I", 2);
+    const big = h.runtime.allocateArray("I", 4);
+    expect(() =>
+      h.callStatic(SYSTEM, "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", [
+        big, 0, small, 0, 4,
+      ]),
+    ).toThrow();
+    expect(() =>
+      h.callStatic(SYSTEM, "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", [
+        0, 0, big, 0, 1,
+      ]),
+    ).toThrow();
+  });
+});
+
+describe("CLDC-REF WeakReference", () => {
+  it("CLDC-REF-001 构造后 get 返回原对象，clear 后返回 null", () => {
+    const h = harness();
+    const value = h.intern("referent");
+    const reference = h.make("java/lang/ref/WeakReference", "(Ljava/lang/Object;)V", [value]);
+    expect(h.call(reference, "get", "()Ljava/lang/Object;")).toBe(value);
+    h.call(reference, "clear", "()V");
+    expect(h.call(reference, "get", "()Ljava/lang/Object;")).toBe(0);
+  });
+
+  it("CLDC-REF-002 可以包装任意对象，包括 null", () => {
+    const h = harness();
+    const other = h.make("java/lang/Object");
+    const reference = h.make("java/lang/ref/WeakReference", "(Ljava/lang/Object;)V", [other]);
+    expect(h.call(reference, "get", "()Ljava/lang/Object;")).toBe(other);
+    const empty = h.make("java/lang/ref/WeakReference", "(Ljava/lang/Object;)V", [0]);
+    expect(h.call(empty, "get", "()Ljava/lang/Object;")).toBe(0);
+  });
+});
+
+describe("CLDC-THREAD", () => {
+  it("CLDC-THREAD-001 sleep 负值抛 IllegalArgumentException", () => {
+    const h = harness();
+    expect(() => h.callStatic("java/lang/Thread", "sleep", "(J)V", longSlots(-1))).toThrow();
+  });
+
+  it("CLDC-THREAD-002 currentThread 在同一线程内返回同一实例", () => {
+    const h = harness();
+    const first = h.callStatic("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;");
+    const second = h.callStatic("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;");
+    expect(first).toBe(second);
+  });
+});

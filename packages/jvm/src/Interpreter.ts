@@ -1166,7 +1166,13 @@ export class Interpreter {
         frame.pc = pc + 3;
         if (className === "java/lang/Thread" && name === "sleep" && descriptor === "(J)V") {
           const millis = (args[0] ?? 0) * 4294967296 + ((args[1] ?? 0) >>> 0);
-          this.threads[this.activeThread].sleepUntil = Date.now() + Math.max(0, millis);
+          // 规范：负值抛 IllegalArgumentException。静默当成 0 会让
+          // 「参数算错」这类 bug 无声无息地变成「卡一帧就继续」。
+          if (args[0] < 0 || millis < 0) {
+            this.raiseJava("java/lang/IllegalArgumentException", "Thread.sleep 的毫秒数为负", pc);
+            return;
+          }
+          this.threads[this.activeThread].sleepUntil = Date.now() + millis;
           return;
         }
         if (this.runtime.isNative(method)) {

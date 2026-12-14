@@ -1,4 +1,5 @@
 import type { Runtime } from "@gausszhou/jvm";
+import { throwJava } from "./errors.ts";
 
 export function registerThreadNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Thread", "<init>", "()V", () => undefined);
@@ -20,9 +21,24 @@ export function registerThreadNatives(runtime: Runtime): void {
   );
   runtime.registerNative("java/lang/Thread", "setPriority", "(I)V", () => undefined);
   runtime.registerNative("java/lang/Thread", "getPriority", "()I", () => 5);
-  runtime.registerNative("java/lang/Thread", "sleep", "(J)V", () => undefined);
+  runtime.registerNative("java/lang/Thread", "sleep", "(J)V", (runtime_, args) => {
+    // 规范：负值抛 IllegalArgumentException。宿主直接调原生时也要拦住，
+    // 不能只依赖解释器里的 invokestatic 特例。
+    if (args[0] < 0 || args[0] * 4294967296 + (args[1] >>> 0) < 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", "Thread.sleep 的毫秒数为负");
+    }
+    return undefined;
+  });
   runtime.registerNative("java/lang/Thread", "yield", "()V", () => undefined);
-  runtime.registerNative("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;", (runtime_) =>
-    runtime_.allocateNative("java/lang/Thread", {}),
-  );
+  // 同一线程多次调用必须返回同一实例。Java 层的调用由解释器按线程特判
+  // （见 Interpreter 的 invokestatic 分支）；这里缓存一份供宿主直接调用。
+  const currentThreads = new WeakMap<Runtime, number>();
+  runtime.registerNative("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;", (runtime_) => {
+    let handle = currentThreads.get(runtime_);
+    if (handle === undefined) {
+      handle = runtime_.allocateNative("java/lang/Thread", {});
+      currentThreads.set(runtime_, handle);
+    }
+    return handle;
+  });
 }

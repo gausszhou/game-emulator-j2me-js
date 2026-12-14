@@ -7,6 +7,8 @@ import { registerExceptionNatives } from "./ExceptionNatives.ts";
 import { createIoClasses } from "./IoClasses.ts";
 import { registerIoNatives } from "./IoNatives.ts";
 import { createPrintClasses } from "./PrintClasses.ts";
+import { createRefClasses } from "./RefClasses.ts";
+import { registerRefNatives } from "./RefNatives.ts";
 import { registerPrintNatives } from "./PrintNatives.ts";
 import { createTextClasses } from "./TextClasses.ts";
 import { registerTextNatives } from "./TextNatives.ts";
@@ -39,6 +41,7 @@ export const cldc11: ClassLibrary = {
     ...createBoxedClasses(),
     ...createPrintClasses(),
     ...createTextClasses(),
+    ...createRefClasses(),
   ],
   install: (runtime) => {
     registerCoreNatives(runtime);
@@ -50,6 +53,7 @@ export const cldc11: ClassLibrary = {
     registerBoxedNatives(runtime);
     registerPrintNatives(runtime);
     registerTextNatives(runtime);
+    registerRefNatives(runtime);
   },
 };
 

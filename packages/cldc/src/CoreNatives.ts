@@ -1,4 +1,5 @@
 import type { Runtime } from "@gausszhou/jvm";
+import { throwJava } from "./errors.ts";
 
 /**
  * 核心类库的原生实现。
@@ -48,12 +49,17 @@ export function registerCoreNatives(runtime: Runtime): void {
     },
   );
   runtime.registerNative("java/util/Timer", "<init>", "()V", () => undefined);
+  // 注意参数槽位：实例方法的 args[0] 是接收者（Timer 对象），long 占两个槽。
+  // 之前的实现把「delay 的高 32 位」当成 task、周期直接传 0，
+  // 结果是周期任务永远不重复、单次任务的触发对象也错了。
+  const longFrom = (args: readonly number[], index: number): number =>
+    (args[index] ?? 0) * 4294967296 + ((args[index + 1] ?? 0) >>> 0);
   runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;J)V", (runtime_, args) => {
-    runtime_.scheduleTimer(args[0], args[1], args[2], 0);
+    runtime_.scheduleTimer(args[0], args[1], longFrom(args, 2), 0);
     return undefined;
   });
   runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;JJ)V", (runtime_, args) => {
-    runtime_.scheduleTimer(args[0], args[1], args[2], args[3]);
+    runtime_.scheduleTimer(args[0], args[1], longFrom(args, 2), longFrom(args, 4));
     return undefined;
   });
   runtime.registerNative("java/util/Timer", "cancel", "()V", (runtime_, args) => {
@@ -74,6 +80,11 @@ export function registerCoreNatives(runtime: Runtime): void {
     "(Ljava/lang/Object;ILjava/lang/Object;II)V",
     (runtime_, args) => {
       const [source, sourcePosition, destination, destinationPosition, length] = args;
+      // 规范要求：null 数组抛 NullPointerException，越界抛 ArrayIndexOutOfBoundsException。
+      // 抛 JS Error 的话 MIDlet 的 catch 接不住，表现为「游戏莫名中断」。
+      if (source === 0 || destination === 0) {
+        throwJava(runtime_, "java/lang/NullPointerException", "System.arraycopy：数组为 null");
+      }
       const from = runtime_.arrayAt(source);
       const to = runtime_.arrayAt(destination);
 
@@ -84,9 +95,14 @@ export function registerCoreNatives(runtime: Runtime): void {
         sourcePosition + length > from.values.length ||
         destinationPosition + length > to.values.length
       ) {
-        throw new Error("System.arraycopy：数组越界");
+        throwJava(
+          runtime_,
+          "java/lang/ArrayIndexOutOfBoundsException",
+          `System.arraycopy 越界：src[${sourcePosition}+${length}] dst[${destinationPosition}+${length}]`,
+        );
       }
 
+      // slice 先复制出一份，因此源与目标重叠时等价于 memmove（规范要求的行为）。
       to.values.splice(destinationPosition, length, ...from.values.slice(sourcePosition, sourcePosition + length));
       return undefined;
     },
