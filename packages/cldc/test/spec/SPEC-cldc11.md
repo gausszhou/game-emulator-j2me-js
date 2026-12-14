@@ -383,6 +383,35 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
 （`Character.toLowerCase(char)` 出现在 `String` 页面），不排除就会报出
 「`toLowerCase` 规范 2 个、我们 1 个」这种假阳性。
 
+### 第十八轮：字符串的 null 与偏移语义
+
+按「调用频次」继续打 `String` / `StringBuffer`，一测又出四个：
+
+| 缺陷 | 旧行为 | 规范 |
+|---|---|---|
+| `StringBuffer.append((String) null)` | 抛**宿主错误**（`不是字符串句柄：0`） | 追加 `"null"` |
+| `StringBuffer.append(char[], off, len)` 越界 | 静默截断 | `StringIndexOutOfBoundsException` |
+| `String.concat(null)` | 抛**宿主错误** | `NullPointerException` |
+| `String.startsWith(prefix, -1)` | 返回 `true`（JS 把负偏移钳成 0） | `false` |
+
+前两条是同一类：**宿主层用 `stringAt(0)` 直接取句柄**，遇到 null 就抛 JS 异常——
+它不进 Java 异常表，游戏的 `catch (NullPointerException)` 接不住。
+
+第三、四条是 **JS 与 Java 的默认行为差异**：`String.prototype.startsWith` 把负偏移
+钳成 0（Java 返回 false），`concat` 之前没有 null 检查。
+
+| ID | 断言 |
+|---|---|
+| CLDC-TEXT-009 | `append(null)` 打印 `"null"`（String 与 Object 两个重载） |
+| CLDC-TEXT-010 | `append(char[],off,len)` 越界抛异常，合法区间照常追加 |
+| CLDC-TEXT-011 | `append(float)` 的特殊值用 Java 写法（`NaN`/`Infinity`） |
+| CLDC-TEXT-012 | `equals` 对 null / 非字符串返回 false；`concat(null)` 抛 NPE |
+| CLDC-TEXT-013 | `trim` 去掉所有 ≤ U+0020 的首尾字符，不碰中间与全角空格 |
+| CLDC-TEXT-014 | `replace` 替换所有出现 |
+| CLDC-TEXT-015 | `startsWith` 的负偏移返回 false |
+
+**变异验证**：恢复旧的宽松行为后，`CLDC-TEXT-009/012/015` 立刻失败。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

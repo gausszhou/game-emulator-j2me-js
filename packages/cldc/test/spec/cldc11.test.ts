@@ -1673,3 +1673,96 @@ describe("CLDC-IO 流重载与 println", () => {
     expect(() => h.call(out, "write", "([BII)V", [array, 0, 2])).not.toThrow();
   });
 });
+
+describe("CLDC-TEXT 字符串的边角语义", () => {
+  const makeBuffer = (h: ReturnType<typeof harness>, text: string) => {
+    const buffer = h.make(BUFFER, "()V");
+    if (text) {
+      h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern(text)]);
+    }
+    return buffer;
+  };
+  const textOf = (h: ReturnType<typeof harness>, buffer: number) =>
+    h.text(h.call(buffer, "toString", "()Ljava/lang/String;"));
+
+  it("CLDC-TEXT-009 append(null) 打印 null，而不是空串", () => {
+    const h = harness();
+    const buffer = makeBuffer(h, "");
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [0]);
+    expect(textOf(h, buffer)).toBe("null");
+    h.call(buffer, "append", "(Ljava/lang/Object;)Ljava/lang/StringBuffer;", [0]);
+    expect(textOf(h, buffer)).toBe("nullnull");
+  });
+
+  it("CLDC-TEXT-010 append 的 char[] 区间越界抛异常", () => {
+    const h = harness();
+    const buffer = makeBuffer(h, "");
+    const chars = h.runtime.allocateArray("C", 3);
+    h.runtime.arrayAt(chars).values.splice(0, 3, 0x61, 0x62, 0x63);
+    expect(() =>
+      h.call(buffer, "append", "([CII)Ljava/lang/StringBuffer;", [chars, 0, 3]),
+    ).not.toThrow();
+    expect(textOf(h, buffer)).toBe("abc");
+
+    let caught = "";
+    try {
+      h.call(buffer, "append", "([CII)Ljava/lang/StringBuffer;", [chars, 2, 5]);
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    expect(caught).toBe("java/lang/StringIndexOutOfBoundsException");
+  });
+
+  it("CLDC-TEXT-011 append 浮点特殊值用 Java 的写法", () => {
+    const h = harness();
+    const buffer = makeBuffer(h, "");
+    h.call(buffer, "append", "(F)Ljava/lang/StringBuffer;", [Number.NaN]);
+    h.call(buffer, "append", "(C)Ljava/lang/StringBuffer;", [0x20]);
+    h.call(buffer, "append", "(F)Ljava/lang/StringBuffer;", [Number.POSITIVE_INFINITY]);
+    expect(textOf(h, buffer)).toBe("NaN Infinity");
+  });
+
+  it("CLDC-TEXT-012 equals 对非字符串返回 false，concat(null) 抛 NPE", () => {
+    const h = harness();
+    const text = h.intern("abc");
+    expect(h.call(text, "equals", "(Ljava/lang/Object;)Z", [0])).toBe(0);
+    expect(h.call(text, "equals", "(Ljava/lang/Object;)Z", [h.make("java/lang/Object")])).toBe(0);
+    // 内容相同但不同句柄：必须相等
+    expect(h.call(text, "equals", "(Ljava/lang/Object;)Z", [h.runtime.allocateString("abc")])).toBe(1);
+
+    let caught = "";
+    try {
+      h.call(text, "concat", "(Ljava/lang/String;)Ljava/lang/String;", [0]);
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    expect(caught).toBe("java/lang/NullPointerException");
+  });
+
+  it("CLDC-TEXT-013 trim 去掉所有 ≤ U+0020 的首尾字符", () => {
+    const h = harness();
+    const trim = (text: string) =>
+      h.text(h.call(h.intern(text), "trim", "()Ljava/lang/String;"));
+    expect(trim("  ab \t\n")).toBe("ab");
+    expect(trim("\u0001ab\u0002")).toBe("ab");
+    // 不删中间的空格与全角空格
+    expect(trim(" a b ")).toBe("a b");
+    expect(trim("\u3000ab")).toBe("\u3000ab");
+  });
+
+  it("CLDC-TEXT-014 replace 替换所有出现", () => {
+    const h = harness();
+    expect(
+      h.text(h.call(h.intern("a-b-c"), "replace", "(CC)Ljava/lang/String;", [0x2d, 0x2f])),
+    ).toBe("a/b/c");
+  });
+
+  it("CLDC-TEXT-015 startsWith 的负偏移按规范返回 false", () => {
+    const h = harness();
+    const text = h.intern("abc");
+    expect(h.call(text, "startsWith", "(Ljava/lang/String;I)Z", [h.intern("ab"), 0])).toBe(1);
+    expect(h.call(text, "startsWith", "(Ljava/lang/String;I)Z", [h.intern("ab"), -1])).toBe(0);
+    expect(h.call(text, "startsWith", "(Ljava/lang/String;I)Z", [h.intern("bc"), 1])).toBe(1);
+    expect(h.call(text, "startsWith", "(Ljava/lang/String;I)Z", [h.intern("bc"), 9])).toBe(0);
+  });
+});

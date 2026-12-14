@@ -406,7 +406,13 @@ export function registerStringNatives(runtime: Runtime): void {
     "java/lang/String",
     "concat",
     "(Ljava/lang/String;)Ljava/lang/String;",
-    (runtime_, args) => runtime_.allocateString(stringAt(args[0]) + stringAt(args[1])),
+    (runtime_, args) => {
+      // 规范：参数为 null 抛 NullPointerException（不是拼出 "null"）
+      if (args[1] === 0) {
+        throwJava(runtime_, "java/lang/NullPointerException", "String.concat 的参数为 null");
+      }
+      return runtime_.allocateString(stringAt(args[0]) + stringAt(args[1]));
+    },
   );
   runtime.registerNative(
     "java/lang/String",
@@ -479,7 +485,9 @@ export function registerStringNatives(runtime: Runtime): void {
     "(Ljava/lang/String;)Ljava/lang/StringBuffer;",
     (runtime_, args) => {
       const current = runtime_.stringAt(runtime_.getField(args[0], "__value"));
-      runtime_.setField(args[0], "__value", runtime_.allocateString(current + stringAt(args[1])));
+      // 规范：append 一个 null 打印 "null"，不是空串、更不能崩
+      const appended = args[1] === 0 ? "null" : stringAt(args[1]);
+      runtime_.setField(args[0], "__value", runtime_.allocateString(current + appended));
       return args[0];
     },
   );
@@ -726,7 +734,13 @@ export function registerStringNatives(runtime: Runtime): void {
     "java/lang/String",
     "startsWith",
     "(Ljava/lang/String;I)Z",
-    (_runtime, args) => (stringAt(args[0]).startsWith(stringAt(args[1]), args[2]) ? 1 : 0),
+    (_runtime, args) => {
+      // 规范：toffset < 0 直接返回 false；JS 的 startsWith 会把负偏移钳成 0，
+      // 于是 "abc".startsWith("ab", -1) 会错误地返回 true。
+      const offset = args[2];
+      if (offset < 0) return 0;
+      return stringAt(args[0]).startsWith(stringAt(args[1]), offset) ? 1 : 0;
+    },
   );
   runtime.registerNative(
     "java/lang/String",
@@ -913,8 +927,17 @@ export function registerStringNatives(runtime: Runtime): void {
     "append",
     "([CII)Ljava/lang/StringBuffer;",
     (runtime_, args) => {
-      const text = charsOf(runtime_, args[1]).slice(args[2], args[2] + args[3]);
-      return appendText(runtime_, args[0], text);
+      const text = charsOf(runtime_, args[1]);
+      const offset = args[2];
+      const count = args[3];
+      if (offset < 0 || count < 0 || offset + count > text.length) {
+        throwJava(
+          runtime_,
+          "java/lang/StringIndexOutOfBoundsException",
+          `StringBuffer.append(char[],${offset},${count}) 越界 / ${text.length}`,
+        );
+      }
+      return appendText(runtime_, args[0], text.slice(offset, offset + count));
     },
   );
   runtime.registerNative(
