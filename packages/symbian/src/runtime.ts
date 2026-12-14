@@ -143,7 +143,12 @@ export class RuntimeSession {
     this.display.dispatchEvents(interpreter);
     this.display.render(interpreter);
     if (this.display.destroyed) {
+      // 应用自己 notifyDestroyed 时 display 已标记销毁；这里补做宿主侧清场
+      // （幂等：音频已停、事件队列已清空，不会再调 destroyApp）。
+      this.display.shutdown(interpreter);
       this.state = "destroyed";
+      this.interpreter = undefined;
+      this.midlet = 0;
       return false;
     }
     return this.state === "running";
@@ -183,18 +188,17 @@ export class RuntimeSession {
    * 宿主主动关闭时用 `true`（无条件销毁），与应用自己 `notifyDestroyed` 区分开。
    */
   destroy(): void {
-    if (this.state === "destroyed") return;
-    if (this.interpreter && this.midlet !== 0) {
-      try {
-        this.interpreter.invokeVirtual(this.midlet, "destroyApp", "(Z)V", [1]);
-      } catch (error) {
-        // destroyApp 抛异常不该阻断销毁流程，但要打出来。
-        const message = error instanceof Error ? error.message : String(error);
-        diagnostics.warn("symbian", "destroyApp 抛出异常", { message });
-      }
+    if (this.state === "destroyed") {
+      // 即使状态已被 notifyDestroyed 改成 destroyed，也确保宿主资源已停。
+      this.display.shutdown(this.interpreter);
+      return;
     }
+    // 生命周期与静音统一交给 DisplayHost.shutdown：它会调用 destroyApp(true)
+    // 并停止宿主音频，避免退出后 BGM/MIDI 定时器继续播放。
+    this.display.shutdown(this.interpreter);
     this.state = "destroyed";
     this.interpreter = undefined;
+    this.midlet = 0;
     diagnostics.info("symbian", "应用已销毁", { app: this.app.id });
   }
 }

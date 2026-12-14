@@ -1,6 +1,7 @@
 import { ClassFile, Interpreter } from "@gausszhou/j2me-jvm";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
+import type { AudioSink } from "@gausszhou/j2me-pal";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { DisplayHost, installLcdui } from "../src/index.ts";
 
@@ -259,9 +260,9 @@ function buildMidlet() {
   });
 }
 
-function setup() {
+function setup(audio?: AudioSink) {
   const runtime = createRuntime();
-  const host = new DisplayHost(32, 32);
+  const host = new DisplayHost(32, 32, undefined, audio);
   host.properties.set("MIDlet-Name", "Test Suite");
   installLcdui(runtime, host);
   runtime.defineClass(ClassFile.parse(buildCanvas().bytes));
@@ -348,10 +349,66 @@ describe("LCDUI 绑定", () => {
     expect(runtime.stringAt(handle!)).toBe("Test Suite");
   });
 
-  it("notifyDestroyed 通知宿主", () => {
-    const { host, interpreter, midlet } = setup();
+  it("notifyDestroyed 通知宿主并停止音频，不再重复调用 destroyApp", () => {
+    const calls: string[] = [];
+    const audio: AudioSink = {
+      playPcm: () => undefined,
+      playTone: () => undefined,
+      stop: () => void calls.push("stop"),
+    };
+    const { host, interpreter, midlet } = setup(audio);
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
     interpreter.invokeVirtual(midlet, "quit", "()V");
     expect(host.destroyed).toBe(true);
+    expect(calls).toEqual(["stop"]);
+    // notifyDestroyed 已经代表 MIDlet 完成清理，宿主不应再调 destroyApp
+    expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(0);
+  });
+});
+
+describe("宿主销毁生命周期", () => {
+  it("shutdown 调用 destroyApp(true)、停止音频、清空事件队列且幂等", () => {
+    const calls: string[] = [];
+    const audio: AudioSink = {
+      playPcm: () => undefined,
+      playTone: () => undefined,
+      stop: () => void calls.push("stop"),
+    };
+    const { host, interpreter, midlet } = setup(audio);
+    let destroyedNotified = 0;
+    host.onDestroy = () => {
+      destroyedNotified += 1;
+    };
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    host.enableEventThread();
+    host.keyPressed(interpreter, 42);
+
+    host.shutdown(interpreter);
+    expect(host.destroyed).toBe(true);
+    expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(1);
+    expect(calls).toEqual(["stop"]);
+    expect(destroyedNotified).toBe(1);
+    expect(host.dispatchEvents(interpreter)).toBe(0);
+
+    // 幂等：重复关闭不会再次调用 destroyApp / onDestroy
+    host.shutdown(interpreter);
+    expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(1);
+    expect(destroyedNotified).toBe(1);
+  });
+
+  it("右软键退出会停止音频", () => {
+    const calls: string[] = [];
+    const audio: AudioSink = {
+      playPcm: () => undefined,
+      playTone: () => undefined,
+      stop: () => void calls.push("stop"),
+    };
+    const { host, interpreter, midlet } = setup(audio);
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    host.softKeyRight(interpreter);
+    expect(host.destroyed).toBe(true);
+    expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(1);
+    expect(calls).toEqual(["stop"]);
   });
 });
 

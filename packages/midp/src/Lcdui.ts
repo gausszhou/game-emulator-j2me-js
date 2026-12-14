@@ -173,6 +173,10 @@ export class DisplayHost {
   displayHandle = 0;
   fontHandle = 0;
   destroyed = false;
+  /** 是否已经调用过 `onDestroy`，避免宿主销毁与 MIDlet 自毁重复通知。 */
+  private destroyNotified = false;
+  /** 是否已经进入过宿主发起的销毁流程（避免 destroyApp 重入）。 */
+  private destroyDispatched = false;
   repaintRequested = true;
   /** Command 菜单是否展开，以及当前选中项。 */
   private menuOpen = false;
@@ -483,9 +487,38 @@ export class DisplayHost {
       this.invokeCommand(interpreter, exit);
       return;
     }
-    if (this.midlet !== 0) {
+    this.shutdown(interpreter);
+  }
+
+  /**
+   * MIDlet 调用 `notifyDestroyed()` 后的收尾：标记销毁、静音、通知宿主一次。
+   *
+   * 按 MIDP 语义，MIDlet 主动 `notifyDestroyed()` 表示它自己已完成清理，
+   * 宿主不再调用 `destroyApp`；但音频属于宿主资源，必须由宿主停掉。
+   */
+  markSelfDestroyed(): void {
+    this.stopAudio();
+    this.destroyed = true;
+    this.eventQueue.length = 0;
+    this.serialQueue.length = 0;
+    if (!this.destroyNotified) {
+      this.destroyNotified = true;
+      this.onDestroy?.();
+    }
+  }
+
+  /**
+   * 宿主主动关闭宿主会话：无条件调用 `destroyApp(true)`、停止音频并清空事件队列。
+   *
+   * 重置 / 切换 MIDlet / 退出应用都必须走这里，不能只是把引用置空——旧的
+   * WebAudio 节点与 MIDI 定时器不会因为丢掉 JS 引用就停下来。方法幂等。
+   */
+  shutdown(interpreter?: Interpreter): void {
+    const target = interpreter ?? this.interpreter;
+    if (!this.destroyed && !this.destroyDispatched && target && this.midlet !== 0) {
+      this.destroyDispatched = true;
       try {
-        interpreter.invokeNested(this.midlet, "destroyApp", "(Z)V", [1]);
+        target.invokeNested(this.midlet, "destroyApp", "(Z)V", [1]);
       } catch (error) {
         // destroyApp 抛异常不该阻断退出流程，但要打出来。
         const message = error instanceof Error ? error.message : String(error);
@@ -493,8 +526,23 @@ export class DisplayHost {
         console.warn(`[j2me] destroyApp 抛出异常：${message}`);
       }
     }
+    this.stopAudio();
     this.destroyed = true;
-    this.onDestroy?.();
+    this.eventQueue.length = 0;
+    this.serialQueue.length = 0;
+    if (!this.destroyNotified) {
+      this.destroyNotified = true;
+      this.onDestroy?.();
+    }
+  }
+
+  private stopAudio(): void {
+    try {
+      this.audio?.stop();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      diagnostics.warn("audio", "停止音频失败", { message });
+    }
   }
 
   private drawTicker(interpreter: Interpreter): void {
@@ -1487,8 +1535,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(MIDLET, "<init>", "()V", () => undefined);
   runtime.registerNative(MIDLET, "notifyDestroyed", "()V", () => {
     diagnostics.info("midlet", "notifyDestroyed：MIDlet 主动退出");
-    host.destroyed = true;
-    host.onDestroy?.();
+    host.markSelfDestroyed();
     return undefined;
   });
   runtime.registerNative(

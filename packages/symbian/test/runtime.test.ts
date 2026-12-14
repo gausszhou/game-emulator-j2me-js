@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // 只从平台入口取符号：symbian 的分层约束是「只许依赖 @gausszhou/j2me」。
-import type { PersistedStore, RecordStorage } from "@gausszhou/j2me";
+import type { AudioSink, PersistedStore, RecordStorage } from "@gausszhou/j2me";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "../../j2me/test/helpers/zip.ts";
 import { RuntimeSession, type SessionStorage } from "../src/runtime.ts";
@@ -172,9 +172,9 @@ function sessionStorage(): SessionStorage & { stores: Map<string, RecordStorage>
   };
 }
 
-function makeSession(jar = buildJar()) {
+function makeSession(jar = buildJar(), audio?: AudioSink) {
   const storage = sessionStorage();
-  const session = new RuntimeSession({ record: RECORD, app: APP, jar, storage });
+  const session = new RuntimeSession({ record: RECORD, app: APP, jar, storage, audio });
   return { session, storage };
 }
 
@@ -235,6 +235,20 @@ describe("RuntimeSession：启动与帧推进", () => {
     expect(session.status).toBe("destroyed");
     expect(() => session.destroy()).not.toThrow();
     expect(session.step()).toBe(false);
+  });
+
+  it("destroy 会退出 MIDlet 并停止宿主音频，避免退出后音乐继续播放", () => {
+    const calls: string[] = [];
+    const audio: AudioSink = {
+      playPcm: () => undefined,
+      playTone: () => undefined,
+      stop: () => void calls.push("stop"),
+    };
+    const { session } = makeSession(buildJar(), audio);
+    session.start();
+    session.destroy();
+    expect(calls).toContain("stop");
+    expect(session.interpreterInstance).toBeUndefined();
   });
 
   it("存档按应用 uid 隔离：每个会话拿到独立 RecordStorage", () => {
