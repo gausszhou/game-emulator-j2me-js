@@ -1203,6 +1203,22 @@ export class Interpreter {
         args.reverse();
 
         frame.pc = pc + 3;
+        if (
+          className === "java/lang/Thread" &&
+          name === "currentThread" &&
+          descriptor === "()Ljava/lang/Thread;"
+        ) {
+          // 规范：**每个 Java 线程**的 currentThread 返回各自的 Thread 对象，
+          // 且同一线程内多次调用返回同一实例。交给原生的话只能按运行时缓存
+          // 一个句柄，多线程下两个线程会拿到同一个对象——身份判定全错。
+          const thread = this.threads[this.activeThread];
+          if (thread.handle === undefined) {
+            thread.handle = this.runtime.allocateObject("java/lang/Thread");
+          }
+          stack.push(thread.handle);
+          return;
+        }
+
         if (className === "java/lang/Thread" && name === "sleep" && descriptor === "(J)V") {
           const millis = (args[0] ?? 0) * 4294967296 + ((args[1] ?? 0) >>> 0);
           // 规范：负值抛 IllegalArgumentException。静默当成 0 会让

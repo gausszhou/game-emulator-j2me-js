@@ -12,6 +12,15 @@
 2. **CANVAS-006 的「合并为一次 paint」不是规范要求。** 规范写的是 `repaint` 「may result in」之后调用 `paint`，没有要求合并。改为只断言最终会调用 `paint`。
 3. **DISPLAY-002 的「setCurrent 后立即 getCurrent」不成立。** `setCurrent` 的生效可能延迟，规范明确说 `getCurrent` 在 `setCurrent` 后短时间内通常不等于刚设置的对象。断言必须等事件派发之后再做。
 
+## 第四版的一处修正
+
+**MIDP-CANVAS-005 原先写「非法 keyCode 抛 IllegalArgumentException」，这是错的。**
+
+查 JSR-118 的 `Canvas` Javadoc：`getGameAction` 对没有关联游戏动作的键码
+**返回零**，并没有要求抛异常。（抛异常的是反向的 `getKeyCode`：传入不是游戏
+动作的值才抛 `IllegalArgumentException`。）用例本来就只断言「返回 0」，
+错的是文档表述，已改正并把该条标为已实现。
+
 ## 用例
 
 | ID | 规范依据（Javadoc 方法） | 规范要求（改写） | 可测断言 | 类型 | 覆盖 |
@@ -27,7 +36,7 @@
 | MIDP-CANVAS-002 | `Canvas.hideNotify` + 事件方法说明 | `hideNotify` 之后，键、指针、`paint` 都不再调用，直到下一次 `showNotify` 返回 | 切换到其他 Displayable 后，按键不触发旧 Canvas 回调 | 必须 | 新增 |
 | MIDP-CANVAS-003 | `Canvas.keyReleased` | 同一键的释放事件在按下之后派发（事件串行） | 对同一键，回调顺序为 pressed → released | 必须 | 新增 |
 | MIDP-CANVAS-004 | `Canvas.UP` 等常量 | 游戏动作常量为：UP=1、DOWN=6、LEFT=2、RIGHT=5、FIRE=8、GAME_A..D=9..12 | 常量值逐一断言 | 必须 | 已有（`Canvas.UP 等常量可读`），需补全 GAME_A..D |
-| MIDP-CANVAS-005 | `Canvas.getGameAction` | 没有对应游戏动作的键返回 0；非法 keyCode 抛 `IllegalArgumentException` | 未映射键返回 0；keyCode 为 0 抛 `IllegalArgumentException` | 必须 | 新增 |
+| MIDP-CANVAS-005 | `Canvas.getGameAction` | 没有关联游戏动作的键码返回 0（Javadoc 原文是「返回零」，没有要求抛异常） | 未映射键返回 0 | 必须 | 已实现 |
 | MIDP-CANVAS-006 | `Canvas.repaint()` | `repaint` 是异步请求，之后「可能」调用 `paint`；不阻塞调用方 | 调用 `repaint` 立即返回；之后 `paint` 被调用（至少一次） | 必须 | 新增（已有 `Canvas.paint 画出第一帧` 只覆盖首帧） |
 | MIDP-CANVAS-007 | `Canvas.serviceRepaints` | 返回前，已有的待处理重绘必须完成；若无待处理重绘或不可见，立即返回且不做事 | 有待处理重绘时，返回后 surface 已含最新 `paint` 结果；不可见时调用立即返回 | 必须 | 新增 |
 | MIDP-CANVAS-008 | `Canvas.repaint(x, y, w, h)` | `paint` 的裁剪区域「至少」包含请求矩形；宽或高 ≤ 0，或不可见，调用无效 | `paint` 中裁剪区包含请求矩形；宽为 0 时不触发 `paint` | 必须 | 新增（修正：规范是「包含」，不要求精确相等） |

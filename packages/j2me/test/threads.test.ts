@@ -227,3 +227,74 @@ describe("Timer 调度（M6）", () => {
     expect(runtime.dueTimerTasks(now + 1000)).toEqual([]);
   });
 });
+
+describe("Thread.currentThread 的身份语义", () => {
+  it("同一线程返回同一实例，不同线程返回不同实例", () => {
+    // 工作线程把 currentThread() 存到静态字段
+    const worker = buildClassWithMethods({
+      name: "Worker",
+      superClass: "java/lang/Thread",
+      fields: [{ name: "self", descriptor: "Ljava/lang/Object;", access: 0x0009 }],
+      methods: [
+        {
+          name: "run",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ fieldRef, methodRefTo }) => [
+            0xb8, 0x00, methodRefTo("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;"),
+            0xb3, 0x00, fieldRef("self", "Ljava/lang/Object;"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+
+    // 主线程取两次 currentThread()，一次用来比对、一次用来验证稳定性
+    const main = buildClassWithMethods({
+      name: "Main",
+      fields: [
+        { name: "first", descriptor: "Ljava/lang/Object;", access: 0x0009 },
+        { name: "second", descriptor: "Ljava/lang/Object;", access: 0x0009 },
+      ],
+      methods: [
+        {
+          name: "go",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ fieldRef, classIndex, methodRefTo }) => [
+            0xb8, 0x00, methodRefTo("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;"),
+            0xb3, 0x00, fieldRef("first", "Ljava/lang/Object;"),
+            0xb8, 0x00, methodRefTo("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;"),
+            0xb3, 0x00, fieldRef("second", "Ljava/lang/Object;"),
+            0xbb, 0x00, classIndex("Worker"),
+            0x59,
+            0xb7, 0x00, methodRefTo("java/lang/Thread", "<init>", "()V"),
+            0xb6, 0x00, methodRefTo("java/lang/Thread", "start", "()V"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+
+    const runtime = createRuntime();
+    runtime.defineClass(ClassFile.parse(worker.bytes));
+    runtime.defineClass(ClassFile.parse(main.bytes));
+    const interpreter = new Interpreter(runtime);
+
+    interpreter.invokeStatic("Main", "go", "()V");
+    interpreter.runSlice(2000);
+
+    const first = runtime.getStatic(runtime.staticKey("Main", "first", "Ljava/lang/Object;"));
+    const second = runtime.getStatic(runtime.staticKey("Main", "second", "Ljava/lang/Object;"));
+    const workerSelf = runtime.getStatic(runtime.staticKey("Worker", "self", "Ljava/lang/Object;"));
+
+    expect(first).toBeGreaterThan(0);
+    // 同一线程内必须稳定
+    expect(second).toBe(first);
+    // 不同线程必须是不同的 Thread 对象
+    expect(workerSelf).toBeGreaterThan(0);
+    expect(workerSelf).not.toBe(first);
+  });
+});
