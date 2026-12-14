@@ -115,11 +115,23 @@ async function main() {
   };
 
   const report = [];
+  const origin = new URL(baseUrl).origin;
 
   for (const rom of roms) {
     const jar = resolve(`.tmp/roms/${rom}.jar`);
+    // 每款从干净的存储开始，避免上一款的安装记录影响应用列表排序。
+    await send("Storage.clearDataForOrigin", {
+      origin,
+      storageTypes: "indexeddb,localstorage",
+    });
     await send("Page.navigate", { url: baseUrl });
     await sleep(1800);
+    // 等 Vue 挂载完成：OS 模式下宿主钩子会在 onMounted 里挂上。
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      if (await evaluate("Boolean(window.__os)")) break;
+      await sleep(200);
+    }
+    const osMode = await evaluate("Boolean(window.__os)");
 
     const { root } = await send("DOM.getDocument", { depth: -1 });
     const { nodeId } = await send("DOM.querySelector", {
@@ -127,7 +139,26 @@ async function main() {
       selector: 'input[type="file"]',
     });
     await send("DOM.setFileInputFiles", { files: [jar], nodeId });
-    await sleep(13000);
+    // 默认进入 Symbian 系统界面：拖入 JAR 是安装，需要进主菜单再启动刚装的项。
+    // `?os=0` 的直接运行模式仍兼容。
+    if (osMode) {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        await sleep(200);
+        const installed = await evaluate("window.__os?.shell.apps.length ?? 0");
+        if (installed > 0) break;
+      }
+      await evaluate("window.__os.shell.handleKey(-6);");
+      await sleep(300);
+      await evaluate("window.__os.shell.handleKey(-5);");
+      // 等会话真正创建后再进入游戏加载阶段。
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        await sleep(100);
+        if (await evaluate("Boolean(window.__os?.currentSession)")) break;
+      }
+      await sleep(10500);
+    } else {
+      await sleep(13000);
+    }
 
     const title = await evaluate(BRIGHTNESS_PROBE);
     await capture(`${rom}-0-title`);
