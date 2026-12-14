@@ -685,3 +685,45 @@ describe("CLDC-BOXED 整数解析的边界（Java 语义）", () => {
     expect(max!).toBeGreaterThan(9.2e18);
   });
 });
+
+describe("CLDC-LANG Object.toString 与字符串化", () => {
+  it("CLDC-LANG-019 默认 toString 是 类名@十六进制哈希", () => {
+    const h = harness();
+    const object = h.make("java/lang/Object");
+    const text = h.text(h.call(object, "toString", "()Ljava/lang/String;"))!;
+    // 形如 java.lang.Object@2
+    expect(text).toMatch(/^java\.lang\.Object@[0-9a-f]+$/);
+  });
+
+  it("CLDC-LANG-020 String.valueOf(Object) 调用对象自己的 toString", () => {
+    const h = harness();
+    // 重写了 toString 的对象：valueOf 必须拿到重写后的结果，而不是类名
+    const buffer = h.make(BUFFER);
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("自定义")]);
+    expect(
+      h.text(h.callStatic(STRING, "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;", [buffer])),
+    ).toBe("自定义");
+
+    // 没有重写 toString 的对象：走 Object 的默认实现（类名@哈希）
+    const plain = h.make("java/lang/Object");
+    expect(
+      h.text(h.callStatic(STRING, "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;", [plain])),
+    ).toMatch(/^java\.lang\.Object@[0-9a-f]+$/);
+    // 但 null 与字符串仍然有约定行为
+    expect(h.text(h.callStatic(STRING, "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;", [0]))).toBe("null");
+    expect(
+      h.text(h.callStatic(STRING, "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;", [h.intern("原始")])),
+    ).toBe("原始");
+  });
+
+  it("CLDC-LANG-021 append(Object) 与 valueOf(Object) 结果一致", () => {
+    const h = harness();
+    const object = h.make("java/lang/Object");
+    const viaValueOf = h.text(
+      h.callStatic(STRING, "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;", [object]),
+    );
+    const buffer = h.make(BUFFER);
+    h.call(buffer, "append", "(Ljava/lang/Object;)Ljava/lang/StringBuffer;", [object]);
+    expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe(viaValueOf);
+  });
+});

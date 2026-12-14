@@ -54,6 +54,7 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("hashCode", "()I", false),
       nativeMethod("equals", "(Ljava/lang/Object;)Z", false),
       nativeMethod("getClass", "()Ljava/lang/Class;", false),
+      nativeMethod("toString", "()Ljava/lang/String;", false),
     ]),
     coreClass("java/lang/System", "java/lang/Object", [
       nativeMethod(

@@ -569,6 +569,24 @@ export function registerStringNatives(runtime: Runtime): void {
     (runtime_, args) =>
       runtime_.allocateString(String(args[0] * 4294967296 + (args[1] >>> 0))),
   );
+  /**
+   * 把一个对象转成文本：`null` → `"null"`，字符串原样，其余**调用它的 `toString()`**。
+   *
+   * 旧实现直接返回混淆后的类名（例如 `af`），于是自定义了 `toString()` 的对象
+   * 一旦经过 `String.valueOf(obj)` 或 `StringBuffer.append(obj)` 就暴露成类名。
+   *
+   * 这里会回调 Java 方法，正是 `nestedBoundary` 保护的路径。
+   */
+  const objectText = (runtime_: Runtime, handle: number): string => {
+    if (handle === 0) return "null";
+    if (runtime_.isStringHandle(handle)) return stringAt(handle);
+    const text = runtime_.callVirtualValue(handle, "toString", "()Ljava/lang/String;");
+    return text === 0 ? "null" : runtime_.stringAt(text);
+  };
+  runtime.registerNative("java/lang/Object", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(`${runtime_.classNameOf(args[0]).replace(/\//g, ".")}@${(args[0] >>> 0).toString(16)}`),
+  );
+
   runtime.registerNative("java/lang/String", "valueOf", "(I)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String(args[0])),
   );
@@ -591,11 +609,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "java/lang/String",
     "valueOf",
     "(Ljava/lang/Object;)Ljava/lang/String;",
-    (runtime_, args) => {
-      if (args[0] === 0) return runtime_.allocateString("null");
-      if (runtime_.isStringHandle(args[0])) return runtime_.allocateString(stringAt(args[0]));
-      return runtime_.allocateString(runtime_.classNameOf(args[0]));
-    },
+    (runtime_, args) => runtime_.allocateString(objectText(runtime_, args[0])),
   );
 
   // ---- StringBuffer：容量、插入、删除、反转 ---------------------------------
@@ -647,12 +661,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "java/lang/StringBuffer",
     "append",
     "(Ljava/lang/Object;)Ljava/lang/StringBuffer;",
-    (runtime_, args) => {
-      const value = args[1];
-      if (value === 0) return appendText(runtime_, args[0], "null");
-      if (runtime_.isStringHandle(value)) return appendText(runtime_, args[0], stringAt(value));
-      return appendText(runtime_, args[0], runtime_.classNameOf(value));
-    },
+    (runtime_, args) => appendText(runtime_, args[0], objectText(runtime_, args[1])),
   );
   const sbText = (runtime_: Runtime, handle: number): string => bufferText(runtime_, handle);
   runtime.registerNative("java/lang/StringBuilder", "<init>", "()V", (runtime_, args) => {
