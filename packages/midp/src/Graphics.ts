@@ -124,13 +124,22 @@ export class Graphics {
     this.fillDeviceRect(left, top, width, height);
   }
 
+  /**
+   * 画矩形边框。规范：覆盖 **(width + 1) × (height + 1)** 个像素——
+   * 边框从 (x,y) 一直画到 (x+width, y+height)，两端都含。
+   * 少画那一个像素是经典的差一错误：`drawRect(0,0,10,10)` 应当是 11×11 的框。
+   * 宽或高为负时不画（与 fillRect 一致）。
+   */
   drawRect(x: number, y: number, width: number, height: number): void {
+    if (width < 0 || height < 0) return;
     const left = x + this.translateX;
     const top = y + this.translateY;
-    this.fillDeviceRect(left, top, width, 1);
-    this.fillDeviceRect(left, top + height - 1, width, 1);
-    this.fillDeviceRect(left, top, 1, height);
-    this.fillDeviceRect(left + width - 1, top, 1, height);
+    const spanX = width + 1;
+    const spanY = height + 1;
+    this.fillDeviceRect(left, top, spanX, 1);
+    this.fillDeviceRect(left, top + spanY - 1, spanX, 1);
+    this.fillDeviceRect(left, top, 1, spanY);
+    this.fillDeviceRect(left + spanX - 1, top, 1, spanY);
   }
 
   drawLine(x1: number, y1: number, x2: number, y2: number): void {

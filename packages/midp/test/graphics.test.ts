@@ -60,13 +60,24 @@ describe("Graphics", () => {
     expect(pixel(surface, 0, 5)).toEqual([0, 0, 0, 0]);
   });
 
-  it("drawRect 只画边框", () => {
+  it("drawRect 只画边框，且覆盖 (width+1)×(height+1)", () => {
     const { graphics, surface } = makeGraphics();
     graphics.drawRect(1, 1, 6, 6);
 
+    // 规范：边框从 (x,y) 画到 (x+width, y+height)，两端都含
     expect(pixel(surface, 1, 1)).toEqual([255, 0, 0, 255]);
-    expect(pixel(surface, 6, 6)).toEqual([255, 0, 0, 255]);
+    expect(pixel(surface, 7, 7)).toEqual([255, 0, 0, 255]);
+    expect(pixel(surface, 1, 7)).toEqual([255, 0, 0, 255]);
+    expect(pixel(surface, 7, 1)).toEqual([255, 0, 0, 255]);
     expect(pixel(surface, 3, 3)).toEqual([0, 0, 0, 0]);
+    // 框外不应被画到
+    expect(pixel(surface, 8, 8)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("drawRect 宽或高为负时不画", () => {
+    const { graphics, surface } = makeGraphics();
+    graphics.drawRect(1, 1, -3, 5);
+    expect(pixel(surface, 1, 1)).toEqual([0, 0, 0, 0]);
   });
 
   it("fillTriangle 填充内部", () => {

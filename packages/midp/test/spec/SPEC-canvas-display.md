@@ -45,6 +45,17 @@
 | MIDP-CANVAS-011 | `Canvas.paint` 与 `showNotify` | 重新显示后，`paint` 的裁剪区覆盖整个可显示区域；不保证保留隐藏前的内容 | `showNotify` 之后的首次 `paint` 裁剪区覆盖全部宽高 | 必须 | 新增（来自规范「contents are never saved」一段） |
 | MIDP-CANVAS-012 | `Canvas.isDoubleBuffered` | 返回布尔值，具体取值由实现决定 | 只断言不抛错、返回布尔 | 实现相关 | 新增 |
 
+### 第五轮补充：Graphics 的矩形边框语义
+
+| ID | 规范依据 | 规范要求（改写） | 可测断言 | 覆盖 |
+|---|---|---|---|---|
+| MIDP-GRAPHICS-001 | `Graphics.drawRect` | 边框覆盖 **(width+1) × (height+1)** 个像素，从 (x,y) 画到 (x+width, y+height)，两端都含 | `drawRect(1,1,6,6)` 时 (1,1)、(7,7)、(1,7)、(7,1) 都着色，(8,8) 与中心不着色 | 已实现 |
+| MIDP-GRAPHICS-002 | `Graphics.drawRect` / `fillRect` | 宽或高为负时不绘制 | 不产生任何像素 | 已实现 |
+| MIDP-GRAPHICS-003 | `Graphics.clipRect` | 与当前裁剪区求交，只能缩小 | `setClip(0,0,10,10)` 后 `clipRect(5,5,10,10)` 的交集为 5×5 | 已实现（`clipRect 与已有裁剪区求交`） |
+
+原先 `drawRect` 少画一行一列（覆盖 width×height），是典型的差一错误；
+三款样本里 `drawRect` 出现 10 次，边框会整体细一圈。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - 字体字形与度量：参见 `COMPATIBILITY.md` 已知偏差第 1 条，用 goldens 或真机对比，不在单元测试中断言字形。
