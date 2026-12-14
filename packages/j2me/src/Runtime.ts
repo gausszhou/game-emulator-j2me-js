@@ -1,6 +1,7 @@
 import { ClassFile, type MethodInfo } from "./ClassFile.ts";
 import { createCoreClasses } from "./core/CoreClasses.ts";
 import { registerCoreNatives, registerStringNatives } from "./core/CoreNatives.ts";
+import * as diagnostics from "./Diagnostics.ts";
 import { createExceptionClasses } from "./core/ExceptionClasses.ts";
 import { registerExceptionNatives } from "./core/ExceptionNatives.ts";
 import { createIoClasses } from "./core/IoClasses.ts";
@@ -400,7 +401,13 @@ export class Runtime {
 
   readResource(path: string): Uint8Array | undefined {
     const name = path.startsWith("/") ? path.slice(1) : path;
-    if (this.jar === null || !this.jar.has(name)) return undefined;
+    if (this.jar === null || !this.jar.has(name)) {
+      // 静默返回 undefined 会让「画面空白」无从排查：MIDlet 通常 catch 掉
+      // 资源读取失败然后什么都不画。这里必须留下痕迹。
+      const reason = this.jar === null ? "未加载套件" : "JAR 中不存在";
+      diagnostics.warn("resource", `读取资源失败：${path}`, { normalized: name, reason });
+      return undefined;
+    }
     return this.jar.read(name);
   }
 

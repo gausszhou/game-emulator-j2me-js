@@ -387,8 +387,13 @@ export class DisplayHost {
       return;
     }
     if (highLevel !== undefined) return;
+    const target = interpreter.runtime.classNameOf(this.current);
     if (interpreter.hasVirtual(this.current, "keyPressed", "(I)V")) {
+      diagnostics.info("input", "按键交给 MIDlet", { code, target });
       interpreter.invokeNested(this.current, "keyPressed", "(I)V", [code]);
+    } else {
+      // 没有处理器就是按键丢失，必须可见——否则表现为「按键没反应」却查不到原因。
+      diagnostics.warn("input", "按键无人处理", { code, target });
     }
   }
 

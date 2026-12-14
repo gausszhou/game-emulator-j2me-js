@@ -79,6 +79,22 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       clear: diagnostics.clear,
       count: diagnostics.count,
     };
+    // 只读观测钩子：端到端验收脚本据此读取实时帧率与运行状态，
+    // 避免为了取证在界面里塞测试专用逻辑。
+    (window as unknown as { __j2me: unknown }).__j2me = {
+      get fps() {
+        return fps.value;
+      },
+      get status() {
+        return status.value;
+      },
+      get running() {
+        return running.value;
+      },
+      get threads() {
+        return interpreter?.describeThreads() ?? [];
+      },
+    };
   }
 
   function present(): void {
