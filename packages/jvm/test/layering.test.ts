@@ -34,8 +34,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   j2me: ["jvm", "cldc", "midp", "pal"],
   // OS 外壳：只依赖平台入口，不认识任何类库/内核
   symbian: ["j2me"],
-  // 组装根：可以依赖全部
-  web: ["jvm", "cldc", "midp", "j2me"],
+  // 组装根：可以依赖全部（含 OS 外壳——网页版的「OS 模式」就是 symbian 驱动的）
+  web: ["jvm", "cldc", "midp", "j2me", "symbian", "pal"],
 };
 
 /** 包目录 → 作用域包名。 */

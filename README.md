@@ -5,9 +5,11 @@
 
 ![内置 hello-canvas 演示](docs/images/demo.png)
 
-> 当前进度：**M0–M5、M7 已完成，M6 真实游戏调试中**。
+> 当前进度：**M0–M7 完成，M6 真实游戏已通关第一关**——三款《彩虹城堡》都能进入
+> 标题画面并按键进入游戏（一路推进到地图 / 剧情对话）。包结构拆成六个：内核、
+> CLDC、MIDP、平台装配、OS 外壳、浏览器宿主。
 > 页面默认加载内置 `hello-canvas`（无商业内容），支持拖放 JAR、`?jar=` 远程地址、
-> 多 MIDlet 选择、IndexedDB 游戏库、暂停/重置/缩放/截图、RMS 存档。
+> 多 MIDlet 选择、IndexedDB 游戏库、暂停/重置/缩放/截图、RMS 存档、S60 OS 模式。
 > 路线图与剩余项见 [ROADMAP.md](./ROADMAP.md)。
 
 本仓库不附带任何商业 JAR。测试用的 JAR 放在 `.tmp/roms/`（已 gitignore），由使用者自行提供。
@@ -22,23 +24,42 @@
 | M3 | ✅ | TextBox / Alert / List / Form / TextField / ChoiceGroup / Gauge / DateField / Ticker |
 | M4 | ✅ | `lcdui.game`：GameCanvas、Layer、Sprite、TiledLayer、LayerManager、drawRegion/drawRGB |
 | M5 | ✅ | RMS 持久化与枚举、Player 状态机、WAV、TTL 音序 |
-| M6 | ✅ | 真实游戏：FlappyPlane 可玩、Shooter 开局、Sudoku 可操作；彩虹城堡卡点已登记 |
+| M6 | ✅ | 真实游戏：FlappyPlane 可玩、Shooter 开局、Sudoku 可操作；三款《彩虹城堡》可进标题并按键进入游戏 |
 | M7 | ✅ | GitHub Pages、内置演示、游戏库、播放控制、移动端、文档与包体预算（JS/CSS gzip 约 88 KB；不再打包机身贴图） |
 
 ## 包结构
 
 | 包 | 路径 | 职责 |
 |---|---|---|
-| `@gausszhou/j2me` | `packages/j2me` | 无头核心：ZIP/JAR、class 文件、字节码解释器、核心类库、线程与调度。**零 DOM 依赖**，可在 Node 中直接实例化 |
-| `@gausszhou/midp` | `packages/midp` | MIDP 层：MIDlet 生命周期、LCDUI、`lcdui.game`、RMS、`media`。同样零 DOM，渲染只写 RGBA surface |
-| `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：JAR 拖放、手机主题、游戏库、键盘/手柄映射、触屏、Web Audio、localStorage RMS 存档 |
+| `@gausszhou/pal` | `packages/pal` | 平台端口：`RgbaSurface`、`AudioSink`、`RecordStorage`、`Clock`、`LogSink`。**零依赖**，只有接口 |
+| `@gausszhou/jvm` | `packages/jvm` | 内核：`ClassFile` / `Interpreter` / `Runtime` / `Scheduler` / `Diagnostics`。**零依赖**，不认识任何 `java.*` 具体类，也不认识 JAR |
+| `@gausszhou/cldc` | `packages/cldc` | CLDC 1.1 类库：`java.lang` / `java.io` / `java.util` / `java.lang.ref`，并提供 `createRuntime()` |
+| `@gausszhou/midp` | `packages/midp` | MIDP 2.0 类库：MIDlet、LCDUI、`lcdui.game`、RMS、media、厂商垫片 |
+| `@gausszhou/j2me` | `packages/j2me` | 平台装配：`Jar` / `Suite` / `Manifest` / `ClassPath` / `DeviceProfile`，并透传下层 |
+| `@gausszhou/j2me-symbian` | `packages/symbian` | OS 外壳：AMS 安装管理、S60 界面、屏幕合成、`RuntimeSession`（DOM-free） |
+| `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：canvas 上屏、键盘/触屏/手柄、Web Audio、IndexedDB 游戏库 |
 
-依赖方向只能是 `apps/web → packages/midp → packages/j2me`。
+依赖方向（由 `packages/jvm/test/layering.test.ts` 逐条守卫，含 `package.json` 断言）：
+
+```
+apps/web ──▶ symbian ──▶ j2me ──┬─▶ midp ──┬─▶ jvm
+                                │          └─▶ pal
+                                └─▶ cldc ──▶ jvm
+
+pal / jvm ──▶ （零依赖）
+```
+
+三条必须守住的边：`jvm` 不认识任何类库与 JAR（靠 `ClassLibrary` / `ProgramSource` 注入）；
+`midp` 不持有平台契约（一律从 `pal` 引入）；`symbian` 只依赖 `j2me`。
 
 各包的详细说明与 API 示例：
 
-- [`packages/j2me/README.md`](./packages/j2me/README.md)：JAR/class、解释器、核心类库、线程
+- [`packages/jvm/README.md`](./packages/jvm/README.md)：class 文件、解释器、对象堆、线程调度
+- [`packages/cldc/README.md`](./packages/cldc/README.md)：CLDC 1.1 类库与规范用例
 - [`packages/midp/README.md`](./packages/midp/README.md)：MIDlet、LCDUI、PNG、RMS、media
+- [`packages/pal/README.md`](./packages/pal/README.md)：宿主必须实现的平台接口
+- [`packages/symbian/README.md`](./packages/symbian/README.md)：OS 外壳与 AMS
+- [`packages/j2me/README.md`](./packages/j2me/README.md)：JAR/class、套件装配
 
 ## 操作方式
 
@@ -50,7 +71,8 @@
 | 触屏 | 虚拟方向键、FIRE、左右软键；方向键长按 400ms 后连发 |
 | 显示 | 工具栏图片按钮开关机身贴图；虚线方框按钮开关「显示响应区域」，用半透明高亮核对 SVG 命中形状 |
 | 移动端 | 流体画布、横屏并排、安全区适配、全屏按钮、禁用双击缩放 |
-| 主题 | 默认经典（Nokia 216），可切换 N-Gage；经典按键为 SVG 绝对定位；选择记忆在 localStorage，`?theme=` 可直达 |
+| 主题 | 目前只有经典（Nokia 216，位图机身）；1× 即真实 240×320，视口不够高时按机身比例自动缩小。N-Gage 主题暂从下拉列表下线，仍可用 `?theme=ngage` 直达 |
+| OS 模式 | 切换到 S60 外壳后是「一台手机」：待机屏、应用网格、应用安装/卸载，游戏在前台运行 |
 
 ## 快速开始
 
@@ -58,11 +80,13 @@
 pnpm install
 
 pnpm dev         # 开发服务器（apps/web）→ http://localhost:1648
-pnpm typecheck   # 三个包的类型检查
-pnpm test        # 单元测试（Vitest）
+pnpm typecheck   # 七个包的类型检查
+pnpm test        # 单元测试（Vitest，含 CLDC/MIDP 规范用例）
 pnpm bench       # 解释器基准（五类负载）
 pnpm inspect     # 检视 .tmp/roms 里的 JAR（不启动 VM）
-pnpm build       # 两个库的类型产物 + web 静态站点
+pnpm build       # 六个库的类型产物 + web 静态站点
+pnpm build:demo  # 用 TS 字节码生成器产出内置演示 JAR
+pnpm goldens     # 重新生成 hello-canvas 的 golden 图
 pnpm preview     # 预览 web 构建产物（端口同为 1648）
 pnpm build:pages # 构建 GitHub Pages 版本（base = /game-emulator-j2me-js/）
 ```
@@ -97,33 +121,48 @@ apps/web/                # @gausszhou/j2me-web —— Vue 3 浏览器宿主
     ├── styles/base.css  # 宿主共享样式
     └── style.css        # 主题入口：按顺序 @import
 
-packages/j2me/           # @gausszhou/j2me —— 无头核心
-├── src/
-│   ├── Jar.ts           # ZIP：EOCD/中央目录/本地头、store+deflate
-│   ├── ClassPath.ts     # 套件类索引：名字 → ClassFile（懒解析）
-│   ├── ClassFile.ts     # class 解析：常量池/方法/Code/分支校验
-│   ├── Interpreter.ts   # 字节码解释器与异常表
-│   ├── Scheduler.ts     # 协作调度器
-│   ├── Runtime.ts       # 类注册表、堆、字段与原生方法注册表
-│   ├── core/            # Object/String/StringBuffer/数学/IO/文本流/日期/异常
-│   └── util/            # inflate / CRC32 / 二进制读取
-└── test/
+packages/pal/            # @gausszhou/pal —— 平台端口（零依赖）
+└── src/                 # RgbaSurface / AudioSink / RecordStorage / Clock / LogSink / Surface
 
-packages/midp/           # @gausszhou/midp —— MIDP 层
+packages/jvm/            # @gausszhou/jvm —— 内核（零依赖）
 ├── src/
-│   ├── Surface.ts       # RGBA 像素内存（宿主只负责缩放）
+│   ├── ClassFile.ts     # class 解析：常量池/方法/Code/分支校验
+│   ├── Interpreter.ts   # 字节码解释器、帧栈、异常表、线程调度入口
+│   ├── Runtime.ts       # 对象堆、类注册表、原生方法注册表
+│   ├── Scheduler.ts     # 协作调度：时间片、阻塞与唤醒
+│   ├── ClassLibrary.ts  # 可插拔类库接口
+│   ├── ProgramSource.ts # 类源接口（JAR / 目录 / 内存桩）
+│   ├── Diagnostics.ts   # 诊断事件
+│   └── util/            # inflate / CRC32 / BinaryReader
+└── test/                # 含依赖方向、通用性、脚本健康三类守卫
+
+packages/cldc/           # @gausszhou/cldc —— CLDC 1.1 类库
+├── src/                 # 按「类定义 + 原生实现」成对组织（XxxClasses/XxxNatives）
+│   ├── Core*            # Object / String / StringBuffer / Math / System
+│   ├── Boxed* / Exception* / Io* / Text* / Util* / Thread* / Ref* / Print*
+│   ├── format.ts        # 浮点转字符串（Java 排版规则）
+│   └── index.ts         # cldc11 类库装配 + createRuntime()
+└── test/spec/           # SPEC-cldc11.md + 逐条可执行用例
+
+packages/midp/           # @gausszhou/midp —— MIDP 2.0 类库
+├── src/
 │   ├── Graphics.ts      # 绘图原语：颜色/裁剪/平移/矩形/直线/三角形/文本/图片/区域
 │   ├── Font.ts          # 内置 5×7 点阵字体
-│   ├── Image.ts         # 可变图像与 PNG 入口
-│   ├── png.ts           # PNG 基线解码与编码
+│   ├── Image.ts / png.ts# 可变图像与 PNG 编解码
 │   ├── Lcdui.ts         # LCDUI 类定义与原生绑定（DisplayHost）
 │   ├── Game.ts          # lcdui.game：GameCanvas / Layer / Sprite / TiledLayer / LayerManager
 │   ├── Rms.ts           # RecordStore / 持久化 / RecordEnumeration
 │   └── Media.ts         # Player / VolumeControl / ToneControl / WAV / TTL
-└── test/
+└── test/                # 含 spec/：MIDP 规范用例
+
+packages/j2me/           # @gausszhou/j2me —— 平台装配
+└── src/                 # Jar / Suite / Manifest / ClassPath / DeviceProfile
+
+packages/symbian/        # @gausszhou/j2me-symbian —— OS 外壳（DOM-free）
+└── src/                 # ams / shell / screen / runtime / ui / views
 
 docs/                    # 规格速查、ADR 与截图
-scripts/                 # 仓库级脚本（测试 JAR、goldens、基准）
+scripts/                 # 仓库级脚本：验收、反汇编、API 缺口扫描、goldens、基准
 ```
 
 ## 设计要点
@@ -140,15 +179,35 @@ scripts/                 # 仓库级脚本（测试 JAR、goldens、基准）
 
 已实现并测试覆盖：
 
-- **核心**：`Object` / `String`（含字节区间构造与编码）/ `StringBuffer` / 包装类型 / `Math` / `Random` / `System` / `Date` / `TimeZone` / `Calendar` / 异常族；
-- **IO**：`ByteArrayInputStream` / `ByteArrayOutputStream` / `DataInput(Stream)` / `DataOutput(Stream)` / Reader-Writer UTF-8；
+- **核心**：`Object` / `String`（含 `regionMatches`）/ `StringBuffer` / `StringBuilder` / 包装类型（含 `equals`·`hashCode`）/ `Math`（含 `round`）/ `Random`（与 Java 逐位一致的 48 位 LCG）/ `System` / `Date` / `TimeZone` / `Calendar` / `Timer` / 异常族；
+- **IO**：`ByteArrayInputStream` / `ByteArrayOutputStream` / `DataInput(Stream)` / `DataOutput(Stream)` / Reader-Writer UTF-8 / 修改版 UTF-8 的 `readUTF`·`writeUTF`；
+- **引用**：`java.lang.ref.Reference` / `WeakReference`（CLDC 1.1 增补，不主动清除）；
+- **线程**：`Thread`（`start` / `sleep` / `join` / `interrupt` / `currentThread` 按线程身份）、`Runnable`；
 - **LCDUI**：`Display`、`Canvas`（按键、动作码、全屏）、`TextBox`、`Alert`、`List`（隐式/显式/多选）、`Form` 与 `StringItem`/`ImageItem`/`TextField`/`ChoiceGroup`/`Gauge`/`DateField`/`Spacer`、`Command` 菜单、`Ticker`；
 - **game**：`GameCanvas` 按键位、`Layer`/`Sprite` 帧与碰撞、`TiledLayer`、`LayerManager`、`drawRegion`/`drawRGB`；
-- **RMS**：记录读写/删除、`RecordEnumeration`、`RecordStore.listRecordStores`、localStorage 持久化；
-- **media**：`Player` 状态机、WAV PCM、TTL 音序（Web Audio 方波）。
+- **RMS**：记录读写/删除、`RecordEnumeration`（含 `RecordFilter` / `RecordComparator` 回调）、`RecordStore.listRecordStores`、localStorage 持久化；
+- **media**：`Player` 状态机、WAV PCM、TTL 音序（Web Audio 方波）；
+- **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils`）、`com.nokia.mid.sound` 等。
 
-未实现/受限：`RecordFilter`/`RecordComparator` 回调、`CustomItem`、`LayerManager` 之外的 `Media` 控制（视频）、部分厂商 API。
+未实现/受限：`CustomItem`、视频类 `Media` 控制、`javax.wireless.messaging`（WMA）、部分厂商 API。
+`Connector` 一律以 `ConnectionNotFoundException` 失败（不做网络）。
 详见 [COMPATIBILITY.md](./COMPATIBILITY.md) 与 [ROADMAP.md](./ROADMAP.md)。
+
+## 规范用例
+
+除了按功能组织的单测，CLDC 与 MIDP 各有一套**按 JSR 条目逐条对照**的用例：
+
+| 规范 | 位置 | 说明 |
+|---|---|---|
+| CLDC 1.1（JSR-139，基线 JSR-30） | [`packages/cldc/test/spec/`](./packages/cldc/test/spec/SPEC-cldc11.md) | 53 条，含 1.1 相对 1.0 的增补项（浮点、`WeakReference`、`Math` 扩充） |
+| MIDP 2.0（JSR-118） | [`packages/midp/test/spec/`](./packages/midp/test/spec/SPEC-canvas-display.md) | Canvas / Display 的行为与时机 |
+
+写法约定：用例是对规范要求的**改写**（不引用原文），只断言规范明确要求的行为；
+「实现自由」的部分（随机分布、垃圾回收时机、线程调度顺序）不断言，单列在文档里。
+
+这套用例抓出过多个真实缺陷，例如 `System.arraycopy` 抛宿主 `Error`（MIDlet 的
+`catch` 接不住）、`Timer.schedule` 的 long 参数只取高 32 位导致**周期任务永不重复**、
+`Random` 的 long 种子恒按 0 初始化。
 
 ## 性能基线
 
@@ -156,11 +215,11 @@ scripts/                 # 仓库级脚本（测试 JAR、goldens、基准）
 
 | 负载 | 吞吐 |
 |---|---|
-| 整数循环（约 9 条指令/轮） | ≈ 7.0×10⁶ 轮/秒 |
-| 对象字段自增（虚方法调用） | ≈ 8.6×10⁵ 次/秒 |
-| 数组写入 + 求和 | ≈ 2.9×10⁶ 次/秒 |
-| `StringBuffer` 拼接 | ≈ 8.5×10⁵ 次/秒 |
-| 异常抛出 / 捕获 | ≈ 6.6×10⁵ 次/秒 |
+| 整数循环（约 9 条指令/轮） | ≈ 6.5×10⁶ 轮/秒 |
+| 对象字段自增（虚方法调用） | ≈ 8.0×10⁵ 次/秒 |
+| 数组写入 + 求和 | ≈ 2.7×10⁶ 次/秒 |
+| `StringBuffer` 拼接 | ≈ 8.0×10⁵ 次/秒 |
+| 异常抛出 / 捕获 | ≈ 6.8×10⁵ 次/秒 |
 
 超过 M2 的 5×10⁶ 条简单字节码/秒目标；脚本同时校验基准代码的返回值。
 
@@ -168,7 +227,7 @@ scripts/                 # 仓库级脚本（测试 JAR、goldens、基准）
 
 - [路线图 ROADMAP](./ROADMAP.md) · [术语表 CONTEXT](./CONTEXT.md) · [兼容性 COMPATIBILITY](./COMPATIBILITY.md) · [更新日志 CHANGELOG](./CHANGELOG.md)
 - [class 文件速查](./docs/ClassFile.md) · [MIDP 速查](./docs/MIDP.md) · [ADR 索引](./docs/adr/README.md)
-- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0011](./docs/adr/0011-vue3-web-host.md)
+- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0015](./docs/adr/0015-symbian-shell-and-ams.md)
 
 ## 参考
 
