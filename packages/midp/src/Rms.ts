@@ -38,6 +38,8 @@ interface StoreData {
   version: number;
   /** 注册在档上的监听器句柄；写入/删除后要回调它们。 */
   listeners: number[];
+  /** `closeRecordStore()` 之后置真；再操作要抛 `RecordStoreException`。 */
+  closed: boolean;
 }
 
 /** 可 JSON 序列化的一份存档，宿主存储适配器只处理这个形状。 */
@@ -78,6 +80,7 @@ function restore(name: string, persisted: PersistedStore | undefined): StoreData
       lastModified: Date.now(),
       version: 0,
       listeners: [],
+      closed: false,
     };
   }
   return {
@@ -87,6 +90,7 @@ function restore(name: string, persisted: PersistedStore | undefined): StoreData
     lastModified: persisted.lastModified,
     version: persisted.version ?? 0,
     listeners: [],
+    closed: false,
   };
 }
 
@@ -210,6 +214,9 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
         records: store.records.size,
       });
     }
+    // 重新打开：清掉关闭标记（我们按「一个档一份状态」建模，
+    // 句柄级别的一致性按最常用的单实例场景处理）
+    store.closed = false;
     return runtime_.allocateNative(RECORD_STORE, store);
   };
   runtime.registerNative(
@@ -256,7 +263,28 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return array;
   });
 
-  runtime.registerNative(RECORD_STORE, "closeRecordStore", "()V", () => undefined);
+  /**
+   * 规范：`closeRecordStore()` 之后再调用任何方法都要抛 `RecordStoreException`。
+   * 旧实现是空操作，于是「用过期的句柄继续写」会静默成功——存档看起来正常，
+   * 重新打开后却读不到。
+   */
+  const requireOpen = (runtime_: Runtime, handle: number): StoreData => {
+    const store = storeOf(handle);
+    if (store.closed) {
+      throwRms(runtime_, RS_EXCEPTION, `RecordStore 已关闭：${store.name}`);
+    }
+    return store;
+  };
+  runtime.registerNative(RECORD_STORE, "closeRecordStore", "()V", (runtime_, args) => {
+    const store = storeOf(args[0]);
+    if (store.closed) {
+      throwRms(runtime_, RS_EXCEPTION, `RecordStore 已经关闭：${store.name}`);
+    }
+    // 关闭前把最后的改动落盘，之后的写入会被拒绝
+    persist(storageByRuntime.get(runtime_), store);
+    store.closed = true;
+    return undefined;
+  });
   runtime.registerNative(RECORD_STORE, "getName", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.internString(storeOf(args[0]).name),
   );
@@ -266,8 +294,8 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   );
   runtime.registerNative(RECORD_STORE, "setMode", "(I)V", () => undefined);
   runtime.registerNative(RECORD_STORE, "rebuild", "()V", () => undefined);
-  runtime.registerNative(RECORD_STORE, "getNumRecords", "()I", (_runtime, args) =>
-    storeOf(args[0]).records.size,
+  runtime.registerNative(RECORD_STORE, "getNumRecords", "()I", (runtime_, args) =>
+    requireOpen(runtime_, args[0]).records.size,
   );
   /**
    * 规范：`offset`/`numBytes` 必须落在数组范围内，否则抛
@@ -301,7 +329,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   };
 
   runtime.registerNative(RECORD_STORE, "getRecord", "(I)[B", (runtime_, args) => {
-    const store = storeOf(args[0]);
+    const store = requireOpen(runtime_, args[0]);
     const data = store.records.get(args[1]);
     diagnostics.info("rms", "读取记录", { store: store.name, id: args[1], bytes: data?.length ?? 0 });
     if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
@@ -310,7 +338,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return array;
   });
   runtime.registerNative(RECORD_STORE, "getRecord", "(I[BI)I", (runtime_, args) => {
-    const data = storeOf(args[0]).records.get(args[1]);
+    const data = requireOpen(runtime_, args[0]).records.get(args[1]);
     if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     const target = runtime_.arrayAt(args[2]);
     requireRange(runtime_, target.values, args[3], 0, "getRecord");
@@ -319,7 +347,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return copied;
   });
   runtime.registerNative(RECORD_STORE, "addRecord", "([BII)I", (runtime_, args) => {
-    const store = storeOf(args[0]);
+    const store = requireOpen(runtime_, args[0]);
     const source = runtime_.arrayAt(args[1]).values;
     const offset = args[2];
     const length = args[3];
@@ -336,7 +364,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return id;
   });
   runtime.registerNative(RECORD_STORE, "setRecord", "(I[BII)V", (runtime_, args) => {
-    const store = storeOf(args[0]);
+    const store = requireOpen(runtime_, args[0]);
     const id = args[1];
     if (!store.records.has(id)) throwRms(runtime_, RS_BAD_ID, `记录不存在：${id}`);
     const source = runtime_.arrayAt(args[2]).values;
@@ -350,7 +378,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return undefined;
   });
   runtime.registerNative(RECORD_STORE, "deleteRecord", "(I)V", (runtime_, args) => {
-    const store = storeOf(args[0]);
+    const store = requireOpen(runtime_, args[0]);
     const deletedId = args[1];
     if (!store.records.delete(deletedId)) {
       throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
@@ -362,7 +390,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return undefined;
   });
   runtime.registerNative(RECORD_STORE, "getRecordSize", "(I)I", (runtime_, args) => {
-    const data = storeOf(args[0]).records.get(args[1]);
+    const data = requireOpen(runtime_, args[0]).records.get(args[1]);
     if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     return data.length;
   });

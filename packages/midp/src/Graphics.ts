@@ -746,8 +746,11 @@ export class Graphics {
           case 1: sy = height - 1 - dy; break; // MIRROR_ROT180
           case 5: sx = dy; sy = height - 1 - dx; break; // ROT90
           case 6: sx = width - 1 - dy; sy = dx; break; // ROT270
-          case 7: sx = dy; sy = dx; break; // MIRROR_ROT90
-          case 4: sx = width - 1 - dy; sy = height - 1 - dx; break; // MIRROR_ROT270
+          // 规范：MIRROR_ROTxx 是「先左右镜像、再旋转」。
+          // 设 W/H 为源宽高，R90(dx,dy)=src(dy,H-1-dx)、R270(dx,dy)=src(W-1-dy,dx)，
+          // 镜像 f(sx,sy)=src(W-1-sx,sy)，复合后：
+          case 7: sx = width - 1 - dy; sy = height - 1 - dx; break; // MIRROR_ROT90
+          case 4: sx = dy; sy = dx; break; // MIRROR_ROT270
           default: break;
         }
         const sourceX = srcX + sx;

@@ -316,3 +316,49 @@ describe("RMS：区间校验与监听器（MIDP-RMS-010）", () => {
     expect(events).toEqual([id, id, id]);
   });
 });
+
+describe("RMS：关闭语义（MIDP-RMS-011）", () => {
+  const openStore = (h: ReturnType<typeof harness>) =>
+    h.callStatic("openRecordStore", "(Ljava/lang/String;Z)Ljavax/microedition/rms/RecordStore;", [
+      h.intern("save"),
+      1,
+    ])!;
+  const classOf = (h: ReturnType<typeof harness>, run: () => void) => {
+    try {
+      run();
+      return "没有抛出";
+    } catch (error) {
+      const handle = (error as { handle?: number }).handle ?? 0;
+      return handle ? h.runtime.classNameOf(handle) : "宿主错误";
+    }
+  };
+
+  it("关闭后再操作抛 RecordStoreException", () => {
+    const h = harness();
+    const store = openStore(h);
+    const id = h.call(store, "addRecord", "([BII)I", [h.byteArray([1, 2]), 0, 2])!;
+    h.call(store, "closeRecordStore", "()V");
+
+    // 用过期句柄继续写：旧实现会静默成功，重新打开后读不到
+    expect(classOf(h, () => h.call(store, "addRecord", "([BII)I", [h.byteArray([3]), 0, 1]))).toBe(
+      "javax/microedition/rms/RecordStoreException",
+    );
+    expect(classOf(h, () => h.call(store, "getRecord", "(I)[B", [id]))).toBe(
+      "javax/microedition/rms/RecordStoreException",
+    );
+    expect(classOf(h, () => h.call(store, "closeRecordStore", "()V"))).toBe(
+      "javax/microedition/rms/RecordStoreException",
+    );
+  });
+
+  it("重新打开同一档能读回关闭前写入的记录", () => {
+    const h = harness();
+    const store = openStore(h);
+    const id = h.call(store, "addRecord", "([BII)I", [h.byteArray([7, 8]), 0, 2])!;
+    h.call(store, "closeRecordStore", "()V");
+
+    const reopened = openStore(h);
+    expect(h.call(reopened, "getNumRecords", "()I")).toBe(1);
+    expect(h.readBytes(h.call(reopened, "getRecord", "(I)[B", [id])!)).toEqual([7, 8]);
+  });
+});

@@ -346,7 +346,12 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     const volume = args[2];
     if (note < 0 || duration < 0) return 0;
     const frequency = 440 * Math.pow(2, (note - 69) / 12);
-    output?.playTone(new Uint8Array([Math.round(frequency / 4) & 0xff, volume & 0x7f]));
+    if (output?.playBeep) {
+      output.playBeep(frequency, duration, volume);
+    } else {
+      // 退路：拼一条最短的 TTL（音长 1、音高 note）
+      output?.playTone(new Uint8Array([0x15, note & 0x7f, 0x01, 0x00]));
+    }
     return 1;
   });
   runtime.registerNative(
@@ -436,17 +441,34 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     }
     return undefined;
   });
+  /**
+   * 停止这个播放器所占用**那一条**声道。
+   *
+   * 旧实现一律调 `output.stop()`：停掉一个音效播放器会把正在放的 BGM 一起掐了，
+   * 于是每次按键/攻击都让音乐断一下。BGM 与音效在宿主里是两套声道，这里按类型分流。
+   */
+  const stopPlayerChannel = (player: PlayerState): void => {
+    if (!output) return;
+    const isTone = player.type.includes("tone");
+    if (isTone) {
+      if (output.stopTone) output.stopTone();
+      else output.stop();
+      return;
+    }
+    if (output.stopMusic) output.stopMusic();
+    else output.stop();
+  };
   runtime.registerNative(PLAYER, "stop", "()V", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
     if (player.state === PLAYER_STARTED) {
       player.state = PLAYER_PREFETCHED;
-      output?.stop();
+      stopPlayerChannel(player);
     }
     return undefined;
   });
   runtime.registerNative(PLAYER, "deallocate", "()V", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
-    output?.stop();
+    stopPlayerChannel(player);
     if (player.state === PLAYER_REALIZED || player.state === PLAYER_PREFETCHED || player.state === PLAYER_STARTED) {
       player.state = PLAYER_UNREALIZED;
     }
@@ -454,7 +476,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   });
   runtime.registerNative(PLAYER, "close", "()V", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
-    output?.stop();
+    stopPlayerChannel(player);
     player.state = PLAYER_CLOSED;
     return undefined;
   });

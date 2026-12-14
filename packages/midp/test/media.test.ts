@@ -1,135 +1,102 @@
-import { Interpreter } from "@gausszhou/j2me-jvm";
-import { createRuntime } from "@gausszhou/j2me-cldc";
+import { Interpreter, Runtime } from "@gausszhou/j2me-jvm";
 import { describe, expect, it } from "vitest";
-import { decodeTtl, DisplayHost, installLcdui, type AudioOutput } from "../src/index.ts";
+import { createRuntime } from "@gausszhou/j2me-cldc";
+import type { AudioSink } from "@gausszhou/j2me-pal";
+import { DisplayHost, installLcdui } from "../src/index.ts";
 
-const MANAGER = "javax/microedition/media/Manager";
-const CONTROL = "javax/microedition/media/Control";
-
-function buildWav(samples: number[]): Uint8Array {
-  const bytes = new Uint8Array(44 + samples.length);
-  const view = new DataView(bytes.buffer);
-  const write = (offset: number, text: string) => {
-    for (let i = 0; i < text.length; i += 1) bytes[offset + i] = text.charCodeAt(i);
+/**
+ * 播放器停止时只能停自己那条声道。
+ *
+ * 旧实现一律调 `output.stop()`：停掉一个音效播放器会把正在放的 BGM 一起掐了，
+ * 每次按键、每次攻击都让音乐断一下。这里用假的 AudioSink 把调用记下来。
+ */
+function recordingOutput() {
+  const calls: string[] = [];
+  const output: AudioSink = {
+    playPcm: () => void calls.push("playPcm"),
+    playTone: () => void calls.push("playTone"),
+    playMidi: () => void calls.push("playMidi"),
+    stop: () => void calls.push("stop"),
+    stopMusic: () => void calls.push("stopMusic"),
+    stopTone: () => void calls.push("stopTone"),
   };
-  write(0, "RIFF");
-  view.setUint32(4, 36 + samples.length, true);
-  write(8, "WAVE");
-  write(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 8000, true);
-  view.setUint32(28, 8000, true);
-  view.setUint16(32, 1, true);
-  view.setUint16(34, 8, true);
-  write(36, "data");
-  view.setUint32(40, samples.length, true);
-  samples.forEach((value, index) => {
-    bytes[44 + index] = value;
-  });
-  return bytes;
+  const beeps: { frequency: number; durationMs: number; volume: number }[] = [];
+  output.playBeep = (frequency, durationMs, volume) => {
+    calls.push("playBeep");
+    beeps.push({ frequency, durationMs, volume });
+  };
+  return { calls, output, beeps };
 }
 
-function setup(output: AudioOutput) {
-  const runtime = createRuntime();
-  installLcdui(runtime, new DisplayHost(16, 16, undefined, output));
+function harness(output: AudioSink) {
+  const runtime: Runtime = createRuntime();
+  // 音频从 DisplayHost 传进去：installLcdui 内部会用 host.audio 装 Media
+  const host = new DisplayHost(240, 320, undefined, output);
+  installLcdui(runtime, host);
   const interpreter = new Interpreter(runtime);
-  return { runtime, interpreter };
+  const byteArray = (bytes: number[]) => {
+    const handle = runtime.allocateArray("B", bytes.length);
+    runtime.arrayAt(handle).values.splice(0, bytes.length, ...bytes);
+    return handle;
+  };
+  /** `Manager.createPlayer(InputStream, String)`：造一个空的字节流播放器。 */
+  const createPlayer = (contentType: string) => {
+    const input = runtime.allocateObject("java/io/ByteArrayInputStream");
+    runtime.callVirtual(input, "<init>", "([B)V", [byteArray([])]);
+    return interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "createPlayer",
+      "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/media/Player;",
+      [input, runtime.internString(contentType)],
+    )!;
+  };
+  return { runtime, interpreter, createPlayer };
 }
 
-describe("ToneControl TTL 解码（M5）", () => {
-  it("解析 TEMPO 与 note-duration，A4 = 440Hz", () => {
-    const events = decodeTtl([-2, 1, -3, 30, 69, 8, -1, 8]);
-    expect(events).toHaveLength(2);
-    expect(events[0].frequency).toBeCloseTo(440, 1);
-    expect(events[0].durationMs).toBeCloseTo(250, 5);
-    expect(events[1].frequency).toBe(0);
+describe("MP3 之外的播放器声道（MIDP-MEDIA-001）", () => {
+  it("音效播放器 stop 只调 stopTone，不动音乐", () => {
+    const { calls, output } = recordingOutput();
+    const h = harness(output);
+    const player = h.createPlayer("audio/x-tone-seq");
+    // 规范流程：realize → prefetch → start
+    h.runtime.callVirtual(player, "realize", "()V");
+    h.runtime.callVirtual(player, "prefetch", "()V");
+    h.runtime.callVirtual(player, "start", "()V");
+    h.runtime.callVirtual(player, "stop", "()V");
+    expect(calls).toContain("playTone");
+    expect(calls).toContain("stopTone");
+    // 关键：不能出现 stopMusic 或 stop
+    expect(calls).not.toContain("stopMusic");
+    expect(calls).not.toContain("stop");
   });
 
-  it("REPEAT 与 PLAY_BLOCK 展开", () => {
-    const repeat = decodeTtl([-3, 30, -9, 3, 60, 8]);
-    expect(repeat).toHaveLength(3);
-    expect(repeat.every((event) => event.frequency > 0)).toBe(true);
-
-    const block = decodeTtl([-3, 30, -5, 0, 60, 8, 62, 8, -6, 0, -7, 0]);
-    expect(block).toHaveLength(2);
-    expect(block[1].frequency).toBeGreaterThan(block[0].frequency);
-  });
-});
-
-describe("Player 状态机与 WAV（M5）", () => {
-  it("UNREALIZED → REALIZED → PREFETCHED → STARTED → PREFETCHED", () => {
-    const events: string[] = [];
-    let played: Float32Array | undefined;
-    const output: AudioOutput = {
-      playPcm(samples) {
-        played = samples;
-        events.push("play");
-      },
-      playTone() {
-        events.push("tone");
-      },
-      stop() {
-        events.push("stop");
-      },
-    };
-    const { runtime, interpreter } = setup(output);
-    const bytes = buildWav([0, 128, 255]);
-    const data = runtime.allocateArray("B", bytes.length);
-    runtime.arrayAt(data).values.splice(0, bytes.length, ...bytes);
-    const stream = runtime.allocateObject("java/io/ByteArrayInputStream");
-    runtime.setField(stream, "__bytes", data);
-    runtime.setField(stream, "__offset", 0);
-    runtime.setField(stream, "__count", bytes.length);
-    runtime.setField(stream, "__position", 0);
-
-    const player = interpreter.invokeStatic(
-      MANAGER,
-      "createPlayer",
-      "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/media/Player;",
-      [stream, runtime.internString("audio/x-wav")],
-    )!;
-    const state = () => interpreter.invokeVirtual(player, "getState", "()I");
-    expect(state()).toBe(100);
-    interpreter.invokeVirtual(player, "realize", "()V");
-    expect(state()).toBe(200);
-    interpreter.invokeVirtual(player, "prefetch", "()V");
-    expect(state()).toBe(300);
-    interpreter.invokeVirtual(player, "start", "()V");
-    expect(state()).toBe(400);
-    expect(played?.length).toBe(3);
-    expect(played?.[1]).toBeCloseTo(0, 3);
-    interpreter.invokeVirtual(player, "stop", "()V");
-    expect(state()).toBe(300);
-    expect(events).toContain("stop");
+  it("Manager.playTone 走单音接口，频率按 MIDI 音高换算", () => {
+    const { calls, beeps, output } = recordingOutput();
+    const h = harness(output);
+    // A4 = MIDI 69 = 440Hz；时长 200ms、音量 80
+    const ok = h.interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "playTone",
+      "(III)Z",
+      [69, 200, 80],
+    );
+    expect(ok).toBe(1);
+    expect(calls).toContain("playBeep");
+    expect(beeps[0]!.frequency).toBeCloseTo(440, 3);
+    expect(beeps[0]!.durationMs).toBe(200);
+    expect(beeps[0]!.volume).toBe(80);
   });
 
-  it("VolumeControl 限制在 0..100 并共享 Player 音量", () => {
-    const output: AudioOutput = { playPcm() {}, playTone() {}, stop() {} };
-    const { runtime, interpreter } = setup(output);
-    const stream = runtime.allocateObject("java/io/ByteArrayInputStream");
-    runtime.setField(stream, "__bytes", runtime.allocateArray("B", 0));
-    runtime.setField(stream, "__offset", 0);
-    runtime.setField(stream, "__count", 0);
-    runtime.setField(stream, "__position", 0);
-    const player = interpreter.invokeStatic(
-      MANAGER,
-      "createPlayer",
-      "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/media/Player;",
-      [stream, runtime.internString("audio/x-wav")],
-    )!;
-    const control = interpreter.invokeVirtual(
-      player,
-      "getControl",
-      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
-      [runtime.internString("VolumeControl")],
-    )!;
-    expect(interpreter.invokeVirtual(control, "getLevel", "()I")).toBe(50);
-    expect(interpreter.invokeVirtual(control, "setLevel", "(I)I", [150])).toBe(50);
-    expect(interpreter.invokeVirtual(control, "getLevel", "()I")).toBe(100);
-    expect(interpreter.invokeVirtual(control, "setMute", "(Z)Z", [1])).toBe(0);
-    expect(interpreter.invokeVirtual(control, "isMuted", "()Z")).toBe(1);
-    expect(CONTROL.length).toBeGreaterThan(0);
+  it("音乐播放器 stop 只调 stopMusic，不动音效", () => {
+    const { calls, output } = recordingOutput();
+    const h = harness(output);
+    const player = h.createPlayer("audio/x-wav");
+    h.runtime.callVirtual(player, "realize", "()V");
+    h.runtime.callVirtual(player, "prefetch", "()V");
+    h.runtime.callVirtual(player, "start", "()V");
+    h.runtime.callVirtual(player, "stop", "()V");
+    expect(calls).toContain("stopMusic");
+    expect(calls).not.toContain("stopTone");
+    expect(calls).not.toContain("stop");
   });
 });

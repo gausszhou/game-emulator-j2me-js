@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics, Surface } from "../src/index.ts";
+import { Graphics, Image, Surface } from "../src/index.ts";
 
 function pixel(surface: Surface, x: number, y: number): number[] {
   const index = (y * surface.width + x) * 4;
@@ -214,4 +214,75 @@ describe("text 绘制的区间与空值（MIDP-GRAPHICS-008）", () => {
     expect(() => graphics.drawChars("abc", 1, 3, 0, 0)).toThrow();
     expect(() => graphics.drawChars("abc", -1, 1, 0, 0)).toThrow();
   });
+});
+
+describe("drawRegion 的八种变换（MIDP-GRAPHICS-010）", () => {
+  /**
+   * 规范对 TRANS_* 的定义：`MIRROR_ROTxx` 是「先左右镜像、再顺时针旋转」。
+   * 期望表按定义独立推导，不复用实现思路：
+   *   dst(dx,dy) = src(sx,sy)
+   */
+  const expected: Record<number, (dx: number, dy: number, w: number, h: number) => [number, number]> = {
+    0: (dx, dy) => [dx, dy], // NONE
+    1: (dx, dy, _w, h) => [dx, h - 1 - dy], // MIRROR_ROT180（= 上下翻转）
+    2: (dx, dy, w) => [w - 1 - dx, dy], // MIRROR（左右翻转）
+    3: (dx, dy, w, h) => [w - 1 - dx, h - 1 - dy], // ROT180
+    5: (dx, dy, _w, h) => [dy, h - 1 - dx], // ROT90
+    6: (dx, dy, w) => [w - 1 - dy, dx], // ROT270
+    7: (dx, dy, w, h) => [w - 1 - dy, h - 1 - dx], // MIRROR_ROT90
+    4: (dx, dy) => [dy, dx], // MIRROR_ROT270
+  };
+
+  const buildSource = (width: number, height: number) => {
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = (y * width + x) * 4;
+        // 每个像素一个可区分的颜色
+        pixels[index] = 10 + x * 20 + y * 5;
+        pixels[index + 1] = 40 + y * 30;
+        pixels[index + 2] = 90;
+        pixels[index + 3] = 255;
+      }
+    }
+    return Image.fromRgba(width, height, pixels);
+  };
+
+  const sample = (surface: Surface, x: number, y: number) => {
+    const index = (y * surface.width + x) * 4;
+    return [surface.pixels[index], surface.pixels[index + 1], surface.pixels[index + 2]];
+  };
+
+  for (const transform of [0, 1, 2, 3, 4, 5, 6, 7]) {
+    it(`transform=${transform} 的像素映射与定义一致`, () => {
+      const width = 3;
+      const height = 2;
+      const source = buildSource(width, height);
+      const rotated = transform === 4 || transform === 5 || transform === 6 || transform === 7;
+      const outWidth = rotated ? height : width;
+      const outHeight = rotated ? width : height;
+      const surface = new Surface(outWidth, outHeight);
+      const graphics = new Graphics(surface);
+      graphics.drawRegion(source, 0, 0, width, height, transform, 0, 0);
+
+      let mismatch = 0;
+      for (let dy = 0; dy < outHeight; dy += 1) {
+        for (let dx = 0; dx < outWidth; dx += 1) {
+          const [sx, sy] = expected[transform]!(dx, dy, width, height);
+          const sourceIndex = (sy * width + sx) * 4;
+          const want = [source.pixels[sourceIndex], source.pixels[sourceIndex + 1], source.pixels[sourceIndex + 2]];
+          const got = sample(surface, dx, dy);
+          if (want[0] !== got[0] || want[1] !== got[1] || want[2] !== got[2]) {
+            mismatch += 1;
+            if (mismatch === 1) {
+              throw new Error(
+                `transform=${transform} 在 (${dx},${dy}) 期望 src(${sx},${sy})=${want} 实际 ${got}`,
+              );
+            }
+          }
+        }
+      }
+      expect(mismatch).toBe(0);
+    });
+  }
 });

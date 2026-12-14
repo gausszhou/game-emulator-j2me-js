@@ -1,0 +1,188 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MidiSong } from "@gausszhou/j2me-midp";
+import {
+  type AudioBufferLike,
+  type AudioBufferSourceLike,
+  type AudioContextLike,
+  BrowserAudio,
+  type GainLike,
+  type OscillatorLike,
+} from "../src/emulator/audio.ts";
+
+/**
+ * 音频连续性的回归测试。
+ *
+ * 用假的 AudioContext 记录所有节点操作，判据只有一条：
+ * **音乐与音效是两条独立声道，互相不打断。**
+ * 之前合成一条，结果每播一次音效就把 BGM 掐断，听感是「声音一顿一顿的」。
+ */
+class FakeSource implements AudioBufferSourceLike {
+  buffer: AudioBufferLike | null = null;
+  loop = false;
+  started = false;
+  stopped = false;
+
+  connect(): void {}
+  disconnect(): void {}
+  start(): void {
+    this.started = true;
+  }
+  stop(): void {
+    this.stopped = true;
+  }
+}
+
+class FakeOscillator implements OscillatorLike {
+  type = "sine";
+  readonly frequency = { value: 0 };
+  startedAt = 0;
+  stoppedAt = Number.POSITIVE_INFINITY;
+  connected: unknown[] = [];
+  stopCalls = 0;
+
+  connect(target: unknown): void {
+    this.connected.push(target);
+  }
+  disconnect(): void {}
+  start(when: number): void {
+    this.startedAt = when;
+  }
+  stop(when: number): void {
+    this.stoppedAt = when;
+    this.stopCalls += 1;
+  }
+}
+
+class FakeGain implements GainLike {
+  readonly gain = {
+    value: 0,
+    setValueAtTime: () => undefined,
+    linearRampToValueAtTime: () => undefined,
+    exponentialRampToValueAtTime: () => undefined,
+  };
+  connect(): void {}
+  disconnect(): void {}
+}
+
+class FakeContext implements AudioContextLike {
+  currentTime = 0;
+  state = "running";
+  readonly destination = {};
+  readonly sources: FakeSource[] = [];
+  readonly oscillators: FakeOscillator[] = [];
+
+  resume(): void {}
+  createBuffer(_channels: number, length: number): AudioBufferLike {
+    return { getChannelData: () => new Float32Array(length) };
+  }
+  createBufferSource(): AudioBufferSourceLike {
+    const source = new FakeSource();
+    this.sources.push(source);
+    return source;
+  }
+  createOscillator(): OscillatorLike {
+    const oscillator = new FakeOscillator();
+    this.oscillators.push(oscillator);
+    return oscillator;
+  }
+  createGain(): GainLike {
+    return new FakeGain();
+  }
+}
+
+const song = (noteCount: number, durationMs: number): MidiSong =>
+  ({
+    notes: Array.from({ length: noteCount }, (_, index) => ({
+      pitch: 60 + index,
+      channel: 0,
+      velocity: 100,
+      // 故意把最后一个音符排在很靠后的位置：旧实现的「未来 2 秒窗口」会把它丢掉
+      at: index === noteCount - 1 ? durationMs - 100 : index * 100,
+      duration: 90,
+    })),
+    duration: durationMs,
+    channelVolume: [100],
+  }) as unknown as MidiSong;
+
+describe("BrowserAudio 的声道隔离", () => {
+  let context: FakeContext;
+  let audio: BrowserAudio;
+
+  beforeEach(() => {
+    context = new FakeContext();
+    audio = new BrowserAudio(() => context);
+    vi.useFakeTimers();
+  });
+
+  it("音效不会打断正在播放的音乐", () => {
+    audio.playPcm(new Float32Array(100), 8000, true);
+    const music = context.sources[0]!;
+    expect(music.started).toBe(true);
+
+    audio.playTone(new Uint8Array([2, 0x14, 0x40, 0x15, 0x00, 0x50, 0x01]));
+    // 旧实现这里会 stop() 掉音乐 source
+    expect(music.stopped).toBe(false);
+  });
+
+  it("开始播放音乐会替换旧的音乐，但不影响音效", () => {
+    audio.playPcm(new Float32Array(100), 8000, true);
+    const first = context.sources[0]!;
+    audio.playTone(new Uint8Array([2, 0x14, 0x40, 0x15, 0x00, 0x50, 0x01]));
+    const sfxCount = context.oscillators.length;
+    expect(sfxCount).toBeGreaterThan(0);
+
+    audio.playPcm(new Float32Array(100), 8000, true);
+    expect(first.stopped).toBe(true);
+    // 音效节点没有被牵连停止
+    for (const oscillator of context.oscillators) expect(oscillator.stopCalls).toBeLessThanOrEqual(1);
+  });
+
+  it("stopMusic 只停音乐，stopTone 只停音效", () => {
+    audio.playPcm(new Float32Array(100), 8000, true);
+    const music = context.sources[0]!;
+    audio.playTone(new Uint8Array([2, 0x14, 0x40, 0x15, 0x00, 0x50, 0x01]));
+    const sfx = context.oscillators[0]!;
+
+    audio.stopTone();
+    expect(sfx.stopCalls).toBeGreaterThan(0);
+    expect(music.stopped).toBe(false);
+
+    audio.playPcm(new Float32Array(100), 8000, true);
+    const second = context.sources[1]!;
+    audio.stopMusic();
+    expect(second.stopped).toBe(true);
+  });
+
+  it("stop() 两条声道一起停", () => {
+    audio.playPcm(new Float32Array(100), 8000, true);
+    audio.playTone(new Uint8Array([2, 0x14, 0x40, 0x15, 0x00, 0x50, 0x01]));
+    const music = context.sources[0]!;
+    const sfx = context.oscillators[0]!;
+    audio.stop();
+    expect(music.stopped).toBe(true);
+    expect(sfx.stopCalls).toBeGreaterThan(0);
+  });
+
+  it("playBeep 走音效声道，用给定频率发声且不停音乐", () => {
+    audio.playPcm(new Float32Array(100), 8000, true);
+    const music = context.sources[0]!;
+    audio.playBeep(880, 50, 80);
+    expect(context.oscillators.length).toBe(1);
+    expect(context.oscillators[0]!.frequency.value).toBe(880);
+    expect(music.stopped).toBe(false);
+    // 时长为 0 或频率非正时不应该发声
+    audio.playBeep(0, 50, 80);
+    audio.playBeep(880, 0, 80);
+    expect(context.oscillators.length).toBe(1);
+  });
+
+  it("循环 MIDI 每一轮的音符都排上，靠后的音符不会被窗口丢掉", () => {
+    const tune = song(6, 4000);
+    audio.playMidi(tune, true);
+    expect(context.oscillators.length).toBe(6);
+
+    // 走一整轮，触发下一轮的排布
+    vi.advanceTimersByTime(4000);
+    expect(context.oscillators.length).toBe(12);
+  });
+});

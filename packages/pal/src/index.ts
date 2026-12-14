@@ -53,10 +53,27 @@ export interface AudioSink {
   playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void;
   /** Nokia 的 tone sequence（TTL 字节）。 */
   playTone(sequence: Uint8Array): void;
+  /**
+   * 单个音符（`Manager.playTone(note, duration, volume)`）。
+   *
+   * 这条不能塞进 `playTone`：那个接口收的是 TTL 字节流，把「频率 + 音量」两个字节
+   * 直接喂进去会被当命令解析，听起来是杂音或干脆没声。
+   */
+  playBeep?(frequency: number, durationMs: number, volume: number): void;
   /** 解析后的 MIDI；不支持时可以不实现。 */
   playMidi?(song: MidiSong, loop: boolean): void;
   /** 停止一切正在播放的声音。 */
   stop(): void;
+  /**
+   * 只停背景音乐（PCM / MIDI）。
+   *
+   * 游戏里 BGM 与音效是两条独立的声道：停掉一个音效播放器不能把 BGM 一起掐了，
+   * 否则音乐会随着每一次按键、每一次攻击声中断——听起来就是「声音断断续续」。
+   * 不实现时退化为 `stop()`。
+   */
+  stopMusic?(): void;
+  /** 只停音效（tone sequence / `Manager.playTone`）；不实现时退化为 `stop()`。 */
+  stopTone?(): void;
 }
 
 /** 一份可持久化的 RecordStore 快照。 */
