@@ -1648,3 +1648,28 @@ describe("CLDC-TEXT StringBuffer.insert 的其余重载", () => {
     ).toThrow();
   });
 });
+
+describe("CLDC-IO 流重载与 println", () => {
+  it("CLDC-IO-014 Image 之外的流重载：readUTF(DataInput) 与 println(long)", () => {
+    const h = harness();
+    // readUTF(DataInput) 走 DataInputStream 的 readUnsignedByte/readByte
+    const payload = [0x00, 0x03, 0x61, 0x62, 0x63]; // 长度 3 + "abc"
+    const array = h.runtime.allocateArray("B", payload.length);
+    h.runtime.arrayAt(array).values.splice(0, payload.length, ...payload);
+    const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [array]);
+    const data = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+    expect(
+      h.text(
+        h.callStatic("java/io/DataInputStream", "readUTF", "(Ljava/io/DataInput;)Ljava/lang/String;", [
+          data,
+        ]),
+      ),
+    ).toBe("abc");
+
+    // println(long) 不应抛「找不到方法」
+    const out = h.make("java/io/PrintStream", "()V");
+    expect(() => h.call(out, "println", "(J)V", [0, 7])).not.toThrow();
+    expect(() => h.call(out, "print", "(Ljava/lang/Object;)V", [h.intern("x")])).not.toThrow();
+    expect(() => h.call(out, "write", "([BII)V", [array, 0, 2])).not.toThrow();
+  });
+});

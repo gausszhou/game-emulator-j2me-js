@@ -547,6 +547,32 @@ export function registerIoNatives(runtime: Runtime): void {
     }
   });
 
+  runtime.registerNative(
+    "java/io/DataInputStream",
+    "readUTF",
+    "(Ljava/io/DataInput;)Ljava/lang/String;",
+    (runtime_, args) => {
+      // 规范：从任意 DataInput 按「两字节长度 + 修改版 UTF-8」读取
+      const input = args[0];
+      if (input === 0) throwJava(runtime_, "java/lang/NullPointerException", "readUTF 的流为 null");
+      const high = runtime_.callVirtualValue(input, "readUnsignedByte", "()I");
+      const low = runtime_.callVirtualValue(input, "readUnsignedByte", "()I");
+      const length = (high << 8) | low;
+      const bytes: number[] = [];
+      for (let i = 0; i < length; i += 1) {
+        bytes.push(runtime_.callVirtualValue(input, "readByte", "()B") & 0xff);
+      }
+      try {
+        return runtime_.allocateString(decodeModifiedUtf8(bytes));
+      } catch (error) {
+        if (error instanceof MalformedUtf8Error) {
+          throwJava(runtime_, "java/io/UTFDataFormatException", `readUTF：${error.message}`);
+        }
+        throw error;
+      }
+    },
+  );
+
   runtime.registerNative("java/io/DataInputStream", "readBoolean", "()Z", (runtime_, args) => {
     const value = readByte(runtime_, dataInputOf(runtime_, args[0]));
     if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readBoolean：流结束");

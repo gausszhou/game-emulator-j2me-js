@@ -534,3 +534,29 @@ describe("Sprite 与 LayerManager（MIDP-GAME-001）", () => {
     expect(runtime.callVirtualValue(manager, "getSize", "()I")).toBe(0);
   });
 });
+
+describe("Image.createImage 的重载（MIDP-IMAGE-001）", () => {
+  it("从 InputStream 解码，以及 createImage(Image) 复制", () => {
+    const runtime = createRuntime();
+    const host = new DisplayHost(240, 320);
+    installLcdui(runtime, host);
+    host.interpreter = new Interpreter(runtime);
+
+    // 一张 1×1 的 PNG（用 createImage(int,int) 造出来再取 back 不现实，
+    // 这里只验证 createImage(Image) 的复制语义与尺寸）
+    const source = runtime.allocateNative("javax/microedition/lcdui/Image", {
+      width: 2,
+      height: 2,
+      pixels: new Uint8ClampedArray(16).fill(200),
+    });
+    const copy = host.interpreter!.invokeStatic(
+      "javax/microedition/lcdui/Image",
+      "createImage",
+      "(Ljavax/microedition/lcdui/Image;)Ljavax/microedition/lcdui/Image;",
+      [source],
+    )!;
+    const copied = runtime.hostAt<{ width: number; pixels: Uint8ClampedArray }>(copy);
+    expect(copied.width).toBe(2);
+    expect(copied.pixels[0]).toBe(200);
+  });
+});

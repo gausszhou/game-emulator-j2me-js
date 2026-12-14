@@ -105,6 +105,7 @@ export function createIoClasses(): ClassFile[] {
       nativeMethod("readUnsignedShort", "()I"),
       nativeMethod("readBoolean", "()Z"),
       nativeMethod("readUTF", "()Ljava/lang/String;"),
+      nativeMethod("readUTF", "(Ljava/io/DataInput;)Ljava/lang/String;", true),
       nativeMethod("readFully", "([B)V"),
       nativeMethod("readFully", "([BII)V"),
       nativeMethod("readLong", "()J"),

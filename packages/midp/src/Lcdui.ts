@@ -1060,6 +1060,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setChars", "(Ljava/lang/String;II)V"),
       nativeMethod("getChars", "([CII)I"),
       nativeMethod("insert", "(Ljava/lang/String;I)V"),
+      nativeMethod("insert", "([CIII)V"),
       nativeMethod("delete", "(II)V"),
       nativeMethod("setInitialInputMode", "(Ljava/lang/String;)V"),
     ]),
@@ -1378,6 +1379,8 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("createImage", `(II)L${IMAGE};`, true),
       nativeMethod("createImage", `([BII)L${IMAGE};`, true),
       nativeMethod("createImage", `(Ljava/lang/String;)L${IMAGE};`, true),
+      nativeMethod("createImage", `(Ljava/io/InputStream;)L${IMAGE};`, true),
+      nativeMethod("createImage", `(L${IMAGE};)L${IMAGE};`, true),
       nativeMethod("createImage", `(L${IMAGE};IIIII)L${IMAGE};`, true),
       nativeMethod(
         "createRGBImage",
@@ -1397,6 +1400,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     classDef(FONT, "java/lang/Object", [
       nativeMethod("getDefaultFont", `()L${FONT};`, true),
       nativeMethod("getFont", `(III)L${FONT};`, true),
+      nativeMethod("getFont", `(I)L${FONT};`, true),
       nativeMethod("getHeight", "()I"),
       nativeMethod("getBaselinePosition", "()I"),
       nativeMethod("stringWidth", `(Ljava/lang/String;)I`),
@@ -1735,6 +1739,19 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       copied += 1;
     }
     return copied;
+  });
+  runtime.registerNative(TEXTBOX, "insert", "([CIII)V", (runtime_, args) => {
+    const text = textBoxText(runtime_, args[0]);
+    const source = runtime_.arrayAt(args[1]).values;
+    const offset = args[2];
+    const length = args[3];
+    const position = Math.max(0, Math.min(args[4], text.length));
+    let inserted = "";
+    for (let i = 0; i < length; i += 1) {
+      inserted += String.fromCharCode(source[offset + i] ?? 0);
+    }
+    setTextBoxText(runtime_, args[0], text.slice(0, position) + inserted + text.slice(position));
+    return undefined;
   });
   runtime.registerNative(TEXTBOX, "insert", "(Ljava/lang/String;I)V", (runtime_, args) => {
     const text = textBoxText(runtime_, args[0]);
@@ -2543,6 +2560,29 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(GRAPHICS, "getFont", `()L${FONT};`, () => host.fontHandle);
 
   // ---- Image --------------------------------------------------------------
+  runtime.registerNative(IMAGE, "createImage", `(Ljava/io/InputStream;)L${IMAGE};`, (runtime_, args) => {
+    const stream = args[0];
+    if (stream === 0) {
+      throwJava("java/lang/NullPointerException", "Image.createImage 的流为 null");
+    }
+    const chunks: number[] = [];
+    const buffer = runtime_.allocateArray("B", 4096);
+    for (;;) {
+      const read = runtime_.callVirtualValue(stream, "read", "([B)I", [buffer]);
+      if (read <= 0) break;
+      const values = runtime_.arrayAt(buffer).values;
+      for (let i = 0; i < read; i += 1) chunks.push(values[i] ?? 0);
+    }
+    return runtime_.allocateNative(IMAGE, decodeImage(Uint8Array.from(chunks)));
+  });
+  runtime.registerNative(IMAGE, "createImage", `(L${IMAGE};)L${IMAGE};`, (runtime_, args) => {
+    // 规范：复制一张不可变图像
+    if (args[0] === 0) throwJava("java/lang/NullPointerException", "Image.createImage 的源图为 null");
+    const source = imageOf(args[0]);
+    const copy = Image.createImage(source.width, source.height);
+    copy.pixels.set(source.pixels);
+    return runtime_.allocateNative(IMAGE, copy);
+  });
   runtime.registerNative(IMAGE, "createImage", `(Ljava/lang/String;)L${IMAGE};`, (runtime_, args) => {
     const name = runtime_.stringAt(args[0]);
     const bytes =
@@ -2648,6 +2688,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
 
   // ---- Font ---------------------------------------------------------------
   runtime.registerNative(FONT, "getDefaultFont", `()L${FONT};`, () => host.fontHandle);
+  // 规范：fontSpecifier 是 FONT_INPUT_TEXT / FONT_STATIC_TEXT，返回高层 UI 用的字体
+  runtime.registerNative(FONT, "getFont", `(I)L${FONT};`, () => host.fontHandle);
   // Font.getFont(face, style, size)：按参数真正创建字体，同一组合复用句柄。
   const fontHandles = new Map<string, number>();
   fontHandles.set(
