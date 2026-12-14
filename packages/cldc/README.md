@@ -1,0 +1,99 @@
+# @gausszhou/cldc
+
+J2ME 模拟器的 **CLDC 1.1 类库**：`java.lang` / `java.io` / `java.util` 的 TypeScript 原生实现。
+
+规范依据是 **JSR-139**（CLDC 1.1），基线是 JSR-30（CLDC 1.0）。
+只依赖 `@gausszhou/jvm`，不认识 MIDP，也不认识屏幕。
+
+## 能力
+
+| 包 | 内容 |
+|---|---|
+| `java.lang` | `Object`、`String`（含 `regionMatches`）、`StringBuffer` / `StringBuilder`、`Math`（含 `round`）、`System`（`arraycopy` / `currentTimeMillis` / `getProperty`）、`Runtime`、`Class`、`Throwable` 家族 |
+| 装箱类 | `Boolean` `Byte` `Short` `Character` `Integer` `Long`，含 `parseXxx` / `valueOf` / `equals` / `hashCode` |
+| `java.io` | `InputStream` / `OutputStream` 及 `ByteArray*` / `Data*Stream`；CLDC 1.1 的字符流 `Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`；`PrintStream` |
+| `java.util` | `Hashtable`（按 `equals`/`hashCode` 语义）、`Vector`、`Stack`、`Enumeration`、`Random`、`Date`、`Calendar`、`TimeZone`、`Timer` / `TimerTask` |
+| `java.lang.ref` | `Reference` / `WeakReference`（CLDC 1.1 增补） |
+| 线程 | `Thread`（`start` / `run` / `sleep` / `join` / `yield` / `currentThread` / 优先级）、`Runnable` |
+
+## 快速使用
+
+通常不直接用它，而是用组装好的运行时：
+
+```ts
+import { createRuntime } from "@gausszhou/cldc";
+
+const runtime = createRuntime();   // 等价于 new Runtime([cldc11])
+```
+
+要自己组装（例如换成裁剪过的类库）：
+
+```ts
+import { Runtime } from "@gausszhou/jvm";
+import { cldc11 } from "@gausszhou/cldc";
+
+const runtime = new Runtime([cldc11]);
+```
+
+## 目录
+
+```
+src/
+├── CoreClasses.ts / CoreNatives.ts        # Object / String / StringBuffer / Math / System
+├── BoxedClasses.ts / BoxedNatives.ts      # 六个装箱类
+├── ExceptionClasses.ts / ExceptionNatives.ts
+├── IoClasses.ts / IoNatives.ts            # 字节流与 Data 流
+├── TextClasses.ts / TextNatives.ts        # CLDC 1.1 的 Reader / Writer
+├── UtilClasses.ts / UtilNatives.ts        # Hashtable / Vector / Stack / Random / Date / Calendar / Timer
+├── ThreadClasses.ts / ThreadNatives.ts
+├── RefClasses.ts / RefNatives.ts          # Reference / WeakReference
+├── PrintClasses.ts / PrintNatives.ts      # System.out / System.err
+├── errors.ts                              # 抛 Java 异常的统一入口
+└── index.ts                               # cldc11 类库装配 + createRuntime
+```
+
+类定义与原生实现**成对命名**：`XxxClasses.ts` 声明方法（标 `ACC_NATIVE`），
+`XxxNatives.ts` 提供 TS 实现。两边不一致时最容易出现「方法找不到字节码」——
+新增方法时记得同时改两处。
+
+## 规范用例
+
+`test/spec/SPEC-cldc11.md` 按 JSR-139 条目列了用例表，`test/spec/cldc11.test.ts`
+逐条落地（当前 46 条）。写用例时遵守两条约定：
+
+1. 用例是对规范要求的**改写**，不引用原文；
+2. 只断言规范明确要求的行为，实现自由的（`random` 分布、`WeakReference` 回收时机、
+   线程调度顺序）不断言。
+
+这套用例建立时抓出过 6 个真实缺陷，例如：
+- `System.arraycopy` 越界抛的是宿主 `Error`，MIDlet 的 `catch` 接不住；
+- `Timer.schedule` 的 long 参数只取高 32 位、周期恒为 0 → **周期任务永不重复**；
+- `WeakReference` 完全缺失（CLDC 1.1 增补项）。
+
+## 一个必须守住的约定：抛 Java 异常，不是宿主 Error
+
+原生实现出错时**不能** `throw new Error(...)`。JS 错误不会进入 Java 异常表，
+`try { ... } catch (IOException e) { ... }` 完全接不住，线上表现是「游戏莫名中断」。
+统一用 `errors.ts` 的 `throwJava(runtime, "java/io/EOFException", "...")`。
+
+## 开发
+
+```bash
+pnpm --filter @gausszhou/cldc typecheck
+pnpm --filter @gausszhou/cldc build
+pnpm vitest run packages/cldc
+```
+
+## 已知限制
+
+- 没有垃圾回收，`WeakReference` 是「强引用 + 显式 `clear()`」（规范允许实现自由决定清除时机）；
+- 没有 `java.util.Collections` 框架（CLDC 本来就没有）；
+- `Calendar` 只做本地时区的基本字段换算，夏令时依赖宿主时区库；
+- `Math.round(double)` 在超出 `long` 范围时只保证饱和方向，低位受 JS 双精度限制；
+- `RecordStore` 不在本包（属于 MIDP 的 RMS）。
+
+## 相关文档
+
+- [SPEC-cldc11.md](test/spec/SPEC-cldc11.md)：CLDC 1.1 规范用例表
+- [ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)：long/double 的双槽表示
+- [ADR-0012](../../docs/adr/0012-split-jvm-package.md)：类库与内核的拆分

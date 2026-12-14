@@ -57,6 +57,20 @@ src/
 └── font/           # 点阵字形表
 ```
 
+## 设计约束
+
+依赖链是**严格单向**的，由 `packages/jvm/test/layering.test.ts` 守卫：
+
+```
+jvm ← cldc ← midp ← j2me ← symbian
+                 ↑
+                pal（零依赖，只定义接口）
+```
+
+具体到本包：`midp` 只依赖 `jvm` 与 `pal`，**不认识任何具体宿主**——
+平台契约（屏幕、音频、存储、时钟）一律从 `pal` 引入，本包不再重复定义。
+类库装配（CLDC + MIDP 一起装进 `Runtime`）由 `@gausszhou/j2me` 负责。
+
 ## 开发
 
 ```bash
@@ -79,4 +93,4 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 
 - [ROADMAP.md](../../ROADMAP.md)：里程碑与验收标准
 - [COMPATIBILITY.md](../../COMPATIBILITY.md)：真实 JAR 兼容性与偏差
-- [ADR-0005](../../docs/adr/0005-rgba-surface-and-fonts.md)：RGBA surface 与字体策略
+- [ADR-0005](../../docs/adr/0005-rgba-surface-bitmap-fonts.md)：RGBA surface 与字体策略

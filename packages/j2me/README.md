@@ -58,7 +58,7 @@ pnpm bench           # 五类解释器基准（数字见根 README）
 - 不递归进 JS 栈：每次 Java 调用压入显式帧（[ADR-0003](../../docs/adr/0003-explicit-stack-cooperative-scheduling.md)）；
 - 原生方法是叶子函数，不回调 Java；需要抛异常时用 `JavaException`；
 - `long` 用 hi/lo 双槽，保留 JVM 布局，精度边界见 [ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)；
-- 预校验 class 只信任结构，不信任 `StackMap`（[ADR-0004](../../docs/adr/0004-preverified-class-trust.md)）。
+- 预校验 class 只信任结构，不信任 `StackMap`（[ADR-0004](../../docs/adr/0004-trust-preverified-structural-check.md)）。
 
 ## 已知限制
 
