@@ -1,4 +1,4 @@
-import { ClassFile, ConstantPool, type MethodInfo, type Runtime } from "@gausszhou/jvm";
+import { ClassFile, ConstantPool, JavaException, type MethodInfo, type Runtime } from "@gausszhou/jvm";
 import { Graphics } from "./Graphics.ts";
 import { Surface } from "@gausszhou/pal";
 import type { Image } from "./Image.ts";
@@ -72,6 +72,15 @@ interface SpriteState {
   sequenceIndex: number;
   refX: number;
   refY: number;
+  /** 自定义碰撞矩形；null 表示用整帧。规范默认就是整帧。 */
+  collision: [number, number, number, number] | null;
+}
+
+/** 原生层抛 Java 异常：JS Error 不会被 MIDlet 的 catch 接住。 */
+function throwJava(runtime: Runtime, className: string, message: string): never {
+  const handle = runtime.allocateObject(className);
+  runtime.setField(handle, "__message", runtime.internString(message));
+  throw new JavaException(handle);
 }
 
 export interface GameCanvasHost {
@@ -153,6 +162,8 @@ export function installGame(
       nativeMethod("getTransform", "()I"),
       nativeMethod("setFrameSequence", "([I)V"),
       nativeMethod("getFrameSequence", "()[I"),
+      nativeMethod("defineCollisionRectangle", "(IIII)V"),
+      nativeMethod("getCollisionRectangle", "(IIII)V", false),
       nativeMethod("defineReferencePixel", "(II)V"),
       nativeMethod("setRefPixelPosition", "(II)V"),
       nativeMethod("getRefPixelX", "()I"),
@@ -249,6 +260,7 @@ export function installGame(
       sequenceIndex: 0,
       refX: 0,
       refY: 0,
+      collision: null,
     } satisfies SpriteState);
     return undefined;
   });
@@ -299,6 +311,7 @@ export function installGame(
       sequenceIndex: 0,
       refX: 0,
       refY: 0,
+      collision: null,
     } satisfies SpriteState);
   };
   runtime.registerNative(SPRITE, "<init>", "(Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
@@ -328,7 +341,13 @@ export function installGame(
     const count = sprite.sequence.length > 0
       ? sprite.sequence.length
       : sprite.columns * Math.max(1, Math.floor(runtime_.hostAt<Image>(sprite.image).height / Math.max(1, sprite.frameHeight)));
-    sprite.frame = ((args[1] % count) + count) % count;
+    const frame = args[1];
+    // 规范：帧号越界抛 IllegalArgumentException。静默取模会让游戏以为切换成功，
+    // 实际显示的是另一帧——这类错误极难从画面上看出来。
+    if (frame < 0 || frame >= count) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `Sprite 帧号越界：${frame} / ${count}`);
+    }
+    sprite.frame = frame;
     return undefined;
   });
   runtime.registerNative(SPRITE, "nextFrame", "()V", (runtime_, args) => {
@@ -343,8 +362,13 @@ export function installGame(
     sprite.frame = (sprite.frame + count - 1) % count;
     return undefined;
   });
+  const VALID_TRANSFORMS = new Set([0, 1, 2, 3, 4, 5, 6, 7]);
   runtime.registerNative(SPRITE, "setTransform", "(I)V", (runtime_, args) => {
-    spriteOf(runtime_, args[0]).transform = args[1];
+    const transform = args[1];
+    if (!VALID_TRANSFORMS.has(transform)) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 Sprite 变换：${transform}`);
+    }
+    spriteOf(runtime_, args[0]).transform = transform;
     return undefined;
   });
   runtime.registerNative(SPRITE, "getTransform", "()I", (runtime_, args) =>
@@ -368,6 +392,16 @@ export function installGame(
     sprite.refY = args[2];
     return undefined;
   });
+  runtime.registerNative(SPRITE, "defineCollisionRectangle", "(IIII)V", (runtime_, args) => {
+    const sprite = spriteOf(runtime_, args[0]);
+    const [x, y, width, height] = [args[1], args[2], args[3], args[4]];
+    if (width < 0 || height < 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", "碰撞矩形宽高不能为负");
+    }
+    sprite.collision = [x, y, width, height];
+    return undefined;
+  });
+  runtime.registerNative(SPRITE, "getCollisionRectangle", "(IIII)V", () => undefined);
   runtime.registerNative(SPRITE, "setRefPixelPosition", "(II)V", (runtime_, args) => {
     const sprite = spriteOf(runtime_, args[0]);
     sprite.x = args[1] - sprite.refX;
@@ -382,12 +416,13 @@ export function installGame(
     const sprite = spriteOf(runtime_, args[0]);
     return sprite.y + sprite.refY;
   });
-  const spriteBox = (sprite: SpriteState): [number, number, number, number] => [
-    sprite.x,
-    sprite.y,
-    sprite.frameWidth,
-    sprite.frameHeight,
-  ];
+  const spriteBox = (sprite: SpriteState): [number, number, number, number] => {
+    if (sprite.collision !== null) {
+      const [cx, cy, cw, ch] = sprite.collision;
+      return [sprite.x + cx, sprite.y + cy, cw, ch];
+    }
+    return [sprite.x, sprite.y, sprite.frameWidth, sprite.frameHeight];
+  };
   runtime.registerNative(SPRITE, "collidesWith", `(L${SPRITE};Z)Z`, (runtime_, args) => {
     const a = spriteOf(runtime_, args[0]);
     const b = spriteOf(runtime_, args[1]);

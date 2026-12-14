@@ -126,8 +126,31 @@ export class Runtime {
     return fn(this, args);
   }
 
+  /**
+   * 时钟。默认 `Date.now`，测试可注入固定值让时间相关断言变成确定性的。
+   *
+   * 之所以需要它：`scheduleTimer` 内部读时间，而测试也读时间，
+   * 两次读取之间真实时间会前进，导致「按到期时间触发」这类用例偶发失败。
+   */
+  private clock: () => number = () => Date.now();
+
+  /** 注入时钟（传 `() => 0` 即冻结时间）。 */
+  setClock(clock: () => number): void {
+    this.clock = clock;
+  }
+
+  /** 当前时间（毫秒），来自注入的时钟。 */
+  now(): number {
+    return this.clock();
+  }
+
   scheduleTimer(timer: number, task: number, delayMs: number, periodMs: number): void {
-    this.timerEntries.push({ timer, task, due: Date.now() + Math.max(0, delayMs), period: periodMs });
+    this.timerEntries.push({
+      timer,
+      task,
+      due: this.clock() + Math.max(0, delayMs),
+      period: periodMs,
+    });
   }
 
   cancelTimer(timer: number): void {
