@@ -48,6 +48,148 @@ export interface GainLike {
 /** 同时存在的音效上限：超过就丢掉最老的，避免连续 `playTone` 把节点堆爆。 */
 const MAX_SFX = 12;
 
+/** 音频风格：现代（高保真 WebAudio）、复古（功能机合弦）、8Bit（芯片音乐）。 */
+export type AudioStyle = "modern" | "retro" | "8bit";
+
+/** UI 与持久化共用的风格列表。 */
+export const AUDIO_STYLES: ReadonlyArray<{ id: AudioStyle; label: string }> = [
+  { id: "modern", label: "现代" },
+  { id: "retro", label: "复古" },
+  { id: "8bit", label: "8Bit" },
+];
+
+const AUDIO_STYLE_KEY = "j2me:audio-style";
+
+/** 从 localStorage 读取用户选择的音频风格；不可用或非法时回退到 modern。 */
+export function loadAudioStyle(): AudioStyle {
+  try {
+    const raw = globalThis.localStorage?.getItem(AUDIO_STYLE_KEY);
+    return AUDIO_STYLES.some((item) => item.id === raw) ? (raw as AudioStyle) : "modern";
+  } catch {
+    return "modern";
+  }
+}
+
+/** 写入 localStorage；存储不可用时静默忽略（风格仍在本次会话内生效）。 */
+export function saveAudioStyle(style: AudioStyle): void {
+  try {
+    globalThis.localStorage?.setItem(AUDIO_STYLE_KEY, style);
+  } catch {
+    // 隐私模式或 Node 测试环境没有 localStorage
+  }
+}
+
+interface AudioStyleProfile {
+  /** MIDI 音符按音高选择振荡器波形。 */
+  midiWave(pitch: number): string;
+  /** MIDI 起音时长（秒）。 */
+  midiAttack: number;
+  /** MIDI 峰值缩放。 */
+  midiPeak: number;
+  /** MIDI 包络是否用线性衰减（false 为指数衰减）。 */
+  midiLinearDecay: boolean;
+  /** 音效波形。 */
+  sfxWave: string;
+  /** 音效峰值缩放。 */
+  sfxPeak: number;
+  /** 音效是否在时长内线性衰减到 0。 */
+  sfxDecay: boolean;
+  /** PCM 重采样上限（Hz）；undefined 表示保持原采样率。 */
+  pcmRateCap?: number;
+  /** PCM 量化级：取整到 `[-levels, levels]`；undefined 表示不做位深压缩。 */
+  pcmLevels?: number;
+  /** 重采样时是否用最近邻（芯片音乐保留更多锯齿感）。 */
+  pcmNearest?: boolean;
+}
+
+/**
+ * 三套声音风格。
+ *
+ * - 现代：保留宽频 PCM 与原有的方波/三角波/锯齿波配器；
+ * - 复古：模拟 2000 年代功能机的单声道合弦，三角波低音 + 方波中高音，
+ *   PCM 降到 22.05kHz / 12bit；
+ * - 8Bit：芯片音乐，全部方波 + 线性衰减包络，PCM 降到 11.025kHz / 4bit。
+ */
+const STYLE_PROFILES: Record<AudioStyle, AudioStyleProfile> = {
+  modern: {
+    midiWave: (pitch) => (pitch < 48 ? "square" : pitch < 72 ? "triangle" : "sawtooth"),
+    midiAttack: 0.01,
+    midiPeak: 0.12,
+    midiLinearDecay: false,
+    sfxWave: "square",
+    sfxPeak: 0.15,
+    sfxDecay: false,
+  },
+  retro: {
+    midiWave: (pitch) => (pitch < 48 ? "triangle" : "square"),
+    midiAttack: 0.005,
+    midiPeak: 0.1,
+    midiLinearDecay: false,
+    sfxWave: "triangle",
+    sfxPeak: 0.12,
+    sfxDecay: false,
+    pcmRateCap: 22050,
+    pcmLevels: 2047,
+  },
+  "8bit": {
+    midiWave: () => "square",
+    midiAttack: 0.002,
+    midiPeak: 0.09,
+    midiLinearDecay: true,
+    sfxWave: "square",
+    sfxPeak: 0.13,
+    sfxDecay: true,
+    pcmRateCap: 11025,
+    pcmLevels: 7,
+    pcmNearest: true,
+  },
+};
+
+export interface TransformedPcm {
+  samples: Float32Array;
+  sampleRate: number;
+}
+
+/** 按音频风格处理 PCM：重采样 + 量化。导出供单测验证风格差异。 */
+export function transformPcm(
+  samples: Float32Array,
+  sampleRate: number,
+  style: AudioStyle,
+): TransformedPcm {
+  const profile = STYLE_PROFILES[style];
+  let output = samples;
+  let rate = sampleRate;
+  if (profile.pcmRateCap !== undefined && sampleRate > profile.pcmRateCap) {
+    const targetRate = profile.pcmRateCap;
+    const ratio = sampleRate / targetRate;
+    const length = Math.max(1, Math.floor(samples.length / ratio));
+    const resampled = new Float32Array(length);
+    for (let i = 0; i < length; i += 1) {
+      const position = i * ratio;
+      if (profile.pcmNearest) {
+        resampled[i] = samples[Math.min(samples.length - 1, Math.round(position))] ?? 0;
+      } else {
+        const left = Math.floor(position);
+        const right = Math.min(samples.length - 1, left + 1);
+        const fraction = position - left;
+        resampled[i] = (samples[left] ?? 0) * (1 - fraction) + (samples[right] ?? 0) * fraction;
+      }
+    }
+    output = resampled;
+    rate = targetRate;
+  }
+  if (profile.pcmLevels !== undefined) {
+    const levels = profile.pcmLevels;
+    const quantized = new Float32Array(output.length);
+    for (let i = 0; i < output.length; i += 1) {
+      const clamped = Math.max(-1, Math.min(1, output[i] ?? 0));
+      quantized[i] = Math.round(clamped * levels) / levels;
+    }
+    output = quantized;
+  }
+  return { samples: output, sampleRate: rate };
+}
+
 /**
  * 浏览器端音频输出。
  *
@@ -61,14 +203,25 @@ const MAX_SFX = 12;
 export class BrowserAudio implements AudioOutput {
   private context: AudioContextLike | undefined;
   private readonly factory: () => AudioContextLike;
+  private style: AudioStyle;
   /** 音乐声道的当前音源（PCM 或离线渲染的 MIDI）。 */
   private music: AudioBufferSourceLike | undefined;
   private midiTimer: ReturnType<typeof setInterval> | undefined;
   private readonly midiNodes: OscillatorLike[] = [];
   private readonly tones: OscillatorLike[] = [];
 
-  constructor(factory?: () => AudioContextLike) {
+  constructor(factory?: () => AudioContextLike, style: AudioStyle = "modern") {
     this.factory = factory ?? (() => new AudioContext() as unknown as AudioContextLike);
+    this.style = style;
+  }
+
+  get audioStyle(): AudioStyle {
+    return this.style;
+  }
+
+  /** 切换风格：对之后播放的音频生效（正在播放的 WebAudio 节点不重排）。 */
+  setStyle(style: AudioStyle): void {
+    this.style = style;
   }
 
   private ensure(): AudioContextLike {
@@ -80,8 +233,9 @@ export class BrowserAudio implements AudioOutput {
   playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void {
     this.stopMusic();
     const context = this.ensure();
-    const buffer = context.createBuffer(1, samples.length, sampleRate);
-    buffer.getChannelData(0).set(samples);
+    const shaped = transformPcm(samples, sampleRate, this.style);
+    const buffer = context.createBuffer(1, shaped.samples.length, shaped.sampleRate);
+    buffer.getChannelData(0).set(shaped.samples);
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = loop;
@@ -99,16 +253,18 @@ export class BrowserAudio implements AudioOutput {
     const events = decodeTtl(sequence);
     if (events.length === 0) return;
     const context = this.ensure();
+    const profile = STYLE_PROFILES[this.style];
     let at = context.currentTime;
     for (const event of events) {
       const duration = Math.max(0.01, event.durationMs / 1000);
       if (event.frequency > 0) {
         const oscillator = context.createOscillator();
         const gain = context.createGain();
-        oscillator.type = "square";
+        oscillator.type = profile.sfxWave;
         oscillator.frequency.value = event.frequency;
-        const peak = (Math.max(0, Math.min(100, event.volume)) / 100) * 0.15;
+        const peak = (Math.max(0, Math.min(100, event.volume)) / 100) * profile.sfxPeak;
         gain.gain.setValueAtTime(peak, at);
+        if (profile.sfxDecay) gain.gain.linearRampToValueAtTime(0, at + duration);
         oscillator.connect(gain);
         gain.connect(context.destination);
         oscillator.start(at);
@@ -129,14 +285,16 @@ export class BrowserAudio implements AudioOutput {
   playBeep(frequency: number, durationMs: number, volume: number): void {
     if (!(frequency > 0) || !(durationMs > 0)) return;
     const context = this.ensure();
+    const profile = STYLE_PROFILES[this.style];
     const at = context.currentTime;
     const duration = Math.max(0.01, durationMs / 1000);
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    oscillator.type = "square";
+    oscillator.type = profile.sfxWave;
     oscillator.frequency.value = frequency;
-    const peak = (Math.max(0, Math.min(100, volume)) / 100) * 0.15;
+    const peak = (Math.max(0, Math.min(100, volume)) / 100) * profile.sfxPeak;
     gain.gain.setValueAtTime(peak, at);
+    if (profile.sfxDecay) gain.gain.linearRampToValueAtTime(0, at + duration);
     oscillator.connect(gain);
     gain.connect(context.destination);
     oscillator.start(at);
@@ -174,6 +332,7 @@ export class BrowserAudio implements AudioOutput {
   /** 把一整轮的音符排到 `startAt + offset` 之后的固定时间轴上。 */
   private scheduleMidiRound(song: MidiSong, startAt: number, offset: number): void {
     const context = this.ensure();
+    const profile = STYLE_PROFILES[this.style];
     const now = context.currentTime;
     for (const note of song.notes) {
       // 时间轴锚在 startAt 上，所以本轮所有音符都在未来；
@@ -182,14 +341,14 @@ export class BrowserAudio implements AudioOutput {
       const end = begin + Math.max(0.02, note.duration / 1000);
       const oscillator = context.createOscillator();
       const gain = context.createGain();
-      // 简易配器：低音方波、中音三角、高音锯齿。
-      oscillator.type = note.pitch < 48 ? "square" : note.pitch < 72 ? "triangle" : "sawtooth";
+      oscillator.type = profile.midiWave(note.pitch);
       oscillator.frequency.value = 440 * Math.pow(2, (note.pitch - 69) / 12);
       const channelVolume = (song.channelVolume[note.channel] ?? 100) / 127;
-      const peak = Math.max(0.01, (note.velocity / 127) * 0.12 * channelVolume);
+      const peak = Math.max(0.01, (note.velocity / 127) * profile.midiPeak * channelVolume);
       gain.gain.setValueAtTime(0, begin);
-      gain.gain.linearRampToValueAtTime(peak, begin + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.001, end);
+      gain.gain.linearRampToValueAtTime(peak, begin + profile.midiAttack);
+      if (profile.midiLinearDecay) gain.gain.linearRampToValueAtTime(0, end);
+      else gain.gain.exponentialRampToValueAtTime(0.001, end);
       oscillator.connect(gain);
       gain.connect(context.destination);
       oscillator.start(begin);

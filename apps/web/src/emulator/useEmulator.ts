@@ -11,7 +11,7 @@ import {
   resolveKeyboard,
   type ActionId,
 } from "../keymap.ts";
-import { BrowserAudio } from "./audio.ts";
+import { BrowserAudio, loadAudioStyle, saveAudioStyle, type AudioStyle } from "./audio.ts";
 import { localStorageRms } from "./rms.ts";
 import { paintSkeleton } from "./skeleton.ts";
 
@@ -40,7 +40,10 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const gamepadConnected = ref(false);
   const midlets = ref<string[]>([]);
   const selectedMidlet = ref(0);
+  const audioStyle = ref<AudioStyle>(loadAudioStyle());
 
+  /** 所有 MIDlet 会话共用一套音频输出；切换/重置时由旧会话的 shutdown 停干净。 */
+  const audio = new BrowserAudio(undefined, audioStyle.value);
   let host: DisplayHost | null = null;
   let interpreter: Interpreter | null = null;
   let lastBoot: LastBoot | null = null;
@@ -200,18 +203,26 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     }
   }
 
+  /** 结束当前会话：停循环、松开手柄键、走 MIDlet 销毁流程并停音频。 */
+  function teardown(): void {
+    stopLoop();
+    releasePadKeys();
+    const oldHost = host;
+    const oldInterpreter = interpreter;
+    host = null;
+    interpreter = null;
+    running.value = false;
+    oldHost?.shutdown(oldInterpreter ?? undefined);
+  }
+
   function bootSuite(suite: Suite, name: string, index: number): void {
     void preloadFont();
     try {
-      if (host) {
-        stopLoop();
-        host = null;
-        interpreter = null;
-      }
+      teardown();
       const runtime = createRuntime();
       Font.setTextPainter(createCanvasTextPainter());
       installDiagnostics();
-      const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, new BrowserAudio());
+      const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, audio);
       appHost.enableEventThread();
       installLcdui(runtime, appHost);
       for (const [key, value] of suite.attributes.entries()) {
@@ -280,6 +291,12 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   function reset(): void {
     if (!lastBoot) return;
     bootSuite(lastBoot.suite, lastBoot.name, lastBoot.index);
+  }
+
+  function setAudioStyle(style: AudioStyle): void {
+    audioStyle.value = style;
+    audio.setStyle(style);
+    saveAudioStyle(style);
   }
 
   function cycleZoom(): void {
@@ -526,12 +543,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   }
 
   function dispose(): void {
-    stopLoop();
     detachListeners();
-    releasePadKeys();
-    host = null;
-    interpreter = null;
-    running.value = false;
+    teardown();
   }
 
   return {
@@ -545,6 +558,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     gamepadConnected,
     midlets,
     selectedMidlet,
+    audioStyle,
     canvasStyle,
     start,
     dispose,
@@ -552,6 +566,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     selectMidlet,
     togglePause,
     reset,
+    setAudioStyle,
     cycleZoom,
     resetZoom,
     keyDown,

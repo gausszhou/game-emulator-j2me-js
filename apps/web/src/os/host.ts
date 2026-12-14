@@ -2,8 +2,8 @@ import { Shell, RuntimeSession, decodeIcon, type SessionStorage } from "@gausszh
 import { Screen } from "@gausszhou/j2me-symbian";
 import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
-import type { AudioSink, PersistedStore, RecordStorage } from "@gausszhou/j2me";
-import { BrowserAudio } from "../emulator/audio.ts";
+import type { PersistedStore, RecordStorage } from "@gausszhou/j2me";
+import { BrowserAudio, loadAudioStyle, type AudioStyle } from "../emulator/audio.ts";
 import { Font } from "@gausszhou/j2me-midp";
 import { createCanvasTextPainter } from "../emulator/textPainter.ts";
 
@@ -29,7 +29,7 @@ export class OsHost {
   private readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
   private readonly storage: OsStorage;
-  private readonly audio: AudioSink;
+  private readonly audio: BrowserAudio;
   private session: RuntimeSession | undefined;
   private frame: number | undefined;
   private lastPaint = 0;
@@ -42,7 +42,7 @@ export class OsHost {
     if (!context) throw new Error("canvas 2d 上下文不可用");
     this.context = context;
     this.storage = options.storage;
-    this.audio = new BrowserAudio();
+    this.audio = new BrowserAudio(undefined, loadAudioStyle());
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
     Font.setTextPainter(createCanvasTextPainter());
 
@@ -58,6 +58,11 @@ export class OsHost {
 
   get currentSession(): RuntimeSession | undefined {
     return this.session;
+  }
+
+  /** 工具栏切换音频风格时同步到 OS 模式共用的音频输出。 */
+  setAudioStyle(style: AudioStyle): void {
+    this.audio.setStyle(style);
   }
 
   /** 从系统存储载入已安装应用，填进菜单。 */

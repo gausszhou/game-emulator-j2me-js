@@ -70,10 +70,13 @@ class FakeContext implements AudioContextLike {
   readonly destination = {};
   readonly sources: FakeSource[] = [];
   readonly oscillators: FakeOscillator[] = [];
+  readonly buffers: Array<{ length: number; sampleRate: number; data: Float32Array }> = [];
 
   resume(): void {}
-  createBuffer(_channels: number, length: number): AudioBufferLike {
-    return { getChannelData: () => new Float32Array(length) };
+  createBuffer(_channels: number, length: number, sampleRate: number): AudioBufferLike {
+    const data = new Float32Array(length);
+    this.buffers.push({ length, sampleRate, data });
+    return { getChannelData: () => data };
   }
   createBufferSource(): AudioBufferSourceLike {
     const source = new FakeSource();
@@ -184,5 +187,77 @@ describe("BrowserAudio 的声道隔离", () => {
     // 走一整轮，触发下一轮的排布
     vi.advanceTimersByTime(4000);
     expect(context.oscillators.length).toBe(12);
+  });
+
+  it("stopMusic 会清掉循环 MIDI 的定时器，之后不再排新音符", () => {
+    audio.playMidi(song(2, 1000), true);
+    const scheduled = context.oscillators.length;
+    audio.stopMusic();
+    vi.advanceTimersByTime(5000);
+    expect(context.oscillators.length).toBe(scheduled);
+  });
+});
+
+describe("BrowserAudio 的音频风格", () => {
+  let context: FakeContext;
+  let audio: BrowserAudio;
+
+  beforeEach(() => {
+    context = new FakeContext();
+    audio = new BrowserAudio(() => context);
+    vi.useFakeTimers();
+  });
+
+  it("复古风格：MIDI 低音三角波、中高音方波", () => {
+    audio.setStyle("retro");
+    expect(audio.audioStyle).toBe("retro");
+    const tune = {
+      notes: [
+        { at: 0, duration: 100, pitch: 36, velocity: 100, program: 0, channel: 0 },
+        { at: 100, duration: 100, pitch: 60, velocity: 100, program: 0, channel: 0 },
+        { at: 200, duration: 100, pitch: 84, velocity: 100, program: 0, channel: 0 },
+      ],
+      duration: 300,
+      channelVolume: [100],
+    } as unknown as MidiSong;
+    audio.playMidi(tune, false);
+    expect(context.oscillators.map((oscillator) => oscillator.type)).toEqual([
+      "triangle",
+      "square",
+      "square",
+    ]);
+    // 复古风格音效走三角波，与现代的方波不同
+    audio.playBeep(440, 100, 80);
+    expect(context.oscillators[3]!.type).toBe("triangle");
+  });
+
+  it("8Bit 风格：MIDI 全部方波，PCM 降到 11.025kHz 并量化到 4bit", () => {
+    audio.setStyle("8bit");
+    const tune = song(3, 600);
+    audio.playMidi(tune, false);
+    expect(context.oscillators.every((oscillator) => oscillator.type === "square")).toBe(true);
+
+    // 4416 个样本 @44.1kHz → 1104 个样本 @11.025kHz
+    const samples = new Float32Array(4416);
+    for (let i = 0; i < samples.length; i += 1) samples[i] = Math.sin(i / 7) * 0.9;
+    audio.playPcm(samples, 44100, false);
+    const buffer = context.buffers[0]!;
+    expect(buffer.sampleRate).toBe(11025);
+    expect(buffer.length).toBe(1104);
+    // 4bit 有符号量化：所有采样点都应落在 k/7 上
+    for (const value of buffer.data) {
+      expect(Math.abs(value * 7 - Math.round(value * 7))).toBeLessThan(1e-5);
+    }
+    const distinct = new Set(buffer.data).size;
+    expect(distinct).toBeLessThanOrEqual(15);
+  });
+
+  it("现代风格保持原始 PCM 采样率与幅值", () => {
+    const samples = new Float32Array([0.1234, -0.5678, 0.9]);
+    audio.playPcm(samples, 44100, false);
+    const buffer = context.buffers[0]!;
+    expect(buffer.sampleRate).toBe(44100);
+    expect(buffer.length).toBe(3);
+    expect(Array.from(buffer.data)).toEqual(Array.from(samples));
   });
 });
