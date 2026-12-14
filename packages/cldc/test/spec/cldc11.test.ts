@@ -577,3 +577,40 @@ describe("CLDC-UTIL Random 与 java.util.Random 逐位一致", () => {
     expect(h.call(random, "nextInt", "()I")).toBe(first);
   });
 });
+
+describe("CLDC-NUM 浮点转字符串（Java 格式）", () => {
+  it("CLDC-NUM-004 String.valueOf(double) 采用 Java 的排版规则", () => {
+    const h = harness();
+    const asDouble = (value: number) =>
+      h.text(h.callStatic(STRING, "valueOf", "(D)Ljava/lang/String;", doubleSlots(value)));
+    expect(asDouble(1)).toBe("1.0");
+    expect(asDouble(1.5)).toBe("1.5");
+    expect(asDouble(0.5)).toBe("0.5");
+    // 1e-3 ≤ |v| < 1e7 用十进制，其余用科学计数法
+    expect(asDouble(0.001)).toBe("0.001");
+    expect(asDouble(9999999)).toBe("9999999.0");
+    expect(asDouble(1e7)).toBe("1.0E7");
+    expect(asDouble(1e-4)).toBe("1.0E-4");
+    expect(asDouble(123456789)).toBe("1.23456789E8");
+    expect(asDouble(-0)).toBe("-0.0");
+    expect(asDouble(Number.NaN)).toBe("NaN");
+    expect(asDouble(Infinity)).toBe("Infinity");
+  });
+
+  it("CLDC-NUM-005 String.valueOf(float) 按 float32 最短表示", () => {
+    const h = harness();
+    // 0.1f 在 double 里是 0.100000001490116…，但 float 的最短表示是 "0.1"
+    expect(h.text(h.callStatic(STRING, "valueOf", "(F)Ljava/lang/String;", [0.1]))).toBe("0.1");
+    expect(h.text(h.callStatic(STRING, "valueOf", "(F)Ljava/lang/String;", [1]))).toBe("1.0");
+    expect(h.text(h.callStatic(STRING, "valueOf", "(F)Ljava/lang/String;", [1e10]))).toBe("1.0E10");
+  });
+
+  it("CLDC-NUM-006 StringBuffer.append(float/double) 与 valueOf 一致", () => {
+    const h = harness();
+    const buffer = h.make(BUFFER);
+    h.call(buffer, "append", "(F)Ljava/lang/StringBuffer;", [0.5]);
+    h.call(buffer, "append", "(Ljava/lang/String;)Ljava/lang/StringBuffer;", [h.intern("|")]);
+    h.call(buffer, "append", "(D)Ljava/lang/StringBuffer;", doubleSlots(2));
+    expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe("0.5|2.0");
+  });
+});

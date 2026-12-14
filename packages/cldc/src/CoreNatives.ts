@@ -1,5 +1,6 @@
 import type { Runtime } from "@gausszhou/jvm";
 import { throwJava } from "./errors.ts";
+import { javaDoubleString, javaFloatString } from "./format.ts";
 
 /**
  * 核心类库的原生实现。
@@ -578,13 +579,13 @@ export function registerStringNatives(runtime: Runtime): void {
     runtime_.allocateString(args[0] !== 0 ? "true" : "false"),
   );
   runtime.registerNative("java/lang/String", "valueOf", "(F)Ljava/lang/String;", (runtime_, args) =>
-    runtime_.allocateString(String(Math.fround(args[0]))),
+    runtime_.allocateString(javaFloatString(args[0])),
   );
   runtime.registerNative("java/lang/String", "valueOf", "(D)Ljava/lang/String;", (runtime_, args) => {
     const buffer = new DataView(new ArrayBuffer(8));
     buffer.setUint32(0, args[0] >>> 0);
     buffer.setUint32(4, args[1] >>> 0);
-    return runtime_.allocateString(String(buffer.getFloat64(0)));
+    return runtime_.allocateString(javaDoubleString(buffer.getFloat64(0)));
   });
   runtime.registerNative(
     "java/lang/String",
@@ -623,7 +624,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "java/lang/StringBuffer",
     "append",
     "(F)Ljava/lang/StringBuffer;",
-    (runtime_, args) => appendText(runtime_, args[0], String(Math.fround(args[1]))),
+    (runtime_, args) => appendText(runtime_, args[0], javaFloatString(args[1])),
   );
   runtime.registerNative(
     "java/lang/StringBuffer",
@@ -633,7 +634,7 @@ export function registerStringNatives(runtime: Runtime): void {
       const buffer = new DataView(new ArrayBuffer(8));
       buffer.setUint32(0, args[1] >>> 0);
       buffer.setUint32(4, args[2] >>> 0);
-      return appendText(runtime_, args[0], String(buffer.getFloat64(0)));
+      return appendText(runtime_, args[0], javaDoubleString(buffer.getFloat64(0)));
     },
   );
   runtime.registerNative(
@@ -679,7 +680,7 @@ export function registerStringNatives(runtime: Runtime): void {
     (runtime_, args) => sbAppend(runtime_, args, String(args[1] * 4294967296 + (args[2] >>> 0))),
   );
   runtime.registerNative("java/lang/StringBuilder", "append", "(F)Ljava/lang/StringBuilder;", (runtime_, args) =>
-    sbAppend(runtime_, args, String(Math.fround(args[1]))),
+    sbAppend(runtime_, args, javaFloatString(args[1])),
   );
   runtime.registerNative("java/lang/StringBuilder", "append", "(D)Ljava/lang/StringBuilder;", (runtime_, args) => {
     const buffer = new DataView(new ArrayBuffer(8));
