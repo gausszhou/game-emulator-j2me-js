@@ -360,7 +360,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
       ids = ids.filter((id) => {
         const data = store.records.get(id) ?? new Uint8Array(0);
         const arrayHandle = recordArray(runtime_, data);
-        const matched = runtime_.callVirtual(filterHandle, "matches", "([B)Z", [arrayHandle]) ?? 0;
+        const matched = runtime_.callVirtualValue(filterHandle, "matches", "([B)Z", [arrayHandle]) === 1 ? 1 : 0;
         return matched !== 0;
       });
     }

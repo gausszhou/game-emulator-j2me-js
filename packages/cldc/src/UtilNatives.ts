@@ -43,13 +43,13 @@ function newTable(): HashTable {
 
 /** 键的 Java `hashCode()`。 */
 function hashOf(runtime: Runtime, key: number): number {
-  return (runtime.callVirtual(key, "hashCode", "()I") ?? 0) | 0;
+  return runtime.callVirtualValue(key, "hashCode", "()I") | 0;
 }
 
 /** 两个键是否等价：先比身份（省一次回调），再用 Java 的 equals。 */
 function sameKey(runtime: Runtime, a: number, b: number): boolean {
   if (a === b) return true;
-  return runtime.callVirtual(a, "equals", "(Ljava/lang/Object;)Z", [b]) === 1;
+  return runtime.callVirtualValue(a, "equals", "(Ljava/lang/Object;)Z", [b]) === 1;
 }
 
 function findEntry(runtime: Runtime, table: HashTable, key: number): HashEntry | undefined {

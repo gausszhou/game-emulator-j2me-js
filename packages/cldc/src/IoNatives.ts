@@ -107,13 +107,13 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/InputStream", "read", "([B)I", (runtime_, args) => {
     const array = runtime_.arrayAt(args[1]);
     if (array.values.length === 0) return 0;
-    const first = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+    const first = runtime_.callVirtualValue(args[0], "read", "()I");
     if (first < 0) return -1;
     array.values[0] = first & 0xff;
     let count = 1;
     // 标准语义是「读到至少一个字节就返回」，这里保守地只多读一个，避免阻塞。
     while (count < array.values.length) {
-      const next = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+      const next = runtime_.callVirtualValue(args[0], "read", "()I");
       if (next < 0) break;
       array.values[count] = next & 0xff;
       count += 1;
@@ -129,12 +129,12 @@ export function registerIoNatives(runtime: Runtime): void {
     if (offset < 0 || length < 0 || offset + length > array.values.length) {
       throwNpe(runtime_, "InputStream.read 的数组区间越界");
     }
-    const first = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+    const first = runtime_.callVirtualValue(args[0], "read", "()I");
     if (first < 0) return -1;
     array.values[offset] = first & 0xff;
     let count = 1;
     while (count < length) {
-      const next = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+      const next = runtime_.callVirtualValue(args[0], "read", "()I");
       if (next < 0) break;
       array.values[offset + count] = next & 0xff;
       count += 1;
@@ -147,7 +147,7 @@ export function registerIoNatives(runtime: Runtime): void {
     let remaining = args[1] * 4294967296 + (args[2] >>> 0);
     let skipped = 0;
     while (remaining > 0) {
-      const value = runtime_.callVirtual(args[0], "read", "()I") ?? -1;
+      const value = runtime_.callVirtualValue(args[0], "read", "()I");
       if (value < 0) break;
       skipped += 1;
       remaining -= 1;

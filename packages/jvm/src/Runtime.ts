@@ -386,6 +386,27 @@ export class Runtime {
     return this.virtualCaller(handle, name, descriptor, args);
   }
 
+  /**
+   * 与 `callVirtual` 相同，但**要求被调方法有返回值**。
+   *
+   * 用于「回调结果一定是个整数」的场合（`read()` 返回读到的字节数、
+   * `hashCode()` 返回哈希、`equals()` 返回布尔）。如果这里拿不到值，
+   * 说明嵌套调用协议出了问题——宁可当场报错，也不要拿一个默认值继续跑：
+   * `?? -1` 这种写法会把「回调失败」伪装成「流已结束」，排查成本极高。
+   */
+  callVirtualValue(
+    handle: number,
+    name: string,
+    descriptor: string,
+    args: number[] = [],
+  ): number {
+    const value = this.callVirtual(handle, name, descriptor, args);
+    if (value === undefined) {
+      throw new Error(`虚分派没有返回值：${name}${descriptor}`);
+    }
+    return value;
+  }
+
   /** 调试用：由解释器注入当前 Java 帧摘要。 */
   setStackProvider(provider: () => string): void {
     this.stackProvider = provider;
