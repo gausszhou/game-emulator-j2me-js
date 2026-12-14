@@ -181,7 +181,27 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     }
   }
 
+  /**
+   * 启动时先把点阵字体预热上。
+   *
+   * 字体是异步资源：等第一帧才去取，中文会先用回落字形（糊的）画一遍再跳变。
+   * 这里只是**触发加载**（不阻塞启动），配合 `font-display: block`，加载期间
+   * 文字是空的而不是错的——比先画糊再跳变干净。2 秒只是兜底，避免一直挂着。
+   */
+  async function preloadFont(): Promise<void> {
+    if (typeof document === "undefined" || !document.fonts) return;
+    try {
+      await Promise.race([
+        document.fonts.load('12px "Ark Pixel 12px"', "新的故事"),
+        new Promise((done) => setTimeout(done, 2000)),
+      ]);
+    } catch {
+      // 字体加载失败就退回系统字体，不影响能不能玩
+    }
+  }
+
   function bootSuite(suite: Suite, name: string, index: number): void {
+    void preloadFont();
     try {
       if (host) {
         stopLoop();

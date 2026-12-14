@@ -187,4 +187,4 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 ## License
 
 [Apache-2.0](./LICENSE)。内置的 5×7 点阵字体数据来自 Adafruit GFX Library（BSD-2-Clause），
-详见 [NOTICE](./NOTICE)。
+Web 端的 12px 点阵中文字体来自 Ark Pixel Font（OFL-1.1），详见 [NOTICE](./NOTICE)。

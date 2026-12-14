@@ -1,15 +1,43 @@
 import { type Font, type TextPainter } from "@gausszhou/j2me-midp";
 
 /**
- * Web 端字形渲染：ASCII 继续用内置 5×7 点阵（与 J2ME 原布局一致），
- * 中日韩等非 ASCII 字符改用系统字体，避免中文被截断成乱码。
+ * Web 端字形渲染：统一用 12px 点阵字体（Ark Pixel，随包分发）。
  *
- * 为什么混排：内置点阵只有拉丁字形，8px 的系统字体渲染中文笔画会糊成一片。
- * 中文按 12px 渲染、ASCII 按 6px 步进，既保证中文可读，又不打乱原有排版。
+ * 为什么必须自带字体：J2ME 设备用 12×12 点阵画中文。系统无衬线字体在 12px 下
+ * 笔画会连成一团，二值化之后「新」「的」直接变成色块——和 KEmulator 一比就很明显。
+ *
+ * 这款字体的度量恰好与我们的排版假设一致（实测）：ASCII 步进 6px、中文 12px、
+ * 字高 11px（装得进 12px 行高）。之前用系统字体时 ASCII 实际步进 7.3px、
+ * 中文字高 13px，既会让纯 ASCII 文本整体偏移，也会把中文最后一行笔画切掉。
  */
 const LATIN_ADVANCE = 6;
 /** 中文渲染字号：小于 12px 时笔画会糊。 */
 const CJK_SIZE = 12;
+/**
+ * 点阵中文字体（随包分发，OFL-1.1）。
+ *
+ * J2ME 设备用 12×12 点阵画中文。系统无衬线字体在 12px 下笔画会连成一团，
+ * 二值化之后更糊——「新」「的」会变成色块。点阵字体在这件事上不是装饰，
+ * 而是还原度本身。字体没加载好时回落到系统字体，并清掉字形缓存。
+ */
+const PIXEL_FAMILY = '"Ark Pixel 12px"';
+/** 字体文件（OFL-1.1，见 public/fonts/ark-pixel-12px-OFL.txt）。 */
+const PIXEL_FONT_URL = "/fonts/ark-pixel-12px.woff2";
+
+/**
+ * 注入 `@font-face`。
+ *
+ * 放在这里而不是全局 CSS：字体是绘制器的实现细节，声明与「加载完清缓存」的逻辑
+ * 必须待在一起，否则改一处忘一处就会出现「声明了但没人等它」的闪烁。
+ */
+function ensurePixelFont(): void {
+  if (typeof document === "undefined") return;
+  if (document.getElementById("ark-pixel-font")) return;
+  const style = document.createElement("style");
+  style.id = "ark-pixel-font";
+  style.textContent = `@font-face{font-family:"Ark Pixel 12px";src:url("${PIXEL_FONT_URL}") format("woff2");font-display:block;font-weight:normal;font-style:normal;}`;
+  document.head.appendChild(style);
+}
 /** 中文双宽：与拉丁 6px 步进对齐成 2 倍，游戏按这个假设排版。 */
 const CJK_ADVANCE = 12;
 
@@ -22,6 +50,13 @@ export function createCanvasTextPainter(): TextPainter {
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const cache = new Map<string, ImageData>();
 
+  ensurePixelFont();
+  // 点阵字体是异步加载的：加载完成后清空字形缓存，否则第一帧会把回落字形固化住。
+  void document.fonts
+    ?.load(`${CJK_SIZE}px ${PIXEL_FAMILY}`, "新的故事")
+    .then(() => cache.clear())
+    .catch(() => undefined);
+
   /** 把 MIDP 的 face/style 映射成 CSS 字体串。 */
   const fontSpec = (size: number, font?: Font): string => {
     const style = font
@@ -30,7 +65,7 @@ export function createCanvasTextPainter(): TextPainter {
     const family =
       font && font.face === 1
         ? 'ui-monospace, "DejaVu Sans Mono", monospace'
-        : '"Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif';
+        : `${PIXEL_FAMILY}, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif`;
     return `${style ? `${style} ` : ""}${size}px ${family}`;
   };
 
