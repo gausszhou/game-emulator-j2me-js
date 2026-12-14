@@ -104,6 +104,12 @@ export function createIoClasses(): ClassFile[] {
 
     // 读到流末尾时抛它。之前在 IoNatives 里已经 throwJava 了却没定义这个类，
     // 结果抛出来的是宿主错误，MIDlet 的 catch (IOException) 接不住。
+    // writeUTF 超长、readUTF 遇到畸形字节时抛它
+    coreClass("java/io/UTFDataFormatException", "java/io/IOException", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+    ]),
+
     coreClass("java/io/EOFException", "java/io/IOException", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Ljava/lang/String;)V"),

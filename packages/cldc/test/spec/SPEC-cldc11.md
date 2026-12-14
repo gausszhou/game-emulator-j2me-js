@@ -183,6 +183,27 @@ Java 的 `ISO-8859-1` 是真正的单字节直映。
 类型判定复用内核的 `Runtime.isAssignable`（`instanceof` / `checkcast` / 异常匹配
 共用同一份规则，含数组协变与父类链环检测）。
 
+### 第六轮补充：修改版 UTF-8（`writeUTF` / `readUTF`）
+
+反编译统计里 `readUTF` 46 次、`writeUTF` 17 次，是存档与资源解析的主力。
+Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 `0xC0 0x80`，
+增补平面字符按代理对拆成两个 3 字节序列。两处缺陷：
+
+1. `writeUTF` **不检查 65535 上限**——编码后超长的字符串会把长度前缀截断
+   （`bytes.length >> 8 & 0xff`），读回来是错位乱码，而且**不报错**；
+2. `readUTF` 对畸形字节「尽量解」——截断的序列被悄悄拼成错字；
+3. `java.io.UTFDataFormatException` 这个类当时**不存在**，即使想抛也抛不出来。
+
+| ID | 规范依据 | 断言 | 覆盖 |
+|---|---|---|---|
+| CLDC-IO-001 | 修改版 UTF-8 | `U+0000`（`0xC0 0x80`）与代理对（`😀`）都能原样往返 | 已实现 |
+| CLDC-IO-002 | `DataOutputStream.writeUTF` | 65535 字节可以写，65536 字节抛 `UTFDataFormatException` | 已实现 |
+| CLDC-IO-003 | `DataInputStream.readUTF` | 双字节缺续字节 / 三字节末位非续字节 / 非法首字节（0xFF）都抛 `UTFDataFormatException` | 已实现 |
+
+三条用例都做过**变异验证**：去掉上限检查 → `CLDC-IO-002` 失败；
+放开续字节校验 → `CLDC-IO-003` 失败。（第一版 `CLDC-IO-003` 只覆盖了双字节分支，
+放开三字节分支时它照样通过，补了样例才抓得住。）
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

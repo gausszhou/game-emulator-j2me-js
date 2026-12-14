@@ -870,3 +870,76 @@ describe("CLDC-ERR 抛出的确实是 Java 异常", () => {
     expect(h.runtime.isAssignable("java/lang/IllegalMonitorStateException", "java/lang/Exception")).toBe(true);
   });
 });
+
+describe("CLDC-IO 修改版 UTF-8", () => {
+  const makeStream = (h: ReturnType<typeof harness>) => {
+    const buffer = h.make("java/io/ByteArrayOutputStream", "()V");
+    const output = h.make("java/io/DataOutputStream", "(Ljava/io/OutputStream;)V", [buffer]);
+    return { buffer, output };
+  };
+
+  /** 写一个字符串，再用同一个输出流读回来。 */
+  const roundTrip = (h: ReturnType<typeof harness>, text: string) => {
+    const { buffer, output } = makeStream(h);
+    h.call(output, "writeUTF", "(Ljava/lang/String;)V", [h.intern(text)]);
+    const bytes = h.runtime.arrayAt(h.call(buffer, "toByteArray", "()[B")!).values;
+    const array = h.runtime.allocateArray("B", bytes.length);
+    h.runtime.arrayAt(array).values.splice(0, bytes.length, ...bytes);
+    const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [array]);
+    const data = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+    return h.text(h.call(data, "readUTF", "()Ljava/lang/String;"));
+  };
+
+  it("CLDC-IO-001 空字符与代理对都能往返", () => {
+    const h = harness();
+    expect(roundTrip(h, "abc")).toBe("abc");
+    expect(roundTrip(h, "中文")).toBe("中文");
+    // U+0000 在修改版 UTF-8 里编码为 0xC0 0x80，不是单字节 0x00
+    expect(roundTrip(h, "a\u0000b")).toBe("a\u0000b");
+    // 增补平面按代理对拆成两段 3 字节序列
+    expect(roundTrip(h, "😀")).toBe("😀");
+  });
+
+  it("CLDC-IO-002 65535 字节是上限，再长必须抛 UTFDataFormatException", () => {
+    const h = harness();
+    const atLimit = "a".repeat(0xffff);
+    const { output } = makeStream(h);
+    expect(() =>
+      h.call(output, "writeUTF", "(Ljava/lang/String;)V", [h.intern(atLimit)]),
+    ).not.toThrow();
+
+    const overLimit = "a".repeat(0x10000);
+    const second = makeStream(h);
+    let caught = "";
+    try {
+      h.call(second.output, "writeUTF", "(Ljava/lang/String;)V", [h.intern(overLimit)]);
+    } catch (error) {
+      caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+    }
+    // 旧实现会把长度前缀截断，读回来是错位的乱码，且不报错
+    expect(caught).toBe("java/io/UTFDataFormatException");
+  });
+
+  it("CLDC-IO-003 readUTF 遇到畸形字节抛 UTFDataFormatException", () => {
+    const h = harness();
+    // 三种畸形：双字节缺续字节、三字节末位非续字节、非法首字节（0xFF）
+    const cases = [
+      [0x00, 0x02, 0xc3, 0x41],
+      [0x00, 0x03, 0xe4, 0xb8, 0x41],
+      [0x00, 0x01, 0xff],
+    ];
+    for (const malformed of cases) {
+      const array = h.runtime.allocateArray("B", malformed.length);
+      h.runtime.arrayAt(array).values.splice(0, malformed.length, ...malformed);
+      const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [array]);
+      const data = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
+      let caught = "";
+      try {
+        h.call(data, "readUTF", "()Ljava/lang/String;");
+      } catch (error) {
+        caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
+      }
+      expect(caught, `畸形序列 ${JSON.stringify(malformed)}`).toBe("java/io/UTFDataFormatException");
+    }
+  });
+});

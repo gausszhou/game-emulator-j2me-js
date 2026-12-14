@@ -47,23 +47,46 @@ function dataInputOf(runtime: Runtime, handle: number): number {
 }
 
 /** 读取 modified UTF-8（DataInput 规范）。 */
+/** 畸形 UTF-8 数据。`readUTF` 捕获后转成 `java/io/UTFDataFormatException`。 */
+class MalformedUtf8Error extends Error {}
+
+/**
+ * 解码 Java 的**修改版 UTF-8**：`U+0000` 写成 `0xC0 0x80`，
+ * 增补平面字符按代理对拆成两个 3 字节序列。
+ *
+ * 遇到畸形字节要抛 `UTFDataFormatException`（规范的错误类型），
+ * 旧实现只是「尽量解」，截断的序列会被悄悄拼成错字。
+ */
 function decodeModifiedUtf8(bytes: readonly number[]): string {
+  const continued = (value: number | undefined): boolean =>
+    value !== undefined && (value & 0xc0) === 0x80;
+
   let result = "";
   for (let i = 0; i < bytes.length; ) {
     const first = bytes[i] ?? 0;
     if ((first & 0x80) === 0) {
       result += String.fromCharCode(first);
       i += 1;
-    } else if ((first & 0xe0) === 0xc0) {
-      const second = bytes[i + 1] ?? 0;
-      result += String.fromCharCode(((first & 0x1f) << 6) | (second & 0x3f));
-      i += 2;
-    } else {
-      const second = bytes[i + 1] ?? 0;
-      const third = bytes[i + 2] ?? 0;
-      result += String.fromCharCode(((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f));
-      i += 3;
+      continue;
     }
+    if ((first & 0xe0) === 0xc0) {
+      const second = bytes[i + 1];
+      if (!continued(second)) throw new MalformedUtf8Error("双字节序列不完整");
+      result += String.fromCharCode(((first & 0x1f) << 6) | ((second as number) & 0x3f));
+      i += 2;
+      continue;
+    }
+    if ((first & 0xf0) === 0xe0) {
+      const second = bytes[i + 1];
+      const third = bytes[i + 2];
+      if (!continued(second) || !continued(third)) throw new MalformedUtf8Error("三字节序列不完整");
+      result += String.fromCharCode(
+        ((first & 0x0f) << 12) | (((second as number) & 0x3f) << 6) | ((third as number) & 0x3f),
+      );
+      i += 3;
+      continue;
+    }
+    throw new MalformedUtf8Error(`非法的首字节 0x${first.toString(16)}`);
   }
   return result;
 }
@@ -353,6 +376,15 @@ export function registerIoNatives(runtime: Runtime): void {
   });
   runtime.registerNative("java/io/DataOutputStream", "writeUTF", "(Ljava/lang/String;)V", (runtime_, args) => {
     const bytes = encodeModifiedUtf8(runtime_.stringAt(args[1]));
+    // 规范：编码后超过 65535 字节必须抛 UTFDataFormatException。
+    // 旧实现直接截断长度前缀，读回来就是错位的乱码，而且不报错。
+    if (bytes.length > 0xffff) {
+      throwJava(
+        runtime_,
+        "java/io/UTFDataFormatException",
+        `writeUTF：编码后 ${bytes.length} 字节，超过 65535 上限`,
+      );
+    }
     const output = outputOf(runtime_, args[0]);
     output.bytes.push((bytes.length >> 8) & 0xff, bytes.length & 0xff, ...bytes);
     return undefined;
@@ -442,7 +474,14 @@ export function registerIoNatives(runtime: Runtime): void {
       if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readUTF：流结束");
       bytes.push(value);
     }
-    return runtime_.allocateString(decodeModifiedUtf8(bytes));
+    try {
+      return runtime_.allocateString(decodeModifiedUtf8(bytes));
+    } catch (error) {
+      if (error instanceof MalformedUtf8Error) {
+        throwJava(runtime_, "java/io/UTFDataFormatException", `readUTF：${error.message}`);
+      }
+      throw error;
+    }
   });
 
   runtime.registerNative("java/io/DataInputStream", "readBoolean", "()Z", (runtime_, args) => {
@@ -504,6 +543,16 @@ export function registerIoNatives(runtime: Runtime): void {
     runtime_.setField(args[0], "__message", args[1]);
     return undefined;
   });
+  runtime.registerNative("java/io/UTFDataFormatException", "<init>", "()V", () => undefined);
+  runtime.registerNative(
+    "java/io/UTFDataFormatException",
+    "<init>",
+    "(Ljava/lang/String;)V",
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__message", args[1]);
+      return undefined;
+    },
+  );
   runtime.registerNative("java/io/EOFException", "<init>", "()V", () => undefined);
   runtime.registerNative("java/io/EOFException", "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
     runtime_.setField(args[0], "__message", args[1]);
