@@ -28,6 +28,9 @@ export const S60 = {
   cellSelectedBorder: 0xffffff,
   cellSelectedText: 0xffffff,
 
+  /** 列表行之间的细分隔线。 */
+  listSeparator: 0x2d587c,
+
   /** 软键栏。 */
   softkeyBg: 0x0b1a26,
   softkeyText: 0xffffff,
@@ -51,4 +54,10 @@ export const METRICS = {
   cellHeight: 62,
   /** 网格左右留白。 */
   gridPadding: 0,
+  /** 列表单行高度：252px 内容区正好放下 6 行。 */
+  listItemHeight: 42,
+  /** 列表图标边长。 */
+  listIcon: 32,
+  /** 列表左右留白。 */
+  listPadding: 6,
 } as const;

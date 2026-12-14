@@ -3,7 +3,7 @@ import { keyToAction, type OsAction } from "./input.ts";
 import type { GridCell } from "./ui/grid.ts";
 import { drawStatusBar, type StatusInfo } from "./ui/statusBar.ts";
 import { drawSoftkeyBar } from "./ui/softkeyBar.ts";
-import { renderMenu } from "./views/menu.ts";
+import { renderMenu, type MenuLayout } from "./views/menu.ts";
 import { renderStandby } from "./views/standby.ts";
 import { appArea } from "./types.ts";
 
@@ -34,6 +34,8 @@ export interface ShellOptions {
   onOptions?: () => void;
   /** 应用退出（自己销毁或被用户挂断）后回调，宿主据此清理会话。 */
   onAppExit?: () => void;
+  /** 应用列表布局，默认单列列表（`list`）；传 `grid` 可切回宫格。 */
+  menuLayout?: MenuLayout;
 }
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -60,6 +62,7 @@ export class Shell {
   private readonly onSelect: ((index: number) => void) | undefined;
   private readonly onOptions: (() => void) | undefined;
   private readonly onAppExit: (() => void) | undefined;
+  private readonly menuLayout: MenuLayout;
   private app: ShellApp | undefined;
 
   constructor(options: ShellOptions = {}) {
@@ -69,6 +72,7 @@ export class Shell {
     this.onSelect = options.onSelect;
     this.onOptions = options.onOptions;
     this.onAppExit = options.onAppExit;
+    this.menuLayout = options.menuLayout ?? "list";
   }
 
   /** 前台应用；未启动时 undefined。 */
@@ -167,14 +171,14 @@ export class Shell {
   }
 
   private performMenu(action: OsAction): void {
-    const columns = 3;
+    const columns = this.menuLayout === "grid" ? 3 : 1;
     const count = this.cells.length;
     switch (action) {
       case "left":
-        this.moveBy(-1);
+        if (this.menuLayout === "grid") this.moveBy(-1);
         break;
       case "right":
-        this.moveBy(1);
+        if (this.menuLayout === "grid") this.moveBy(1);
         break;
       case "up":
         this.moveBy(-columns);
@@ -225,6 +229,7 @@ export class Shell {
         cells: this.cells,
         selected: this.selected,
         topIndex: this.topIndex,
+        layout: this.menuLayout,
       });
     } else {
       renderStandby(this.screen, {

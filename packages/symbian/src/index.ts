@@ -40,8 +40,9 @@ export { KEY, keyToAction, actionToKey, type OsAction } from "./input.ts";
 export { drawStatusBar, type StatusInfo } from "./ui/statusBar.ts";
 export { drawSoftkeyBar } from "./ui/softkeyBar.ts";
 export { drawGrid, visibleRows, GRID_TOP, GRID_BOTTOM, type GridCell } from "./ui/grid.ts";
+export { drawList, visibleListRows, LIST_TOP, LIST_BOTTOM, type ListCell } from "./ui/list.ts";
 export { decodeIcon, drawIcon, type DecodedIcon } from "./ui/icon.ts";
-export { renderMenu, type MenuState } from "./views/menu.ts";
+export { renderMenu, type MenuState, type MenuLayout } from "./views/menu.ts";
 export { renderStandby, type StandbyState } from "./views/standby.ts";
 
 /* ---- S3：运行时接入 ---- */

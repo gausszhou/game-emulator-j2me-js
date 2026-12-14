@@ -2,11 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 import { Shell } from "../src/shell.ts";
 import { KEY } from "../src/input.ts";
 import { visibleRows, type GridCell } from "../src/ui/grid.ts";
+import { visibleListRows } from "../src/ui/list.ts";
+import type { MenuLayout } from "../src/views/menu.ts";
 import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../src/types.ts";
 
 const FIXED = new Date(2026, 11, 14, 10, 30, 0);
-const makeShell = (apps: GridCell[] = [], onSelect?: (index: number) => void): Shell => {
-  const shell = new Shell({ clock: () => FIXED, onSelect });
+const makeShell = (
+  apps: GridCell[] = [],
+  onSelect?: (index: number) => void,
+  menuLayout: MenuLayout = "list",
+): Shell => {
+  const shell = new Shell({ clock: () => FIXED, onSelect, menuLayout });
   shell.setApps(apps);
   return shell;
 };
@@ -29,8 +35,29 @@ describe("Shell 状态机", () => {
     expect(shell.currentView).toBe("standby");
   });
 
-  it("方向键在网格里移动，到边停住不回绕", () => {
-    const shell = makeShell(cells(5));
+  it("默认使用单列列表：上下逐项移动，左右键不移动", () => {
+    const shell = makeShell(cells(4));
+    shell.show("menu");
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(1);
+    shell.handleKey(KEY.up);
+    expect(shell.selectedIndex).toBe(0);
+    shell.handleKey(KEY.right);
+    expect(shell.selectedIndex).toBe(0);
+    shell.handleKey(KEY.left);
+    expect(shell.selectedIndex).toBe(0);
+    shell.handleKey(KEY.up);
+    expect(shell.selectedIndex).toBe(0);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(3);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(3);
+  });
+
+  it("显式选择宫格布局时，方向键按 3 列网格移动，到边停住不回绕", () => {
+    const shell = makeShell(cells(5), undefined, "grid");
     shell.show("menu");
 
     shell.handleKey(KEY.right);
@@ -48,9 +75,9 @@ describe("Shell 状态机", () => {
     expect(shell.selectedIndex).toBe(0);
   });
 
-  it("上下移动不会跳列（最后一行的短行）", () => {
+  it("宫格上下移动不会跳列（最后一行的短行）", () => {
     // 4 个格子：第一行 3 个，第二行 1 个。
-    const shell = makeShell(cells(4));
+    const shell = makeShell(cells(4), undefined, "grid");
     shell.show("menu");
     shell.handleKey(KEY.right);
     shell.handleKey(KEY.right);
@@ -82,7 +109,7 @@ describe("Shell 状态机", () => {
   it("setApps 收缩时把选中项夹回合法范围", () => {
     const shell = makeShell(cells(6));
     shell.show("menu");
-    for (let index = 0; index < 5; index += 1) shell.handleKey(KEY.right);
+    for (let index = 0; index < 5; index += 1) shell.handleKey(KEY.down);
     expect(shell.selectedIndex).toBe(5);
     shell.setApps(cells(2));
     expect(shell.selectedIndex).toBe(1);
@@ -108,27 +135,37 @@ describe("Shell 渲染", () => {
     expect(softkey).not.toBe(content);
   });
 
-  it("选中格与未选中格颜色不同", () => {
+  it("列表选中行与未选中行颜色不同", () => {
     const shell = makeShell(cells(4));
     shell.show("menu");
     shell.render();
-    // 选中格左上角描边 vs 第二个格子的同位置。
+    // 选中行整行高亮；第二行背景是内容区渐变。
+    const selected = pixelAt(shell, 120, STATUS_BAR_HEIGHT + 20 + 6);
+    const other = pixelAt(shell, 120, STATUS_BAR_HEIGHT + 20 + 42 + 6);
+    expect(selected).not.toBe(other);
+  });
+
+  it("宫格选中格与未选中格颜色不同", () => {
+    const shell = makeShell(cells(4), undefined, "grid");
+    shell.show("menu");
+    shell.render();
     const selected = pixelAt(shell, 4, STATUS_BAR_HEIGHT + 20 + 4);
     const other = pixelAt(shell, 84, STATUS_BAR_HEIGHT + 20 + 4);
     expect(selected).not.toBe(other);
   });
 
-  it("一屏行数按面积算出来是 4", () => {
+  it("列表一屏 6 行，宫格一屏 4 行", () => {
+    expect(visibleListRows()).toBe(6);
     expect(visibleRows()).toBe(4);
   });
 
-  it("超过一屏时选中项会滚动进可见范围", () => {
-    const shell = makeShell(cells(15));
+  it("列表超过一屏时选中项会滚动进可见范围", () => {
+    const shell = makeShell(cells(12));
     shell.show("menu");
     shell.render();
     const before = shell.screen.surface.pixels.slice();
-    // 移到第 4 行（index 9..11），必须触发滚动。
-    for (let index = 0; index < 3; index += 1) shell.handleKey(KEY.down);
+    // 一屏 6 行，移到第 7 项（index 6）必须滚动一行。
+    for (let index = 0; index < 6; index += 1) shell.handleKey(KEY.down);
     shell.render();
     const after = shell.screen.surface.pixels;
     expect(Buffer.compare(Buffer.from(before), Buffer.from(after))).not.toBe(0);

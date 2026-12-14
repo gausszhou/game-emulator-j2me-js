@@ -1,16 +1,22 @@
 import { METRICS, S60 } from "../theme.ts";
 import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
 import { drawGrid, GRID_TOP, type GridCell } from "../ui/grid.ts";
+import { drawList } from "../ui/list.ts";
 import { drawSoftkeyBar } from "../ui/softkeyBar.ts";
 import type { Screen } from "../screen.ts";
+
+/** 应用列表布局：默认单列列表，可切换到宫格。 */
+export type MenuLayout = "list" | "grid";
 
 /** 主菜单的渲染状态。 */
 export interface MenuState {
   readonly cells: readonly GridCell[];
   readonly selected: number;
-  /** 滚动位置，由调用方保存（`drawGrid` 会返回修正后的值）。 */
+  /** 滚动位置，由调用方保存（绘制函数会返回修正后的值）。 */
   readonly topIndex: number;
   readonly title?: string;
+  /** 布局方式，默认 `list`（S60 风格单列列表）。 */
+  readonly layout?: MenuLayout;
 }
 
 /** 画主菜单，返回实际使用的 `topIndex`。 */
@@ -46,7 +52,10 @@ export function renderMenu(screen: Screen, state: MenuState): number {
     graphics.drawString("拖入 JAR 以安装", SCREEN.width >> 1, GRID_TOP + 40 + 16, 17);
   }
 
-  const topIndex = drawGrid(graphics, state.cells, state.selected, state.topIndex);
+  const topIndex =
+    (state.layout ?? "list") === "grid"
+      ? drawGrid(graphics, state.cells, state.selected, state.topIndex)
+      : drawList(graphics, state.cells, state.selected, state.topIndex);
   drawSoftkeyBar(graphics, "选项", "返回");
   return topIndex;
 }
