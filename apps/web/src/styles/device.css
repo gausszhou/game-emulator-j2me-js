@@ -339,6 +339,13 @@
   text-align: center;
 }
 
+/* * 键的星号在字体里字号偏小、字形偏高，单独放大并下移，在 32px 键高里垂直居中。 */
+.key--num[data-key="42"] .key__num {
+  font-size: 42px;
+  line-height: 27px;
+  transform: translateY(6.5px);
+}
+
 .key__legend {
   font-size: 15px;
   letter-spacing: 0.01em;
