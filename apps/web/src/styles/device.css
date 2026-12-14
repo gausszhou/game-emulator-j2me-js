@@ -229,10 +229,13 @@
     inset 0 1px 0 rgb(255 255 255 / 20%),
     inset 0 -1px 0 rgb(0 0 0 / 35%),
     0 0 0 1px #2b2a2f;
+  transition: filter 60ms ease, transform 60ms ease;
 }
 
-.device__dpad:has(.key:active)::after {
+/* 中心键：内方框按下（提亮并轻微缩小）；方向键：对应梯形亮起，内方框不动。 */
+.device__dpad:has(.key--fire:active)::after {
   filter: brightness(1.14);
+  transform: scale(0.98);
 }
 
 .device__dpad .key {
@@ -249,6 +252,13 @@
 .device__dpad .key:active {
   filter: none;
   transform: none;
+}
+
+.device__dpad .key--up:active,
+.device__dpad .key--left:active,
+.device__dpad .key--right:active,
+.device__dpad .key--down:active {
+  background: rgb(255 255 255 / 16%);
 }
 
 /*
