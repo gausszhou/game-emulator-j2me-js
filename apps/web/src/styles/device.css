@@ -1,0 +1,394 @@
+/*
+ * 设备外壳：Nokia 216，纯 CSS + div 复原。
+ *
+ * 参考照片量得的比例（机身宽 219px）：屏幕宽 167px（0.762），屏幕到键盘 21px（0.096），
+ * 键盘 6 行 169px（0.77），下巴 40px（0.18）。顶部按用户要求只留与左右边距相同的
+ * 留白，不再画听筒、传感器和 NOKIA 字。
+ * 1× 下机身定为 315px = 屏幕 240px + 75px，上表数值按 1.438 倍换算后写死；
+ * 这样在外壳上作任何缩放都不改变比例。颜色取自实物：机身 #323135、按键 #59565f。
+ *
+ * 为什么不再用 PNG 皮肤：位图皮肤在每个缩放下都要重新出图，改一个按键位置就得
+ * 重新导出；而且 0.5×–2× 之间有非整数倍率，位图会被重采样糊掉。CSS 画的外壳
+ * 任意倍率都是矢量，键盘命中区与实际形状天然一致。
+ */
+
+.device {
+  --chassis: #323135;
+  --chassis-hi: #3c3a40;
+  --chassis-lo: #262529;
+  --key-face: #59565f;
+  --key-face-hi: #6b6871;
+  --key-face-lo: #484650;
+  --key-ink: #e2e0e5;
+  --screen-w: 240px;
+  --key-radius: 13px;
+  --device-sans: "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+
+  position: relative;
+  justify-self: center;
+  width: calc(var(--screen-w) + 75px);
+  padding: 0;
+  border: 3px solid #706e73;
+  border-radius: 23px;
+  background: linear-gradient(
+    180deg,
+    var(--chassis-hi) 0%,
+    var(--chassis) 16%,
+    #2f2e33 72%,
+    var(--chassis-lo) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 62%),
+    inset 0 1px 0 rgb(255 255 255 / 10%),
+    0 16px 36px rgb(0 0 0 / 42%);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 机身左右两侧的高光，模拟塑料外壳的倒角 */
+.device::before,
+.device::after {
+  content: "";
+  position: absolute;
+  top: 30px;
+  bottom: 30px;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgb(255 255 255 / 14%) 20%,
+    rgb(255 255 255 / 8%) 80%,
+    transparent
+  );
+}
+
+.device::before {
+  left: 1px;
+}
+
+.device::after {
+  right: 1px;
+}
+
+/* ---------- 屏幕窗口 ---------- */
+.device__screen {
+  position: relative;
+  width: var(--screen-w);
+  /* 顶边留白 = 左右边距：机身 315、屏幕 240、外框 3 */
+  margin: 34.5px auto 0;
+  padding: 0;
+  border-radius: 5px;
+  background: #000;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 7%);
+}
+
+/* 屏幕窗框用覆盖层画，画布本身正好 240×320，不产生 0.975 倍的非整数缩放。 */
+.device__screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid #131217;
+  border-radius: 5px;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px #000,
+    inset 0 2px 6px rgb(0 0 0 / 85%);
+}
+
+.device__screen canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  border-radius: 2px;
+  background: #000;
+  image-rendering: pixelated;
+  touch-action: none;
+}
+
+/* ---------- 键盘 ---------- */
+.device__keypad {
+  display: grid;
+  gap: 8px;
+  padding: 30px 20px 0;
+}
+
+.keypad__top {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: 34px 33px;
+  gap: 8px 20px;
+}
+
+.key {
+  padding: 0;
+  border: 1px solid #242327;
+  border-radius: var(--key-radius);
+  color: var(--key-ink);
+  font: inherit;
+  cursor: pointer;
+  background: linear-gradient(
+    180deg,
+    var(--key-face-hi) 0%,
+    var(--key-face) 46%,
+    var(--key-face-lo) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 22%),
+    inset 0 -1px 0 rgb(0 0 0 / 38%),
+    0 1px 1px rgb(0 0 0 / 55%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: filter 60ms ease, transform 60ms ease;
+}
+
+.key:active {
+  filter: brightness(1.16);
+  transform: translateY(1px);
+}
+
+/* 软键与通话键：只有图标 */
+.key--soft {
+  height: 100%;
+  grid-row: 1;
+}
+
+.key--soft-left {
+  grid-column: 1;
+}
+
+.key--soft-right {
+  grid-column: 3;
+}
+
+.key__icon {
+  width: 46px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.key__icon--dash {
+  width: 32px;
+  height: 8px;
+}
+
+.key__icon-dot {
+  fill: currentColor;
+  stroke: none;
+}
+
+.key--call {
+  grid-column: 1;
+  grid-row: 2;
+  height: 100%;
+}
+
+.key--end {
+  grid-column: 3;
+  grid-row: 2;
+  height: 100%;
+}
+
+/* 方向键：外圈是导航板，内圈是带倒角的方形确认键 */
+.device__dpad {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-self: center;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  width: 75px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #4c4a50 0%, #3f3d43 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    inset 0 -1px 0 rgb(0 0 0 / 45%),
+    0 0 0 1px #232226,
+    0 2px 3px rgb(0 0 0 / 50%);
+}
+
+.device__dpad::after {
+  content: "";
+  position: absolute;
+  inset: 11px;
+  border-radius: 12px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    var(--key-face-hi) 0%,
+    var(--key-face) 50%,
+    var(--key-face-lo) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 20%),
+    inset 0 -1px 0 rgb(0 0 0 / 35%),
+    0 0 0 1px #2b2a2f;
+}
+
+.device__dpad:has(.key:active)::after {
+  filter: brightness(1.14);
+}
+
+.device__dpad .key {
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  color: transparent;
+  font-size: 0;
+}
+
+.device__dpad .key:active {
+  filter: none;
+  transform: none;
+}
+
+.key--up {
+  grid-area: 1 / 2;
+}
+
+.key--left {
+  grid-area: 2 / 1;
+}
+
+.key--fire {
+  grid-area: 2 / 2;
+}
+
+.key--right {
+  grid-area: 2 / 3;
+}
+
+.key--down {
+  grid-area: 3 / 2;
+}
+
+/* 数字键 3×4 */
+.device__numpad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px 20px;
+}
+
+.key--num {
+  height: 32px;
+  border-radius: var(--key-radius);
+}
+
+.key__cap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1;
+}
+
+.key__num,
+.key__legend {
+  font-family: var(--device-sans);
+  font-weight: 400;
+  line-height: 1;
+}
+
+.key__num {
+  font-size: 27px;
+}
+
+.key__legend {
+  font-size: 15px;
+  letter-spacing: 0.01em;
+}
+
+.key__glyph {
+  align-self: center;
+  width: 18px;
+  height: 18px;
+  margin-bottom: 1px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.key__glyph--globe {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 2px;
+}
+
+/* ---------- 下巴与麦克风 ---------- */
+.device__chin {
+  position: relative;
+  height: 58px;
+}
+
+.device__mic {
+  position: absolute;
+  top: 27px;
+  left: 50%;
+  width: 10px;
+  height: 4px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: #0e0d10;
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 80%),
+    0 1px 0 rgb(255 255 255 / 7%);
+}
+
+/* ---------- 在线示例游戏 ---------- */
+.samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin: 6px auto 0;
+  max-width: min(520px, 92vw);
+}
+
+.samples__label {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #6d7772;
+}
+
+.samples__item {
+  padding: 6px 12px;
+  border: 1px solid rgb(0 0 0 / 14%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 72%);
+  color: #1d2421;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 80ms ease, border-color 80ms ease;
+}
+
+.samples__item:hover:not(:disabled) {
+  background: #fff;
+  border-color: var(--accent);
+}
+
+.samples__item:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.samples__error {
+  max-width: min(620px, 92vw);
+  margin: 8px auto 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fdecea;
+  color: #8c2b22;
+  font-size: 12px;
+  line-height: 1.6;
+}

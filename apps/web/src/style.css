@@ -1,6 +1,5 @@
 @import "./styles/base.css";
-@import "./layouts/ngage.css";
-@import "./layouts/nokia216.css";
+@import "./styles/device.css";
 
 /* 掌机布局不显示呼叫/挂断；RG 主题的 CSS 若恢复过，这里统一收回。 */
 

@@ -1,19 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import ButtonShapes from "./components/ButtonShapes.vue";
-import SvgButtons from "./components/SvgButtons.vue";
-import SvgButtonsNgage from "./components/SvgButtonsNgage.vue";
 import KeymapPanel from "./components/KeymapPanel.vue";
 import ToolIcon from "./components/ToolIcon.vue";
-import ThemeFrame from "./components/ThemeFrame.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
-import { DEFAULT_THEME, LISTED_THEMES, findTheme } from "./layouts/index.ts";
 import { useLibrary } from "./useLibrary.ts";
 import { OsHost } from "./os/host.ts";
 import { idbStorage } from "./os/idb.ts";
 import { mapKey } from "./input.ts";
+import { AUDIO_STYLES, type AudioStyle } from "./emulator/audio.ts";
 
-const THEME_KEY = "j2me:theme";
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -23,20 +18,6 @@ const showHits = ref(
   new URLSearchParams(window.location.search).has("hits") ||
     localStorage.getItem("j2me:show-hits") === "1",
 );
-const showSkin = ref(
-  !new URLSearchParams(window.location.search).has("noskin") &&
-    localStorage.getItem("j2me:show-skin") !== "0",
-);
-
-watch(
-  showSkin,
-  (visible) => {
-    document.documentElement.classList.toggle("no-skin", !visible);
-    localStorage.setItem("j2me:show-skin", visible ? "1" : "0");
-  },
-  { immediate: true },
-);
-
 watch(
   showHits,
   (visible) => {
@@ -46,8 +27,15 @@ watch(
   { immediate: true },
 );
 const capture = new URLSearchParams(window.location.search).has("capture");
-/** OS 外壳模式（S3）：`?os=1` 进入 Symbian 待机/菜单，拖入 JAR 变成「安装」。 */
-const osMode = ref(new URLSearchParams(window.location.search).get("os") === "1");
+/**
+ * OS 外壳模式（S3）：默认进入 Symbian 待机/菜单，拖入 JAR 变成「安装」。
+ * `?os=0` 退回直接全屏运行；`?jar=` 仍保持快速试玩直达。
+ */
+const startupParams = new URLSearchParams(window.location.search);
+const osMode = ref(
+  startupParams.get("os") === "1" ||
+    (startupParams.get("os") !== "0" && !startupParams.has("jar")),
+);
 const osCanvas = ref<HTMLCanvasElement | null>(null);
 let osHost: OsHost | null = null;
 
@@ -64,7 +52,8 @@ const {
   dispose,
   togglePause,
   reset,
-  resetZoom,
+  audioStyle,
+  setAudioStyle,
   keyDown,
   keyUp,
   softKeyLeft,
@@ -90,48 +79,87 @@ const library = useLibrary({
   },
 });
 
-const theme = ref(readTheme());
 
-function readTheme(): string {
+function onAudioStyleChange(event: Event): void {
+  const style = (event.target as HTMLSelectElement).value as AudioStyle;
+  setAudioStyle(style);
+  osHost?.setAudioStyle(style);
+}
+
+const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
+
+
+/**
+ * 在线示例游戏。
+ *
+ * 清单放在 `public/samples.json` 而不是写死在这里：产品代码不许出现具体游戏名
+ * （`packages/jvm/test/no-game-hacks.test.ts` 会拦），示例属于「数据」，不是逻辑。
+ *
+ * 目标站没给 `Access-Control-Allow-Origin`，跨域会被浏览器拦下，
+ * 所以失败要给出可操作的提示（换同源部署、或先下载再拖入），而不是只报 network error。
+ */
+interface SampleGame {
+  readonly name: string;
+  readonly url: string;
+}
+
+const samples = ref<SampleGame[]>([]);
+const sampleLoading = ref<string>("");
+const sampleError = ref<string>("");
+
+async function loadSampleCatalog(): Promise<void> {
   try {
-    // URL 显式指定的主题不设限：`?theme=ngage` 仍可用来单独验证已下线的主题。
-    const fromUrl = new URLSearchParams(window.location.search).get("theme");
-    if (fromUrl) return findTheme(fromUrl)?.id ?? DEFAULT_THEME;
-    // 本地记住的主题必须是下拉列表里还在的；否则（例如 N-Gage 下线后旧值还在）
-    // 回落到默认主题，避免出现「下拉显示 Classic、机身却是 N-Gage」。
-    const stored = localStorage.getItem(THEME_KEY);
-    if (stored && LISTED_THEMES.some((option) => option.id === stored)) return stored;
-    return DEFAULT_THEME;
+    const response = await fetch("/samples.json");
+    if (!response.ok) return;
+    const data = (await response.json()) as { games?: SampleGame[] };
+    samples.value = Array.isArray(data.games) ? data.games : [];
   } catch {
-    return DEFAULT_THEME;
+    // 没有清单就不显示示例区，不影响正常使用
   }
 }
 
-const brand = computed(() => findTheme(theme.value)?.brand ?? "J2ME");
-const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
-
-watch(theme, (value) => {
+async function loadSample(sample: SampleGame): Promise<void> {
+  if (sampleLoading.value) return;
+  sampleLoading.value = sample.name;
+  sampleError.value = "";
   try {
-    localStorage.setItem(THEME_KEY, value);
-  } catch {
-    // 隐私模式：只在本次会话生效
+    const response = await fetch(encodeURI(sample.url));
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length === 0) throw new Error("下载到的是空文件");
+    loadJar(sample.name, bytes);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    sampleError.value =
+      `「${sample.name}」载入失败：${reason}。` +
+      "常见原因是服务器未允许跨域（CORS）——先把 JAR 下载到本地再拖进窗口即可。";
+  } finally {
+    sampleLoading.value = "";
   }
-  resetZoom();
-});
+}
 
-const keypad = [
-  { label: "1", code: 49 },
-  { label: "2", code: 50 },
-  { label: "3", code: 51 },
-  { label: "4", code: 52 },
-  { label: "5", code: 53 },
-  { label: "6", code: 54 },
-  { label: "7", code: 55 },
-  { label: "8", code: 56 },
-  { label: "9", code: 57 },
-  { label: "*", code: 42 },
-  { label: "0", code: 48 },
-  { label: "#", code: 35 },
+type KeypadGlyph = "globe" | "lock" | "tape" | "plus" | "mute";
+
+interface KeypadKey {
+  readonly label: string;
+  readonly code: number;
+  readonly legend?: string;
+  readonly glyphs?: readonly KeypadGlyph[];
+}
+
+const keypad: KeypadKey[] = [
+  { label: "1", code: 49, legend: "∞" },
+  { label: "2", code: 50, legend: "abc" },
+  { label: "3", code: 51, legend: "def" },
+  { label: "4", code: 52, legend: "ghi" },
+  { label: "5", code: 53, legend: "jkl" },
+  { label: "6", code: 54, legend: "mno" },
+  { label: "7", code: 55, legend: "pqrs" },
+  { label: "8", code: 56, legend: "tuv" },
+  { label: "9", code: 57, legend: "wxyz" },
+  { label: "*", code: 42, glyphs: ["tape", "plus"] },
+  { label: "0", code: 48, glyphs: ["globe"] },
+  { label: "#", code: 35, glyphs: ["lock", "mute"] },
 ];
 
 let repeatTimer: number | undefined;
@@ -264,6 +292,7 @@ onMounted(() => {
   void library.refresh();
   window.addEventListener("dragover", preventDefault);
   window.addEventListener("drop", onWindowDrop);
+  void loadSampleCatalog();
 });
 
 onBeforeUnmount(() => {
@@ -291,15 +320,22 @@ function onWindowDrop(event: DragEvent): void {
   <main class="app" :class="{ 'app--capture': capture, 'app--library': libraryOpen }">
     <header class="toolbar">
       <div class="toolbar__actions">
-        <select v-model="theme" class="toolbar__theme" aria-label="手机主题">
-          <option v-for="option in LISTED_THEMES" :key="option.id" :value="option.id">{{ option.label }}</option>
-        </select>
         <select v-model.number="zoom" class="toolbar__zoom" aria-label="缩放倍率">
           <option :value="0.5">0.5×</option>
           <option :value="1">1×</option>
           <option :value="1.25">1.25×</option>
           <option :value="1.5">1.5×</option>
           <option :value="2">2×</option>
+        </select>
+        <select
+          class="toolbar__zoom toolbar__audio"
+          aria-label="音频风格"
+          :value="audioStyle"
+          @change="onAudioStyleChange"
+        >
+          <option v-for="style in AUDIO_STYLES" :key="style.id" :value="style.id">
+            {{ style.label }}
+          </option>
         </select>
         <button
           type="button"
@@ -323,15 +359,6 @@ function onWindowDrop(event: DragEvent): void {
         </button>
         <button
           type="button"
-          :aria-pressed="showSkin"
-          :aria-label="showSkin ? '隐藏机身图片' : '显示机身图片'"
-          :title="showSkin ? '隐藏机身图片' : '显示机身图片'"
-          @click="showSkin = !showSkin"
-        >
-          <ToolIcon name="skin" />
-        </button>
-        <button
-          type="button"
           :aria-pressed="showHits"
           aria-label="显示按键响应区域"
           title="显示按键响应区域"
@@ -352,7 +379,6 @@ function onWindowDrop(event: DragEvent): void {
 
     <section
       class="device"
-      :data-theme="theme"
       :style="deviceStyle"
       aria-label="手机"
       @pointerdown="onPointerDown"
@@ -360,53 +386,112 @@ function onWindowDrop(event: DragEvent): void {
       @pointercancel="onPointerCancel"
       @contextmenu.prevent
     >
-      <ThemeFrame :theme="theme" />
-      <ButtonShapes />
-      <SvgButtons v-if="theme === 'nokia216'" />
-      <SvgButtonsNgage v-if="theme === 'ngage'" />
-      <span class="device__brand">{{ brand }}</span>
-
-      <div class="device__dpad" aria-label="方向键">
-        <button type="button" class="key key--up" data-key="-1" aria-label="上">▲</button>
-        <button type="button" class="key key--left" data-key="-3" aria-label="左">◀</button>
-        <button type="button" class="key key--fire" data-key="-5" aria-label="确认">●</button>
-        <button type="button" class="key key--right" data-key="-4" aria-label="右">▶</button>
-        <button type="button" class="key key--down" data-key="-2" aria-label="下">▼</button>
-      </div>
-
       <div class="device__screen">
         <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
         <canvas v-else ref="canvas" width="240" height="320" @click="pickFile" />
       </div>
 
-      <button type="button" class="key key--menu" data-action="pause" aria-label="暂停">MENU</button>
+      <div class="device__keypad">
+        <div class="keypad__top">
+          <button type="button" class="key key--soft key--soft-left" data-soft="left" aria-label="左软键" title="左软键">
+            <svg class="key__icon key__icon--dash" viewBox="0 0 40 10" aria-hidden="true">
+              <path d="M4 5h32" />
+            </svg>
+          </button>
 
-      <div class="device__face" aria-label="功能键">
-        <button type="button" class="key key--face key--x" data-key="-5" aria-label="X">X</button>
-        <button type="button" class="key key--face key--y" data-key="-5" aria-label="Y">Y</button>
-        <button type="button" class="key key--face key--a" data-key="-5" aria-label="A">A</button>
-        <button type="button" class="key key--face key--b" data-key="-5" aria-label="B">B</button>
+          <div class="device__dpad" aria-label="方向键">
+            <button type="button" class="key key--up" data-key="-1" aria-label="上" title="上"></button>
+            <button type="button" class="key key--left" data-key="-3" aria-label="左" title="左"></button>
+            <button type="button" class="key key--fire" data-key="-5" aria-label="确认" title="确认"></button>
+            <button type="button" class="key key--right" data-key="-4" aria-label="右" title="右"></button>
+            <button type="button" class="key key--down" data-key="-2" aria-label="下" title="下"></button>
+          </div>
+
+          <button type="button" class="key key--soft key--soft-right" data-soft="right" aria-label="右软键" title="右软键">
+            <svg class="key__icon key__icon--dash" viewBox="0 0 40 10" aria-hidden="true">
+              <path d="M4 5h32" />
+            </svg>
+          </button>
+
+          <button type="button" class="key key--call" data-key="-6" aria-label="呼叫" title="呼叫">
+            <svg class="key__icon" viewBox="0 0 40 20" aria-hidden="true">
+              <path d="M5 17.5v-4C5 9 10 6.3 20 6.3s15 2.7 15 7.2v4" />
+            </svg>
+          </button>
+          <button type="button" class="key key--end" data-key="-7" aria-label="挂断" title="挂断">
+            <svg class="key__icon" viewBox="0 0 40 20" aria-hidden="true">
+              <path d="M6 11.5v-1.2c0-2.7 4.2-4.8 14-4.8s14 2.1 14 4.8v1.2" />
+              <circle cx="20" cy="14.2" r="3.4" />
+              <circle cx="20" cy="14.2" r="0.9" class="key__icon-dot" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="device__numpad" aria-label="数字键">
+          <button
+            v-for="item in keypad"
+            :key="item.code"
+            type="button"
+            class="key key--num"
+            :data-key="item.code"
+          >
+            <span class="key__cap">
+              <span class="key__num">{{ item.label }}</span>
+              <span v-if="item.legend" class="key__legend">{{ item.legend }}</span>
+              <svg
+                v-for="glyph in item.glyphs ?? []"
+                :key="glyph"
+                class="key__glyph"
+                :class="{ 'key__glyph--globe': glyph === 'globe' }"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <template v-if="glyph === 'globe'">
+                  <circle cx="12" cy="8" r="5" />
+                  <path d="M7 8h10M12 3c2 1.8 2 8.2 0 10M12 3c-2 1.8-2 8.2 0 10" />
+                  <path d="M8 21h8" />
+                </template>
+                <template v-else-if="glyph === 'lock'">
+                  <rect x="6" y="10" width="12" height="11" rx="2" />
+                  <path d="M9 10V7.5a3 3 0 0 1 6 0V10" />
+                </template>
+                <template v-else-if="glyph === 'tape'">
+                  <circle cx="7" cy="12" r="3.2" />
+                  <circle cx="17" cy="12" r="3.2" />
+                  <path d="M7 15.2h10" />
+                </template>
+                <template v-else-if="glyph === 'plus'">
+                  <path d="M12 4v16M4 12h16" />
+                </template>
+                <template v-else>
+                  <path d="M6 17h12l-1.5-2.5V10a4.5 4.5 0 0 0-9 0v4.5z" />
+                  <path d="M4 4l16 16M10 20h4" />
+                </template>
+              </svg>
+            </span>
+          </button>
+        </div>
       </div>
 
-      <div class="device__soft" aria-label="软键">
-        <button type="button" class="key key--soft" data-soft="left" aria-label="左软键">L</button>
-        <button type="button" class="key key--soft" data-soft="right" aria-label="右软键">R</button>
-        <button type="button" class="key key--soft key--call" data-key="-6" aria-label="呼叫">☎</button>
-        <button type="button" class="key key--soft key--end" data-key="-7" aria-label="挂断">✕</button>
-      </div>
-
-      <div class="device__numpad" aria-label="数字键">
-        <button
-          v-for="item in keypad"
-          :key="item.code"
-          type="button"
-          class="key key--num"
-          :data-key="item.code"
-        >
-          {{ item.label }}
-        </button>
+      <div class="device__chin">
+        <span class="device__mic" aria-hidden="true"></span>
       </div>
     </section>
+
+    <section v-if="samples.length > 0" class="samples" aria-label="在线示例游戏">
+      <span class="samples__label">示例游戏</span>
+      <button
+        v-for="sample in samples"
+        :key="sample.url"
+        type="button"
+        class="samples__item"
+        :disabled="sampleLoading !== ''"
+        @click="loadSample(sample)"
+      >
+        {{ sampleLoading === sample.name ? "载入中…" : sample.name }}
+      </button>
+    </section>
+    <p v-if="sampleError" class="samples__error" role="alert">{{ sampleError }}</p>
 
     <p class="status" aria-live="polite">{{ status }}</p>
     <p class="debug">
