@@ -47,6 +47,7 @@ pal / jvm ──▶ （零依赖）
 - [`packages/pal/README.md`](./packages/pal/README.md)：宿主必须实现的平台接口
 - [`packages/symbian/README.md`](./packages/symbian/README.md)：OS 外壳与 AMS
 - [`packages/j2me/README.md`](./packages/j2me/README.md)：JAR/class、套件装配
+- [`apps/web/README.md`](./apps/web/README.md)：浏览器宿主的结构、运行链路与 URL 参数
 
 ## 操作方式
 
