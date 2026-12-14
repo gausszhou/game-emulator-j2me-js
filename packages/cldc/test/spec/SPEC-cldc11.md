@@ -120,6 +120,25 @@
 | CLDC-BOXED-009 | `Integer.parseInt(String,int)` | 进制 16/36 可用；非法进制（1、37）抛异常 | 已实现 |
 | CLDC-BOXED-010 | `Long.parseLong` | 64 位范围内可解析（含超出 int 的值）；超出 64 位抛异常 | 已实现 |
 
+### 第四轮补充：字符串与字节的编码转换
+
+`String(byte[], String)` / `getBytes(String)` 这两个重载原先**完全忽略编码参数**，
+一律按 UTF-8 处理。于是 `getBytes("ISO-8859-1")` 输出的仍是 UTF-8 字节，
+写定长文本记录的游戏会算错字节数；读取按 Latin-1 写入的数据也会错位。
+`java.io.UnsupportedEncodingException` 当时也缺失——CLDC 1.1 要求它存在。
+
+| ID | 规范依据 | 断言 | 覆盖 |
+|---|---|---|---|
+| CLDC-LANG-022 | `String.getBytes()` | 默认与 `getBytes("UTF-8")` 一致 | 已实现 |
+| CLDC-LANG-023 | `String.getBytes(String)` / `String(byte[], String)` | ISO-8859-1 一字符一字节；不可表示时为 `?`；解码按同码位映射 | 已实现 |
+| CLDC-LANG-024 | 编码名 | 不区分大小写与 `-`/`_` 分隔符 | 已实现 |
+| CLDC-LANG-025 | `UnsupportedEncodingException` | 未知编码（如 GBK）抛该异常 | 已实现 |
+| CLDC-LANG-026 | 往返 | UTF-8 编码再解码保持中文；每个汉字 3 字节 | 已实现 |
+
+支持的编码：`UTF-8`、`ISO-8859-1`（含 `latin1`、`8859_1` 等别名）、`US-ASCII`。
+**默认编码选 UTF-8**（规范说「平台默认」由实现决定）：这样不传编码的往返对我们自洽，
+且中文不会在 `getBytes()` 时静默变成 `?`。差异记录在此。
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，

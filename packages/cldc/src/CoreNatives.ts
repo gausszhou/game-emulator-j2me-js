@@ -341,15 +341,20 @@ export function registerStringNatives(runtime: Runtime): void {
     (runtime_, args) => runtime_.allocateString(String(args[1] | 0)),
   );
 
-  const getBytes = (runtime_: Runtime, args: readonly number[]): number => {
-    const bytes = new TextEncoder().encode(stringAt(args[0]));
+  const allocateBytes = (runtime_: Runtime, bytes: readonly number[]): number => {
     const arrayHandle = runtime_.allocateArray("B", bytes.length);
     const array = runtime_.arrayAt(arrayHandle);
-    for (let i = 0; i < bytes.length; i += 1) array.values[i] = bytes[i];
+    for (let i = 0; i < bytes.length; i += 1) array.values[i] = bytes[i]!;
     return arrayHandle;
   };
-  runtime.registerNative("java/lang/String", "getBytes", "()[B", getBytes);
-  runtime.registerNative("java/lang/String", "getBytes", "(Ljava/lang/String;)[B", getBytes);
+  runtime.registerNative("java/lang/String", "getBytes", "()[B", (runtime_, args) =>
+    allocateBytes(runtime_, encodeWith(runtime_, stringAt(args[0]))),
+  );
+  // 旧实现把编码参数整个忽略掉，`getBytes("ISO-8859-1")` 也会输出 UTF-8，
+  // 写定长文本记录的游戏会因此算错字节数。
+  runtime.registerNative("java/lang/String", "getBytes", "(Ljava/lang/String;)[B", (runtime_, args) =>
+    allocateBytes(runtime_, encodeWith(runtime_, stringAt(args[0]), runtime_.stringAt(args[1]))),
+  );
 
   runtime.registerNative("java/lang/StringBuffer", "<init>", "()V", (runtime_, args) => {
     runtime_.setField(args[0], "__value", runtime_.internString(""));
@@ -410,6 +415,51 @@ export function registerStringNatives(runtime: Runtime): void {
 
 
   // ---- String：构造、查找、大小写、字符数组、valueOf ----------------------
+  /**
+   * 按名字取编码器。CLDC 1.1 要求至少支持 `UTF-8`；`ISO-8859-1` 与 `US-ASCII`
+   * 是设备上最常见的两种，游戏写定长文本记录时会依赖它们的「一字符一字节」。
+   * 名字不区分大小写，别名按 Java 的习惯归一。
+   */
+  const decodeWith = (runtime_: Runtime, values: readonly number[], encoding: string): string => {
+    const name = encoding.trim().toUpperCase().replace(/[_-]/g, "");
+    if (name === "" || name === "UTF8") {
+      return new TextDecoder().decode(Uint8Array.from(values, (value) => value & 0xff));
+    }
+    if (name === "ISO88591" || name === "88591" || name === "LATIN1") {
+      return values.map((value) => String.fromCharCode(value & 0xff)).join("");
+    }
+    if (name === "USASCII" || name === "ASCII" || name === "646") {
+      // Java 把非 ASCII 字节解码成替换字符
+      return values.map((value) => ((value & 0xff) > 0x7f ? "\ufffd" : String.fromCharCode(value & 0xff))).join("");
+    }
+    throwJava(runtime_, "java/io/UnsupportedEncodingException", `不支持的编码：${encoding}`);
+  };
+
+  /**
+   * 按名字编码。不传时用平台默认（我们选 UTF-8）。
+   *
+   * ISO-8859-1 / US-ASCII 无法表示的字符按 Java 的约定变成 `?`（0x3F），
+   * 这样「一个字符一个字节」的长度语义才守得住。
+   */
+  const encodeWith = (runtime_: Runtime, text: string, encoding?: string): number[] => {
+    if (encoding === undefined) return [...new TextEncoder().encode(text)];
+    const name = encoding.trim().toUpperCase().replace(/[_-]/g, "");
+    if (name === "" || name === "UTF8") return [...new TextEncoder().encode(text)];
+    if (name === "ISO88591" || name === "88591" || name === "LATIN1") {
+      return [...text].map((char) => {
+        const code = char.charCodeAt(0);
+        return code <= 0xff ? code : 0x3f;
+      });
+    }
+    if (name === "USASCII" || name === "ASCII" || name === "646") {
+      return [...text].map((char) => {
+        const code = char.charCodeAt(0);
+        return code <= 0x7f ? code : 0x3f;
+      });
+    }
+    throwJava(runtime_, "java/io/UnsupportedEncodingException", `不支持的编码：${encoding}`);
+  };
+
   const decodeBytes = (values: readonly number[]): string =>
     new TextDecoder().decode(Uint8Array.from(values, (value) => value & 0xff));
   const charsOf = (runtime_: Runtime, handle: number): string =>
@@ -435,7 +485,11 @@ export function registerStringNatives(runtime: Runtime): void {
     "<init>",
     "([BLjava/lang/String;)V",
     (runtime_, args) => {
-      runtime_.setStringValue(args[0], decodeBytes(runtime_.arrayAt(args[1]).values));
+      // 编码参数不能丢：按 ISO-8859-1 写入的定长记录用 UTF-8 解会错位
+      runtime_.setStringValue(
+        args[0],
+        decodeWith(runtime_, runtime_.arrayAt(args[1]).values, runtime_.stringAt(args[2])),
+      );
       return undefined;
     },
   );
@@ -445,7 +499,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "([BIILjava/lang/String;)V",
     (runtime_, args) => {
       const values = runtime_.arrayAt(args[1]).values.slice(args[2], args[2] + args[3]);
-      runtime_.setStringValue(args[0], decodeBytes(values));
+      runtime_.setStringValue(args[0], decodeWith(runtime_, values, runtime_.stringAt(args[2 + 2])));
       return undefined;
     },
   );

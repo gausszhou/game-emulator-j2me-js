@@ -727,3 +727,60 @@ describe("CLDC-LANG Object.toString 与字符串化", () => {
     expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe(viaValueOf);
   });
 });
+
+describe("CLDC-LANG 字符串与字节的编码转换", () => {
+  const bytesOf = (h: ReturnType<typeof harness>, text: string, encoding?: string) => {
+    const method = encoding === undefined ? "()" : "(Ljava/lang/String;)";
+    const args = encoding === undefined ? [] : [h.intern(encoding)];
+    const array = h.call(h.intern(text), "getBytes", `${method}[B`, args)!;
+    return [...h.runtime.arrayAt(array).values];
+  };
+
+  const stringOf = (h: ReturnType<typeof harness>, bytes: number[], encoding?: string) => {
+    const array = h.runtime.allocateArray("B", bytes.length);
+    h.runtime.arrayAt(array).values.splice(0, bytes.length, ...bytes);
+    const target = h.runtime.allocateString("");
+    if (encoding === undefined) {
+      h.call(target, "<init>", "([B)V", [array]);
+    } else {
+      h.call(target, "<init>", "([BLjava/lang/String;)V", [array, h.intern(encoding)]);
+    }
+    return h.text(target);
+  };
+
+  it("CLDC-LANG-022 getBytes 默认与 UTF-8 一致", () => {
+    const h = harness();
+    expect(bytesOf(h, "abc")).toEqual([0x61, 0x62, 0x63]);
+    expect(bytesOf(h, "中", "UTF-8")).toEqual([0xe4, 0xb8, 0xad]);
+    expect(bytesOf(h, "中")).toEqual(bytesOf(h, "中", "UTF-8"));
+  });
+
+  it("CLDC-LANG-023 ISO-8859-1 是一字符一字节，不可表示时给 ?", () => {
+    const h = harness();
+    // 'é' = U+00E9，在 Latin-1 里是单字节
+    expect(bytesOf(h, "é", "ISO-8859-1")).toEqual([0xe9]);
+    // 中文无法用 Latin-1 表示，按 Java 约定变成 '?'
+    expect(bytesOf(h, "中", "ISO-8859-1")).toEqual([0x3f]);
+    // 解码：单字节直接映射到同码位
+    expect(stringOf(h, [0xc4, 0xe3], "ISO-8859-1")).toBe("Äã");
+  });
+
+  it("CLDC-LANG-024 编码名不区分大小写与分隔符", () => {
+    const h = harness();
+    expect(bytesOf(h, "é", "iso8859_1")).toEqual([0xe9]);
+    expect(bytesOf(h, "abc", "us-ascii")).toEqual([0x61, 0x62, 0x63]);
+  });
+
+  it("CLDC-LANG-025 未知编码抛 UnsupportedEncodingException", () => {
+    const h = harness();
+    expect(() => bytesOf(h, "abc", "GBK")).toThrow();
+    expect(() => stringOf(h, [0x61], "GBK")).toThrow();
+  });
+
+  it("CLDC-LANG-026 UTF-8 往返保持中文", () => {
+    const h = harness();
+    const bytes = bytesOf(h, "彩虹城堡", "UTF-8");
+    expect(bytes.length).toBe(12); // 每个汉字 3 字节
+    expect(stringOf(h, bytes, "UTF-8")).toBe("彩虹城堡");
+  });
+});

@@ -101,5 +101,11 @@ export function createIoClasses(): ClassFile[] {
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Ljava/lang/String;)V"),
     ]),
+
+    // CLDC 1.1：String(byte[], String) / getBytes(String) 遇到不支持的编码名时抛这个
+    coreClass("java/io/UnsupportedEncodingException", "java/io/IOException", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+    ]),
   ];
 }
