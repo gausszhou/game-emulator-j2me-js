@@ -101,6 +101,13 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能不可用。
+9. `showNotify` / `hideNotify` 在本实现里由**下一次 `render()`** 触发，而不是
+   `setCurrent` 生效的那一刻。规范只规定「可见前调用 showNotify、移除后调用
+   hideNotify」，未规定精确时刻，因此这是实现相关的时序差异；对游戏无影响
+   （游戏总要重绘），但只驱动 `dispatchEvents` 而不渲染的宿主会看不到回调。
+10. `MIDP-CANVAS-010`（`setFullScreenMode` 是否触发 `sizeChanged`）与
+    `MIDP-CANVAS-012`（`isDoubleBuffered` 取值）规范允许实现自行决定，
+    不做数值断言，见 `packages/midp/test/spec/canvas-display.test.ts`。
 
 ## 自测方法
 

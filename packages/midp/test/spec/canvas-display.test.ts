@@ -1,0 +1,462 @@
+import { ClassFile, Interpreter, Runtime } from "@gausszhou/j2me";
+import { describe, expect, it } from "vitest";
+import { buildClassWithMethods } from "../../../j2me/test/helpers/classfile.ts";
+import { DisplayHost, installLcdui } from "../../src/index.ts";
+
+/**
+ * MIDP 2.0 规范用例：Canvas / Display。
+ *
+ * 判据来源：JSR-118 Javadoc。用例是对规范的改写，不引用原文；规范未明确的
+ * 行为不做断言。条目清单见 `SPEC-canvas-display.md`，本文件按 ID 逐条落地。
+ *
+ * 命名约定：`MIDP-<类>-<序号> <断言要点>`，与草稿表格一一对应，
+ * 便于用 `vitest -t MIDP-CANVAS-004` 单独跑某条规范。
+ */
+const MIDLET = "javax/microedition/midlet/MIDlet";
+const CANVAS = "javax/microedition/lcdui/Canvas";
+const DISPLAY = "javax/microedition/lcdui/Display";
+const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
+const GRAPHICS = "javax/microedition/lcdui/Graphics";
+
+/**
+ * 记录型 Canvas 子类。
+ *
+ * 每个回调只做两件事：累加计数、记下参数。断言因此可以直接回答
+ * 「hideNotify 到底有没有被调用」，不必从渲染结果反推。
+ */
+function buildSpecCanvas() {
+  const field = (name: string) => ({ name, descriptor: "I" });
+
+  /** `getXxx()I` —— 读一个计数器。 */
+  const getter = (name: string, target: string) => ({
+    name,
+    descriptor: "()I",
+    maxStack: 1,
+    maxLocals: 1,
+    code: ({ fieldRef }: { fieldRef: (name: string, descriptor: string) => number }) => [
+      0x2a,
+      0xb4, 0x00, fieldRef(target, "I"),
+      0xac,
+    ],
+  });
+
+  return buildClassWithMethods({
+    name: "SpecCanvas",
+    superClass: CANVAS,
+    fields: [
+      field("shown"),
+      field("hidden"),
+      field("paints"),
+      field("shownAtPaint"),
+      field("clipX"),
+      field("clipY"),
+      field("clipW"),
+      field("clipH"),
+      field("key"),
+      field("presses"),
+      field("releases"),
+      field("releasedAfterPress"),
+      field("sizeCalls"),
+      field("sizeW"),
+      field("sizeH"),
+    ],
+    methods: [
+      {
+        name: "<init>",
+        descriptor: "()V",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ methodRefTo }) => [0x2a, 0xb7, 0x00, methodRefTo(CANVAS, "<init>", "()V"), 0xb1],
+      },
+      {
+        name: "paint",
+        descriptor: `(L${GRAPHICS};)V`,
+        maxStack: 4,
+        maxLocals: 2,
+        code: ({ fieldRef, methodRefTo }) => [
+          // shownAtPaint = shown（用来断言 showNotify 先于 paint）
+          0x2a,
+          0x2a,
+          0xb4, 0x00, fieldRef("shown", "I"),
+          0xb5, 0x00, fieldRef("shownAtPaint", "I"),
+          // paints++
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("paints", "I"), 0x04, 0x60, 0xb5, 0x00, fieldRef("paints", "I"),
+          // 记下这次 paint 的裁剪区
+          0x2a, 0x2b, 0xb6, 0x00, methodRefTo(GRAPHICS, "getClipX", "()I"), 0xb5, 0x00, fieldRef("clipX", "I"),
+          0x2a, 0x2b, 0xb6, 0x00, methodRefTo(GRAPHICS, "getClipY", "()I"), 0xb5, 0x00, fieldRef("clipY", "I"),
+          0x2a, 0x2b, 0xb6, 0x00, methodRefTo(GRAPHICS, "getClipWidth", "()I"), 0xb5, 0x00, fieldRef("clipW", "I"),
+          0x2a, 0x2b, 0xb6, 0x00, methodRefTo(GRAPHICS, "getClipHeight", "()I"), 0xb5, 0x00, fieldRef("clipH", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "showNotify",
+        descriptor: "()V",
+        maxStack: 4,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("shown", "I"), 0x04, 0x60, 0xb5, 0x00, fieldRef("shown", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "hideNotify",
+        descriptor: "()V",
+        maxStack: 4,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("hidden", "I"), 0x04, 0x60, 0xb5, 0x00, fieldRef("hidden", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "keyPressed",
+        descriptor: "(I)V",
+        maxStack: 4,
+        maxLocals: 2,
+        code: ({ fieldRef }) => [
+          0x2a, 0x1b, 0xb5, 0x00, fieldRef("key", "I"),
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("presses", "I"), 0x04, 0x60, 0xb5, 0x00, fieldRef("presses", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "keyReleased",
+        descriptor: "(I)V",
+        maxStack: 4,
+        maxLocals: 2,
+        code: ({ fieldRef }) => [
+          0x2a, 0x1b, 0xb5, 0x00, fieldRef("key", "I"),
+          // releasedAfterPress = (presses > 0) ? 1 : 0
+          0x2a,
+          0x2a,
+          0xb4, 0x00, fieldRef("presses", "I"),
+          0x99, 0x00, 0x07, // ifeq +7：跳过 iconst_1 / goto
+          0x04,
+          0xa7, 0x00, 0x04, // goto +4：跳过 iconst_0
+          0x03,
+          0xb5, 0x00, fieldRef("releasedAfterPress", "I"),
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("releases", "I"), 0x04, 0x60, 0xb5, 0x00, fieldRef("releases", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "sizeChanged",
+        descriptor: "(II)V",
+        maxStack: 4,
+        maxLocals: 3,
+        code: ({ fieldRef }) => [
+          0x2a, 0x1b, 0xb5, 0x00, fieldRef("sizeW", "I"),
+          0x2a, 0x1c, 0xb5, 0x00, fieldRef("sizeH", "I"),
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("sizeCalls", "I"), 0x04, 0x60, 0xb5, 0x00, fieldRef("sizeCalls", "I"),
+          0xb1,
+        ],
+      },
+      getter("shown", "shown"),
+      getter("hidden", "hidden"),
+      getter("paints", "paints"),
+      getter("shownAtPaint", "shownAtPaint"),
+      getter("clipX", "clipX"),
+      getter("clipY", "clipY"),
+      getter("clipW", "clipW"),
+      getter("clipH", "clipH"),
+      getter("lastKey", "key"),
+      getter("presses", "presses"),
+      getter("releases", "releases"),
+      getter("releasedAfterPress", "releasedAfterPress"),
+      getter("sizeCalls", "sizeCalls"),
+      getter("sizeW", "sizeW"),
+      getter("sizeH", "sizeH"),
+    ],
+  });
+}
+
+/** MIDlet：startApp 建立第一个 Canvas；switchTo 再建一个并切换过去。 */
+function buildSpecMidlet() {
+  const setCurrent = (classIndex: (name: string) => number, methodRefTo: (c: string, n: string, d: string) => number) => [
+    0x2a,
+    0x2a,
+    0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
+    0xbb, 0x00, classIndex("SpecCanvas"),
+    0x59,
+    0xb7, 0x00, methodRefTo("SpecCanvas", "<init>", "()V"),
+    0xb6, 0x00, methodRefTo(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`),
+    0x57,
+    0xb1,
+  ];
+
+  return buildClassWithMethods({
+    name: "SpecMidlet",
+    superClass: MIDLET,
+    fields: [{ name: "destroyed", descriptor: "I" }],
+    methods: [
+      {
+        name: "<init>",
+        descriptor: "()V",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ methodRefTo }) => [0x2a, 0xb7, 0x00, methodRefTo(MIDLET, "<init>", "()V"), 0xb1],
+      },
+      {
+        name: "startApp",
+        descriptor: "()V",
+        maxStack: 4,
+        maxLocals: 1,
+        code: ({ classIndex, methodRefTo }) => setCurrent(classIndex, methodRefTo),
+      },
+      {
+        name: "switchTo",
+        descriptor: "()V",
+        maxStack: 4,
+        maxLocals: 1,
+        code: ({ classIndex, methodRefTo }) => setCurrent(classIndex, methodRefTo),
+      },
+      { name: "pauseApp", descriptor: "()V", code: () => [0xb1] },
+      { name: "destroyApp", descriptor: "(Z)V", code: () => [0xb1] },
+    ],
+  });
+}
+
+/** 记录执行次数的 Runnable：静态计数，派发后读它判断「恰好一次」。 */
+function buildSpecRunnable() {
+  return buildClassWithMethods({
+    name: "SpecRunnable",
+    superClass: "java/lang/Object",
+    // 不走 `interfaces` 声明：`callSerially` 按类做虚分派调 `run()`，
+    // 不检查是否实现 Runnable；测试类体本身与接口无关。
+    fields: [{ name: "runs", descriptor: "I", access: 0x0008 }],
+    methods: [
+      {
+        name: "<init>",
+        descriptor: "()V",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ methodRefTo }) => [
+          0x2a,
+          0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"),
+          0xb1,
+        ],
+      },
+      {
+        name: "run",
+        descriptor: "()V",
+        maxStack: 2,
+        maxLocals: 1,
+        code: ({ fieldRefTo }) => [
+          0xb2, 0x00, fieldRefTo("SpecRunnable", "runs", "I"),
+          0x04,
+          0x60,
+          0xb3, 0x00, fieldRefTo("SpecRunnable", "runs", "I"),
+          0xb1,
+        ],
+      },
+      {
+        name: "runs",
+        descriptor: "()I",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRefTo }) => [0xb2, 0x00, fieldRefTo("SpecRunnable", "runs", "I"), 0xac],
+      },
+    ],
+  });
+}
+
+function setup(width = 240, height = 320) {
+  const runtime = new Runtime();
+  const host = new DisplayHost(width, height);
+  installLcdui(runtime, host);
+  runtime.defineClass(ClassFile.parse(buildSpecCanvas().bytes));
+  runtime.defineClass(ClassFile.parse(buildSpecMidlet().bytes));
+  runtime.defineClass(ClassFile.parse(buildSpecRunnable().bytes));
+  const interpreter = new Interpreter(runtime);
+  const midlet = interpreter.newInstance("SpecMidlet", "()V");
+  return { runtime, host, interpreter, midlet };
+}
+
+/** 读某个 Canvas 实例上的计数器。 */
+function probe(interpreter: Interpreter, canvas: number, name: string): number {
+  return interpreter.invokeVirtual(canvas, name, "()I") as number;
+}
+
+describe("MIDP Canvas / Display 规范用例（JSR-118）", () => {
+  describe("Canvas 常量", () => {
+    it("MIDP-CANVAS-004 游戏动作常量取规范值", () => {
+      const { runtime } = setup();
+      const expected: Array<[string, number]> = [
+        ["UP", 1],
+        ["DOWN", 6],
+        ["LEFT", 2],
+        ["RIGHT", 5],
+        ["FIRE", 8],
+        ["GAME_A", 9],
+        ["GAME_B", 10],
+        ["GAME_C", 11],
+        ["GAME_D", 12],
+      ];
+      for (const [name, value] of expected) {
+        expect(runtime.getStatic(runtime.staticKey(CANVAS, name, "I")), name).toBe(value);
+      }
+    });
+  });
+
+  describe("事件派发", () => {
+    it("MIDP-CANVAS-001 可见期间按键派发到子类覆盖的 keyPressed", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const canvas = host.current;
+
+      host.keyPressed(interpreter, 42);
+      expect(probe(interpreter, canvas, "lastKey")).toBe(42);
+      expect(probe(interpreter, canvas, "presses")).toBe(1);
+    });
+
+    it("MIDP-CANVAS-003 同一键先 pressed 后 released", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const canvas = host.current;
+
+      host.keyPressed(interpreter, 42);
+      host.keyReleased(interpreter, 42);
+
+      expect(probe(interpreter, canvas, "presses")).toBe(1);
+      expect(probe(interpreter, canvas, "releases")).toBe(1);
+      // 释放时按下计数已为 1，说明 pressed 先于 released。
+      expect(probe(interpreter, canvas, "releasedAfterPress")).toBe(1);
+    });
+
+    it("MIDP-CANVAS-002 切走后按键不再派发到旧 Canvas", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const first = host.current;
+
+      interpreter.invokeVirtual(midlet, "switchTo", "()V");
+      const second = host.current;
+      expect(second).not.toBe(first);
+
+      host.keyPressed(interpreter, 7);
+      expect(probe(interpreter, first, "presses")).toBe(0);
+      expect(probe(interpreter, second, "presses")).toBe(1);
+    });
+  });
+
+  describe("可见性回调", () => {
+    it("MIDP-DISPLAY-001 新 Canvas 在首次 paint 前收到 showNotify", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const canvas = host.current;
+      host.dispatchEvents(interpreter);
+      host.render(interpreter);
+
+      expect(probe(interpreter, canvas, "shown")).toBe(1);
+      expect(probe(interpreter, canvas, "paints")).toBeGreaterThanOrEqual(1);
+      // paint 执行时 showNotify 已经发生过。
+      expect(probe(interpreter, canvas, "shownAtPaint")).toBe(1);
+    });
+
+    it("MIDP-DISPLAY-001 旧 Canvas 被移除后收到 hideNotify", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const first = host.current;
+      host.dispatchEvents(interpreter);
+      host.render(interpreter);
+
+      interpreter.invokeVirtual(midlet, "switchTo", "()V");
+      host.dispatchEvents(interpreter);
+      host.render(interpreter);
+
+      // 注意：本实现的可见性回调在 render() 里触发（延迟到下一次绘制），
+      // 规范只说「移除后调用」，未规定具体时刻，因此这里按实现时序驱动。
+      expect(probe(interpreter, first, "hidden")).toBe(1);
+      expect(probe(interpreter, host.current, "shown")).toBe(1);
+    });
+  });
+
+  describe("重绘", () => {
+    it("MIDP-CANVAS-006 repaint 不阻塞，之后会调用 paint", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const canvas = host.current;
+      host.dispatchEvents(interpreter);
+      host.render(interpreter);
+      const before = probe(interpreter, canvas, "paints");
+
+      // 能走到下一行就说明 repaint 没有阻塞调用方。
+      interpreter.invokeVirtual(canvas, "repaint", "()V");
+      host.render(interpreter);
+
+      expect(probe(interpreter, canvas, "paints")).toBeGreaterThan(before);
+    });
+
+    it("MIDP-CANVAS-008 repaint(x,y,w,h) 的裁剪区至少包含请求矩形", () => {
+      const { host, interpreter, midlet } = setup(240, 320);
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const canvas = host.current;
+      host.dispatchEvents(interpreter);
+      host.render(interpreter);
+
+      interpreter.invokeVirtual(canvas, "repaint", "(IIII)V", [10, 20, 30, 40]);
+      host.render(interpreter);
+
+      const x = probe(interpreter, canvas, "clipX");
+      const y = probe(interpreter, canvas, "clipY");
+      const w = probe(interpreter, canvas, "clipW");
+      const h = probe(interpreter, canvas, "clipH");
+      // 规范要求「至少包含」，不要求精确相等。
+      expect(x).toBeLessThanOrEqual(10);
+      expect(y).toBeLessThanOrEqual(20);
+      expect(x + w).toBeGreaterThanOrEqual(40);
+      expect(y + h).toBeGreaterThanOrEqual(60);
+    });
+
+    it("MIDP-CANVAS-012 isDoubleBuffered 返回布尔值且不抛错", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      const value = interpreter.invokeVirtual(host.current, "isDoubleBuffered", "()Z");
+      expect([0, 1]).toContain(value);
+    });
+  });
+
+  describe("游戏动作", () => {
+    it("MIDP-CANVAS-005 没有对应动作的键返回 0", () => {
+      const { host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      // 字母键不在方向/功能映射里。
+      const action = interpreter.invokeVirtual(host.current, "getGameAction", "(I)I", [65]);
+      expect(action).toBe(0);
+    });
+  });
+
+  describe("Display.callSerially", () => {
+    it("MIDP-DISPLAY-003 每个请求恰好执行一次", () => {
+      const { runtime, host, interpreter, midlet } = setup();
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+
+      const counter = () =>
+        runtime.getStatic(runtime.staticKey("SpecRunnable", "runs", "I"));
+
+      host.callSerially(interpreter.newInstance("SpecRunnable", "()V"));
+      host.callSerially(interpreter.newInstance("SpecRunnable", "()V"));
+
+      expect(host.dispatchSerial(interpreter)).toBe(2);
+      expect(counter()).toBe(2);
+      // 再派发一次不应重复执行。
+      expect(host.dispatchSerial(interpreter)).toBe(0);
+      expect(counter()).toBe(2);
+    });
+  });
+
+  // 规范明确要求、当前实现尚未覆盖的条目：先登记，避免遗漏。
+  describe("待实现", () => {
+    it.todo("MIDP-DISPLAY-004 黑白设备 numColors() 为 2，其余与 isColor 自洽");
+    it.todo("MIDP-DISPLAY-005 setCurrent(Alert, next) 对 null 抛 NullPointerException");
+    it.todo("MIDP-DISPLAY-005 setCurrent(Alert, next) 对 Alert 抛 IllegalArgumentException");
+    it.todo("MIDP-DISPLAY-006 默认监听器下 Alert 关闭后自动显示 nextDisplayable");
+    it.todo("MIDP-DISPLAY-006 自定义监听器下 Alert 关闭后不自动跳转");
+    it.todo("MIDP-DISPLAY-007 setCurrent(Alert, next) 立即返回，超时前 Alert 仍在");
+    it.todo("MIDP-CANVAS-005 非法 keyCode 抛 IllegalArgumentException");
+    it.todo("MIDP-CANVAS-007 serviceRepaints 返回前完成待处理重绘");
+    it.todo("MIDP-CANVAS-009 sizeChanged 先于 paint，参数与 getWidth/getHeight 一致");
+    it.todo("MIDP-CANVAS-010 setFullScreenMode 引起尺寸变化时回调 sizeChanged");
+    it.todo("MIDP-CANVAS-011 重新显示后首次 paint 的裁剪区覆盖全部宽高");
+  });
+});
