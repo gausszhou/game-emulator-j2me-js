@@ -985,7 +985,10 @@ export class Interpreter {
       case 0x6c: { // idiv
         const b = stack.pop() ?? 0;
         const a = stack.pop() ?? 0;
-        if (b === 0) throw new Error(this.context(frame, "算术异常：除数为 0"));
+        if (b === 0) {
+          this.raiseJava("java/lang/ArithmeticException", "整数除数为 0", pc);
+          return;
+        }
         stack.push((a / b) | 0);
         frame.pc = pc + 1;
         return;
@@ -994,26 +997,11 @@ export class Interpreter {
       case 0x70: { // irem
         const b = stack.pop() ?? 0;
         const a = stack.pop() ?? 0;
-        if (b === 0) throw new Error(this.context(frame, "算术异常：除数为 0"));
+        if (b === 0) {
+          this.raiseJava("java/lang/ArithmeticException", "整数取余除数为 0", pc);
+          return;
+        }
         stack.push((a % b) | 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x91:
-      case 0x92:
-      case 0x93: { // i2b / i2c / i2s
-        const value = stack.pop() ?? 0;
-        stack.push(
-          opcode === 0x91 ? (value << 24) >> 24 : opcode === 0x92 ? value & 0xffff : (value << 16) >> 16,
-        );
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x74: { // ineg
-        const value = stack.pop() ?? 0;
-        stack.push((-value) | 0);
         frame.pc = pc + 1;
         return;
       }
@@ -1430,7 +1418,8 @@ export class Interpreter {
         const atype = code[pc + 1];
         const length = stack.pop() ?? 0;
         if (length < 0) {
-          throw new Error(this.context(frame, `负数数组长度：${length}`));
+          this.raiseJava("java/lang/NegativeArraySizeException", `负数数组长度：${length}`, pc);
+          return;
         }
         stack.push(this.runtime.allocateArray(arrayElementType(atype), length));
         frame.pc = pc + 2;
@@ -1442,7 +1431,8 @@ export class Interpreter {
         const className = frame.classFile.constantPool.className(index);
         const length = stack.pop() ?? 0;
         if (length < 0) {
-          throw new Error(this.context(frame, `负数数组长度：${length}`));
+          this.raiseJava("java/lang/NegativeArraySizeException", `负数数组长度：${length}`, pc);
+          return;
         }
         stack.push(this.runtime.allocateArray(`L${className};`, length));
         frame.pc = pc + 3;
@@ -1995,10 +1985,16 @@ export class Interpreter {
         else if (opcode === 0x65) value = a - b;
         else if (opcode === 0x69) value = a * b;
         else if (opcode === 0x6d) {
-          if (b === 0) throw new Error(this.context(frame, "long 除零"));
+          if (b === 0) {
+            this.raiseJava("java/lang/ArithmeticException", "long 除数为 0", pc);
+            return;
+          }
           value = Math.trunc(a / b);
         } else {
-          if (b === 0) throw new Error(this.context(frame, "long 取余除零"));
+          if (b === 0) {
+            this.raiseJava("java/lang/ArithmeticException", "long 取余除数为 0", pc);
+            return;
+          }
           value = a % b;
         }
         const high = Math.floor(value / 4294967296);
