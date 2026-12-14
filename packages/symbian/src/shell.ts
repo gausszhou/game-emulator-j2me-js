@@ -28,7 +28,7 @@ function pad(value: number): string {
 /**
  * OS 外壳：持有屏幕与界面状态，接收按键，产出可上屏的一帧。
  *
- * 完全 DOM-free（ADR-0012）：宿主把它当纯函数对象用——喂键、取 pixels。
+ * 完全 DOM-free（ADR-0015）：宿主把它当纯函数对象用——喂键、取 pixels。
  */
 export class Shell {
   readonly screen = new Screen();

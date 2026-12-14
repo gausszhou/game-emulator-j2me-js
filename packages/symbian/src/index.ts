@@ -1,7 +1,7 @@
 /**
  * `@gausszhou/j2me-symbian` 的公共出口。
  *
- * OS 层与 `packages/j2me`、`packages/midp` 一样不依赖 DOM（ADR-0012）：
+ * OS 层与 `packages/j2me`、`packages/midp` 一样不依赖 DOM（ADR-0015）：
  * 屏幕只写 RGBA surface，存储只依赖 `OsStorage` 接口，事件由宿主注入。
  */
 export {

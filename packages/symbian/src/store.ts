@@ -1,7 +1,7 @@
 import type { AppRecord, PackageRecord, SettingKey } from "./types.ts";
 
 /**
- * 系统存储接口（ADR-0012 §5）。
+ * 系统存储接口（ADR-0015 §5）。
  *
  * IndexedDB 与内存各实现一份：浏览器用前者，Node 单测用后者。
  * 刻意不把 `IDBDatabase` 之类的类型泄漏到这里，否则内存实现会被拖进 DOM 类型。

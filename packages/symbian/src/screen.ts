@@ -1,4 +1,4 @@
-import { Font, Graphics, Surface } from "@gausszhou/midp";
+import { Font, Graphics, Surface } from "@gausszhou/j2me";
 import { SCREEN } from "./types.ts";
 
 /** 可被 `blit` 的像素源：`Surface`、`Image` 都满足这个形状。 */
@@ -9,7 +9,7 @@ export interface PixelSource {
 }
 
 /**
- * OS 屏幕：一块 240×320 的 RGBA 缓冲（ADR-0012）。
+ * OS 屏幕：一块 240×320 的 RGBA 缓冲（ADR-0015）。
  *
  * 宿主只做两件事：把 `surface.pixels` 放上 canvas，把按键喂给 `Shell`。
  * 所有界面绘制都在这里完成，因此可以整帧截图做 golden 比对。

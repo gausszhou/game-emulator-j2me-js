@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    /* OS 层同样不含 DOM lib：屏幕是 RGBA surface，宿主负责上屏（ADR-0012） */
+    /* OS 层同样不含 DOM lib：屏幕是 RGBA surface，宿主负责上屏（ADR-0015） */
     "lib": ["ES2022"],
     "types": ["node"],
     "noEmit": true

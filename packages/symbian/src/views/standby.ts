@@ -1,4 +1,4 @@
-import { Font } from "@gausszhou/midp";
+import { Font } from "@gausszhou/j2me";
 import { S60 } from "../theme.ts";
 import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
 import { drawSoftkeyBar } from "../ui/softkeyBar.ts";

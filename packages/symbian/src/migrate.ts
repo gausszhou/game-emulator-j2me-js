@@ -15,7 +15,7 @@ export interface MigrationResult {
 }
 
 /**
- * 把旧游戏库（`j2me-library`）导入新系统存储（ADR-0012 §5）。
+ * 把旧游戏库（`j2me-library`）导入新系统存储（ADR-0015 §5）。
  *
  * 三条硬约束：
  * 1. **幂等**：同一个 JAR 无论迁移几次都只留一条（用 `uid` 去重）；

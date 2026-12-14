@@ -1,5 +1,5 @@
 /**
- * OS 层的尺寸、记录与设置类型（ADR-0012）。
+ * OS 层的尺寸、记录与设置类型（ADR-0015）。
  *
  * 只有一种分辨率 240×320；`240×272` 不是第二套分辨率，而是扣掉状态栏与软键栏
  * 之后的应用区高度。应用调用 `setFullScreenMode(true)` 时应用区回到整屏。
@@ -67,7 +67,7 @@ export type SettingKey = "osShell" | "osTheme" | `custom:${string}`;
 
 /** 系统设置默认值。 */
 export const DEFAULT_SETTINGS = {
-  /** 外壳默认开启（ADR-0012 §3）。 */
+  /** 外壳默认开启（ADR-0015 §3）。 */
   osShell: "on",
 } as const;
 

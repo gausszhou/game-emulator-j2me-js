@@ -27,8 +27,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gausszhou/j2me": "workspace:*",
-    "@gausszhou/midp": "workspace:*"
+    "@gausszhou/j2me": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

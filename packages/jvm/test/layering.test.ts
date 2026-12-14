@@ -32,6 +32,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   midp: ["jvm", "pal"],
   // 平台装配：依赖两个类库、内核与 PAL（j2me 是宿主的单一入口，透传全部）
   j2me: ["jvm", "cldc", "midp", "pal"],
+  // OS 外壳：只依赖平台入口，不认识任何类库/内核
+  symbian: ["j2me"],
   // 组装根：可以依赖全部
   web: ["jvm", "cldc", "midp", "j2me"],
 };
@@ -39,6 +41,7 @@ const ALLOWED: Record<string, readonly string[]> = {
 /** 包目录 → 作用域包名。 */
 const PACKAGES: Record<string, string> = {
   pal: "@gausszhou/pal",
+  symbian: "@gausszhou/j2me-symbian",
   jvm: "@gausszhou/jvm",
   cldc: "@gausszhou/cldc",
   midp: "@gausszhou/midp",
@@ -149,6 +152,7 @@ describe("依赖方向守卫（ADR-0013）", () => {
     const expected: Record<string, readonly string[]> = {
       cldc: ["@gausszhou/jvm"],
       midp: ["@gausszhou/jvm", "@gausszhou/pal"],
+      symbian: ["@gausszhou/j2me"],
       j2me: ["@gausszhou/cldc", "@gausszhou/jvm", "@gausszhou/midp", "@gausszhou/pal"],
     };
     for (const [packageName, deps] of Object.entries(expected)) {

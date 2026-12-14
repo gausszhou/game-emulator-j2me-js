@@ -1,11 +1,11 @@
 import { ClassFile, Jar, Suite } from "@gausszhou/j2me";
-import { decodeGif, decodePng } from "@gausszhou/midp";
+import { decodeGif, decodePng } from "@gausszhou/j2me";
 import type { OsStorage } from "./store.ts";
 import { type AppRecord, appId, type PackageRecord } from "./types.ts";
 import { appUid } from "./uid.ts";
 
 /**
- * AMS：应用安装管理（ADR-0012）。
+ * AMS：应用安装管理（ADR-0015）。
  *
  * 这里只做**安装/卸载/枚举**，不碰运行时——启动应用是 S3 的事。
  * 因此整个文件都能在 Node 里跑，不需要浏览器。
@@ -196,7 +196,7 @@ function inspect(bytes: Uint8Array): { uid: string; suite: Suite; apps: AppRecor
  * 安装一个 JAR。
  *
  * 同一份字节重复安装由 `uid` 收敛：版本更高则覆盖升级，相同则原样返回，
- * 更低则拒绝（ADR-0012 §5）。
+ * 更低则拒绝（ADR-0015 §5）。
  */
 export async function install(storage: OsStorage, bytes: Uint8Array): Promise<InstallResult> {
   const { uid, apps, name } = inspect(bytes);

@@ -165,9 +165,6 @@ importers:
       '@gausszhou/j2me':
         specifier: workspace:*
         version: link:../j2me
-      '@gausszhou/midp':
-        specifier: workspace:*
-        version: link:../midp
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -177,7 +174,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@types/node@24.19.5)(vite@7.3.8(@types/node@24.19.5))
+        version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(vite@7.3.8(@types/node@24.19.5))
 
 packages:
 

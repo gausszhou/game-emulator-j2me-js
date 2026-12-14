@@ -1,7 +1,7 @@
 import { diagnostics } from "@gausszhou/j2me";
 
 /**
- * S60 设备键 → OS 动作（ADR-0012 §D5）。
+ * S60 设备键 → OS 动作（ADR-0015 §D5）。
  *
  * 键码沿用 Web 宿主现有的约定（`apps/web/src/input.ts`）：
  * 方向 -1..-4、确认 -5、左软键 -6、右软键 -7，数字键用 ASCII。

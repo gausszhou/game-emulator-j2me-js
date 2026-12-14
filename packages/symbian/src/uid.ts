@@ -1,5 +1,5 @@
 /**
- * 应用身份（ADR-0012）：`uid = sha1(jar)` 的前 8 字节，16 位十六进制。
+ * 应用身份（ADR-0015）：`uid = sha1(jar)` 的前 8 字节，16 位十六进制。
  *
  * 为什么自己实现 SHA-1 而不用 `crypto.subtle`：
  * - `crypto.subtle.digest` 是异步的，而安装流程里多处需要同步算 id；

@@ -1,4 +1,4 @@
-import type { Font, Graphics } from "@gausszhou/midp";
+import type { Font, Graphics } from "@gausszhou/j2me";
 import { METRICS, S60 } from "../theme.ts";
 import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
 import { drawIcon, type DecodedIcon } from "./icon.ts";

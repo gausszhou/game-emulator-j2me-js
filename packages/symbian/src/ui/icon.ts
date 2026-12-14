@@ -1,4 +1,4 @@
-import { decodeGif, decodePng, type Graphics } from "@gausszhou/midp";
+import { decodeGif, decodePng, type Graphics } from "@gausszhou/j2me";
 
 /** 解码后的图标：0xAARRGGBB，便于交给 `Graphics.drawRGB`。 */
 export interface DecodedIcon {
