@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildClassWithMethods } from "../packages/j2me/test/helpers/classfile.ts";
+import { buildClassWithMethods } from "../packages/jvm/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "../packages/j2me/test/helpers/zip.ts";
 
 const MIDLET = "javax/microedition/midlet/MIDlet";

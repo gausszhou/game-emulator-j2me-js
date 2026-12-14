@@ -8,11 +8,15 @@
  * 运行：pnpm bench
  */
 import { performance } from "node:perf_hooks";
-import { ClassFile, Interpreter, Runtime } from "../packages/j2me/src/index.ts";
-import { buildClassWithMethods } from "../packages/j2me/test/helpers/classfile.ts";
+import { ClassFile, Interpreter, createRuntime } from "../packages/j2me/src/index.ts";
+import { buildClassWithMethods } from "../packages/jvm/test/helpers/classfile.ts";
 
+/**
+ * JVM 内核本身不认识任何 `java.*` 类（ADR-0012），所以这里必须用装好 CLDC 的
+ * 运行时；`new Runtime()` 得到的是空类库，连 `java/lang/Object` 都没有。
+ */
 function load(built) {
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   runtime.defineClass(ClassFile.parse(built.bytes));
   return { runtime, vm: new Interpreter(runtime) };
 }
