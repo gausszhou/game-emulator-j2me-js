@@ -208,10 +208,12 @@
   /* 外圈是凸起的沿，中间方框向内凹。 */
   background: linear-gradient(180deg, #5a5761 0%, #4b4950 55%, #434147 100%);
   box-shadow:
+    var(--dpad-press-shadow, 0 0 0 0 transparent),
     inset 0 1px 0 rgb(255 255 255 / 16%),
     inset 0 -1px 0 rgb(0 0 0 / 45%),
     0 0 0 1px #232226,
     0 2px 3px rgb(0 0 0 / 50%);
+  transition: box-shadow 70ms ease;
 }
 
 .device__dpad::after {
@@ -251,11 +253,21 @@
   transform: none;
 }
 
-.device__dpad .key--up:active,
-.device__dpad .key--left:active,
-.device__dpad .key--right:active,
-.device__dpad .key--down:active {
-  background: rgb(255 255 255 / 16%);
+/* 按方向环：对应侧的外圈阴影加深，不画梯形。 */
+.device__dpad:has(.key--up:active) {
+  --dpad-press-shadow: inset 0 5px 8px rgb(0 0 0 / 68%);
+}
+
+.device__dpad:has(.key--down:active) {
+  --dpad-press-shadow: inset 0 -5px 8px rgb(0 0 0 / 68%);
+}
+
+.device__dpad:has(.key--left:active) {
+  --dpad-press-shadow: inset 5px 0 8px rgb(0 0 0 / 68%);
+}
+
+.device__dpad:has(.key--right:active) {
+  --dpad-press-shadow: inset -5px 0 8px rgb(0 0 0 / 68%);
 }
 
 /*
