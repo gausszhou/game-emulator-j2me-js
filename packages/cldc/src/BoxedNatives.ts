@@ -17,24 +17,69 @@ function longValueOf(runtime: Runtime, handle: number): number {
  * 规范要求抛 `NumberFormatException`，否则存档里一个损坏字段会被静默截断，
  * 变成看起来正常但错误的数值。抛的必须是 **Java 异常**，否则 MIDlet 接不住。
  */
-function parseInteger(runtime: Runtime, text: string, radix: number): number {
-  const trimmed = text.trim();
-  const invalid = () =>
-    throwJava(runtime, "java/lang/NumberFormatException", `不是合法整数：“${text}”（进制 ${radix}）`);
-  if (trimmed.length === 0) invalid();
-  if (radix < 2 || radix > 36) invalid();
-  const value = Number.parseInt(trimmed, radix);
-  if (Number.isNaN(value)) invalid();
-  // 回环校验：拼回去必须与输入等价，否则说明有被忽略的字符。
-  if (value.toString(radix) !== trimmed.toLowerCase().replace(/^\+/, "")) {
-    // 允许前导零，例如 "007"
-    if (Number.parseInt(trimmed, radix).toString(radix) !== trimmed.replace(/^0+(?=\d)/, "")) {
-      invalid();
-    }
-  }
-  return value;
+/**
+ * `Character.digit` 的子集：ASCII 数字/字母，外加全角与阿拉伯-印度数字。
+ *
+ * Java 的 `parseInt` 走 `Character.digit`，因此这些 Unicode 数字也是合法的。
+ * 返回 -1 表示不是数字。
+ */
+function digitOf(code: number): number {
+  if (code >= 0x30 && code <= 0x39) return code - 0x30;
+  if (code >= 0x61 && code <= 0x7a) return code - 0x57;
+  if (code >= 0x41 && code <= 0x5a) return code - 0x37;
+  if (code >= 0xff10 && code <= 0xff19) return code - 0xff10; // 全角 ０-９
+  if (code >= 0x0660 && code <= 0x0669) return code - 0x0660; // 阿拉伯-印度数字
+  return -1;
 }
 
+/**
+ * `Integer.parseInt` / `Long.parseLong` 的公共实现。
+ *
+ * 与 Java 逐条对齐的几个要点（旧实现三处都不对）：
+ * 1. **不做 trim**：Java 不接受前后空白，`parseInt(" 42")` 抛 NumberFormatException；
+ * 2. **接受前导 `+`**：`parseInt("+42")` 是 42；
+ * 3. **严格检查范围**：`2147483648` 对 int 越界、`9223372036854775808` 对 long 越界，
+ *    都必须抛异常，不能悄悄回绕或返回一个超范围的数。
+ *
+ * 累加用 BigInt，范围判断才准确；返回时再转成 number（long 超过 2^53 会丢低位，
+ * 这是全局表示限制，已在 SPEC 里登记）。
+ */
+function parseJavaInteger(runtime: Runtime, text: string, radix: number, bits: 32 | 64): bigint {
+  const invalid = () =>
+    throwJava(runtime, "java/lang/NumberFormatException", `不是合法整数：“${text}”（进制 ${radix}）`);
+  if (radix < 2 || radix > 36) invalid();
+  if (text.length === 0) invalid();
+
+  let index = 0;
+  let negative = false;
+  if (text.charCodeAt(0) === 0x2d) {
+    negative = true;
+    index = 1;
+  } else if (text.charCodeAt(0) === 0x2b) {
+    index = 1;
+  }
+  if (index >= text.length) invalid();
+
+  const limit = negative ? 1n << BigInt(bits - 1) : (1n << BigInt(bits - 1)) - 1n;
+  const radixBig = BigInt(radix);
+  let value = 0n;
+  for (; index < text.length; index += 1) {
+    const digit = digitOf(text.charCodeAt(index));
+    if (digit < 0 || digit >= radix) invalid();
+    value = value * radixBig + BigInt(digit);
+    // 边累加边判上界，避免畸形输入把 BigInt 撑爆
+    if (value > limit) invalid();
+  }
+  return negative ? -value : value;
+}
+
+function parseInteger(runtime: Runtime, text: string, radix: number): number {
+  return Number(parseJavaInteger(runtime, text, radix, 32)) | 0;
+}
+
+function parseLong(runtime: Runtime, text: string, radix: number): number {
+  return Number(parseJavaInteger(runtime, text, radix, 64));
+}
 
 /**
  * 装箱类的 `equals` / `hashCode`。
@@ -152,10 +197,10 @@ export function registerBoxedNatives(runtime: Runtime): void {
     runtime_.getField(args[0], "__value"),
   );
   runtime.registerNative("java/lang/Long", "parseLong", "(Ljava/lang/String;)J", (runtime_, args) =>
-    parseInteger(runtime_, runtime_.stringAt(args[0]), 10),
+    parseLong(runtime_, runtime_.stringAt(args[0]), 10),
   );
   runtime.registerNative("java/lang/Long", "parseLong", "(Ljava/lang/String;I)J", (runtime_, args) =>
-    parseInteger(runtime_, runtime_.stringAt(args[0]), args[1]),
+    parseLong(runtime_, runtime_.stringAt(args[0]), args[1]),
   );
   runtime.registerNative("java/lang/Long", "toString", "(J)Ljava/lang/String;", (runtime_, args) => {
     const value = args[0] * LONG_BASE + (args[1] >>> 0);

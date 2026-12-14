@@ -614,3 +614,74 @@ describe("CLDC-NUM 浮点转字符串（Java 格式）", () => {
     expect(h.text(h.call(buffer, "toString", "()Ljava/lang/String;"))).toBe("0.5|2.0");
   });
 });
+
+describe("CLDC-BOXED 整数解析的边界（Java 语义）", () => {
+  const parse = (h: ReturnType<typeof harness>, text: string, radix?: number) =>
+    radix === undefined
+      ? h.callStatic("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I", [h.intern(text)])
+      : h.callStatic("java/lang/Integer", "parseInt", "(Ljava/lang/String;I)I", [h.intern(text), radix]);
+
+  it("CLDC-BOXED-006 接受前导 +，不做 trim", () => {
+    const h = harness();
+    expect(parse(h, "+42")).toBe(42);
+    expect(parse(h, "-42")).toBe(-42);
+    // Java 不做 trim：前后有空白的都算非法
+    expect(() => parse(h, " 42")).toThrow();
+    expect(() => parse(h, "42 ")).toThrow();
+    expect(() => parse(h, "\t42")).toThrow();
+  });
+
+  it("CLDC-BOXED-007 越界抛异常，不回绕", () => {
+    const h = harness();
+    expect(parse(h, "2147483647")).toBe(2147483647);
+    expect(parse(h, "-2147483648")).toBe(-2147483648);
+    expect(() => parse(h, "2147483648")).toThrow();
+    expect(() => parse(h, "-2147483649")).toThrow();
+    // 也不接受十六进制前缀
+    expect(() => parse(h, "0x10")).toThrow();
+  });
+
+  it("CLDC-BOXED-008 空串、只有符号、非法字符都抛异常", () => {
+    const h = harness();
+    for (const bad of ["", "-", "+", "1a", "a1", "--1", "1-2"]) {
+      expect(() => parse(h, bad), `parseInt(${JSON.stringify(bad)})`).toThrow();
+    }
+    // 前导零合法
+    expect(parse(h, "007")).toBe(7);
+  });
+
+  it("CLDC-BOXED-009 指定进制与非法进制", () => {
+    const h = harness();
+    expect(parse(h, "ff", 16)).toBe(255);
+    expect(parse(h, "z", 36)).toBe(35);
+    expect(() => parse(h, "12", 2)).toThrow(); // "2" 在二进制下非法
+    expect(() => parse(h, "10", 1)).toThrow();
+    expect(() => parse(h, "10", 37)).toThrow();
+  });
+
+  it("CLDC-BOXED-010 Long.parseLong 按 64 位范围校验", () => {
+    const h = harness();
+    const parseLong = (text: string) =>
+      h.callStatic("java/lang/Long", "parseLong", "(Ljava/lang/String;)J", [h.intern(text)]);
+    const asText = (value: number) =>
+      h.text(h.callStatic("java/lang/Long", "toString", "(J)Ljava/lang/String;", longSlots(value)));
+
+    // 2^53 以内可以精确往返
+    expect(asText(parseLong("123456789")!)).toBe("123456789");
+    expect(asText(parseLong("-2147483648")!)).toBe("-2147483648");
+
+    // 超出 int 但在 long 范围内：必须正常解析（旧实现复用了 int 解析，会失败）
+    expect(() => parseLong("2147483648")).not.toThrow();
+    expect(() => parseLong("-9223372036854775808")).not.toThrow();
+
+    // 超出 64 位必须抛异常
+    expect(() => parseLong("9223372036854775808")).toThrow();
+    expect(() => parseLong("99999999999999999999")).toThrow();
+
+    // 极值本身可以解析；因为 JS 的 number 只有 53 位精度，
+    // 这里只断言「解析成功且量级正确」，不逐位比对（SPEC 已登记该限制）。
+    const max = parseLong("9223372036854775807");
+    expect(max).toBeDefined();
+    expect(max!).toBeGreaterThan(9.2e18);
+  });
+});

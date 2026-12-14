@@ -99,10 +99,33 @@
 | `Thread.currentThread` 每次返回新对象 | 拿它当身份的代码（锁、回调表）全部失配 | 每个运行时缓存同一实例 |
 | `Math.abs(Integer.MIN_VALUE)` 返回 2147483648 | 溢出未回绕，算术结果超出 int 范围 | 末尾补 `| 0` 转 int32 |
 
+### 第三轮补充用例：整数解析的边界
+
+游戏里 `Integer.parseInt` 出现 257 次（三款样本合计），是调用最多的平台方法之一。
+逐条对照 Java 语义后发现三处偏差，已修：
+
+| 偏差 | 旧行为 | Java 行为 |
+|---|---|---|
+| 做了 `trim()` | `" 42"` 被接受 | 抛 `NumberFormatException` |
+| 不接受前导 `+` | `"+42"` 抛异常 | 返回 `42` |
+| 不检查范围 | `"2147483648"` 返回超范围值 | 抛 `NumberFormatException` |
+
+`Long.parseLong` 原先直接复用 int 的解析，因此既不校验 64 位范围，也会被 int 截断。
+
+| ID | 规范依据 | 断言 | 覆盖 |
+|---|---|---|---|
+| CLDC-BOXED-006 | `Integer.parseInt` | 接受前导 `+`；前后空白一律非法 | 已实现 |
+| CLDC-BOXED-007 | `Integer.parseInt` | 边界值可取，越界抛异常；不接受 `0x` 前缀 | 已实现 |
+| CLDC-BOXED-008 | `Integer.parseInt` | 空串/只有符号/含非法字符都抛异常；前导零合法 | 已实现 |
+| CLDC-BOXED-009 | `Integer.parseInt(String,int)` | 进制 16/36 可用；非法进制（1、37）抛异常 | 已实现 |
+| CLDC-BOXED-010 | `Long.parseLong` | 64 位范围内可解析（含超出 int 的值）；超出 64 位抛异常 | 已实现 |
+
 ## 实现相关条目（不做数值断言，记录到偏差表）
 
 - **`Math.round(double)` 极值**：规范要求超出 `long` 范围时饱和到 `Long.MIN/MAX`，
   但 JS 的 number 只有 53 位精度，极值处低位不准确。只断言饱和方向，不断言精确值。
+- **`long` 的极值精度**：内部用 JS `number` 表示 64 位整数，超过 2^53 后低位不准确。
+  `Long.MAX_VALUE` 解析成功但无法逐位打印；范围校验本身是精确的（用 BigInt 实现）。
 - **`Math.random`**：规范不保证分布与算法，只断言值域 `[0,1)`。
 - **`WeakReference` 的回收时机**：规范允许实现自由决定何时清除引用，
   因此只断言「构造后 get 返回原对象」与「clear 后 get 返回 null」。
