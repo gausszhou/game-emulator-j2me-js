@@ -69,11 +69,14 @@ select {
   justify-items: center;
 }
 
-.device { grid-column: 2; grid-row: 2; justify-self: start; }
+.device { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
 .status { grid-area: status; }
 .debug { grid-area: debug; }
 
-/* 直尺布局：设置占左上角，右侧是顶部横栏，下方是左侧竖栏，手机在横竖栏内侧。 */
+/*
+ * 顶部横栏：设置按钮占左上角，其余工具按钮排在它右侧。
+ * 左侧竖向工具栏移除后不再保留第二列占位，手机模型跨两列并水平居中。
+ */
 .device-stage {
   grid-area: device;
   display: grid;
