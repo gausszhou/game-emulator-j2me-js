@@ -77,13 +77,13 @@ function defaults(): Keymap {
   const map = Object.fromEntries(
     ACTIONS.map((action) => [action.id, emptyBinding()]),
   ) as Keymap;
-  map.up.keys = ["ArrowUp", "w"];
+  map.up.keys = ["ArrowUp"];
   map.down.keys = ["ArrowDown", "s"];
   map.left.keys = ["ArrowLeft", "a"];
   map.right.keys = ["ArrowRight", "d"];
   map.fire.keys = ["Enter", " "];
-  map.softLeft.keys = ["F1"];
-  map.softRight.keys = ["F2"];
+  map.softLeft.keys = ["q"];
+  map.softRight.keys = ["w"];
   map.call.keys = ["c"];
   map.end.keys = ["v"];
   map.start.keys = ["p"];

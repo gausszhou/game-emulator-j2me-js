@@ -111,7 +111,7 @@ node scripts/compress-skins.mjs --check  # 只报告体积
 
 ## 输入
 
-- 键盘：方向键 / `Enter`（FIRE）/ 数字键 / `F1` `F2`（软键），默认映射可改；
+- 键盘：方向键 / `Enter`（FIRE）/ 数字键 / `Q` `W`（软键），默认映射可改；
 - 手柄：Gamepad API，摇杆带死区；
 - 触屏：机身按键命中层直接触发，横屏自动并排；
 - 映射保存在 `localStorage`，改完即时生效。
