@@ -11,6 +11,7 @@ import { idbStorage } from "./os/idb.ts";
 import { mapKey } from "./input.ts";
 import type { AudioStyle } from "./emulator/audio.ts";
 import type { FontRenderMode } from "./emulator/fontRender.ts";
+import type { FontSize } from "./emulator/fontSize.ts";
 import type { RenderFilter } from "./emulator/renderFilter.ts";
 import { publicUrl } from "./publicUrl.ts";
 
@@ -75,6 +76,8 @@ const {
   setRenderFilter,
   fontRenderMode,
   setFontRenderMode,
+  fontSize,
+  setFontSize,
   keyDown,
   keyUp,
   softKeyLeft,
@@ -117,6 +120,11 @@ function applyRenderFilter(filter: RenderFilter): void {
 function applyFontRenderMode(mode: FontRenderMode): void {
   setFontRenderMode(mode);
   osHost?.setFontRenderMode(mode);
+}
+
+function applyFontSize(size: FontSize): void {
+  setFontSize(size);
+  osHost?.setFontSize(size);
 }
 
 function openTasks(): void {
@@ -382,6 +390,7 @@ onMounted(() => {
       storage: idbStorage,
       renderFilter: renderFilter.value,
       fontRenderMode: fontRenderMode.value,
+      fontSize: fontSize.value,
       onFps: (value) => {
         fps.value = value;
       },
@@ -632,11 +641,13 @@ function onWindowDrop(event: DragEvent): void {
       :audio-style="audioStyle"
       :render-filter="renderFilter"
       :font-render-mode="fontRenderMode"
+      :font-size="fontSize"
       :open="settingsOpen"
       @close="settingsOpen = false"
       @update:audio-style="applyAudioStyle"
       @update:render-filter="applyRenderFilter"
       @update:font-render-mode="applyFontRenderMode"
+      @update:font-size="applyFontSize"
     />
 
     <KeymapPanel :open="keymapOpen" @close="keymapOpen = false" />

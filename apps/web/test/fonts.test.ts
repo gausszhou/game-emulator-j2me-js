@@ -44,20 +44,19 @@ describe("Ark Pixel 点阵字体（WEB-FONT-001）", () => {
     expect(stack).toBe(true);
   });
 
-  it("浏览器默认字号收小，点阵应用字号放大，外壳紧凑档保持不变", () => {
-    expect(painter).toContain("BROWSER_SMALL_SIZE = 12");
-    expect(painter).toContain("BROWSER_MEDIUM_SIZE = 14");
-    expect(painter).toContain("BROWSER_LARGE_SIZE = 18");
-    expect(painter).toContain("PIXEL_SMALL_SIZE = 12");
-    expect(painter).toContain("PIXEL_MEDIUM_SIZE = 16");
-    expect(painter).toContain("PIXEL_LARGE_SIZE = 20");
+  it("应用字号统一为 12/14/16px 三档，浏览器与点阵共用", () => {
+    expect(painter).toContain("const APP_FONT_STEP = 2;");
+    expect(painter).toContain("function applicationFontSize");
+    expect(painter).toContain('fontSize: FontSize = DEFAULT_FONT_SIZE');
+    expect(painter).not.toContain("BROWSER_SMALL_SIZE");
+    expect(painter).not.toContain("PIXEL_MEDIUM_SIZE");
     expect(painter).toContain("const SMALL_SIZE = 10;");
     expect(painter).toContain("const CJK_SIZE = 12;");
     expect(painter).toContain("const LARGE_SIZE = 16;");
   });
 
-  it("默认浏览器字体渲染，点阵字体作为可选模式", () => {
-    expect(painter).toContain('mode: FontRenderMode = "browser"');
+  it("默认点阵字体渲染，浏览器字体作为可选模式", () => {
+    expect(painter).toContain('mode: FontRenderMode = "pixel"');
     expect(painter).toContain('mode === "pixel"');
     expect(painter).toContain("BROWSER_SANS_STACK");
     expect(painter).toContain("BROWSER_MONO_STACK");

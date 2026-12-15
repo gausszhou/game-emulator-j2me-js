@@ -1,31 +1,31 @@
 import { Font, type TextClip, type TextPainter } from "@gausszhou/j2me-midp";
 import { publicUrl } from "../publicUrl.ts";
 import type { FontRenderMode } from "./fontRender.ts";
+import { DEFAULT_FONT_SIZE, type FontSize } from "./fontSize.ts";
 
 /**
  * Web 端字形渲染：提供「浏览器字体」与「点阵字体」两种模式。
  *
- * - 浏览器字体（默认）：使用 Canvas2D 与浏览器系统字体栈，保留浏览器自身的
- *   抗锯齿与粗体/斜体合成，中文与拉丁字形自然、通用；
- * - 点阵字体（备选）：随包分发 Ark Pixel（OFL-1.1，见
+ * - 点阵字体（默认）：随包分发 Ark Pixel（OFL-1.1，见
  *   public/fonts/ark-pixel-12px-OFL.txt），按 J2ME 设备的整数网格步进并做
- *   二值化，字形更接近功能机/ KEmulator 的像素感。
+ *   二值化，字形更接近功能机/ KEmulator 的像素感；
+ * - 浏览器字体（备选）：使用 Canvas2D 与浏览器系统字体栈，保留浏览器自身的
+ *   抗锯齿与粗体/斜体合成，中文与拉丁字形自然、通用。
  *
- * 点阵模式随包分发 10 / 12 / 16px 三套原生点阵字体；应用正文默认放大到
- * 12 / 16 / 20px（点阵在 240×272 屏幕上更清晰易读），系统外壳的紧凑档仍用
- * 10 / 12 / 16px，避免状态栏/软键栏的固定行高被撑破。字体优先按同字号匹配
- * 原生字体，放大档位沿用最近的原生字号。每套字体的 ASCII 步进都是字号的一半，
- * 中文步进等于字号，才能与逐字绘制和行高假设对齐。
+ * 应用字号由设置页统一控制为 12 / 14 / 16px 三个挡位（浏览器字体与点阵字体共用）：
+ * 挡位值是默认（MEDIUM）字号，SMALL / LARGE 以它为中心各收/放 2px；默认 14px
+ * 时三档正好是 12 / 14 / 16px。点阵模式随包分发 10 / 12 / 16px 三套原生点阵字体，
+ * 优先按同字号匹配原生字体，没有对应原生字号的挡位沿用最近的原生字体。
+ * 系统外壳的紧凑档仍用 10 / 12 / 16px，避免状态栏/软键栏的固定行高被撑破。
+ * 每套字体的 ASCII 步进都是字号的一半，中文步进等于字号，才能与逐字绘制和行高假设对齐。
  * 核心层保持 DOM-free，只有浏览器宿主安装这个 painter。
  */
-/** 三档原生点阵字号（也是外壳紧凑档的字号，MEDIUM 为 12px）。 */
+/** 外壳紧凑档的三档原生点阵字号（MEDIUM 为 12px）。 */
 const SMALL_SIZE = 10;
 const CJK_SIZE = 12;
 const LARGE_SIZE = 16;
-/** 应用点阵字号：整体放大一档，默认 MEDIUM 从 12px 提到 16px。 */
-const PIXEL_SMALL_SIZE = 12;
-const PIXEL_MEDIUM_SIZE = 16;
-const PIXEL_LARGE_SIZE = 20;
+/** 应用 SMALL / LARGE 相对所选默认字号（MEDIUM）的阶差。 */
+const APP_FONT_STEP = 2;
 interface PixelFont {
   readonly size: number;
   readonly family: string;
@@ -34,12 +34,8 @@ interface PixelFont {
 
 /**
  * 浏览器字体模式沿用 J2meJS 的度量思路（行高 = 字号 × 1.3、基线落在字号处、
- * Canvas2D fillText 保留抗锯齿），但默认字号从 18 / 22 / 26px 收小到
- * 12 / 14 / 18px，贴近 240×272 设备上的文本密度，避免菜单/对白溢出屏幕。
+ * Canvas2D fillText 保留抗锯齿）；字号与点阵模式共用设置页选择的 12/14/16px 挡位。
  */
-const BROWSER_SMALL_SIZE = 12;
-const BROWSER_MEDIUM_SIZE = 14;
-const BROWSER_LARGE_SIZE = 18;
 const BROWSER_HEIGHT_MULTIPLIER = 1.3;
 
 /** 浏览器系统字体栈：默认 Arial/Helvetica，保留中文平台字体作为回落。 */
@@ -131,31 +127,17 @@ function compactFontSize(font?: Font): number {
   }
 }
 
-/** MIDP 的 SMALL / MEDIUM / LARGE 映射到点阵应用字号（12 / 16 / 20px）。 */
-function fontPixelSize(font?: Font, profile: FontProfile = "j2mejs"): number {
-  if (profile === "compact") return compactFontSize(font);
-  switch (font?.size) {
-    case Font.SIZE_SMALL:
-      return PIXEL_SMALL_SIZE;
-    case Font.SIZE_LARGE:
-      return PIXEL_LARGE_SIZE;
-    default:
-      return PIXEL_MEDIUM_SIZE;
-  }
-}
-
 export type FontProfile = "j2mejs" | "compact";
 
-/** 浏览器模式字号：应用走收小后的 12/14/18px；compact 外壳保留 10/12/16px。 */
-function browserFontSize(font?: Font, profile: FontProfile = "j2mejs"): number {
-  if (profile === "compact") return compactFontSize(font);
+/** 应用字号：统一由所选挡位作为 MEDIUM，SMALL / LARGE 相对它 ±2px。 */
+function applicationFontSize(font: Font | undefined, base: FontSize): number {
   switch (font?.size) {
     case Font.SIZE_SMALL:
-      return BROWSER_SMALL_SIZE;
+      return Math.max(8, base - APP_FONT_STEP);
     case Font.SIZE_LARGE:
-      return BROWSER_LARGE_SIZE;
+      return base + APP_FONT_STEP;
     default:
-      return BROWSER_MEDIUM_SIZE;
+      return base;
   }
 }
 
@@ -218,10 +200,11 @@ export function slantGlyphs(image: GlyphBuffer): void {
   }
 }
 
-/** 按模式创建 Canvas 文字绘制器；默认浏览器字体（J2meJS 字号/基线）。 */
+/** 按模式与字号创建 Canvas 文字绘制器；默认点阵字体、14px 字号。 */
 export function createCanvasTextPainter(
-  mode: FontRenderMode = "browser",
+  mode: FontRenderMode = "pixel",
   profile: FontProfile = "j2mejs",
+  fontSize: FontSize = DEFAULT_FONT_SIZE,
 ): TextPainter {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -262,13 +245,12 @@ export function createCanvasTextPainter(
   };
 
   const sizeFor = (font?: Font): number =>
-    mode === "browser" ? browserFontSize(font, profile) : fontPixelSize(font, profile);
+    profile === "compact" ? compactFontSize(font) : applicationFontSize(font, fontSize);
   const heightFor = (font?: Font): number => {
     if (profile === "compact") return compactFontSize(font);
-    if (mode === "browser") {
-      return Math.floor(browserFontSize(font, profile) * BROWSER_HEIGHT_MULTIPLIER);
-    }
-    return fontPixelSize(font, profile);
+    const size = applicationFontSize(font, fontSize);
+    if (mode === "browser") return Math.floor(size * BROWSER_HEIGHT_MULTIPLIER);
+    return size;
   };
 
   function measure(text: string, font?: Font): number {
@@ -316,7 +298,7 @@ export function createCanvasTextPainter(
 
   function baseline(font: Font): number {
     return mode === "browser" && profile === "j2mejs"
-      ? browserFontSize(font, profile)
+      ? applicationFontSize(font, fontSize)
       : Math.max(1, height(font) - 1);
   }
 

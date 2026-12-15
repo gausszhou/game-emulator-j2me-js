@@ -7,6 +7,7 @@ import {
   saveFontRenderMode,
   type FontRenderMode,
 } from "./fontRender.ts";
+import { loadFontSize, saveFontSize, type FontSize } from "./fontSize.ts";
 import {
   actionCode,
   actionSpecial,
@@ -57,6 +58,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const volume = ref<number>(loadVolume());
   const renderFilter = ref<RenderFilter>(loadRenderFilter());
   const fontRenderMode = ref<FontRenderMode>(loadFontRenderMode());
+  const fontSize = ref<FontSize>(loadFontSize());
 
   /** 所有 MIDlet 会话共用一套音频输出；切换/重置时由旧会话的 shutdown 停干净。 */
   const audio = new BrowserAudio(undefined, audioStyle.value, volume.value);
@@ -247,7 +249,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     try {
       teardown();
       const runtime = createRuntime();
-      Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value));
+      Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value, "j2mejs", fontSize.value));
       installDiagnostics();
       const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, audio);
       appHost.enableEventThread();
@@ -350,14 +352,31 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     fontRenderMode.value = mode;
     saveFontRenderMode(mode);
     const generation = ++fontPaintGeneration;
-    Font.setTextPainter(createCanvasTextPainter(mode));
+    Font.setTextPainter(createCanvasTextPainter(mode, "j2mejs", fontSize.value));
     redrawCurrentFrame();
     if (mode !== "pixel") return;
     // 点阵字体可能还没加载完：就绪后重建绘制器并重画一次，避免把回落字形留在静态画面上。
     void preloadPixelFonts()
       .then(() => {
         if (generation !== fontPaintGeneration || fontRenderMode.value !== "pixel") return;
-        Font.setTextPainter(createCanvasTextPainter("pixel"));
+        Font.setTextPainter(createCanvasTextPainter("pixel", "j2mejs", fontSize.value));
+        redrawCurrentFrame();
+      })
+      .catch(() => undefined);
+  }
+
+  /** 切换应用字号（12/14/16px），浏览器字体与点阵字体立即生效。 */
+  function setFontSize(size: FontSize): void {
+    fontSize.value = size;
+    saveFontSize(size);
+    const generation = ++fontPaintGeneration;
+    Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value, "j2mejs", size));
+    redrawCurrentFrame();
+    if (fontRenderMode.value !== "pixel") return;
+    void preloadPixelFonts()
+      .then(() => {
+        if (generation !== fontPaintGeneration || fontSize.value !== size) return;
+        Font.setTextPainter(createCanvasTextPainter("pixel", "j2mejs", fontSize.value));
         redrawCurrentFrame();
       })
       .catch(() => undefined);
@@ -686,6 +705,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     volume,
     renderFilter,
     fontRenderMode,
+    fontSize,
     canvasStyle,
     start,
     dispose,
@@ -696,6 +716,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     setVolume,
     setRenderFilter,
     setFontRenderMode,
+    setFontSize,
     cycleZoom,
     resetZoom,
     keyDown,

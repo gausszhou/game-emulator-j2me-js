@@ -1,4 +1,4 @@
-/** 字体渲染模式：默认用浏览器系统字体，备选随包分发的点阵字体。 */
+/** 字体渲染模式：默认使用随包分发的点阵字体，备选浏览器系统字体。 */
 export type FontRenderMode = "browser" | "pixel";
 
 export const FONT_RENDER_MODES: ReadonlyArray<{ id: FontRenderMode; label: string }> = [
@@ -8,13 +8,13 @@ export const FONT_RENDER_MODES: ReadonlyArray<{ id: FontRenderMode; label: strin
 
 const STORAGE_KEY = "j2me:font-render";
 
-/** 从 localStorage 读取字体渲染模式；缺失或非法值一律回落到浏览器字体。 */
+/** 从 localStorage 读取字体渲染模式；缺失或非法值一律回落到点阵字体。 */
 export function loadFontRenderMode(): FontRenderMode {
   try {
     const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    return raw === "pixel" ? "pixel" : "browser";
+    return raw === "browser" ? "browser" : "pixel";
   } catch {
-    return "browser";
+    return "pixel";
   }
 }
 

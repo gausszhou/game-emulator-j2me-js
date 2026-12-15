@@ -7,6 +7,7 @@ import { isSampleInstalled, type SampleGame } from "../samples.ts";
 import { BrowserAudio, loadAudioStyle, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
+import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
 import { Font, type TextPainter } from "@gausszhou/j2me-midp";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
@@ -32,6 +33,7 @@ export interface OsHostOptions {
   readonly onError?: (error: unknown) => void;
   readonly renderFilter?: RenderFilter;
   readonly fontRenderMode?: FontRenderMode;
+  readonly fontSize?: FontSize;
 }
 
 export class OsHost {
@@ -60,6 +62,7 @@ export class OsHost {
   private readonly onError: ((error: unknown) => void) | undefined;
   private renderFilter: RenderFilter;
   private fontRenderMode: FontRenderMode;
+  private fontSize: FontSize;
   private appPainter!: TextPainter;
   private shellPainter!: TextPainter;
   private storeCatalog: SampleGame[] = [];
@@ -84,12 +87,11 @@ export class OsHost {
     this.onError = options.onError;
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
     this.fontRenderMode = options.fontRenderMode ?? loadFontRenderMode();
+    this.fontSize = options.fontSize ?? loadFontSize();
     this.audio = new BrowserAudio(undefined, loadAudioStyle());
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
-    // 应用文本走默认 J2meJS 字号，Symbian 系统页面用紧凑档避免超出固定栏高。
-    this.appPainter = createCanvasTextPainter(this.fontRenderMode);
-    this.shellPainter = createCanvasTextPainter(this.fontRenderMode, "compact");
-    Font.setTextPainter(this.appPainter);
+    // 应用文本走设置页选择的统一字号，Symbian 系统页面用紧凑档避免超出固定栏高。
+    this.rebuildPainters();
 
     this.shell = new Shell({
       clock: () => new Date(),
@@ -129,25 +131,40 @@ export class OsHost {
     this.present();
   }
 
-  /** 切换字体渲染并立即重绘当前 OS 画面（含前台应用）。 */
-  setFontRenderMode(mode: FontRenderMode): void {
-    this.fontRenderMode = mode;
-    const generation = ++this.fontGeneration;
-    this.appPainter = createCanvasTextPainter(mode);
-    this.shellPainter = createCanvasTextPainter(mode, "compact");
+  private rebuildPainters(): void {
+    this.appPainter = createCanvasTextPainter(this.fontRenderMode, "j2mejs", this.fontSize);
+    this.shellPainter = createCanvasTextPainter(this.fontRenderMode, "compact", this.fontSize);
     Font.setTextPainter(this.appPainter);
-    this.redrawForFontChange();
-    if (mode !== "pixel") return;
+  }
+
+  private reloadPixelPainters(generation: number): void {
+    if (this.fontRenderMode !== "pixel") return;
     // 点阵字体可能尚未加载：就绪后重建绘制器并重画，避免静态画面留下回落字形。
     void preloadPixelFonts()
       .then(() => {
         if (generation !== this.fontGeneration || this.fontRenderMode !== "pixel") return;
-        this.appPainter = createCanvasTextPainter("pixel");
-        this.shellPainter = createCanvasTextPainter("pixel", "compact");
-        Font.setTextPainter(this.appPainter);
+        this.rebuildPainters();
         this.redrawForFontChange();
       })
       .catch(() => undefined);
+  }
+
+  /** 切换字体渲染并立即重绘当前 OS 画面（含前台应用）。 */
+  setFontRenderMode(mode: FontRenderMode): void {
+    this.fontRenderMode = mode;
+    const generation = ++this.fontGeneration;
+    this.rebuildPainters();
+    this.redrawForFontChange();
+    this.reloadPixelPainters(generation);
+  }
+
+  /** 切换应用字号（12/14/16px）并立即重绘；系统外壳紧凑档保持固定字号。 */
+  setFontSize(size: FontSize): void {
+    this.fontSize = size;
+    const generation = ++this.fontGeneration;
+    this.rebuildPainters();
+    this.redrawForFontChange();
+    this.reloadPixelPainters(generation);
   }
 
   private redrawForFontChange(): void {
