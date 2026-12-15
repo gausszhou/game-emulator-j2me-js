@@ -327,6 +327,9 @@ onMounted(() => {
       onFps: (value) => {
         fps.value = value;
       },
+      onError: (error) => {
+        status.value = `错误：${error instanceof Error ? error.message : String(error)}`;
+      },
     });
     osHost.start();
     void osHost.load();

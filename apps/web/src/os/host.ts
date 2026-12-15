@@ -2,7 +2,7 @@ import { Shell, RuntimeSession, decodeIcon, type SessionStorage } from "@gausszh
 import { Screen } from "@gausszhou/j2me-symbian";
 import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
-import type { PersistedStore } from "@gausszhou/j2me";
+import { diagnostics, type PersistedStore } from "@gausszhou/j2me";
 import { BrowserAudio, loadAudioStyle, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import { Font } from "@gausszhou/j2me-midp";
@@ -25,6 +25,8 @@ export interface OsHostOptions {
   readonly height?: number;
   /** 每秒回报一次实际帧率，供界面状态行显示。 */
   readonly onFps?: (fps: number) => void;
+  /** 应用运行期未捕获异常（例如 M3G 暂不支持）：关闭应用并交给宿主提示。 */
+  readonly onError?: (error: unknown) => void;
   readonly renderFilter?: RenderFilter;
 }
 
@@ -51,6 +53,7 @@ export class OsHost {
   private fpsWindowStart = performance.now();
   private fpsFrames = 0;
   private readonly onFps: ((fps: number) => void) | undefined;
+  private readonly onError: ((error: unknown) => void) | undefined;
   private renderFilter: RenderFilter;
   /** 应用运行中：每帧都要推进字节码。 */
   private running = false;
@@ -62,6 +65,7 @@ export class OsHost {
     this.context = context;
     this.storage = options.storage;
     this.onFps = options.onFps;
+    this.onError = options.onError;
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
     this.audio = new BrowserAudio(undefined, loadAudioStyle());
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
@@ -411,7 +415,22 @@ export class OsHost {
         while (this.stepAccumulator >= FRAME_MS && steps < 2) {
           this.stepAccumulator -= FRAME_MS;
           steps += 1;
-          const alive = this.session.step();
+          let alive: boolean;
+          try {
+            alive = this.session.step();
+          } catch (error) {
+            // 未捕获的 Java 异常不能打断 rAF：关闭出错应用回到菜单，并把
+            // 可读原因交给宿主状态行（M3G-1 等「优雅失败」路径依赖这里）。
+            const message = error instanceof Error ? error.message : String(error);
+            diagnostics.error("symbian", "应用运行异常", { message });
+            console.error("[symbian] 应用运行异常：", error);
+            this.running = false;
+            this.session = undefined;
+            this.shell.closeApp();
+            this.handleAppExit();
+            this.onError?.(error);
+            break;
+          }
           if (!alive) {
             this.running = false;
             this.session = undefined;
