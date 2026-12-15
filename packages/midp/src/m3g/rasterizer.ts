@@ -604,6 +604,24 @@ function rasterizeTriangle(view: RenderView, v0: ScreenVertex, v1: ScreenVertex,
           a = blended[3];
         }
       }
+      // 雾：按相机距离把片段颜色插值到雾色。距离由投影后的 1/w 还原。
+      const fog = call.appearance.fog;
+      if (fog) {
+        const interpolatedInvW = (b0 * v0.invW + b1 * v1.invW + b2 * v2.invW) / area;
+        if (interpolatedInvW > 1e-12) {
+          const distance = 1 / interpolatedInvW;
+          const fogFactor =
+            fog.mode === 81
+              ? clamp01((fog.far - distance) / Math.max(1e-9, fog.far - fog.near))
+              : Math.exp(-fog.density * distance);
+          const fogR = ((fog.color >>> 16) & 0xff) / 255;
+          const fogG = ((fog.color >>> 8) & 0xff) / 255;
+          const fogB = (fog.color & 0xff) / 255;
+          r = r * fogFactor + fogR * (1 - fogFactor);
+          g = g * fogFactor + fogG * (1 - fogFactor);
+          b = b * fogFactor + fogB * (1 - fogFactor);
+        }
+      }
       a *= alphaFactor;
       if (alphaThreshold > 0 && a < alphaThreshold) continue;
       if (depthWrite) depthBuffer[index] = depth;

@@ -98,6 +98,21 @@ function render(h: ReturnType<typeof harness>, world: number) {
 }
 
 describe("M3G-3 光照", () => {
+  it("Graphics3D.getProperties 返回实现能力表", () => {
+    const h = harness();
+    const g3d = h.callStatic(`${P}/Graphics3D`, "getInstance", `()L${P}/Graphics3D;`)!;
+    const table = h.call(g3d, "getProperties", "()Ljava/util/Hashtable;")!;
+    const get = (key: string) => {
+      const value = h.call(table, "get", "(Ljava/lang/Object;)Ljava/lang/Object;", [
+        h.runtime.internString(key),
+      ])!;
+      return h.runtime.getField(value, "__value");
+    };
+    expect(get("numTextureUnits")).toBe(2);
+    expect(get("maxViewportWidth")).toBeGreaterThanOrEqual(256);
+    expect(get("supportPerspectiveCorrection")).toBe(1);
+  });
+
   it("平行光按 Lambert 照亮材质，无光时保持黑色", () => {
     const dark = harness();
     const darkPixels = render(dark, sceneWithLight(dark, false).world);
@@ -112,6 +127,32 @@ describe("M3G-3 光照", () => {
     const litCenter = (8 * 16 + 8) * 4;
     expect(litPixels[litCenter]!).toBeGreaterThan(50);
     expect(litPixels[litCenter]!).toBeLessThan(80);
+  });
+
+  it("线性雾按相机距离混入雾色", () => {
+    const h = harness();
+    const { mesh, appearance } = buildQuad(h);
+    const fog = h.make(`${P}/Fog`);
+    h.call(fog, "setMode", "(I)V", [81]);
+    h.call(fog, "setLinear", "(FF)V", [1, 10]);
+    h.call(fog, "setColor", "(I)V", [0xffffff]);
+    h.call(appearance, "setFog", `(L${P}/Fog;)V`, [fog]);
+    const camera = h.make(`${P}/Camera`);
+    h.call(camera, "setPerspective", "(FFFF)V", [60, 1, 0.5, 100]);
+    const background = h.make(`${P}/Background`);
+    h.call(background, "setColor", "(I)V", [0xff000000]);
+    const world = h.make(`${P}/World`);
+    h.call(world, "addChild", `(L${P}/Node;)V`, [camera]);
+    h.call(world, "addChild", `(L${P}/Node;)V`, [mesh]);
+    h.call(world, "setActiveCamera", `(L${P}/Camera;)V`, [camera]);
+    h.call(world, "setBackground", `(L${P}/Background;)V`, [background]);
+    const pixels = render(h, world);
+    const center = (8 * 16 + 8) * 4;
+    // 距离 3、near 1、far 10：雾因子约 0.78，灰色被白色雾拉亮。
+    expect(pixels[center]).toBeGreaterThan(100);
+    expect(pixels[center]).toBeLessThan(170);
+    expect(pixels[center + 1]).toBe(pixels[center]);
+    expect(pixels[center + 2]).toBe(pixels[center]);
   });
 
   it("环境光只影响材质 ambient 分量", () => {

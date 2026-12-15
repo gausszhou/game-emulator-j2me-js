@@ -501,6 +501,35 @@ export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphic
     if (args[1]) hostOf<TransformState>(runtime, args[1], "Transform").matrix = state.cameraTransform.slice();
     return state.camera?.handle ?? 0;
   });
+  setHandler(handlers, GRAPHICS_3D, "getProperties", "()Ljava/util/Hashtable;", (runtime) => {
+    const table = runtime.allocateObject("java/util/Hashtable");
+    runtime.invokeNative("java/util/Hashtable", "<init>", "()V", [table]);
+    const put = (key: string, value: number, boolean: boolean): void => {
+      const boxed = runtime.allocateObject(boolean ? "java/lang/Boolean" : "java/lang/Integer");
+      runtime.setField(boxed, "__value", value);
+      runtime.invokeNative(
+        "java/util/Hashtable",
+        "put",
+        "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        [table, runtime.internString(key), boxed],
+      );
+    };
+    put("supportAntialiasing", 0, true);
+    put("supportTrueColor", 1, true);
+    put("supportDithering", 0, true);
+    put("supportMipmapping", 0, true);
+    put("supportPerspectiveCorrection", 1, true);
+    put("supportLocalCameraLighting", 0, true);
+    put("maxLights", 8, false);
+    put("maxViewportWidth", 4096, false);
+    put("maxViewportHeight", 4096, false);
+    put("maxViewportDimension", 4096, false);
+    put("maxTextureDimension", 2048, false);
+    put("maxSpriteCropDimension", 2048, false);
+    put("maxTransformsPerVertex", 8, false);
+    put("numTextureUnits", 2, false);
+    return table;
+  });
   setHandler(handlers, GRAPHICS_3D, "render", "(Ljavax/microedition/m3g/World;)V", (runtime, args) => {
     const state = currentGraphics(runtime, args[0]);
     if (!state.target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定渲染目标");
