@@ -9,6 +9,7 @@ import { OsHost } from "./os/host.ts";
 import { idbStorage } from "./os/idb.ts";
 import { mapKey } from "./input.ts";
 import type { AudioStyle } from "./emulator/audio.ts";
+import type { FontRenderMode } from "./emulator/fontRender.ts";
 import type { RenderFilter } from "./emulator/renderFilter.ts";
 import { publicUrl } from "./publicUrl.ts";
 
@@ -65,6 +66,8 @@ const {
   setAudioStyle,
   renderFilter,
   setRenderFilter,
+  fontRenderMode,
+  setFontRenderMode,
   keyDown,
   keyUp,
   softKeyLeft,
@@ -99,6 +102,11 @@ function applyAudioStyle(style: AudioStyle): void {
 function applyRenderFilter(filter: RenderFilter): void {
   setRenderFilter(filter);
   osHost?.setRenderFilter(filter);
+}
+
+function applyFontRenderMode(mode: FontRenderMode): void {
+  setFontRenderMode(mode);
+  osHost?.setFontRenderMode(mode);
 }
 
 function openTasks(): void {
@@ -324,6 +332,7 @@ onMounted(() => {
       canvas: osCanvas.value,
       storage: idbStorage,
       renderFilter: renderFilter.value,
+      fontRenderMode: fontRenderMode.value,
       onFps: (value) => {
         fps.value = value;
       },
@@ -567,10 +576,12 @@ function onWindowDrop(event: DragEvent): void {
       v-model:show-hits="showHits"
       :audio-style="audioStyle"
       :render-filter="renderFilter"
+      :font-render-mode="fontRenderMode"
       :open="settingsOpen"
       @close="settingsOpen = false"
       @update:audio-style="applyAudioStyle"
       @update:render-filter="applyRenderFilter"
+      @update:font-render-mode="applyFontRenderMode"
     />
 
     <input ref="fileInput" type="file" accept=".jar" hidden @change="onFileChange" />

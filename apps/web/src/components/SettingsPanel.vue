@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from "vue";
 import { AUDIO_STYLES, type AudioStyle } from "../emulator/audio.ts";
+import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.ts";
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 import KeymapEditor from "./KeymapEditor.vue";
 
@@ -8,12 +9,14 @@ const props = defineProps<{
   open: boolean;
   audioStyle: AudioStyle;
   renderFilter: RenderFilter;
+  fontRenderMode: FontRenderMode;
   showHits: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
   "update:audioStyle": [value: AudioStyle];
   "update:renderFilter": [value: RenderFilter];
+  "update:fontRenderMode": [value: FontRenderMode];
   "update:showHits": [value: boolean];
 }>();
 
@@ -41,6 +44,10 @@ function selectRenderFilter(filter: RenderFilter): void {
   emit("update:renderFilter", filter);
 }
 
+function selectFontRenderMode(mode: FontRenderMode): void {
+  emit("update:fontRenderMode", mode);
+}
+
 function toggleShowHits(): void {
   emit("update:showHits", !props.showHits);
 }
@@ -52,7 +59,7 @@ function toggleShowHits(): void {
     <header class="settings__head">
       <div>
         <strong>设置</strong>
-        <p>音效、画面、按键映射与按键响应显示。</p>
+        <p>音效、画面、字体、按键映射与按键响应显示。</p>
       </div>
       <button type="button" class="settings__close" aria-label="关闭设置" @click="close">✕</button>
     </header>
@@ -93,6 +100,22 @@ function toggleShowHits(): void {
               @click="selectRenderFilter(filter.id)"
             >
               {{ filter.label }}
+            </button>
+          </div>
+        </div>
+        <div class="settings__row">
+          <span>字体渲染</span>
+          <div class="settings__group" role="group" aria-label="字体渲染">
+            <button
+              v-for="fontMode in FONT_RENDER_MODES"
+              :key="fontMode.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': fontRenderMode === fontMode.id }"
+              :aria-pressed="fontRenderMode === fontMode.id"
+              @click="selectFontRenderMode(fontMode.id)"
+            >
+              {{ fontMode.label }}
             </button>
           </div>
         </div>

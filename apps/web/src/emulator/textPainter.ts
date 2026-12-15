@@ -1,16 +1,21 @@
 import { Font, type TextClip, type TextPainter } from "@gausszhou/j2me-midp";
 import { publicUrl } from "../publicUrl.ts";
+import type { FontRenderMode } from "./fontRender.ts";
 
 /**
- * Web 端字形渲染：用点阵字体（Ark Pixel，随包分发）渲染文字。
+ * Web 端字形渲染：提供「浏览器字体」与「点阵字体」两种模式。
  *
- * 为什么必须自带字体：J2ME 设备用 12×12 点阵画中文。系统无衬线字体在 12px 下
- * 笔画会连成一团，二值化之后「新」「的」直接变成色块——和 KEmulator 一比就很明显。
+ * - 浏览器字体（默认）：使用 Canvas2D 与浏览器系统字体栈，保留浏览器自身的
+ *   抗锯齿与粗体/斜体合成，中文与拉丁字形自然、通用；
+ * - 点阵字体（备选）：随包分发 Ark Pixel（OFL-1.1，见
+ *   public/fonts/ark-pixel-12px-OFL.txt），按 J2ME 设备的整数网格步进并做
+ *   二值化，字形更接近功能机/ KEmulator 的像素感。
  *
- * SMALL / MEDIUM / LARGE 分别使用 10 / 12 / 16px 三套原生点阵字体，不再缩放同一套
- * 字形：12px 按 5/6 缩到 10px 会把「m」糊成实心块，按 4/3 放到 16px 也会让笔画
- * 粗细不匀。每套字体的 ASCII 步进都是字号的一半（5 / 6 / 8px），中文步进等于字号，
- * 才能与逐字绘制和行高假设对齐。
+ * 点阵模式里 SMALL / MEDIUM / LARGE 分别使用 10 / 12 / 16px 三套原生点阵字体，
+ * 不再缩放同一套字形：12px 按 5/6 缩到 10px 会把「m」糊成实心块，按 4/3 放到
+ * 16px 也会让笔画粗细不匀。每套字体的 ASCII 步进都是字号的一半（5 / 6 / 8px），
+ * 中文步进等于字号，才能与逐字绘制和行高假设对齐。
+ * 核心层保持 DOM-free，只有浏览器宿主安装这个 painter。
  */
 /** 三档原生点阵字号（MEDIUM 是默认 12px）。 */
 const SMALL_SIZE = 10;
@@ -21,6 +26,12 @@ interface PixelFont {
   readonly family: string;
   readonly url: string;
 }
+
+/** 浏览器系统字体栈：保留中文平台常见字体作为明确回落。 */
+const BROWSER_SANS_STACK =
+  'system-ui, -apple-system, "Segoe UI", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif';
+const BROWSER_MONO_STACK =
+  'ui-monospace, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace';
 
 /**
  * 随包分发的点阵字体（OFL-1.1，见 public/fonts/ark-pixel-12px-OFL.txt）。
@@ -163,37 +174,53 @@ export function slantGlyphs(image: GlyphBuffer): void {
   }
 }
 
-export function createCanvasTextPainter(): TextPainter {
+/** 按模式创建 Canvas 文字绘制器；默认浏览器字体。 */
+export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextPainter {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const cache = new Map<string, ImageData>();
 
-  ensurePixelFont();
-  // 点阵字体是异步加载的：加载完成后清空字形缓存，否则第一帧会把回落字形固化住。
-  void Promise.all(
-    PIXEL_FONTS.map(({ size, family }) =>
-      document.fonts.load(`${size}px ${family}`, "新的故事"),
-    ),
-  )
-    .then(() => cache.clear())
-    .catch(() => undefined);
+  if (mode === "pixel") {
+    ensurePixelFont();
+    // 点阵字体是异步加载的：加载完成后清空字形缓存，否则第一帧会把回落字形固化住。
+    void Promise.all(
+      PIXEL_FONTS.map(({ size, family }) =>
+        document.fonts.load(`${size}px ${family}`, "新的故事"),
+      ),
+    )
+      .then(() => cache.clear())
+      .catch(() => undefined);
+  }
 
   /**
    * 把 MIDP 的 face/style 映射成 CSS 字体串。
    *
-   * face 不再分流到系统字体：Ark Pixel Mono 本身是等宽拉丁 + 方块中文，
+   * 点阵模式的 face 不分流到系统字体：Ark Pixel Mono 本身是等宽拉丁 + 方块中文，
    * 三档字号各用自己那套原生点阵。粗体/斜体也不写进 CSS，而是交给
    * `sharpenGlyphs` / `slantGlyphs` 在点阵上处理。
+   *
+   * 浏览器模式则把 face/style 交给浏览器：等宽 face 用 monospace 栈，其余用
+   * 系统无衬线栈；粗体/斜体由浏览器真实字体合成，保留抗锯齿。
    */
   const fontSpec = (size: number, font?: Font): string => {
-    void font;
-    const family = pixelFontFor(size).family;
-    return `${size}px ${family}, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif`;
+    if (mode === "pixel") {
+      const family = pixelFontFor(size).family;
+      return `${size}px ${family}, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif`;
+    }
+    const style = font
+      ? [font.isItalic?.() ? "italic" : "", font.isBold?.() ? "bold" : ""].filter(Boolean).join(" ")
+      : "";
+    const family = font?.face === Font.FACE_MONOSPACE ? BROWSER_MONO_STACK : BROWSER_SANS_STACK;
+    return `${style ? `${style} ` : ""}${size}px ${family}`;
   };
 
   function measure(text: string, font?: Font): number {
     const size = fontPixelSize(font);
     if (!context) return text.length * Math.round(size / 2);
+    if (mode === "browser") {
+      context.font = fontSpec(size, font);
+      return Math.ceil(context.measureText(text).width);
+    }
     let width = 0;
     let run = "";
     const flushRun = (): void => {
@@ -217,6 +244,11 @@ export function createCanvasTextPainter(): TextPainter {
   function charWidth(character: string | number, font: Font): number {
     const text = typeof character === "number" ? String.fromCharCode(character) : character;
     const size = fontPixelSize(font);
+    if (!context) return text.length * Math.round(size / 2);
+    if (mode === "browser") {
+      context.font = fontSpec(size, font);
+      return Math.ceil(context.measureText(text).width);
+    }
     if (!isWide(text.codePointAt(0) ?? 0)) return Math.round(size / 2);
     return size;
   }
@@ -232,8 +264,15 @@ export function createCanvasTextPainter(): TextPainter {
     const underlined = font?.isUnderlined?.() ?? false;
     const size = fontPixelSize(font);
     const baseWidth = Math.max(1, measure(text, font));
-    // 斜体顶行要右移，额外留出 2px，避免最后一列被裁掉。
-    const overhang = italic ? Math.round((size - 1) * ITALIC_SLANT) : 0;
+    // 点阵斜体顶行要右移、浏览器斜体也可能略向右探出，额外留出余量避免裁切。
+    const overhang =
+      mode === "pixel"
+        ? italic
+          ? Math.round((size - 1) * ITALIC_SLANT)
+          : 0
+        : italic
+          ? Math.ceil(size * 0.25)
+          : 0;
     const width = baseWidth + overhang;
     const lineHeight = size;
     canvas.width = width;
@@ -246,8 +285,10 @@ export function createCanvasTextPainter(): TextPainter {
     context.fillText(text, 0, 0);
     if (underlined) context.fillRect(0, lineHeight - 1, baseWidth, 1);
     const glyphs = context.getImageData(0, 0, width, lineHeight);
-    sharpenGlyphs(glyphs, bold);
-    if (italic) slantGlyphs(glyphs);
+    if (mode === "pixel") {
+      sharpenGlyphs(glyphs, bold);
+      if (italic) slantGlyphs(glyphs);
+    }
     return glyphs;
   }
 
@@ -261,7 +302,7 @@ export function createCanvasTextPainter(): TextPainter {
     clip?: TextClip,
   ): void {
     if (!context || text.length === 0) return;
-    const cacheKey = `${text}|${font.face}:${font.size}:${font.style & 0x0f}`;
+    const cacheKey = `${mode}|${text}|${font.face}:${font.size}:${font.style & 0x0f}`;
     let glyphs = cache.get(cacheKey);
     if (!glyphs) {
       context.font = fontSpec(fontPixelSize(font), font);
@@ -286,12 +327,33 @@ export function createCanvasTextPainter(): TextPainter {
         const targetX = x + column;
         if (targetX < clipX || targetX >= clipRight || targetX < 0 || targetX >= buffer.width) continue;
         const alpha = glyphs.data[(row * glyphs.width + column) * 4 + 3] ?? 0;
-        if (alpha < 96) continue;
+        if (mode === "pixel") {
+          if (alpha < ALPHA_THRESHOLD) continue;
+          const index = (targetY * buffer.width + targetX) * 4;
+          buffer.pixels[index] = red;
+          buffer.pixels[index + 1] = green;
+          buffer.pixels[index + 2] = blue;
+          buffer.pixels[index + 3] = 255;
+          continue;
+        }
+        if (alpha === 0) continue;
+        // 浏览器模式保留字体抗锯齿的 alpha，按 source-over 合入目标像素。
+        const sourceAlpha = alpha / 255;
         const index = (targetY * buffer.width + targetX) * 4;
-        buffer.pixels[index] = red;
-        buffer.pixels[index + 1] = green;
-        buffer.pixels[index + 2] = blue;
-        buffer.pixels[index + 3] = 255;
+        const destAlpha = (buffer.pixels[index + 3] ?? 0) / 255;
+        const outAlpha = sourceAlpha + destAlpha * (1 - sourceAlpha);
+        if (outAlpha <= 0) continue;
+        const destFactor = destAlpha * (1 - sourceAlpha);
+        buffer.pixels[index] = Math.round(
+          (red * sourceAlpha + (buffer.pixels[index] ?? 0) * destFactor) / outAlpha,
+        );
+        buffer.pixels[index + 1] = Math.round(
+          (green * sourceAlpha + (buffer.pixels[index + 1] ?? 0) * destFactor) / outAlpha,
+        );
+        buffer.pixels[index + 2] = Math.round(
+          (blue * sourceAlpha + (buffer.pixels[index + 2] ?? 0) * destFactor) / outAlpha,
+        );
+        buffer.pixels[index + 3] = Math.round(outAlpha * 255);
       }
     }
   }

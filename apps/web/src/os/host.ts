@@ -5,8 +5,9 @@ import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
 import { diagnostics, type PersistedStore } from "@gausszhou/j2me";
 import { BrowserAudio, loadAudioStyle, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
+import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { Font } from "@gausszhou/j2me-midp";
-import { createCanvasTextPainter } from "../emulator/textPainter.ts";
+import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 
 /**
  * Symbian 外壳在浏览器里的驱动器（S3）。
@@ -28,6 +29,7 @@ export interface OsHostOptions {
   /** 应用运行期未捕获异常（例如 M3G 暂不支持）：关闭应用并交给宿主提示。 */
   readonly onError?: (error: unknown) => void;
   readonly renderFilter?: RenderFilter;
+  readonly fontRenderMode?: FontRenderMode;
 }
 
 export class OsHost {
@@ -55,6 +57,9 @@ export class OsHost {
   private readonly onFps: ((fps: number) => void) | undefined;
   private readonly onError: ((error: unknown) => void) | undefined;
   private renderFilter: RenderFilter;
+  private fontRenderMode: FontRenderMode;
+  /** 字体模式切换序号：丢弃过期的异步点阵字体重绘。 */
+  private fontGeneration = 0;
   /** 应用运行中：每帧都要推进字节码。 */
   private running = false;
 
@@ -67,9 +72,10 @@ export class OsHost {
     this.onFps = options.onFps;
     this.onError = options.onError;
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
+    this.fontRenderMode = options.fontRenderMode ?? loadFontRenderMode();
     this.audio = new BrowserAudio(undefined, loadAudioStyle());
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
-    Font.setTextPainter(createCanvasTextPainter());
+    Font.setTextPainter(createCanvasTextPainter(this.fontRenderMode));
 
     this.shell = new Shell({
       clock: () => new Date(),
@@ -98,6 +104,37 @@ export class OsHost {
   /** 切换屏幕滤镜并立即重绘当前 OS 画面。 */
   setRenderFilter(filter: RenderFilter): void {
     this.renderFilter = filter;
+    this.present();
+  }
+
+  /** 切换字体渲染并立即重绘当前 OS 画面（含前台应用）。 */
+  setFontRenderMode(mode: FontRenderMode): void {
+    this.fontRenderMode = mode;
+    const generation = ++this.fontGeneration;
+    Font.setTextPainter(createCanvasTextPainter(mode));
+    this.redrawForFontChange();
+    if (mode !== "pixel") return;
+    // 点阵字体可能尚未加载：就绪后重建绘制器并重画，避免静态画面留下回落字形。
+    void preloadPixelFonts()
+      .then(() => {
+        if (generation !== this.fontGeneration || this.fontRenderMode !== "pixel") return;
+        Font.setTextPainter(createCanvasTextPainter("pixel"));
+        this.redrawForFontChange();
+      })
+      .catch(() => undefined);
+  }
+
+  private redrawForFontChange(): void {
+    const session = this.session;
+    const interpreter = session?.interpreterInstance;
+    if (session && interpreter && session.status !== "destroyed") {
+      session.display.repaintRequested = true;
+      try {
+        session.display.render(interpreter);
+      } catch (error) {
+        console.error("[symbian] 字体切换重绘失败：", error);
+      }
+    }
     this.present();
   }
 

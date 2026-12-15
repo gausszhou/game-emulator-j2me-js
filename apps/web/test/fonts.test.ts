@@ -39,8 +39,15 @@ describe("Ark Pixel 点阵字体（WEB-FONT-001）", () => {
   });
 
   it("点阵字体排在回落字体之前", () => {
-    // 字体栈里当前字号的 family 必须出现在系统字体之前
+    // 点阵模式的字体栈里当前字号的 family 必须出现在系统字体之前
     const stack = /\$\{size\}px \$\{family\},\s*"Noto Sans CJK SC"/.test(painter);
     expect(stack).toBe(true);
+  });
+
+  it("默认浏览器字体渲染，点阵字体作为可选模式", () => {
+    expect(painter).toContain('mode: FontRenderMode = "browser"');
+    expect(painter).toContain('mode === "pixel"');
+    expect(painter).toContain("BROWSER_SANS_STACK");
+    expect(painter).toContain("BROWSER_MONO_STACK");
   });
 });

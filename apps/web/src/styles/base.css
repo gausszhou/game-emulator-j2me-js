@@ -448,6 +448,10 @@ select {
   cursor: pointer;
 }
 
+.settings__row + .settings__row {
+  margin-top: 10px;
+}
+
 .settings__hint {
   margin: 6px 0 0;
   font-size: 10px;

@@ -3,6 +3,11 @@ import { createRuntime, Interpreter, Jar, Suite, diagnostics } from "@gausszhou/
 import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/j2me-midp";
 import { createCanvasTextPainter, preloadPixelFonts } from "./textPainter.ts";
 import {
+  loadFontRenderMode,
+  saveFontRenderMode,
+  type FontRenderMode,
+} from "./fontRender.ts";
+import {
   actionCode,
   actionSpecial,
   fallbackCode,
@@ -43,6 +48,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const selectedMidlet = ref(0);
   const audioStyle = ref<AudioStyle>(loadAudioStyle());
   const renderFilter = ref<RenderFilter>(loadRenderFilter());
+  const fontRenderMode = ref<FontRenderMode>(loadFontRenderMode());
 
   /** 所有 MIDlet 会话共用一套音频输出；切换/重置时由旧会话的 shutdown 停干净。 */
   const audio = new BrowserAudio(undefined, audioStyle.value);
@@ -56,6 +62,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   let listenersAttached = false;
   /** 启动序号：等字体加载期间又切了游戏/重置时，丢弃过期的启动。 */
   let bootGeneration = 0;
+  /** 字体渲染模式切换序号：异步点阵字体加载完成后丢弃过期的重绘。 */
+  let fontPaintGeneration = 0;
 
   let padHeldActions = new Set<ActionId>();
   let padSoftLeft = false;
@@ -187,14 +195,14 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   }
 
   /**
-   * 启动时先把点阵字体预热上。
+   * 点阵字体模式启动前先预热字体资源；浏览器字体模式直接用系统字体，无需等待。
    *
-   * 字体是异步资源：等第一帧才去取，中文会先用回落字形（糊的）画一遍再跳变。
+   * 字体是异步资源：等第一帧才去取，中文会先用回落字形画一遍再跳变。
    * 这里只是**触发加载**（不阻塞启动），配合 `font-display: block`，加载期间
    * 文字是空的而不是错的——比先画糊再跳变干净。2 秒只是兜底，避免一直挂着。
    */
-  async function preloadFont(): Promise<void> {
-    if (typeof document === "undefined" || !document.fonts) return;
+  async function preloadFont(mode: FontRenderMode): Promise<void> {
+    if (mode !== "pixel" || typeof document === "undefined" || !document.fonts) return;
     try {
       await Promise.race([
         preloadPixelFonts(),
@@ -221,7 +229,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     // 等点阵字体就绪再启动。只触发加载是不够的：静态画面不会自己重绘，
     // 第一帧用回落字形画出来的糊字会一直留在屏幕上。
     const generation = ++bootGeneration;
-    void preloadFont().then(() => {
+    void preloadFont(fontRenderMode.value).then(() => {
       if (generation !== bootGeneration) return;
       bootSuiteNow(suite, name, index);
     });
@@ -231,7 +239,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     try {
       teardown();
       const runtime = createRuntime();
-      Font.setTextPainter(createCanvasTextPainter());
+      Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value));
       installDiagnostics();
       const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, audio);
       appHost.enableEventThread();
@@ -315,6 +323,34 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     saveRenderFilter(filter);
     // 暂停/静态画面也要立即切换，不等下一次 paint。
     present();
+  }
+
+  /** 字体切换后重画当前 Displayable（暂停/静态标题页同样立即生效）。 */
+  function redrawCurrentFrame(): void {
+    if (!host || !interpreter) return;
+    try {
+      if (!host.destroyed) host.render(interpreter);
+      present();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function setFontRenderMode(mode: FontRenderMode): void {
+    fontRenderMode.value = mode;
+    saveFontRenderMode(mode);
+    const generation = ++fontPaintGeneration;
+    Font.setTextPainter(createCanvasTextPainter(mode));
+    redrawCurrentFrame();
+    if (mode !== "pixel") return;
+    // 点阵字体可能还没加载完：就绪后重建绘制器并重画一次，避免把回落字形留在静态画面上。
+    void preloadPixelFonts()
+      .then(() => {
+        if (generation !== fontPaintGeneration || fontRenderMode.value !== "pixel") return;
+        Font.setTextPainter(createCanvasTextPainter("pixel"));
+        redrawCurrentFrame();
+      })
+      .catch(() => undefined);
   }
 
   function cycleZoom(): void {
@@ -579,6 +615,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     selectedMidlet,
     audioStyle,
     renderFilter,
+    fontRenderMode,
     canvasStyle,
     start,
     dispose,
@@ -588,6 +625,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     reset,
     setAudioStyle,
     setRenderFilter,
+    setFontRenderMode,
     cycleZoom,
     resetZoom,
     keyDown,
