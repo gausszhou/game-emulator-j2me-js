@@ -20,6 +20,7 @@
 | [ADR-0014](./0014-extend-scope-optional-packages.md) | 范围扩展：MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 三档；修订 ADR-0001 | 提议 |
 | [ADR-0015](./0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | 接受 |
 | [ADR-0016](./0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；新增 `stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | 接受 |
+| [ADR-0017](./0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | 接受 |
 
 ## 写作约定
 

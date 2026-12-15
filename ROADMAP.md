@@ -550,11 +550,16 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
 
-## 阶段 10：M3G（JSR-184）· 规模 XL · 规划中，三档独立放行
+## 阶段 10：M3G（JSR-184）· 规模 XL · 三档独立放行
 
-> [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。唯一需要新渲染子系统的项。
+> [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)、
+> [ADR-0017](docs/adr/0017-m3g-renderer.md)。唯一需要新渲染子系统的项。
 > **技术选型：软件光栅器为基准实现，WebGL 作为可选 `RenderBackend` 通过 PAL 注入**
 > （Node 无 WebGL，只做 GL 会破坏「浏览器与 Node 都能跑」）。
+>
+> API 目标为 JSR-184（M3G 1.1，`javax.microedition.m3g.*` 的 30 个类）。
+> M3G 2.0（JSR-297）的增补类不在本阶段范围内。M3D（`com.mascotcapsule.micro3d.v3.*`）
+> 是另一条厂商 API 路线，将来复用共享 3D 核心，不计入 M3G 验收。
 
 ### 10.1 M3G-1 优雅失败 · P1（优先做，成本低）
 
