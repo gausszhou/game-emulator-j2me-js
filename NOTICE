@@ -7,12 +7,14 @@
    许可：BSD-2-Clause
    版权：Copyright (c) 2012 Adafruit Industries
 
-2. 12px 点阵中文字体（Ark Pixel）
-   文件：apps/web/public/fonts/ark-pixel-12px.woff2
+2. 10 / 12 / 16px 点阵中文字体（Ark Pixel）
+   文件：apps/web/public/fonts/ark-pixel-10px.woff2
+         apps/web/public/fonts/ark-pixel-12px.woff2
+         apps/web/public/fonts/ark-pixel-16px.woff2
    来源：Ark Pixel Font（方舟像素字体）
    https://github.com/TakWolf/ark-pixel-font
    许可：SIL Open Font License 1.1，全文见
         apps/web/public/fonts/ark-pixel-12px-OFL.txt
-   用途：J2ME 设备用 12×12 点阵渲染中文；系统字体在 12px 下笔画会粘连，
-        用点阵字体才能还原「清晰的中文」，也才能与设备端的字符宽度（半角 6px、
-        全角 12px）精确对齐。
+   用途：Web 宿主可选的「点阵字体」渲染模式。J2ME 设备用点阵渲染中文；
+        10 / 12 / 16px 三套字体分别对应 SMALL / MEDIUM / LARGE，按半角/全角整数网格
+        对齐，提供与设备更接近的像素字形；默认的浏览器字体模式不依赖这些文件。

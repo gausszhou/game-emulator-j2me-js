@@ -111,9 +111,11 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
     `MIDP-CANVAS-012`（`isDoubleBuffered` 取值）规范允许实现自行决定，
     不做数值断言，见 `packages/midp/test/spec/canvas-display.test.ts`。
 11. 文字渲染（2026-12-15 与 KEmulator 2.22.1 的 `text-acid` / `key-test` 截图对比）：
-    Web 宿主用随包分发的 Ark Pixel 二值点阵字体，SMALL / MEDIUM / LARGE 分别使用原生
+    Web 宿主提供可切换的两种字体渲染模式，默认使用**浏览器字体渲染**（系统字体栈 +
+    浏览器抗锯齿，粗体/斜体交给浏览器合成）；设置面板可切换为**点阵字体**备选，
+    使用随包分发的 Ark Pixel 二值点阵字体，SMALL / MEDIUM / LARGE 分别使用原生
     10 / 12 / 16px 三套字体（ASCII 等宽 5 / 6 / 8px、中文 10 / 12 / 16px），
-    粗体/斜体/下划线/裁剪都在位图上处理；Symbian OS 外壳共用同一个宿主绘制器。
+    粗体/斜体/下划线/裁剪都在位图上处理；Symbian OS 外壳共用同一个宿主绘制器并立即重绘。
     KEmulator 用系统抗锯齿比例字体，中文块宽度与行位置基本对齐，ASCII 行宽更宽、有灰阶描边，
     属于参考实现与设备字体差异。Node 宿主默认不注入 TextPainter，回落为内置 5×7 ASCII 点阵，
     中文显示为 `?`，只用于逻辑与确定性像素测试。
