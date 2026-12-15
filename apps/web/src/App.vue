@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import KeymapPanel from "./components/KeymapPanel.vue";
+import SettingsPanel from "./components/SettingsPanel.vue";
 import ToolIcon from "./components/ToolIcon.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { useLibrary } from "./useLibrary.ts";
 import { OsHost } from "./os/host.ts";
 import { idbStorage } from "./os/idb.ts";
 import { mapKey } from "./input.ts";
-import { AUDIO_STYLES, type AudioStyle } from "./emulator/audio.ts";
+import type { AudioStyle } from "./emulator/audio.ts";
 import { publicUrl } from "./publicUrl.ts";
 
 
@@ -17,7 +17,10 @@ const libraryOpen = ref(
   new URLSearchParams(window.location.search).has("library") ||
     new URLSearchParams(window.location.search).has("store"),
 );
-const keymapOpen = ref(new URLSearchParams(window.location.search).has("keymap"));
+const settingsOpen = ref(
+  new URLSearchParams(window.location.search).has("settings") ||
+    new URLSearchParams(window.location.search).has("keymap"),
+);
 const showHits = ref(
   new URLSearchParams(window.location.search).has("hits") ||
     localStorage.getItem("j2me:show-hits") === "1",
@@ -84,8 +87,7 @@ const library = useLibrary({
 });
 
 
-function onAudioStyleChange(event: Event): void {
-  const style = (event.target as HTMLSelectElement).value as AudioStyle;
+function applyAudioStyle(style: AudioStyle): void {
   setAudioStyle(style);
   osHost?.setAudioStyle(style);
 }
@@ -259,6 +261,7 @@ function onPointerCancel(event: PointerEvent): void {
 
 function onOsKeyDown(event: KeyboardEvent): void {
   if (!osMode.value || !osHost) return;
+  if (document.documentElement.classList.contains("settings-open")) return;
   // 只拦映射得到的键，避免抢走浏览器快捷键（刷新、开发者工具等）。
   const code = mapKey(event);
   if (code === undefined) return;
@@ -269,6 +272,7 @@ function onOsKeyDown(event: KeyboardEvent): void {
 
 function onOsKeyUp(event: KeyboardEvent): void {
   if (!osMode.value || !osHost) return;
+  if (document.documentElement.classList.contains("settings-open")) return;
   const code = mapKey(event);
   if (code === undefined) return;
   event.preventDefault();
@@ -375,23 +379,13 @@ function onWindowDrop(event: DragEvent): void {
           <option :value="1.5">1.5×</option>
           <option :value="2">2×</option>
         </select>
-        <select
-          class="toolbar__zoom toolbar__audio"
-          aria-label="音频风格"
-          :value="audioStyle"
-          @change="onAudioStyleChange"
-        >
-          <option v-for="style in AUDIO_STYLES" :key="style.id" :value="style.id">
-            {{ style.label }}
-          </option>
-        </select>
         <button
           type="button"
           :aria-label="libraryOpen ? '关闭应用商店' : '应用商店'"
           :aria-expanded="libraryOpen"
           :aria-pressed="libraryOpen"
           title="应用商店"
-          @click="libraryOpen = !libraryOpen; keymapOpen = false"
+          @click="libraryOpen = !libraryOpen; settingsOpen = false"
         >
           <ToolIcon name="store" />
         </button>
@@ -400,22 +394,13 @@ function onWindowDrop(event: DragEvent): void {
         </button>
         <button
           type="button"
-          :aria-expanded="keymapOpen"
-          :aria-pressed="keymapOpen"
-          aria-label="按键映射"
-          title="按键映射"
-          @click="keymapOpen = !keymapOpen; libraryOpen = false"
+          :aria-label="settingsOpen ? '关闭设置' : '设置'"
+          :aria-expanded="settingsOpen"
+          :aria-pressed="settingsOpen"
+          title="设置"
+          @click="settingsOpen = !settingsOpen; libraryOpen = false"
         >
-          <ToolIcon name="keyboard" />
-        </button>
-        <button
-          type="button"
-          :aria-pressed="showHits"
-          aria-label="显示按键响应区域"
-          title="显示按键响应区域"
-          @click="showHits = !showHits"
-        >
-          <ToolIcon name="hits" />
+          <ToolIcon name="settings" />
         </button>
         <button type="button" :aria-label="paused ? '继续' : '暂停'" title="暂停" @click="togglePause">
           <ToolIcon :name="paused ? 'play' : 'pause'" />
@@ -578,7 +563,13 @@ function onWindowDrop(event: DragEvent): void {
       <option v-for="(name, index) in midlets" :key="index" :value="index">{{ name }}</option>
     </select>
 
-    <KeymapPanel v-model:show-hits="showHits" :open="keymapOpen" @close="keymapOpen = false" />
+    <SettingsPanel
+      v-model:show-hits="showHits"
+      :audio-style="audioStyle"
+      :open="settingsOpen"
+      @close="settingsOpen = false"
+      @update:audio-style="applyAudioStyle"
+    />
 
     <input ref="fileInput" type="file" accept=".jar" hidden @change="onFileChange" />
   </main>

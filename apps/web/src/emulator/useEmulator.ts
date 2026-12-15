@@ -451,7 +451,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
 
   function onKeyDown(event: KeyboardEvent): void {
     if (!host || !interpreter) return;
-    if (document.documentElement.classList.contains("keymap-open")) return;
+    if (document.documentElement.classList.contains("settings-open")) return;
     const action = resolveKeyboard(event);
     if (action) {
       event.preventDefault();
@@ -472,7 +472,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   }
 
   function onKeyUp(event: KeyboardEvent): void {
-    if (document.documentElement.classList.contains("keymap-open")) return;
+    if (document.documentElement.classList.contains("settings-open")) return;
     const action = resolveKeyboard(event);
     if (action) {
       event.preventDefault();

@@ -51,7 +51,7 @@ pnpm typecheck    # vue-tsc
 | `src/layouts/` | 机型主题（CSS + 皮肤图 + SVG 按键命中层），见 [layouts/README.md](./src/layouts/README.md) |
 | `src/keymap.ts` | 键盘 / 手柄到手机动作的映射，可编辑并持久化 |
 | `src/input.ts` | 把原始输入折算成 MIDP 键码（`-1`…`-5`），含手柄摇杆阈值 |
-| `src/components/` | 主题机身、按键形状、按键映射面板、工具图标 |
+| `src/components/` | 设置面板、按键映射编辑器、工具图标 |
 
 ## 运行链路
 
@@ -82,6 +82,7 @@ File / URL / IndexedDB
 | `?theme=nokia216` / `?theme=ngage` | 指定机型主题；N-Gage 暂时不在下拉里，但可直达 |
 | `?zoom=1.25` | 初始缩放；合法值 `0.5 / 1 / 1.25 / 1.5 / 2` |
 | `?os=1` | 进入 OS 模式（S60 外壳：待机屏、应用网格、安装/卸载） |
+| `?settings` / `?keymap` | 打开设置面板（`?keymap` 为旧参数，兼容保留） |
 | `?capture` | 隐藏工具栏（带任意值即可），配合无头浏览器截图做布局验收 |
 
 ## 两套存储，别搞混

@@ -1,14 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import {
-  ACTIONS,
-  keymap,
-  resetKeymap,
-  type ActionId,
-} from "../keymap.ts";
-
-const props = defineProps<{ open: boolean; showHits: boolean }>();
-const emit = defineEmits<{ close: []; "update:showHits": [value: boolean] }>();
+import { computed, onBeforeUnmount, ref } from "vue";
+import { ACTIONS, keymap, resetKeymap, type ActionId } from "../keymap.ts";
 
 interface Capture {
   id: ActionId;
@@ -84,7 +76,6 @@ function pollButtons(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (!props.open) return;
   if (capture.value?.source !== "keys") return;
   event.preventDefault();
   event.stopPropagation();
@@ -96,49 +87,22 @@ function onKeydown(event: KeyboardEvent): void {
   assignKey(id, event.key);
 }
 
-watch(
-  () => props.open,
-  (open) => {
-    document.documentElement.classList.toggle("keymap-open", open);
-    if (!open) cancelCapture();
-  },
-  { immediate: true },
-);
-
 onBeforeUnmount(() => {
-  document.documentElement.classList.remove("keymap-open");
   cancelCapture();
   window.removeEventListener("keydown", onKeydown, true);
 });
 window.addEventListener("keydown", onKeydown, true);
-
-function close(): void {
-  cancelCapture();
-  emit("close");
-}
 </script>
 
 <template>
-  <div v-if="open" class="keymap-backdrop" @click="close" />
-  <section v-if="open" class="keymap" aria-label="按键映射">
-    <header class="keymap__head">
+  <div class="keymap-editor">
+    <div class="keymap-editor__head">
       <div>
-        <strong>按键映射</strong>
+        <h3>按键映射</h3>
         <p>给手机按键绑定键盘或手柄按钮；设置会自动保存。</p>
       </div>
-      <div class="keymap__head-actions">
-        <label class="keymap__switch">
-          <input
-            type="checkbox"
-            :checked="showHits"
-            @change="emit('update:showHits', ($event.target as HTMLInputElement).checked)"
-          />
-          <span>显示响应区域</span>
-        </label>
-        <button type="button" class="keymap__btn" @click="resetKeymap">重置</button>
-        <button type="button" class="keymap__close" aria-label="关闭按键映射" @click="close">✕</button>
-      </div>
-    </header>
+      <button type="button" class="keymap__btn" @click="resetKeymap">重置</button>
+    </div>
 
     <div class="keymap__body">
       <section v-for="entry in groups" :key="entry.group" class="keymap__group">
@@ -196,5 +160,5 @@ function close(): void {
         </div>
       </section>
     </div>
-  </section>
+  </div>
 </template>
