@@ -1,10 +1,6 @@
 {
-  "version": "3",
+  "version": "4",
   "jars": [
-    { "name": "text-acid", "url": "preinstalled/text-acid.jar" },
-    { "name": "key-test", "url": "preinstalled/key-test.jar" },
-    { "name": "benchmark_2d", "url": "preinstalled/benchmark_2d.jar" },
-    { "name": "benchmark_3d", "url": "preinstalled/benchmark_3d.jar" },
     { "name": "JBenchmark", "url": "preinstalled/JBenchmark.jar" },
     { "name": "JBenchmark2", "url": "preinstalled/JBenchmark2.jar" },
     { "name": "JBenchmark3D", "url": "preinstalled/JBenchmark3D.jar" },

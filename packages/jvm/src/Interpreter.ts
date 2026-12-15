@@ -156,6 +156,8 @@ export class Interpreter {
     });
   }
 
+  /** 累计执行的字节码指令数（含 paint / 生命周期回调等嵌套调用），供验收统计。 */
+  private instructionsExecuted = 0;
   /** 累计的让出次数，用于判断游戏是否长期空转。 */
   private yieldThrottles = 0;
   /** 本次切片是否已因忙等被中止。 */
@@ -183,6 +185,16 @@ export class Interpreter {
   /** 当前显式调用栈深度（测试与调度器用）。 */
   get callDepth(): number {
     return this.frames.length;
+  }
+
+  /** 主线程是否仍有挂起帧（例如 startApp/主循环被预算切在中途）。 */
+  get mainThreadBusy(): boolean {
+    return (this.threads[0]?.frames.length ?? 0) > 0;
+  }
+
+  /** 累计执行的字节码条数（含嵌套 paint/生命周期调用）。 */
+  get totalInstructions(): number {
+    return this.instructionsExecuted;
   }
 
   /** 判断对象是否可虚分派到某个方法（宿主生命周期钩子用）。 */
@@ -851,6 +863,7 @@ export class Interpreter {
   // ---------------------------------------------------------------------------
 
   private executeOne(): void {
+    this.instructionsExecuted += 1;
     const frame = this.frames.at(-1);
     if (!frame) {
       throw new Error(

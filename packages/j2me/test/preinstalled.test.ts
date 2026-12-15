@@ -17,21 +17,16 @@ function readManifest(): Manifest {
 }
 
 describe("预装 JAR 清单", () => {
-  it("测试、性能基准与经典 JBenchmark JAR 都在站点资源里", () => {
+  it("仅预置经典 JBenchmark 系列四个应用，不再包含自编排的测试/基准包", () => {
     const manifest = readManifest();
-    expect(manifest.jars.map((entry) => entry.name)).toEqual(
-      expect.arrayContaining([
-        "text-acid",
-        "key-test",
-        "benchmark_2d",
-        "benchmark_3d",
-        "JBenchmark",
-        "JBenchmark2",
-        "JBenchmark3D",
-        "JBenchmarkHD",
-      ]),
-    );
+    const names = manifest.jars.map((entry) => entry.name);
+    expect(names).toEqual(["JBenchmark", "JBenchmark2", "JBenchmark3D", "JBenchmarkHD"]);
+    for (const name of ["text-acid", "key-test", "benchmark_2d", "benchmark_3d"]) {
+      expect(names).not.toContain(name);
+      expect(existsSync(join(publicDir, "preinstalled", `${name}.jar`))).toBe(false);
+    }
     for (const entry of manifest.jars) {
+      expect(entry.url).toContain("preinstalled/JBenchmark");
       const path = join(publicDir, entry.url);
       expect(existsSync(path), entry.url).toBe(true);
       const bytes = readFileSync(path);
