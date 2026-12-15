@@ -12,6 +12,7 @@ import {
   type ActionId,
 } from "../keymap.ts";
 import { BrowserAudio, loadAudioStyle, saveAudioStyle, type AudioStyle } from "./audio.ts";
+import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import { localStorageRms } from "./rms.ts";
 import { paintSkeleton } from "./skeleton.ts";
 
@@ -41,6 +42,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const midlets = ref<string[]>([]);
   const selectedMidlet = ref(0);
   const audioStyle = ref<AudioStyle>(loadAudioStyle());
+  const renderFilter = ref<RenderFilter>(loadRenderFilter());
 
   /** 所有 MIDlet 会话共用一套音频输出；切换/重置时由旧会话的 shutdown 停干净。 */
   const audio = new BrowserAudio(undefined, audioStyle.value);
@@ -107,11 +109,9 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     if (!canvas.value || !host) return;
     const context = canvas.value.getContext("2d");
     if (!context) return;
-    const image = new ImageData(
-      new Uint8ClampedArray(host.surface.pixels),
-      host.surface.width,
-      host.surface.height,
-    );
+    const pixels = new Uint8ClampedArray(host.surface.pixels);
+    applyRenderFilter(pixels, host.surface.width, host.surface.height, renderFilter.value);
+    const image = new ImageData(pixels, host.surface.width, host.surface.height);
     context.putImageData(image, 0, 0);
   }
 
@@ -308,6 +308,13 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     audioStyle.value = style;
     audio.setStyle(style);
     saveAudioStyle(style);
+  }
+
+  function setRenderFilter(filter: RenderFilter): void {
+    renderFilter.value = filter;
+    saveRenderFilter(filter);
+    // 暂停/静态画面也要立即切换，不等下一次 paint。
+    present();
   }
 
   function cycleZoom(): void {
@@ -571,6 +578,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     midlets,
     selectedMidlet,
     audioStyle,
+    renderFilter,
     canvasStyle,
     start,
     dispose,
@@ -579,6 +587,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     togglePause,
     reset,
     setAudioStyle,
+    setRenderFilter,
     cycleZoom,
     resetZoom,
     keyDown,

@@ -4,6 +4,7 @@ import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
 import type { PersistedStore } from "@gausszhou/j2me";
 import { BrowserAudio, loadAudioStyle, type AudioStyle } from "../emulator/audio.ts";
+import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import { Font } from "@gausszhou/j2me-midp";
 import { createCanvasTextPainter } from "../emulator/textPainter.ts";
 
@@ -24,6 +25,7 @@ export interface OsHostOptions {
   readonly height?: number;
   /** 每秒回报一次实际帧率，供界面状态行显示。 */
   readonly onFps?: (fps: number) => void;
+  readonly renderFilter?: RenderFilter;
 }
 
 export class OsHost {
@@ -49,6 +51,7 @@ export class OsHost {
   private fpsWindowStart = performance.now();
   private fpsFrames = 0;
   private readonly onFps: ((fps: number) => void) | undefined;
+  private renderFilter: RenderFilter;
   /** 应用运行中：每帧都要推进字节码。 */
   private running = false;
 
@@ -59,6 +62,7 @@ export class OsHost {
     this.context = context;
     this.storage = options.storage;
     this.onFps = options.onFps;
+    this.renderFilter = options.renderFilter ?? loadRenderFilter();
     this.audio = new BrowserAudio(undefined, loadAudioStyle());
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
     Font.setTextPainter(createCanvasTextPainter());
@@ -85,6 +89,12 @@ export class OsHost {
   /** 工具栏切换音频风格时同步到 OS 模式共用的音频输出。 */
   setAudioStyle(style: AudioStyle): void {
     this.audio.setStyle(style);
+  }
+
+  /** 切换屏幕滤镜并立即重绘当前 OS 画面。 */
+  setRenderFilter(filter: RenderFilter): void {
+    this.renderFilter = filter;
+    this.present();
   }
 
   /** 从系统存储载入已安装应用，填进菜单。 */
@@ -430,7 +440,9 @@ export class OsHost {
   present(): void {
     const screen: Screen = this.shell.render();
     const { width, height, pixels } = screen.surface;
-    const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
+    const output = new Uint8ClampedArray(pixels);
+    applyRenderFilter(output, width, height, this.renderFilter);
+    const image = new ImageData(output, width, height);
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;

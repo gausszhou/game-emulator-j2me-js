@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from "vue";
 import { AUDIO_STYLES, type AudioStyle } from "../emulator/audio.ts";
+import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 import KeymapEditor from "./KeymapEditor.vue";
 
 const props = defineProps<{
   open: boolean;
   audioStyle: AudioStyle;
+  renderFilter: RenderFilter;
   showHits: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
   "update:audioStyle": [value: AudioStyle];
+  "update:renderFilter": [value: RenderFilter];
   "update:showHits": [value: boolean];
 }>();
 
@@ -34,6 +37,10 @@ function selectAudioStyle(style: AudioStyle): void {
   emit("update:audioStyle", style);
 }
 
+function selectRenderFilter(filter: RenderFilter): void {
+  emit("update:renderFilter", filter);
+}
+
 function toggleShowHits(): void {
   emit("update:showHits", !props.showHits);
 }
@@ -45,7 +52,7 @@ function toggleShowHits(): void {
     <header class="settings__head">
       <div>
         <strong>设置</strong>
-        <p>音效、按键映射与按键响应显示。</p>
+        <p>音效、画面、按键映射与按键响应显示。</p>
       </div>
       <button type="button" class="settings__close" aria-label="关闭设置" @click="close">✕</button>
     </header>
@@ -66,6 +73,26 @@ function toggleShowHits(): void {
               @click="selectAudioStyle(style.id)"
             >
               {{ style.label }}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings__section">
+        <h3>画面设置</h3>
+        <div class="settings__row">
+          <span>屏幕滤镜</span>
+          <div class="settings__group" role="group" aria-label="屏幕滤镜">
+            <button
+              v-for="filter in RENDER_FILTERS"
+              :key="filter.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': renderFilter === filter.id }"
+              :aria-pressed="renderFilter === filter.id"
+              @click="selectRenderFilter(filter.id)"
+            >
+              {{ filter.label }}
             </button>
           </div>
         </div>

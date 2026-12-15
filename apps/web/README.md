@@ -44,6 +44,7 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/audio.ts` | `AudioOutput` 的 Web Audio 实现（首次播放才创建 `AudioContext`，绕开自动播放限制） |
 | `src/emulator/rms.ts` | 普通模式的存档后端：`localStorage` |
 | `src/emulator/textPainter.ts` | 文字渲染：随包分发的 Ark Pixel 10/12/16px 点阵字体（字号/粗体/斜体/下划线/裁剪） |
+| `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格，主 canvas 像素后处理 |
 | `src/emulator/skeleton.ts` | 未加载游戏时的占位画面 |
 | `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器 |
 | `src/os/idb.ts` | OS 模式的存储：IndexedDB 五张表（`packages` / `blobs` / `apps` / `rms` / `settings`） |
