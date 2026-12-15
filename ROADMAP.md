@@ -8,7 +8,8 @@
 > 同一套 MIDP 实现可跑在浏览器与 Node 两种宿主上。
 > 下一步：v1.1 扩展项 M8（MMAPI）/M9（Nokia UI）/M10（M3G），见
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
-> 其中 M10-1（M3G 优雅失败）已完成：M3G 公共类形状齐全，调用会给出明确「暂不支持 3D」提示。
+> 其中 M10-1（M3G 优雅失败）已完成，M10-2（静态场景软件光栅器）已实现，
+> 正在补齐基准、golden 与真实样本验收；已完成项的未实现方法仍会给出明确提示。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
 
@@ -29,14 +30,15 @@
 CLDC 1.1 相对 1.0 增补了浮点与弱引用（JSR 139），实现按 1.1 的超集做，验收里保留 CLDC 1.0 产物。
 
 > **v1.1 起纳入范围**（[ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)）：
-> MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 分三步实现。
-> 它们排在 M0–M7 之后（M8/M9/M10），不阻塞 v1 发布。
+> MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 分三步实现；
+> 另规划 WMA 1.0（JSR-120）、Sprint PCS Media API 与 Samsung API 1.0（阶段 12）。
+> 它们排在 M0–M7 之后（M8/M9/M10 与阶段 12），不阻塞 v1 发布。
 > 其中 M3G 分「优雅失败 → 软件光栅器子集 → 动画与光照」三档，
 > 每档有独立放行标准，不达标就不宣布支持。
 
 **非目标（v1 明确不做）**：
 
-- JSR-75（FileConnection / PIM）、JSR-82（蓝牙）、JSR-120（WMA）；
+- JSR-75（FileConnection / PIM）、JSR-82（蓝牙）；
 - OTA 安装、JAD 下载、MIDlet 签名校验、权限域与 push registry；
 - 数字版权、DRM、运营商计费；
 - 联机与多设备；
@@ -588,7 +590,12 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - `KeyframeSequence` 关键帧插值、`skinned mesh` 骨骼变换；
 - 平行光 / 环境光 / 雾 / alpha 混合。
 
-**验收**：至少 2 个依赖 3D 的真实样本可玩（不只是能渲染一帧）。
+**验收**：使用 **《狂野飙车3-街头规则》** 与 **《狂野飙车4-亡命都市》** 两款真实 M3G 样本作为端到端测试用例，
+均可加载、渲染并从菜单进入游戏画面（不只是能渲染一帧）。
+
+> **M3D（Mascot Capsule Micro3D v3）独立验收线**：不与 M3G 混用。
+> 计划使用 **`浴火银河.jar`**（`com.mascotcapsule.micro3d.v3.*`）作为 M3D 端到端验收用例；
+> 在 M3D 实现前，缺类启动失败必须由宿主接住并给出可读提示，不得产生未处理的 Promise 拒绝。
 
 ---
 
@@ -619,6 +626,54 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 **验收**：浏览器实测「待机 → 菜单 → 安装 → 启动 → 应用区合成 → 挂断退出」全链路，
 控制台零错误（`scripts/os-shell-e2e.mjs`）。
+
+---
+
+## 阶段 12：可选包与厂商 API 路线图 · 规划中
+
+> 这里只记录尚未开工的扩展项，按命中率与实现成本排序；每项都必须有独立可验证的验收物，
+> 不允许只注册空类就宣布支持。ADR 见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
+
+### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 规划中
+
+- **目标**：让依赖短信收发的 MIDlet 能通过 `javax.microedition.io.Connector` 打开
+  `sms://` 连接、创建 `MessageConnection`、收发 `TextMessage` / `BinaryMessage`（以及按需 `MultipartMessage`）。
+- **范围**：
+  - `javax.wireless.messaging.MessageConnection`、`Message`、`TextMessage`、`BinaryMessage`；
+  - `Connector.open("sms://...")` 的协议分派与 URI/端口解析；
+  - `MessageListener` 回调走事件队列，不重入解释器；
+  - 权限/网络边界：不访问真实运营商网络，默认走可注入的 PAL `MessagingGateway`
+    （浏览器/Node 均可注入假实现；未配置时发送失败或投递到本地回环收件箱）。
+- **验收**：
+  - 单测覆盖 URI 解析、文本/二进制消息往返、分片、`MessageListener` 回调顺序；
+  - 至少一个发送/接收短信的 MIDlet 样本能在 Node 与浏览器宿主中跑通本地回环；
+  - `microedition.wireless.messaging.sms` 等系统属性与 `Connector` 支持列表一致。
+
+### 12.2 Sprint 1.0（Sprint PCS Media API）· 规模 S · 规划中
+
+- **目标**：补齐 Sprint 老机型常用的 `com.sprintpcs.media` 媒体接口，
+  让调用其 `Player` / `Clip` 的 MIDlet 不再因缺类退出。
+- **范围**：
+  - `com.sprintpcs.media.Player`、`Clip`（构造、播放/停止、音量、循环、状态查询）；
+  - 复用现有 MIDI / WAV / TTL 解码与 `AudioSink`，不新造音频后端；
+  - 缺失能力（如未知格式）返回可读错误并写诊断，不抛未捕获异常。
+- **验收**：
+  - 类形状与 API 描述符测试齐全；
+  - 构造一个最小 Sprint MIDlet 样本，确认 `Clip`/`Player` 播放会触达 PAL 音频调用且不打断宿主声道。
+
+### 12.3 Samsung API 1.0 · 规模 S · 规划中
+
+- **目标**：补齐 Samsung 功能机常见的 `com.samsung.util.*` 厂商 API：
+  `AudioClip`、`Vibration`、`LCDLight`、`SMS`、`SM`。
+- **范围**：
+  - `AudioClip`（TONE/MMF/WAV 等格式，复用现有音频解码与 `AudioSink`）；
+  - `Vibration`、`LCDLight` 映射到 PAL 可选能力（浏览器无振动/背光时静默降级并记录诊断）；
+  - `SMS` / `SM` 复用 WMA 的消息网关抽象，避免第二套消息系统；
+  - 按设备档案或配置开关启用，不影响标准 MIDP 类加载。
+- **验收**：
+  - 每个类的构造器、方法描述符与常量都有形状测试；
+  - 提供最小样本验证 `AudioClip` 播放、振动/背光灯降级路径与无异常退出；
+  - 在 COMPATIBILITY 中登记 Samsung API 1.0 已支持方法与已知偏差。
 
 ---
 

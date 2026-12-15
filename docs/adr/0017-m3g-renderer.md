@@ -66,7 +66,7 @@ packages/midp/src/m3g/
 | --- | --- | --- |
 | **M3G-1 优雅失败** | 注册 JSR-184 M3G 1.1 全部 30 个公共类、常量与方法描述符；任意方法调用抛可读的 `java/lang/UnsupportedOperationException`（消息含「当前版本暂不支持 M3G (JSR-184) 3D」），并记录 `m3g` 诊断事件 | 依赖 M3G 的 MIDlet 得到明确提示而非白屏、`NoClassDefFoundError` 或宿主崩溃；类形状/API 面测试通过 |
 | **M3G-2 静态场景软件光栅器** | 数学与 `Transform`、场景图、相机、`VertexBuffer`/`VertexArray`/`IndexBuffer`/`TriangleStripArray`、`Mesh`、`Appearance`/`Material`/`PolygonMode`/`Texture2D`/`Image2D`、`Graphics3D.bindTarget`/`clear`/`render`/`releaseTarget`、z-buffer、近平面裁剪、纹理采样与基础混合；`Loader` 解析 `.m3g` 静态场景 | 能加载 `.m3g` 静态场景并在 Node 直接输出 240×320 PNG；新增变换/裁剪/z-buffer/加载 golden；240×320 基准 ≥ **20 FPS** |
-| **M3G-3 动画与光照** | `KeyframeSequence`/`AnimationTrack`/`AnimationController` 插值与循环、`SkinnedMesh` 骨骼蒙皮、`MorphingMesh`、`Light`/材质光照、`Fog`、`Background`、`Sprite3D`、完整 alpha 混合与纹理参数 | 插值/蒙皮/光照有确定性单测；至少 2 个本地真实 3D 样本可玩（商业 ROM 只放 `.tmp/roms`） |
+| **M3G-3 动画与光照** | `KeyframeSequence`/`AnimationTrack`/`AnimationController` 插值与循环、`SkinnedMesh` 骨骼蒙皮、`MorphingMesh`、`Light`/材质光照、`Fog`、`Background`、`Sprite3D`、完整 alpha 混合与纹理参数 | 插值/蒙皮/光照有确定性单测；**《狂野飙车3-街头规则》**与**《狂野飙车4-亡命都市》**两款真实 M3G 样本可加载、渲染并从菜单进入游戏画面（商业 ROM 只放 `.tmp/roms`） |
 
 各档独立提交、独立验收；M3G-2 未达 20 FPS 或 M3G-3 未跑通真实样本时，
 不对外宣称「支持 M3G」，只描述已完成档位。
