@@ -5,7 +5,13 @@ export function registerExceptionNatives(runtime: Runtime): void {
   const names = [
     "java/lang/Throwable",
     "java/lang/Exception",
+    "java/lang/Error",
+    "java/lang/LinkageError",
+    "java/lang/NoClassDefFoundError",
+    "java/lang/VirtualMachineError",
+    "java/lang/OutOfMemoryError",
     "java/lang/RuntimeException",
+    "java/lang/UnsupportedOperationException",
     "java/lang/NullPointerException",
     "java/lang/IndexOutOfBoundsException",
     "java/lang/ArrayIndexOutOfBoundsException",

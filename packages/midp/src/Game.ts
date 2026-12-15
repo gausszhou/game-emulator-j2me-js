@@ -187,7 +187,7 @@ export function installGame(
       nativeMethod("setStaticTileSet", "(Ljavax/microedition/lcdui/Image;II)V"),
       nativeMethod("setCell", "(III)V"),
       nativeMethod("getCell", "(II)I"),
-      nativeMethod("fillCells", "(IIIIII)V"),
+      nativeMethod("fillCells", "(IIIII)V"),
       nativeMethod("createAnimatedTile", "(I)I"),
       nativeMethod("setAnimatedTile", "(II)V"),
       nativeMethod("getAnimatedTile", "(I)I"),
@@ -588,7 +588,7 @@ export function installGame(
     const layer = tiledOf(runtime_, args[0]);
     return layer.cells[args[2]]?.[args[1]] ?? 0;
   });
-  runtime.registerNative(TILED_LAYER, "fillCells", "(IIIIII)V", (runtime_, args) => {
+  runtime.registerNative(TILED_LAYER, "fillCells", "(IIIII)V", (runtime_, args) => {
     const layer = tiledOf(runtime_, args[0]);
     for (let row = args[2]; row < args[2] + args[4]; row += 1) {
       for (let col = args[1]; col < args[1] + args[3]; col += 1) {

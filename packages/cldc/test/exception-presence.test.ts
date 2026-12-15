@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { Interpreter } from "@gausszhou/j2me-jvm";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 
 /**
@@ -64,5 +65,27 @@ describe("异常类存在性", () => {
       if (!runtime.getClass(name)) missing.push(`${name}（首次出现于 ${file}）`);
     }
     expect(missing).toEqual([]);
+  });
+
+  it("Error 分支与 UnsupportedOperationException 已定义且可构造", () => {
+    const runtime = createRuntime();
+    const expectedParents: Record<string, string> = {
+      "java/lang/Error": "java/lang/Throwable",
+      "java/lang/LinkageError": "java/lang/Error",
+      "java/lang/NoClassDefFoundError": "java/lang/LinkageError",
+      "java/lang/VirtualMachineError": "java/lang/Error",
+      "java/lang/OutOfMemoryError": "java/lang/VirtualMachineError",
+      "java/lang/UnsupportedOperationException": "java/lang/RuntimeException",
+    };
+    for (const [name, parent] of Object.entries(expectedParents)) {
+      expect(runtime.getClass(name)?.superName, name).toBe(parent);
+    }
+
+    const interpreter = new Interpreter(runtime);
+    const exception = runtime.allocateObject("java/lang/UnsupportedOperationException");
+    interpreter.invokeVirtual(exception, "<init>", "(Ljava/lang/String;)V", [
+      runtime.internString("当前版本暂不支持 M3G (JSR-184) 3D"),
+    ]);
+    expect(runtime.messageOf(exception)).toBe("当前版本暂不支持 M3G (JSR-184) 3D");
   });
 });

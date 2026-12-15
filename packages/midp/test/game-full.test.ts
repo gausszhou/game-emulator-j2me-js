@@ -188,6 +188,19 @@ describe("TiledLayer 与 LayerManager", () => {
     expect(h.call(layer, "getCell", "(II)I", [1, 1])).toBe(0);
   });
 
+  it("TiledLayer.fillCells 按 (col, row, numCols, numRows, tileIndex) 填充区域", () => {
+    const h = harness();
+    const image = h.makeImage(16, 16);
+    const layer = h.make(TILED, `(IIL${IMAGE};II)V`, [4, 4, image, 8, 8]);
+    h.call(layer, "fillCells", "(IIIII)V", [1, 1, 2, 3, 1]);
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 4; col += 1) {
+        const expected = row >= 1 && row < 4 && col >= 1 && col < 3 ? 1 : 0;
+        expect(h.call(layer, "getCell", "(II)I", [col, row]), `cell(${col},${row})`).toBe(expected);
+      }
+    }
+  });
+
   it("TiledLayer 支持负值动画瓦片", () => {
     const h = harness();
     const image = h.makeImage(16, 16);
