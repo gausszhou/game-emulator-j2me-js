@@ -16,7 +16,15 @@ export const INSTRUCTION_BUDGET = 10_000;
 const BITS = new DataView(new ArrayBuffer(8));
 
 /** 单次 `invokeStatic` 的步数上限，防止测试里的死循环卡死进程。 */
-const MAX_STEPS = 1_000_000;
+/**
+ * 单次同步回调（`<init>`、`paint`、`<clinit>`）的步数上限。
+ *
+ * 它不是「一帧」的预算，而是一整次 Java 方法的执行量。真实游戏会在
+ * `paint` 里做全屏逐像素调色/缩放：240×320 每像素几十条指令就要几百万步，
+ * 1M 会误判成死循环（狂野飙车 4 的加载界面）。调高后仍能拦住真正的死循环，
+ * 只是最长耗时会从约 0.1s 增加到约 0.5–1s。
+ */
+const MAX_STEPS = 8_000_000;
 /**
  * 单次 `runSlice` 里允许的 `serviceRepaints()` 次数。
  *
@@ -1534,7 +1542,14 @@ export class Interpreter {
           this.raiseJava("java/lang/NegativeArraySizeException", `负数数组长度：${length}`, pc);
           return;
         }
-        stack.push(this.runtime.allocateArray(`L${className};`, length));
+        // `anewarray` 的类名本身可能已经是数组描述符（`anewarray [I`），
+        // 此时元素类型就是 `[I`，不能再套一层 `L...;`。
+        stack.push(
+          this.runtime.allocateArray(
+            className.startsWith("[") ? className : `L${className};`,
+            length,
+          ),
+        );
         frame.pc = pc + 3;
         return;
       }
@@ -1641,10 +1656,14 @@ export class Interpreter {
             throw new Error(this.context(frame, `负数数组长度：${lengths[i]}`));
           }
         }
-        // 数组元素类型：多维数组的每一层都是引用类型。
-        const elementType = `L${className};`;
+        // 每一层的元素类型就是描述符去掉当前这一维：
+        // `[[B` 的第一层元素是 `[B`，第二层是 `B`；不能统一写成 `L[[B;`，
+        // 否则 System.arraycopy 会认为源/目标元素类型不兼容而误抛 ArrayStoreException。
         const build = (level: number): number => {
-          const handle = this.runtime.allocateArray(elementType, lengths[level] ?? 0);
+          const handle = this.runtime.allocateArray(
+            className.slice(level + 1),
+            lengths[level] ?? 0,
+          );
           if (level + 1 < dimensions) {
             const values = this.runtime.arrayAt(handle).values;
             for (let i = 0; i < values.length; i += 1) values[i] = build(level + 1);

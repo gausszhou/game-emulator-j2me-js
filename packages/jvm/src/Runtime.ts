@@ -124,6 +124,16 @@ export class Runtime {
     return (method.access & 0x0100) !== 0;
   }
 
+  /** 是否已经为该原生方法注册了实现（用于类库自检，避免运行到才报错）。 */
+  hasNative(className: string, name: string, descriptor: string): boolean {
+    return this.natives.has(`${normalize(className)}.${name}${descriptor}`);
+  }
+
+  /** 已装载的核心类名快照，供类库自检与诊断使用。 */
+  coreClassNames(): string[] {
+    return [...this.core.keys()];
+  }
+
   invokeNative(
     className: string,
     name: string,
@@ -252,6 +262,14 @@ export class Runtime {
   stringAt(handle: number): string {
     const value = this.heap[handle];
     if (!value || !("value" in value)) {
+      if (handle === 0) {
+        // Java 的 null 字符串必须是可被 MIDlet 捕获的 NPE，而不是宿主 JS Error。
+        // 否则 `Image.createImage(null)`、`String.concat(null)` 这类调用
+        // 会绕过游戏的 `catch`，直接终止线程（表现为黑屏/卡加载）。
+        const reference = this.allocateObject("java/lang/NullPointerException");
+        this.setField(reference, "__message", this.internString("字符串为 null"));
+        throw new JavaException(reference);
+      }
       throw new Error(`不是字符串句柄：${handle}`);
     }
     return value.value;
