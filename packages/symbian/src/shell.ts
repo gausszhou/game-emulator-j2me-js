@@ -9,10 +9,19 @@ import { renderInstall, type InstallState } from "./views/install.ts";
 import { renderSettings, type SettingsItem } from "./views/settings.ts";
 import { renderTasks } from "./views/tasks.ts";
 import { renderStandby } from "./views/standby.ts";
+import { renderStore, type StoreItem } from "./views/store.ts";
 import { appArea } from "./types.ts";
 
 /** 当前显示哪个界面。`app` 表示前台有应用在跑，其余是 S60 系统页面。 */
-export type ShellView = "standby" | "menu" | "app" | "options" | "install" | "tasks" | "settings";
+export type ShellView =
+  | "standby"
+  | "menu"
+  | "app"
+  | "options"
+  | "install"
+  | "tasks"
+  | "settings"
+  | "store";
 
 /** 前台应用需要向 OS 提供的最小接口，便于测试注入假实现。 */
 export interface ShellApp {
@@ -50,6 +59,12 @@ export interface ShellOptions {
   onSettingSelect?: (key: string) => void;
   /** 应用退出（自己销毁或被用户挂断）后回调，宿主据此清理会话。 */
   onAppExit?: () => void;
+  /** 打开应用商店 / 在商店内确认安装 / 离开商店。 */
+  onOpenStore?: () => void;
+  onStoreSelect?: (index: number) => void;
+  onStoreClose?: () => void;
+  /** 主菜单末尾是否显示内建「应用商店」入口（默认关闭，测试不受影响）。 */
+  storeEnabled?: boolean;
   /** 应用列表布局，默认单列列表（`list`）；传 `grid` 可切回宫格。 */
   menuLayout?: MenuLayout;
 }
@@ -86,6 +101,10 @@ export class Shell {
   private readonly onOpenSettings: (() => void) | undefined;
   private readonly onSettingSelect: ((key: string) => void) | undefined;
   private readonly onAppExit: (() => void) | undefined;
+  private readonly onOpenStore: (() => void) | undefined;
+  private readonly onStoreSelect: ((index: number) => void) | undefined;
+  private readonly onStoreClose: (() => void) | undefined;
+  private storeEnabled: boolean;
   private menuLayout: MenuLayout;
   private optionSelected = 0;
   private installState: InstallState | undefined;
@@ -94,6 +113,9 @@ export class Shell {
   private taskActiveLabel: string | undefined;
   private settingsItems: SettingsItem[] = [];
   private settingSelected = 0;
+  private storeItems: StoreItem[] = [];
+  private storeSelected = 0;
+  private storeMessage: string | undefined;
   private app: ShellApp | undefined;
 
   constructor(options: ShellOptions = {}) {
@@ -111,6 +133,10 @@ export class Shell {
     this.onOpenSettings = options.onOpenSettings;
     this.onSettingSelect = options.onSettingSelect;
     this.onAppExit = options.onAppExit;
+    this.onOpenStore = options.onOpenStore;
+    this.onStoreSelect = options.onStoreSelect;
+    this.onStoreClose = options.onStoreClose;
+    this.storeEnabled = options.storeEnabled ?? false;
     this.menuLayout = options.menuLayout ?? "list";
   }
 
@@ -168,6 +194,39 @@ export class Shell {
   /** 动态切换应用列表布局（设置页修改后立即生效）。 */
   setMenuLayout(layout: MenuLayout): void {
     this.menuLayout = layout;
+  }
+
+  setStoreEnabled(enabled: boolean): void {
+    this.storeEnabled = enabled;
+    this.selected = Math.max(0, Math.min(this.selected, this.menuCells().length - 1));
+  }
+
+  /** 进入应用商店视图；宿主可先传当前目录条目。 */
+  openStore(items?: readonly StoreItem[]): void {
+    if (items) {
+      this.storeItems = [...items];
+      this.storeSelected = Math.max(0, Math.min(this.storeSelected, this.storeItems.length - 1));
+    }
+    this.view = "store";
+  }
+
+  setStoreItems(items: readonly StoreItem[], message?: string): void {
+    this.storeItems = [...items];
+    this.storeMessage = message;
+    this.storeSelected = Math.max(0, Math.min(this.storeSelected, Math.max(0, items.length - 1)));
+    if (items.length === 0) this.storeSelected = 0;
+  }
+
+  setStoreMessage(message?: string): void {
+    this.storeMessage = message;
+  }
+
+  get selectedStoreIndex(): number {
+    return this.storeSelected;
+  }
+
+  get currentStoreItems(): readonly StoreItem[] {
+    return this.storeItems;
   }
 
   get currentMenuLayout(): MenuLayout {
@@ -241,10 +300,17 @@ export class Shell {
     return this.cells;
   }
 
+  /** 主菜单实际显示的条目：已安装应用，加上内建应用商店入口（若启用）。 */
+  private menuCells(): GridCell[] {
+    if (!this.storeEnabled) return this.cells;
+    return [...this.cells, { label: "应用商店" }];
+  }
+
   /** 更新菜单内容。当前选中项越界时夹回合法范围。 */
   setApps(cells: GridCell[]): void {
     this.cells = cells;
-    this.selected = Math.max(0, Math.min(this.selected, cells.length - 1));
+    const count = this.menuCells().length;
+    this.selected = Math.max(0, Math.min(this.selected, Math.max(0, count - 1)));
     if (cells.length === 0) this.topIndex = 0;
   }
 
@@ -324,6 +390,10 @@ export class Shell {
       this.performSettings(action);
       return;
     }
+    if (this.view === "store") {
+      this.performStore(action);
+      return;
+    }
     this.performMenu(action);
   }
 
@@ -365,9 +435,23 @@ export class Shell {
     }
   }
 
+  private performStore(action: OsAction): void {
+    const count = this.storeItems.length;
+    if (action === "up" && count > 0) this.storeSelected = (this.storeSelected + count - 1) % count;
+    else if (action === "down" && count > 0) this.storeSelected = (this.storeSelected + 1) % count;
+    else if ((action === "select" || action === "soft-left") && count > 0) {
+      this.onStoreSelect?.(this.storeSelected);
+    } else if (action === "soft-right") {
+      this.view = "menu";
+      this.onStoreClose?.();
+    }
+  }
+
   private performMenu(action: OsAction): void {
     const columns = this.menuLayout === "grid" ? 3 : 1;
-    const count = this.cells.length;
+    const cells = this.menuCells();
+    const count = cells.length;
+    const onStoreCell = this.storeEnabled && this.selected === this.cells.length;
     switch (action) {
       case "left":
         if (this.menuLayout === "grid") this.moveBy(-1);
@@ -382,7 +466,10 @@ export class Shell {
         this.moveBy(columns);
         break;
       case "select":
-        if (count > 0) this.onSelect?.(this.selected);
+        if (onStoreCell) {
+          this.openStore();
+          this.onOpenStore?.();
+        } else if (count > 0) this.onSelect?.(this.selected);
         break;
       case "soft-left":
         this.onOptions?.();
@@ -428,6 +515,13 @@ export class Shell {
     const option = this.optionSelected;
     this.view = "menu";
     this.optionSelected = 0;
+    if (this.storeEnabled && index === this.cells.length) {
+      if (option === 0) {
+        this.openStore();
+        this.onOpenStore?.();
+      }
+      return;
+    }
     if (this.cells[index] === undefined) return;
     if (option === 0) {
       this.onSelect?.(index);
@@ -440,9 +534,10 @@ export class Shell {
 
   /** 按网格移动选中项；到边就停住，不回绕（S60 也是停住）。 */
   private moveBy(delta: number): void {
-    if (this.cells.length === 0) return;
+    const cells = this.menuCells();
+    if (cells.length === 0) return;
     const next = this.selected + delta;
-    if (next < 0 || next >= this.cells.length) return;
+    if (next < 0 || next >= cells.length) return;
     // 上下移动要求同一列，否则最后一行的短行会跳列。
     if (Math.abs(delta) === 3 && Math.floor(next / 3) !== Math.floor(this.selected / 3) + Math.sign(delta)) {
       return;
@@ -477,12 +572,18 @@ export class Shell {
       });
     } else if (this.view === "options") {
       renderOptions(this.screen, {
-        appLabel: this.cells[this.selected]?.label,
+        appLabel: this.menuCells()[this.selected]?.label,
         selected: this.optionSelected,
+      });
+    } else if (this.view === "store") {
+      renderStore(this.screen, {
+        items: this.storeItems,
+        selected: this.storeSelected,
+        message: this.storeMessage,
       });
     } else if (this.view === "menu") {
       this.topIndex = renderMenu(this.screen, {
-        cells: this.cells,
+        cells: this.menuCells(),
         selected: this.selected,
         topIndex: this.topIndex,
         layout: this.menuLayout,

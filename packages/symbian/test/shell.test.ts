@@ -210,6 +210,40 @@ describe("Shell 安装 / 任务 / 设置", () => {
     expect(onTaskCancel).toHaveBeenCalledTimes(1);
   });
 
+  it("主菜单末尾内建应用商店入口，选择后进入商店视图并回调", () => {
+    const onOpenStore = vi.fn();
+    const shell = new Shell({ clock: () => FIXED, onOpenStore, storeEnabled: true });
+    shell.setApps(cells(2));
+    shell.show("menu");
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(2);
+    shell.handleKey(KEY.select);
+    expect(shell.currentView).toBe("store");
+    expect(onOpenStore).toHaveBeenCalledTimes(1);
+  });
+
+  it("应用商店上下选择、确认安装与右软键返回菜单", () => {
+    const onStoreSelect = vi.fn();
+    const onStoreClose = vi.fn();
+    const shell = new Shell({ clock: () => FIXED, onStoreSelect, onStoreClose, storeEnabled: true });
+    shell.setApps(cells(1));
+    shell.show("menu");
+    shell.openStore([
+      { name: "应用甲" },
+      { name: "应用乙", installed: true },
+    ]);
+    expect(shell.currentView).toBe("store");
+    shell.handleKey(KEY.down);
+    expect(shell.selectedStoreIndex).toBe(1);
+    shell.handleKey(KEY.select);
+    expect(onStoreSelect).toHaveBeenCalledWith(1);
+    shell.render();
+    shell.handleKey(KEY.softRight);
+    expect(shell.currentView).toBe("menu");
+    expect(onStoreClose).toHaveBeenCalledTimes(1);
+  });
+
   it("待机页右软键进设置，选择设置项回调 key", () => {
     const onOpenSettings = vi.fn();
     const onSettingSelect = vi.fn();

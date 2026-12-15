@@ -3,10 +3,11 @@ import { Screen } from "@gausszhou/j2me-symbian";
 import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
 import { diagnostics, type PersistedStore } from "@gausszhou/j2me";
+import { isSampleInstalled, type SampleGame } from "../samples.ts";
 import { BrowserAudio, loadAudioStyle, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
-import { Font } from "@gausszhou/j2me-midp";
+import { Font, type TextPainter } from "@gausszhou/j2me-midp";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 
 /**
@@ -58,6 +59,13 @@ export class OsHost {
   private readonly onError: ((error: unknown) => void) | undefined;
   private renderFilter: RenderFilter;
   private fontRenderMode: FontRenderMode;
+  private appPainter!: TextPainter;
+  private shellPainter!: TextPainter;
+  private storeCatalog: SampleGame[] = [];
+  private storeCatalogLoaded = false;
+  private storeUnavailable = false;
+  private storeBusyUrl: string | undefined;
+  private storeMessage: string | undefined;
   /** 字体模式切换序号：丢弃过期的异步点阵字体重绘。 */
   private fontGeneration = 0;
   /** 应用运行中：每帧都要推进字节码。 */
@@ -75,7 +83,10 @@ export class OsHost {
     this.fontRenderMode = options.fontRenderMode ?? loadFontRenderMode();
     this.audio = new BrowserAudio(undefined, loadAudioStyle());
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
-    Font.setTextPainter(createCanvasTextPainter(this.fontRenderMode));
+    // 应用文本走默认 J2meJS 字号，Symbian 系统页面用紧凑档避免超出固定栏高。
+    this.appPainter = createCanvasTextPainter(this.fontRenderMode);
+    this.shellPainter = createCanvasTextPainter(this.fontRenderMode, "compact");
+    Font.setTextPainter(this.appPainter);
 
     this.shell = new Shell({
       clock: () => new Date(),
@@ -89,6 +100,9 @@ export class OsHost {
       onOpenSettings: () => void this.openSettings(),
       onSettingSelect: (key) => void this.selectSetting(key),
       onAppExit: () => this.handleAppExit(),
+      storeEnabled: true,
+      onOpenStore: () => this.openStore(),
+      onStoreSelect: (index) => void this.installStoreSample(index),
     });
   }
 
@@ -101,6 +115,11 @@ export class OsHost {
     this.audio.setStyle(style);
   }
 
+  /** 调整主音量（0 = 静音），同时作用于 OS 模式下应用发出的音乐与音效。 */
+  setVolume(volume: number): void {
+    this.audio.setVolume(volume);
+  }
+
   /** 切换屏幕滤镜并立即重绘当前 OS 画面。 */
   setRenderFilter(filter: RenderFilter): void {
     this.renderFilter = filter;
@@ -111,14 +130,18 @@ export class OsHost {
   setFontRenderMode(mode: FontRenderMode): void {
     this.fontRenderMode = mode;
     const generation = ++this.fontGeneration;
-    Font.setTextPainter(createCanvasTextPainter(mode));
+    this.appPainter = createCanvasTextPainter(mode);
+    this.shellPainter = createCanvasTextPainter(mode, "compact");
+    Font.setTextPainter(this.appPainter);
     this.redrawForFontChange();
     if (mode !== "pixel") return;
     // 点阵字体可能尚未加载：就绪后重建绘制器并重画，避免静态画面留下回落字形。
     void preloadPixelFonts()
       .then(() => {
         if (generation !== this.fontGeneration || this.fontRenderMode !== "pixel") return;
-        Font.setTextPainter(createCanvasTextPainter("pixel"));
+        this.appPainter = createCanvasTextPainter("pixel");
+        this.shellPainter = createCanvasTextPainter("pixel", "compact");
+        Font.setTextPainter(this.appPainter);
         this.redrawForFontChange();
       })
       .catch(() => undefined);
@@ -155,6 +178,7 @@ export class OsHost {
         icon: app.icon ? decodeIcon(app.icon) : undefined,
       })),
     );
+    this.refreshStoreState();
   }
 
   /** 选项页「卸载应用」：卸载整个套件并刷新菜单；可选保留 RMS。 */
@@ -177,15 +201,25 @@ export class OsHost {
    */
   async install(
     bytes: Uint8Array,
-    options: { readonly confirm?: boolean } = {},
+    options: { readonly confirm?: boolean; readonly returnTo?: "menu" | "store" } = {},
   ): Promise<"installed" | "upgraded" | "unchanged" | "cancelled" | "failed"> {
     const { inspectJar, install, InstallError } = await import("@gausszhou/j2me-symbian");
+    const leaveInstall = (message?: string): void => {
+      if (options.returnTo === "store") {
+        if (message) this.storeMessage = message;
+        this.refreshStoreState();
+        this.shell.show("store");
+      } else {
+        this.shell.show(this.apps.length > 0 ? "menu" : "standby");
+      }
+    };
     let preview;
     try {
       preview = inspectJar(bytes);
     } catch (error) {
-      await this.showInstallResult(false, "安装失败", this.errorText(error, "文件无法解析"));
-      this.shell.show(this.apps.length > 0 ? "menu" : "standby");
+      const message = this.errorText(error, "文件无法解析");
+      await this.showInstallResult(false, "安装失败", message);
+      leaveInstall(`安装失败：${message}`);
       return "failed";
     }
     const detail = [preview.vendor, preview.version].filter(Boolean).join(" ");
@@ -195,7 +229,7 @@ export class OsHost {
         this.pendingInstallConfirm = resolve;
       });
       if (!confirmed) {
-        this.shell.show(this.apps.length > 0 ? "menu" : "standby");
+        leaveInstall();
         return "cancelled";
       }
     }
@@ -206,12 +240,12 @@ export class OsHost {
       await this.load();
       const text = result.status === "unchanged" ? "已安装（版本未变）" : "已安装";
       await this.showInstallResult(true, preview.name, text);
-      this.shell.show(this.apps.length > 0 ? "menu" : "standby");
+      leaveInstall();
       return result.status;
     } catch (error) {
       const message = error instanceof InstallError ? error.message : this.errorText(error, "安装失败");
       await this.showInstallResult(false, preview.name, message);
-      this.shell.show(this.apps.length > 0 ? "menu" : "standby");
+      leaveInstall(`安装失败：${message}`);
       return "failed";
     }
   }
@@ -244,32 +278,60 @@ export class OsHost {
   async launch(index: number): Promise<void> {
     const app = this.apps[index];
     if (!app) return;
-    const existing = this.tasks.find((task) => task.app.id === app.id);
-    if (existing) {
-      this.activateTask(existing);
-      return;
-    }
-    const record = await this.storage.getPackage(app.uid);
-    const jar = await this.storage.getJar(app.uid);
-    if (!record || !jar) return;
+    let session: RuntimeSession | undefined;
+    try {
+      const existing = this.tasks.find((task) => task.app.id === app.id);
+      if (existing) {
+        this.activateTask(existing);
+        return;
+      }
+      const record = await this.storage.getPackage(app.uid);
+      const jar = await this.storage.getJar(app.uid);
+      if (!record || !jar) return;
 
-    const storage = await this.sessionStorage(app.uid);
-    const session = new RuntimeSession({
-      record,
-      app,
-      jar,
-      storage,
-      audio: this.audio,
-    });
-    session.start();
-    const now = Date.now();
-    const task = { app: { ...app, lastLaunched: now }, session, lastUsed: now };
-    this.tasks.push(task);
-    // 更新最近使用时间，菜单的最近启动排序会跟着变化。
-    void this.storage.putApp(task.app).catch(() => undefined);
-    void this.storage.putPackage({ ...record, lastLaunched: now }).catch(() => undefined);
-    this.enforceTaskLimit(task.app.id);
-    this.activateTask(task, true);
+      const storage = await this.sessionStorage(app.uid);
+      session = new RuntimeSession({
+        record,
+        app,
+        jar,
+        storage,
+        audio: this.audio,
+      });
+      session.start();
+      const now = Date.now();
+      const task = { app: { ...app, lastLaunched: now }, session, lastUsed: now };
+      this.tasks.push(task);
+      // 更新最近使用时间，菜单的最近启动排序会跟着变化。
+      void this.storage.putApp(task.app).catch(() => undefined);
+      void this.storage.putPackage({ ...record, lastLaunched: now }).catch(() => undefined);
+      this.enforceTaskLimit(task.app.id);
+      this.activateTask(task, true);
+    } catch (error) {
+      // 缺类（例如尚未支持的 M3D/Mascot Capsule）等启动期异常必须被宿主接住，
+      // 否则会变成未处理的 Promise 拒绝并反复刷屏。
+      const message = error instanceof Error ? error.message : String(error);
+      diagnostics.error("symbian", "应用启动失败", { app: app.midletName, message });
+      console.error("[symbian] 应用启动失败：", error);
+      if (session) {
+        try {
+          session.destroy();
+        } catch {
+          // 启动失败时会话可能尚未完整初始化
+        }
+        this.tasks = this.tasks.filter((task) => task.session !== session);
+      }
+      if (this.session === session) {
+        this.session = undefined;
+        this.activeTaskId = undefined;
+        this.running = false;
+        try {
+          this.shell.closeApp();
+        } catch {
+          // 还没进入应用视图
+        }
+      }
+      this.onError?.(error);
+    }
   }
 
   private activateTask(
@@ -492,9 +554,77 @@ export class OsHost {
     this.frame = undefined;
   }
 
+  /** 应用商店清单由浏览器宿主读取 samples.json 后注入。 */
+  setStoreCatalog(samples: readonly SampleGame[], unavailable = false): void {
+    this.storeCatalog = [...samples];
+    this.storeCatalogLoaded = true;
+    this.storeUnavailable = unavailable;
+    this.refreshStoreState();
+  }
+
+  /** 进入 Symbian 内建应用商店视图。 */
+  openStore(): void {
+    this.refreshStoreState();
+    this.shell.openStore();
+  }
+
+  private refreshStoreState(): void {
+    const installed = this.apps.map((app) => ({ id: app.uid, name: app.midletName }));
+    const items = this.storeCatalog.map((sample) => ({
+      name: sample.name,
+      installed: isSampleInstalled(sample, installed),
+      busy: sample.url === this.storeBusyUrl,
+    }));
+    const message =
+      this.storeMessage ??
+      (!this.storeCatalogLoaded
+        ? "正在载入应用商店…"
+        : this.storeUnavailable
+          ? "应用商店不可用"
+          : items.length === 0
+            ? "应用商店暂无可安装应用"
+            : undefined);
+    this.shell.setStoreItems(items, message);
+  }
+
+  private async installStoreSample(index: number): Promise<void> {
+    if (this.storeBusyUrl) return;
+    const sample = this.storeCatalog[index];
+    if (!sample) return;
+    const installed = this.apps.map((app) => ({ id: app.uid, name: app.midletName }));
+    if (isSampleInstalled(sample, installed)) return;
+    this.storeBusyUrl = sample.url;
+    this.storeMessage = undefined;
+    this.refreshStoreState();
+    try {
+      const response = await fetch(encodeURI(sample.url));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length === 0) throw new Error("下载到的是空文件");
+      this.storeBusyUrl = undefined;
+      await this.install(bytes, { confirm: false, returnTo: "store" });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.storeMessage = `「${sample.name}」载入失败：${reason}`;
+      this.storeBusyUrl = undefined;
+      this.refreshStoreState();
+      if (this.shell.currentView !== "store") this.shell.show("store");
+    } finally {
+      this.storeBusyUrl = undefined;
+      this.refreshStoreState();
+    }
+  }
+
   /** 把 OS 屏幕缓冲整帧上屏。 */
   present(): void {
-    const screen: Screen = this.shell.render();
+    // Shell 的系统栏/菜单使用紧凑字体；渲染结束后恢复应用字体供 MIDlet 绘制。
+    Font.setTextPainter(this.shellPainter);
+    let screen: Screen;
+    try {
+      screen = this.shell.render();
+    } finally {
+      Font.setTextPainter(this.appPainter);
+    }
     const { width, height, pixels } = screen.surface;
     const output = new Uint8ClampedArray(pixels);
     applyRenderFilter(output, width, height, this.renderFilter);

@@ -51,6 +51,7 @@ export { renderInstall, type InstallState, type InstallPhase } from "./views/ins
 export { renderTasks, type TaskListState } from "./views/tasks.ts";
 export { renderSettings, type SettingsItem, type SettingsState } from "./views/settings.ts";
 export { renderStandby, type StandbyState } from "./views/standby.ts";
+export { renderStore, type StoreItem, type StoreState } from "./views/store.ts";
 
 /* ---- S3：运行时接入 ---- */
 export { RuntimeSession, cachedRecordStorage } from "./runtime.ts";
