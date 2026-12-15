@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Font, Graphics, Image, Surface } from "../src/index.ts";
+import { createRuntime } from "@gausszhou/j2me-cldc";
+import { DisplayHost, Font, Graphics, Image, Surface, installLcdui } from "../src/index.ts";
 
 function pixel(surface: Surface, x: number, y: number): number {
   return surface.pixels[(y * surface.width + x) * 4 + 3];
@@ -41,6 +42,46 @@ describe("Font", () => {
     const large = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_LARGE);
     expect(small.getHeight()).toBeLessThan(medium.getHeight());
     expect(large.getHeight()).toBeGreaterThan(medium.getHeight());
+  });
+
+  it("Java 侧 Font.getFont(face, style, size) 原样接收三个参数", () => {
+    const runtime = createRuntime();
+    installLcdui(runtime, new DisplayHost(32, 32));
+    const handle = runtime.invokeNative(
+      "javax/microedition/lcdui/Font",
+      "getFont",
+      "(III)Ljavax/microedition/lcdui/Font;",
+      [Font.FACE_SYSTEM, Font.STYLE_BOLD | Font.STYLE_ITALIC, Font.SIZE_LARGE],
+    );
+    expect(handle).toBeTypeOf("number");
+    const font = runtime.hostAt<Font>(handle!);
+    expect(font.face).toBe(Font.FACE_SYSTEM);
+    expect(font.isBold()).toBe(true);
+    expect(font.isItalic()).toBe(true);
+    expect(font.size).toBe(Font.SIZE_LARGE);
+  });
+});
+
+describe("宿主 TextPainter 的裁剪契约", () => {
+  it("Graphics.drawString 把设备裁剪区传给绘制器", () => {
+    const surface = new Surface(24, 24);
+    const graphics = new Graphics(surface);
+    graphics.setClip(5, 6, 7, 8);
+    let seen: { x: number; y: number; clip: unknown } | undefined;
+    Font.setTextPainter({
+      measure: () => 1,
+      charWidth: () => 1,
+      height: () => 1,
+      paint: (_buffer, _text, x, y, _rgb, _font, clip) => {
+        seen = { x, y, clip };
+      },
+    });
+    try {
+      graphics.drawString("A", 2, 3);
+    } finally {
+      Font.setTextPainter(null);
+    }
+    expect(seen).toEqual({ x: 2, y: 3, clip: { x: 5, y: 6, width: 7, height: 8 } });
   });
 });
 

@@ -1,3 +1,11 @@
+/** 设备坐标里的裁剪区；由 `Graphics` 传给宿主绘制器。 */
+export interface TextClip {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface TextPainter {
   measure(text: string, font: Font): number;
   /** 单个字符的步进宽度；必须与 measure 一致，否则逐字绘制的游戏会错位。 */
@@ -10,6 +18,7 @@ export interface TextPainter {
     y: number,
     rgb: number,
     font: Font,
+    clip?: TextClip,
   ): void;
 }
 

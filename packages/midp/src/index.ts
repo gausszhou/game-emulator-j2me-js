@@ -9,7 +9,7 @@ export { Displayable } from "./Displayable.ts";
 export { Canvas } from "./Canvas.ts";
 export { Display } from "./Display.ts";
 export { Graphics } from "./Graphics.ts";
-export { Font, type TextPainter } from "./Font.ts";
+export { Font, type TextClip, type TextPainter } from "./Font.ts";
 export { Image } from "./Image.ts";
 export { decodePng, encodePng, PngError } from "./png.ts";
 export { decodeGif, isGif, GifError } from "./gif.ts";

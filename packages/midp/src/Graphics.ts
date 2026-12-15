@@ -661,7 +661,12 @@ export class Graphics {
 
     const painter = Font.getTextPainter();
     if (painter) {
-      painter.paint(this.surface, text, deviceX, deviceY, this.color, this.font);
+      painter.paint(this.surface, text, deviceX, deviceY, this.color, this.font, {
+        x: this.clipX,
+        y: this.clipY,
+        width: this.clipWidth,
+        height: this.clipHeight,
+      });
       return;
     }
     const advance = this.font.charWidth("A");

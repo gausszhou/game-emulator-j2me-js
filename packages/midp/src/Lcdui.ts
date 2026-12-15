@@ -2823,9 +2823,9 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.fontHandle,
   );
   runtime.registerNative(FONT, "getFont", `(III)L${FONT};`, (runtime_, args) => {
-    const face = args[1];
-    const style = args[2];
-    const size = args[3];
+    const face = args[0];
+    const style = args[1];
+    const size = args[2];
     const key = `${face}:${style}:${size}`;
     const cached = fontHandles.get(key);
     if (cached !== undefined) return cached;
