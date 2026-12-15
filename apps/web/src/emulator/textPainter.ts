@@ -7,29 +7,55 @@ import { publicUrl } from "../publicUrl.ts";
  * 为什么必须自带字体：J2ME 设备用 12×12 点阵画中文。系统无衬线字体在 12px 下
  * 笔画会连成一团，二值化之后「新」「的」直接变成色块——和 KEmulator 一比就很明显。
  *
- * 这款字体的度量恰好与我们的排版假设一致（实测）：ASCII 步进 6px、中文 12px、
- * 字高 11px（装得进 12px 行高）。之前用系统字体时 ASCII 实际步进 7.3px、
- * 中文字高 13px，既会让纯 ASCII 文本整体偏移，也会把中文最后一行笔画切掉。
+ * SMALL / MEDIUM / LARGE 分别使用 10 / 12 / 16px 三套原生点阵字体，不再缩放同一套
+ * 字形：12px 按 5/6 缩到 10px 会把「m」糊成实心块，按 4/3 放到 16px 也会让笔画
+ * 粗细不匀。每套字体的 ASCII 步进都是字号的一半（5 / 6 / 8px），中文步进等于字号，
+ * 才能与逐字绘制和行高假设对齐。
  */
-/** 中文渲染字号（MEDIUM）：小于 12px 时笔画会糊。 */
-const CJK_SIZE = 12;
-/** SMALL / LARGE 的字号：与 12px 一样取整数步进（ASCII 为一半），避免逐字绘制错位。 */
+/** 三档原生点阵字号（MEDIUM 是默认 12px）。 */
 const SMALL_SIZE = 10;
+const CJK_SIZE = 12;
 const LARGE_SIZE = 16;
+interface PixelFont {
+  readonly size: number;
+  readonly family: string;
+  readonly url: string;
+}
+
 /**
- * 点阵中文字体（随包分发，OFL-1.1）。
+ * 随包分发的点阵字体（OFL-1.1，见 public/fonts/ark-pixel-12px-OFL.txt）。
  *
- * J2ME 设备用 12×12 点阵画中文。系统无衬线字体在 12px 下笔画会连成一团，
- * 二值化之后更糊——「新」「的」会变成色块。点阵字体在这件事上不是装饰，
- * 而是还原度本身。字体没加载好时回落到系统字体，并清掉字形缓存。
+ * 10px 取自 Ark Pixel 2026.11.10，16px 取自 2026.09.01（之后的发行版不再带 16px）；
+ * 三套都是简体中文 monospaced 版本。字体没加载好时回落到系统字体，并清掉字形缓存。
  */
-const PIXEL_FAMILY = '"Ark Pixel 12px"';
-/** 字体文件（OFL-1.1，见 public/fonts/ark-pixel-12px-OFL.txt）。 */
-const PIXEL_FONT_URL = publicUrl("fonts/ark-pixel-12px.woff2");
+const PIXEL_FONTS: readonly PixelFont[] = [
+  {
+    size: SMALL_SIZE,
+    family: '"Ark Pixel 10px"',
+    url: publicUrl("fonts/ark-pixel-10px.woff2"),
+  },
+  {
+    size: CJK_SIZE,
+    family: '"Ark Pixel 12px"',
+    url: publicUrl("fonts/ark-pixel-12px.woff2"),
+  },
+  {
+    size: LARGE_SIZE,
+    family: '"Ark Pixel 16px"',
+    url: publicUrl("fonts/ark-pixel-16px.woff2"),
+  },
+];
 /** 二值化阈值：低于它的是抗锯齿灰边，不能留。 */
 const ALPHA_THRESHOLD = 96;
-/** 斜体在 12px 点阵上的倾斜量：顶行比底行右移约 2px。 */
+/** 斜体在点阵上的倾斜量：顶行比底行右移约 2px。 */
 const ITALIC_SLANT = 0.2;
+
+function pixelFontFor(size: number): PixelFont {
+  return (
+    PIXEL_FONTS.find((font) => font.size === size) ??
+    PIXEL_FONTS.find((font) => font.size === CJK_SIZE)!
+  );
+}
 
 /**
  * 注入 `@font-face`。
@@ -42,8 +68,25 @@ export function ensurePixelFont(): void {
   if (document.getElementById("ark-pixel-font")) return;
   const style = document.createElement("style");
   style.id = "ark-pixel-font";
-  style.textContent = `@font-face{font-family:"Ark Pixel 12px";src:url("${PIXEL_FONT_URL}") format("woff2");font-display:block;font-weight:normal;font-style:normal;}`;
+  style.textContent = PIXEL_FONTS.map(
+    ({ family, url }) =>
+      `@font-face{font-family:${family};src:url("${url}") format("woff2");font-display:block;font-weight:normal;font-style:normal;}`,
+  ).join("\n");
   document.head.appendChild(style);
+}
+
+/**
+ * 预加载三套字号。必须先注入 `@font-face` 再调 `fonts.load`，否则找不到 family
+ * 会立刻 resolve，静态画面的首帧仍会用回落字体且不会自动重绘。
+ */
+export async function preloadPixelFonts(): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts) return;
+  ensurePixelFont();
+  await Promise.all(
+    PIXEL_FONTS.map(({ size, family }) =>
+      document.fonts.load(`${size}px ${family}`, "新的故事"),
+    ),
+  );
 }
 function isWide(code: number): boolean {
   return code > 0xff;
@@ -127,21 +170,25 @@ export function createCanvasTextPainter(): TextPainter {
 
   ensurePixelFont();
   // 点阵字体是异步加载的：加载完成后清空字形缓存，否则第一帧会把回落字形固化住。
-  void document.fonts
-    ?.load(`${CJK_SIZE}px ${PIXEL_FAMILY}`, "新的故事")
+  void Promise.all(
+    PIXEL_FONTS.map(({ size, family }) =>
+      document.fonts.load(`${size}px ${family}`, "新的故事"),
+    ),
+  )
     .then(() => cache.clear())
     .catch(() => undefined);
 
   /**
    * 把 MIDP 的 face/style 映射成 CSS 字体串。
    *
-   * face 不再分流到系统字体：Ark Pixel 12px Mono 本身就是 6px 等宽拉丁 +
-   * 12px 中文，system/monospace 都用它。粗体/斜体也不写进 CSS，而是交给
+   * face 不再分流到系统字体：Ark Pixel Mono 本身是等宽拉丁 + 方块中文，
+   * 三档字号各用自己那套原生点阵。粗体/斜体也不写进 CSS，而是交给
    * `sharpenGlyphs` / `slantGlyphs` 在点阵上处理。
    */
   const fontSpec = (size: number, font?: Font): string => {
     void font;
-    return `${size}px ${PIXEL_FAMILY}, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif`;
+    const family = pixelFontFor(size).family;
+    return `${size}px ${family}, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif`;
   };
 
   function measure(text: string, font?: Font): number {
