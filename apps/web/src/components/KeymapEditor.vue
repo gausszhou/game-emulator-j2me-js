@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { ACTIONS, keymap, resetKeymap, type ActionId } from "../keymap.ts";
+import { ACTIONS, keymap, type ActionId } from "../keymap.ts";
 
 interface Capture {
   id: ActionId;
@@ -96,14 +96,6 @@ window.addEventListener("keydown", onKeydown, true);
 
 <template>
   <div class="keymap-editor">
-    <div class="keymap-editor__head">
-      <div>
-        <h3>按键映射</h3>
-        <p>给手机按键绑定键盘或手柄按钮；设置会自动保存。</p>
-      </div>
-      <button type="button" class="keymap__btn" @click="resetKeymap">重置</button>
-    </div>
-
     <div class="keymap__body">
       <section v-for="entry in groups" :key="entry.group" class="keymap__group">
         <h3>{{ entry.group }}</h3>

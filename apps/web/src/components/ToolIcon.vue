@@ -13,6 +13,11 @@ defineProps<{
     | "fullscreen"
     | "hits"
     | "gamepad"
+    | "screen"
+    | "screen-off"
+    | "volume-up"
+    | "volume-down"
+    | "mute"
     | "settings";
 }>();
 </script>
@@ -72,6 +77,26 @@ defineProps<{
     <template v-else-if="name === 'settings'">
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </template>
+    <template v-else-if="name === 'screen'">
+      <rect x="4" y="5" width="16" height="11" rx="1.5" />
+      <path d="M9 20h6M12 16v4M8 9l2 2M16 9l-2 2" />
+    </template>
+    <template v-else-if="name === 'screen-off'">
+      <rect x="4" y="5" width="16" height="11" rx="1.5" />
+      <path d="M9 20h6M12 16v4M5 4l14 14" />
+    </template>
+    <template v-else-if="name === 'volume-up'">
+      <path d="M4 10h4l4-3v10l-4-3H4z" />
+      <path d="M15 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />
+    </template>
+    <template v-else-if="name === 'volume-down'">
+      <path d="M4 10h4l4-3v10l-4-3H4z" />
+      <path d="M15 9a4.5 4.5 0 0 1 0 6" />
+    </template>
+    <template v-else-if="name === 'mute'">
+      <path d="M4 10h4l4-3v10l-4-3H4z" />
+      <path d="M15 9l6 6M21 9l-6 6" />
     </template>
     <template v-else-if="name === 'hits'">
       <rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="2.5 2.5" />

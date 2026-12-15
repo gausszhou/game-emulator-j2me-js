@@ -27,11 +27,22 @@ interface PixelFont {
   readonly url: string;
 }
 
-/** 浏览器系统字体栈：保留中文平台常见字体作为明确回落。 */
+/**
+ * 默认浏览器字体模式参照 Rosabis/J2meJS 的 LCDUI Font 实现：
+ * - SMALL / MEDIUM / LARGE 默认 18 / 22 / 26px（可用 URL fontSmall/Medium/Large 调整）；
+ * - 行高为字号 × 1.3，基线落在字号处；
+ * - 直接用 Canvas2D fillText 按系统 sans/monospace 字体栈绘制，保留抗锯齿。
+ */
+const BROWSER_SMALL_SIZE = 18;
+const BROWSER_MEDIUM_SIZE = 22;
+const BROWSER_LARGE_SIZE = 26;
+const BROWSER_HEIGHT_MULTIPLIER = 1.3;
+
+/** 浏览器系统字体栈：默认 Arial/Helvetica，保留中文平台字体作为回落。 */
 const BROWSER_SANS_STACK =
-  'system-ui, -apple-system, "Segoe UI", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif';
+  'Arial, Helvetica, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif';
 const BROWSER_MONO_STACK =
-  'ui-monospace, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace';
+  'monospace, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC"';
 
 /**
  * 随包分发的点阵字体（OFL-1.1，见 public/fonts/ark-pixel-12px-OFL.txt）。
@@ -115,6 +126,21 @@ function fontPixelSize(font?: Font): number {
   }
 }
 
+export type FontProfile = "j2mejs" | "compact";
+
+/** 浏览器模式字号：j2mejs 档与 J2meJS 的 18/22/26 一致；compact 保留宿主外壳的紧凑旧字号。 */
+function browserFontSize(font?: Font, profile: FontProfile = "j2mejs"): number {
+  if (profile === "compact") return fontPixelSize(font);
+  switch (font?.size) {
+    case Font.SIZE_SMALL:
+      return BROWSER_SMALL_SIZE;
+    case Font.SIZE_LARGE:
+      return BROWSER_LARGE_SIZE;
+    default:
+      return BROWSER_MEDIUM_SIZE;
+  }
+}
+
 /** 绘制器内部用的位图缓冲区；`ImageData` 可直接传入。 */
 export interface GlyphBuffer {
   readonly width: number;
@@ -174,8 +200,11 @@ export function slantGlyphs(image: GlyphBuffer): void {
   }
 }
 
-/** 按模式创建 Canvas 文字绘制器；默认浏览器字体。 */
-export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextPainter {
+/** 按模式创建 Canvas 文字绘制器；默认浏览器字体（J2meJS 字号/基线）。 */
+export function createCanvasTextPainter(
+  mode: FontRenderMode = "browser",
+  profile: FontProfile = "j2mejs",
+): TextPainter {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const cache = new Map<string, ImageData>();
@@ -214,8 +243,15 @@ export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextP
     return `${style ? `${style} ` : ""}${size}px ${family}`;
   };
 
+  const sizeFor = (font?: Font): number =>
+    mode === "browser" ? browserFontSize(font, profile) : fontPixelSize(font);
+  const heightFor = (font?: Font): number =>
+    mode === "browser" && profile === "j2mejs"
+      ? Math.floor(browserFontSize(font, profile) * BROWSER_HEIGHT_MULTIPLIER)
+      : fontPixelSize(font);
+
   function measure(text: string, font?: Font): number {
-    const size = fontPixelSize(font);
+    const size = sizeFor(font);
     if (!context) return text.length * Math.round(size / 2);
     if (mode === "browser") {
       context.font = fontSpec(size, font);
@@ -243,7 +279,7 @@ export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextP
 
   function charWidth(character: string | number, font: Font): number {
     const text = typeof character === "number" ? String.fromCharCode(character) : character;
-    const size = fontPixelSize(font);
+    const size = sizeFor(font);
     if (!context) return text.length * Math.round(size / 2);
     if (mode === "browser") {
       context.font = fontSpec(size, font);
@@ -254,7 +290,13 @@ export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextP
   }
 
   function height(font: Font): number {
-    return fontPixelSize(font);
+    return heightFor(font);
+  }
+
+  function baseline(font: Font): number {
+    return mode === "browser" && profile === "j2mejs"
+      ? browserFontSize(font, profile)
+      : Math.max(1, height(font) - 1);
   }
 
   function render(text: string, font?: Font): ImageData | undefined {
@@ -262,7 +304,7 @@ export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextP
     const bold = font?.isBold?.() ?? false;
     const italic = font?.isItalic?.() ?? false;
     const underlined = font?.isUnderlined?.() ?? false;
-    const size = fontPixelSize(font);
+    const size = sizeFor(font);
     const baseWidth = Math.max(1, measure(text, font));
     // 点阵斜体顶行要右移、浏览器斜体也可能略向右探出，额外留出余量避免裁切。
     const overhang =
@@ -273,12 +315,14 @@ export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextP
         : italic
           ? Math.ceil(size * 0.25)
           : 0;
-    const width = baseWidth + overhang;
-    const lineHeight = size;
+    const lineHeight = heightFor(font);
+    // 浏览器模式额外留 2px 抗锯齿/粗体溢出的右边距，避免系统字体最右一列被裁掉。
+    const width = baseWidth + overhang + (mode === "browser" ? 2 : 0);
     canvas.width = width;
     canvas.height = lineHeight;
     context.clearRect(0, 0, width, lineHeight);
     context.font = fontSpec(size, font);
+    // J2meJS 默认使用 textBaseline="top" 直接 fillText；保留这个基线行为。
     context.textBaseline = "top";
     context.fillStyle = "#fff";
     context.imageSmoothingEnabled = false;
@@ -305,7 +349,7 @@ export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextP
     const cacheKey = `${mode}|${text}|${font.face}:${font.size}:${font.style & 0x0f}`;
     let glyphs = cache.get(cacheKey);
     if (!glyphs) {
-      context.font = fontSpec(fontPixelSize(font), font);
+      context.font = fontSpec(sizeFor(font), font);
       glyphs = render(text, font);
       if (!glyphs) return;
       cache.set(cacheKey, glyphs);
@@ -358,5 +402,5 @@ export function createCanvasTextPainter(mode: FontRenderMode = "browser"): TextP
     }
   }
 
-  return { measure, charWidth, height, paint };
+  return { measure, charWidth, height, baseline, paint };
 }

@@ -59,14 +59,36 @@ export const AUDIO_STYLES: ReadonlyArray<{ id: AudioStyle; label: string }> = [
 ];
 
 const AUDIO_STYLE_KEY = "j2me:audio-style";
+const MASTER_VOLUME_KEY = "j2me:volume";
 
-/** 从 localStorage 读取用户选择的音频风格；不可用或非法时回退到 modern。 */
+/** 从 localStorage 读取主音量（0–100）；缺失或非法值回落到 100。 */
+export function loadVolume(): number {
+  try {
+    const raw = globalThis.localStorage?.getItem(MASTER_VOLUME_KEY);
+    if (raw === null || raw === undefined) return 100;
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 100;
+  } catch {
+    return 100;
+  }
+}
+
+/** 写入 localStorage；隐私模式或测试环境静默忽略。 */
+export function saveVolume(volume: number): void {
+  try {
+    globalThis.localStorage?.setItem(MASTER_VOLUME_KEY, String(Math.max(0, Math.min(100, Math.round(volume)))));
+  } catch {
+    // 没有可用的 localStorage
+  }
+}
+
+/** 从 localStorage 读取用户选择的音频风格；不可用或非法时回退到 8Bit。 */
 export function loadAudioStyle(): AudioStyle {
   try {
     const raw = globalThis.localStorage?.getItem(AUDIO_STYLE_KEY);
-    return AUDIO_STYLES.some((item) => item.id === raw) ? (raw as AudioStyle) : "modern";
+    return AUDIO_STYLES.some((item) => item.id === raw) ? (raw as AudioStyle) : "8bit";
   } catch {
-    return "modern";
+    return "8bit";
   }
 }
 
@@ -228,6 +250,10 @@ export class BrowserAudio implements AudioOutput {
   private context: AudioContextLike | undefined;
   private readonly factory: () => AudioContextLike;
   private style: AudioStyle;
+  /** 宿主主音量（0–100），作用于音乐与音效两条声道。 */
+  private masterVolume: number;
+  /** 所有音源共用的主增益节点；延迟到首次 ensure 时创建。 */
+  private masterGainNode: GainLike | undefined;
   /** 音乐声道的当前音源（PCM 或离线渲染的 MIDI）。 */
   private music: AudioBufferSourceLike | undefined;
   private midiTimer: ReturnType<typeof setInterval> | undefined;
@@ -237,13 +263,37 @@ export class BrowserAudio implements AudioOutput {
   private currentPcm: PcmTrack | undefined;
   private currentMidi: MidiTrack | undefined;
 
-  constructor(factory?: () => AudioContextLike, style: AudioStyle = "modern") {
+  constructor(
+    factory?: () => AudioContextLike,
+    style: AudioStyle = "8bit",
+    volume = loadVolume(),
+  ) {
     this.factory = factory ?? (() => new AudioContext() as unknown as AudioContextLike);
     this.style = style;
+    this.masterVolume = Math.max(0, Math.min(100, Math.round(volume)));
   }
 
   get audioStyle(): AudioStyle {
     return this.style;
+  }
+
+  get volume(): number {
+    return this.masterVolume;
+  }
+
+  private applyGain(): void {
+    if (!this.masterGainNode) return;
+    const gain = this.masterVolume / 100;
+    this.masterGainNode.gain.value = gain;
+    this.masterGainNode.gain.setValueAtTime(gain, this.context?.currentTime ?? 0);
+  }
+
+  /** 调整主音量（0 = 静音）；通过主增益节点立即作用于正在播放的音乐与音效。 */
+  setVolume(volume: number): void {
+    const next = Math.max(0, Math.min(100, Math.round(volume)));
+    if (next === this.masterVolume) return;
+    this.masterVolume = next;
+    this.applyGain();
   }
 
   /**
@@ -275,6 +325,17 @@ export class BrowserAudio implements AudioOutput {
     return this.context;
   }
 
+  /** 返回统一的主输出节点，所有音乐与音效都先汇入这里再进 destination。 */
+  private output(context: AudioContextLike): unknown {
+    if (!this.masterGainNode) {
+      const node = context.createGain();
+      node.gain.value = this.masterVolume / 100;
+      node.connect(context.destination);
+      this.masterGainNode = node;
+    }
+    return this.masterGainNode;
+  }
+
   playPcm(samples: Float32Array, sampleRate: number, loop: boolean): void {
     this.stopMusic();
     this.currentPcm = { samples, sampleRate, loop };
@@ -290,7 +351,7 @@ export class BrowserAudio implements AudioOutput {
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = track.loop;
-    source.connect(context.destination);
+    source.connect(this.output(context));
     source.start();
     this.music = source;
   }
@@ -317,7 +378,7 @@ export class BrowserAudio implements AudioOutput {
         gain.gain.setValueAtTime(peak, at);
         if (profile.sfxDecay) gain.gain.linearRampToValueAtTime(0, at + duration);
         oscillator.connect(gain);
-        gain.connect(context.destination);
+        gain.connect(this.output(context));
         oscillator.start(at);
         oscillator.stop(at + duration);
         this.tones.push(oscillator);
@@ -347,7 +408,7 @@ export class BrowserAudio implements AudioOutput {
     gain.gain.setValueAtTime(peak, at);
     if (profile.sfxDecay) gain.gain.linearRampToValueAtTime(0, at + duration);
     oscillator.connect(gain);
-    gain.connect(context.destination);
+    gain.connect(this.output(context));
     oscillator.start(at);
     oscillator.stop(at + duration);
     this.tones.push(oscillator);
@@ -406,7 +467,7 @@ export class BrowserAudio implements AudioOutput {
       if (profile.midiLinearDecay) gain.gain.linearRampToValueAtTime(0, end);
       else gain.gain.exponentialRampToValueAtTime(0.001, end);
       oscillator.connect(gain);
-      gain.connect(context.destination);
+      gain.connect(this.output(context));
       oscillator.start(begin);
       oscillator.stop(end + 0.02);
       this.midiNodes.push(oscillator);

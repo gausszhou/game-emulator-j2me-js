@@ -16,7 +16,14 @@ import {
   resolveKeyboard,
   type ActionId,
 } from "../keymap.ts";
-import { BrowserAudio, loadAudioStyle, saveAudioStyle, type AudioStyle } from "./audio.ts";
+import {
+  BrowserAudio,
+  loadAudioStyle,
+  loadVolume,
+  saveAudioStyle,
+  saveVolume,
+  type AudioStyle,
+} from "./audio.ts";
 import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import { localStorageRms } from "./rms.ts";
 import { paintSkeleton } from "./skeleton.ts";
@@ -47,11 +54,12 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const midlets = ref<string[]>([]);
   const selectedMidlet = ref(0);
   const audioStyle = ref<AudioStyle>(loadAudioStyle());
+  const volume = ref<number>(loadVolume());
   const renderFilter = ref<RenderFilter>(loadRenderFilter());
   const fontRenderMode = ref<FontRenderMode>(loadFontRenderMode());
 
   /** 所有 MIDlet 会话共用一套音频输出；切换/重置时由旧会话的 shutdown 停干净。 */
-  const audio = new BrowserAudio(undefined, audioStyle.value);
+  const audio = new BrowserAudio(undefined, audioStyle.value, volume.value);
   let host: DisplayHost | null = null;
   let interpreter: Interpreter | null = null;
   let lastBoot: LastBoot | null = null;
@@ -307,15 +315,17 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     if (!paused.value) fpsWindowStart = performance.now();
   }
 
-  function reset(): void {
-    if (!lastBoot) return;
-    bootSuite(lastBoot.suite, lastBoot.name, lastBoot.index);
-  }
-
   function setAudioStyle(style: AudioStyle): void {
     audioStyle.value = style;
     audio.setStyle(style);
     saveAudioStyle(style);
+  }
+
+  function setVolume(value: number): void {
+    const next = Math.max(0, Math.min(100, Math.round(value)));
+    volume.value = next;
+    audio.setVolume(next);
+    saveVolume(next);
   }
 
   function setRenderFilter(filter: RenderFilter): void {
@@ -494,7 +504,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
 
   function onKeyDown(event: KeyboardEvent): void {
     if (!host || !interpreter) return;
-    if (document.documentElement.classList.contains("settings-open")) return;
+    if (document.documentElement.classList.contains("settings-open") || document.documentElement.classList.contains("keymap-open")) return;
     const action = resolveKeyboard(event);
     if (action) {
       event.preventDefault();
@@ -515,7 +525,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   }
 
   function onKeyUp(event: KeyboardEvent): void {
-    if (document.documentElement.classList.contains("settings-open")) return;
+    if (document.documentElement.classList.contains("settings-open") || document.documentElement.classList.contains("keymap-open")) return;
     const action = resolveKeyboard(event);
     if (action) {
       event.preventDefault();
@@ -614,6 +624,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     midlets,
     selectedMidlet,
     audioStyle,
+    volume,
     renderFilter,
     fontRenderMode,
     canvasStyle,
@@ -622,8 +633,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     loadJar,
     selectMidlet,
     togglePause,
-    reset,
     setAudioStyle,
+    setVolume,
     setRenderFilter,
     setFontRenderMode,
     cycleZoom,

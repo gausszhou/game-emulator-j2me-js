@@ -3,7 +3,6 @@ import { onBeforeUnmount, watch } from "vue";
 import { AUDIO_STYLES, type AudioStyle } from "../emulator/audio.ts";
 import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.ts";
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
-import KeymapEditor from "./KeymapEditor.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -59,7 +58,7 @@ function toggleShowHits(): void {
     <header class="settings__head">
       <div>
         <strong>设置</strong>
-        <p>音效、画面、字体、按键映射与按键响应显示。</p>
+        <p>音效、画面、字体与按键响应显示。</p>
       </div>
       <button type="button" class="settings__close" aria-label="关闭设置" @click="close">✕</button>
     </header>
@@ -140,9 +139,6 @@ function toggleShowHits(): void {
         <p class="settings__hint">用半透明高亮核对机身按键的响应范围。</p>
       </section>
 
-      <section class="settings__section">
-        <KeymapEditor />
-      </section>
     </div>
   </section>
 </template>

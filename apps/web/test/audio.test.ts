@@ -56,7 +56,9 @@ class FakeOscillator implements OscillatorLike {
 class FakeGain implements GainLike {
   readonly gain = {
     value: 0,
-    setValueAtTime: () => undefined,
+    setValueAtTime: (value: number) => {
+      this.gain.value = value;
+    },
     linearRampToValueAtTime: () => undefined,
     exponentialRampToValueAtTime: () => undefined,
   };
@@ -70,6 +72,7 @@ class FakeContext implements AudioContextLike {
   readonly destination = {};
   readonly sources: FakeSource[] = [];
   readonly oscillators: FakeOscillator[] = [];
+  readonly gains: FakeGain[] = [];
   readonly buffers: Array<{ length: number; sampleRate: number; data: Float32Array }> = [];
 
   resume(): void {}
@@ -89,7 +92,9 @@ class FakeContext implements AudioContextLike {
     return oscillator;
   }
   createGain(): GainLike {
-    return new FakeGain();
+    const gain = new FakeGain();
+    this.gains.push(gain);
+    return gain;
   }
 }
 
@@ -198,13 +203,36 @@ describe("BrowserAudio 的声道隔离", () => {
   });
 });
 
+describe("BrowserAudio 的主音量与静音", () => {
+  it("主增益随音量档位变化，0% 即静音", () => {
+    const context = new FakeContext();
+    const audio = new BrowserAudio(() => context, "8bit", 100);
+    audio.playBeep(440, 80, 100);
+    // 先创建音效自己的包络 Gain，再创建汇入 destination 的主增益节点。
+    const master = context.gains.at(-1)!;
+    expect(master.gain.value).toBe(1);
+
+    audio.setVolume(40);
+    expect(audio.volume).toBe(40);
+    expect(master.gain.value).toBeCloseTo(0.4, 5);
+
+    audio.setVolume(0);
+    expect(master.gain.value).toBe(0);
+
+    audio.setVolume(100);
+    expect(audio.volume).toBe(100);
+    expect(master.gain.value).toBe(1);
+  });
+});
+
 describe("BrowserAudio 的音频风格", () => {
   let context: FakeContext;
   let audio: BrowserAudio;
 
   beforeEach(() => {
     context = new FakeContext();
-    audio = new BrowserAudio(() => context);
+    // 默认产品风格是 8Bit；这一组测试验证各风格之间的相对行为，从 modern 开始。
+    audio = new BrowserAudio(() => context, "modern");
     vi.useFakeTimers();
   });
 

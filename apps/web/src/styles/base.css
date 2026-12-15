@@ -17,6 +17,7 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -39,11 +40,7 @@ body {
   flex-direction: column;
   align-items: center;
   min-height: 100dvh;
-  padding:
-    calc(58px + var(--safe-top))
-    calc(10px + var(--safe-right))
-    calc(12px + var(--safe-bottom))
-    calc(10px + var(--safe-left));
+  padding: 0;
   overscroll-behavior: none;
 }
 
@@ -52,6 +49,7 @@ select {
   font: inherit;
   color: var(--ink);
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .app {
@@ -71,35 +69,82 @@ select {
   justify-items: center;
 }
 
-.device { grid-area: device; justify-self: center; }
+.device { grid-column: 2; grid-row: 2; justify-self: start; }
 .status { grid-area: status; }
 .debug { grid-area: debug; }
 
-/* 游戏库以浮层出现在右侧，不参与网格布局，避免机身位移。 */
-.app--library {
-  grid-template-columns: minmax(0, 1fr);
+/* 直尺布局：设置占左上角，右侧是顶部横栏，下方是左侧竖栏，手机在横竖栏内侧。 */
+.device-stage {
+  grid-area: device;
+  display: grid;
+  grid-template-columns: 32px auto;
+  grid-template-rows: 32px auto;
+  column-gap: 8px;
+  row-gap: 8px;
+  align-items: start;
+  justify-content: center;
+  width: 100%;
+}
+
+.corner-tool {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.side-tools {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: start;
+}
+
+.corner-tool,
+.side-tools button {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #d7ddd9;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+
+.corner-tool:hover:not(:disabled),
+.side-tools button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.corner-tool[aria-pressed="true"],
+.side-tools button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #eaf4ee;
+  color: #1f6b45;
+}
+
+.side-tools button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* ---------- 工具栏：尽量只有图标 ---------- */
 .toolbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 20;
-  height: calc(48px + var(--safe-top));
-  padding:
-    var(--safe-top)
-    calc(12px + var(--safe-right))
-    0
-    calc(12px + var(--safe-left));
-  background: #ffffff;
-  border-bottom: 1px solid #e7eae8;
-  width: 100%;
+  grid-column: 2;
+  grid-row: 1;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 0;
+  min-width: 0;
 }
 
 .toolbar__brand {
@@ -112,7 +157,7 @@ select {
   gap: 4px;
   flex-wrap: nowrap;
   overflow-x: auto;
-  justify-content: flex-end;
+  justify-content: flex-start;
   scrollbar-width: none;
 }
 
@@ -303,14 +348,6 @@ select {
 
 /* ---------- 横屏：外壳按高度收缩 ---------- */
 @media (orientation: landscape) and (max-height: 560px) {
-  body {
-    padding:
-      calc(6px + var(--safe-top))
-      calc(8px + var(--safe-right))
-      calc(6px + var(--safe-bottom))
-      calc(8px + var(--safe-left));
-  }
-
   .app {
     gap: 6px;
   }
@@ -339,7 +376,20 @@ select {
   gap: 0;
 }
 
+.app--capture .device-stage {
+  grid-template-columns: auto;
+  grid-template-rows: auto;
+  justify-items: center;
+}
+
+.app--capture .device {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.app--capture .corner-tool,
 .app--capture .toolbar,
+.app--capture .side-tools,
 .app--capture .status,
 .app--capture .debug,
 .app--capture .library,
@@ -524,6 +574,12 @@ select {
   transform: translateX(16px);
 }
 
+.keymap-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .keymap-editor__head {
   display: flex;
   align-items: flex-start;
@@ -672,11 +728,11 @@ html.show-hits .device .key:active {
 
 /* ---------- 工具栏统一按钮规格 ---------- */
 .toolbar {
-  gap: 12px;
+  gap: 0;
 }
 
 .toolbar__actions {
-  gap: 6px;
+  gap: 4px;
 }
 
 .toolbar__actions button,
@@ -753,6 +809,29 @@ html.show-hits .device .key:active {
   color: var(--muted);
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .device-stage {
+    column-gap: 6px;
+    row-gap: 6px;
+  }
+
+  .toolbar__actions {
+    gap: 3px;
+  }
+
+  .toolbar__actions button {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+  }
+
+  .toolbar__zoom {
+    width: 46px;
+    min-width: 46px;
+    height: 28px;
+  }
 }
 
 @media (max-width: 420px) {

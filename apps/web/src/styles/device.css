@@ -81,6 +81,8 @@
   border-radius: 5px;
   background: #000;
   box-shadow: 0 1px 0 rgb(255 255 255 / 7%);
+  /* 画布四角必须跟随屏幕窗框的内圆角，否则 canvas 的直角/小圆角会从窗框边角露出。 */
+  overflow: hidden;
 }
 
 /* 屏幕窗框用覆盖层画，画布本身正好 240×320，不产生 0.975 倍的非整数缩放。 */
@@ -89,7 +91,7 @@
   position: absolute;
   inset: 0;
   border: 3px solid #131217;
-  border-radius: 5px;
+  border-radius: inherit;
   pointer-events: none;
   box-shadow:
     inset 0 0 0 1px #000,
@@ -101,10 +103,15 @@
   width: 100%;
   height: auto;
   aspect-ratio: 3 / 4;
-  border-radius: 2px;
+  border-radius: inherit;
   background: #000;
   image-rendering: pixelated;
   touch-action: none;
+}
+
+/* 熄灭屏幕：只保留黑色面板，点亮后画面仍在。 */
+.device--screen-off .device__screen canvas {
+  visibility: hidden;
 }
 
 /* ---------- 键盘 ---------- */
@@ -128,6 +135,11 @@
   color: var(--key-ink);
   font: inherit;
   cursor: pointer;
+  /* 移动端浏览器默认的 tap highlight / 焦点描边会画出矩形响应区，这里关掉。 */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  appearance: none;
+  outline: none;
   background: linear-gradient(
     180deg,
     var(--key-face-hi) 0%,
@@ -142,6 +154,11 @@
   align-items: center;
   justify-content: center;
   transition: filter 60ms ease, transform 60ms ease;
+}
+
+.key:focus,
+.key:focus-visible {
+  outline: none;
 }
 
 .key:active {
@@ -382,12 +399,12 @@
 /* ---------- 下巴与麦克风 ---------- */
 .device__chin {
   position: relative;
-  height: 58px;
+  height: 30px;
 }
 
 .device__mic {
   position: absolute;
-  top: 27px;
+  top: 13px;
   left: 50%;
   width: 10px;
   height: 4px;

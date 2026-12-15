@@ -11,6 +11,8 @@ export interface TextPainter {
   /** 单个字符的步进宽度；必须与 measure 一致，否则逐字绘制的游戏会错位。 */
   charWidth(character: string | number, font: Font): number;
   height(font: Font): number;
+  /** 可选基线位置（从行顶到基线的像素数）；不提供时回落为 height - 1。 */
+  baseline?(font: Font): number;
   paint(
     buffer: { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray },
     text: string,
@@ -133,6 +135,7 @@ export class Font {
   }
 
   getBaselinePosition(): number {
+    if (Font.painter?.baseline) return Math.max(1, Font.painter.baseline(this));
     // 点阵字形高 7px、行高 8px，基线落在第 7 行。
     return Math.max(1, this.getHeight() - 1);
   }

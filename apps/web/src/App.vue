@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import SettingsPanel from "./components/SettingsPanel.vue";
+import KeymapPanel from "./components/KeymapPanel.vue";
 import ToolIcon from "./components/ToolIcon.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { useLibrary } from "./useLibrary.ts";
-import { isSampleInstalled, type SampleGame } from "./samples.ts";
+import type { SampleGame } from "./samples.ts";
 import { OsHost } from "./os/host.ts";
 import { idbStorage } from "./os/idb.ts";
 import { mapKey } from "./input.ts";
@@ -16,14 +17,9 @@ import { publicUrl } from "./publicUrl.ts";
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
-const libraryOpen = ref(
-  new URLSearchParams(window.location.search).has("library") ||
-    new URLSearchParams(window.location.search).has("store"),
-);
-const settingsOpen = ref(
-  new URLSearchParams(window.location.search).has("settings") ||
-    new URLSearchParams(window.location.search).has("keymap"),
-);
+const settingsOpen = ref(new URLSearchParams(window.location.search).has("settings"));
+const keymapOpen = ref(new URLSearchParams(window.location.search).has("keymap"));
+const screenOn = ref(true);
 const showHits = ref(
   new URLSearchParams(window.location.search).has("hits") ||
     localStorage.getItem("j2me:show-hits") === "1",
@@ -51,19 +47,18 @@ let osHost: OsHost | null = null;
 
 const {
   status,
-  paused,
   fps,
   fullscreenAvailable,
   zoom,
-  gamepadConnected,
   midlets,
   selectedMidlet,
   start,
   dispose,
   togglePause,
-  reset,
   audioStyle,
+  volume,
   setAudioStyle,
+  setVolume,
   renderFilter,
   setRenderFilter,
   fontRenderMode,
@@ -110,7 +105,31 @@ function applyFontRenderMode(mode: FontRenderMode): void {
 }
 
 function openTasks(): void {
+  settingsOpen.value = false;
+  keymapOpen.value = false;
   osHost?.openTasks();
+}
+
+function toggleSettings(): void {
+  settingsOpen.value = !settingsOpen.value;
+  keymapOpen.value = false;
+}
+
+function toggleKeymap(): void {
+  keymapOpen.value = !keymapOpen.value;
+  settingsOpen.value = false;
+}
+
+function toggleScreen(): void {
+  screenOn.value = !screenOn.value;
+}
+
+const VOLUME_LEVELS = [0, 20, 40, 60, 80, 100] as const;
+
+function cycleVolume(): void {
+  const next = VOLUME_LEVELS.find((level) => level > volume.value) ?? VOLUME_LEVELS[0];
+  setVolume(next);
+  osHost?.setVolume(next);
 }
 
 const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
@@ -125,50 +144,15 @@ const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
  * 目标站没给 `Access-Control-Allow-Origin`，跨域会被浏览器拦下，
  * 所以失败要给出可操作的提示（换同源部署、或先下载再拖入），而不是只报 network error。
  */
-const samples = ref<SampleGame[]>([]);
-const sampleLoading = ref<string>("");
-const sampleError = ref<string>("");
-
 async function loadSampleCatalog(): Promise<void> {
   try {
     const response = await fetch(publicUrl("samples.json"));
-    if (!response.ok) return;
-    const data = (await response.json()) as { games?: SampleGame[] };
-    samples.value = Array.isArray(data.games) ? data.games : [];
-  } catch {
-    // 没有清单就不显示在线条目，不影响正常使用
-  }
-}
-
-/** 商店里的条目就是 samples.json 的全部应用。 */
-const storeSamples = computed(() => samples.value);
-
-async function playSample(sample: SampleGame): Promise<void> {
-  if (sampleLoading.value) return;
-  sampleLoading.value = sample.name;
-  sampleError.value = "";
-  try {
-    const response = await fetch(encodeURI(sample.url));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length === 0) throw new Error("下载到的是空文件");
-    if (osMode.value && osHost) {
-      // 商店里已经点过一次安装，不再弹 S60 确认框；进度/结果页画在 Symbian 屏幕上，先收起应用商店避免遮挡。
-      libraryOpen.value = false;
-      const result = await osHost.install(bytes, { confirm: false });
-      if (result === "failed" || result === "cancelled") return;
-      await library.refresh();
-    } else {
-      await library.importGame(sample.name, bytes);
-    }
-    closeLibraryOnMobile();
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    sampleError.value =
-      `「${sample.name}」载入失败：${reason}。` +
-      "常见原因是服务器未允许跨域（CORS）——先把 JAR 下载到本地再拖进窗口即可。";
-  } finally {
-    sampleLoading.value = "";
+    const data = (await response.json()) as { games?: SampleGame[] };
+    osHost?.setStoreCatalog(Array.isArray(data.games) ? data.games : []);
+  } catch {
+    // 没有清单时商店显示不可用，不影响正常使用
+    osHost?.setStoreCatalog([], true);
   }
 }
 
@@ -265,7 +249,12 @@ function onPointerCancel(event: PointerEvent): void {
 
 function onOsKeyDown(event: KeyboardEvent): void {
   if (!osMode.value || !osHost) return;
-  if (document.documentElement.classList.contains("settings-open")) return;
+  if (
+    document.documentElement.classList.contains("settings-open") ||
+    document.documentElement.classList.contains("keymap-open")
+  ) {
+    return;
+  }
   // 只拦映射得到的键，避免抢走浏览器快捷键（刷新、开发者工具等）。
   const code = mapKey(event);
   if (code === undefined) return;
@@ -276,7 +265,12 @@ function onOsKeyDown(event: KeyboardEvent): void {
 
 function onOsKeyUp(event: KeyboardEvent): void {
   if (!osMode.value || !osHost) return;
-  if (document.documentElement.classList.contains("settings-open")) return;
+  if (
+    document.documentElement.classList.contains("settings-open") ||
+    document.documentElement.classList.contains("keymap-open")
+  ) {
+    return;
+  }
   const code = mapKey(event);
   if (code === undefined) return;
   event.preventDefault();
@@ -289,10 +283,6 @@ function onMidletChange(event: Event): void {
 
 function pickFile(): void {
   if (!running.value) fileInput.value?.click();
-}
-
-function closeLibraryOnMobile(): void {
-  if (window.matchMedia("(max-width: 760px)").matches) libraryOpen.value = false;
 }
 
 async function importFile(file: File): Promise<void> {
@@ -341,7 +331,9 @@ onMounted(() => {
       },
     });
     osHost.start();
-    void osHost.load();
+    void osHost.load().then(() => {
+      if (startupParams.has("store")) osHost?.openStore();
+    });
     // e2e 钩子：验收脚本用它在浏览器里装 JAR、启动应用、断言视图。
     // 只在 OS 模式下挂载，不影响普通模式。
     (window as unknown as { __os?: OsHost }).__os = osHost;
@@ -350,10 +342,9 @@ onMounted(() => {
   } else {
     start();
   }
-  void library.refresh();
   window.addEventListener("dragover", preventDefault);
   window.addEventListener("drop", onWindowDrop);
-  void loadSampleCatalog();
+  if (osHost) void loadSampleCatalog();
 });
 
 onBeforeUnmount(() => {
@@ -378,63 +369,91 @@ function onWindowDrop(event: DragEvent): void {
 </script>
 
 <template>
-  <main class="app" :class="{ 'app--capture': capture, 'app--library': libraryOpen }">
-    <header class="toolbar">
-      <div class="toolbar__actions">
-        <select v-model.number="zoom" class="toolbar__zoom" aria-label="缩放倍率">
-          <option :value="0.5">0.5×</option>
-          <option :value="1">1×</option>
-          <option :value="1.25">1.25×</option>
-          <option :value="1.5">1.5×</option>
-          <option :value="2">2×</option>
-        </select>
+  <main class="app" :class="{ 'app--capture': capture }">
+    <div class="device-stage">
+      <button
+        type="button"
+        class="corner-tool"
+        :aria-label="settingsOpen ? '关闭设置' : '设置'"
+        :aria-expanded="settingsOpen"
+        :aria-pressed="settingsOpen"
+        title="设置"
+        @click="toggleSettings"
+      >
+        <ToolIcon name="settings" />
+      </button>
+
+      <header class="toolbar">
+        <div class="toolbar__actions">
+          <select v-model.number="zoom" class="toolbar__zoom" aria-label="缩放" title="缩放">
+            <option :value="0.5">0.5×</option>
+            <option :value="1">1×</option>
+            <option :value="1.25">1.25×</option>
+            <option :value="1.5">1.5×</option>
+            <option :value="2">2×</option>
+          </select>
+          <button type="button" aria-label="截图" title="截图" @click="screenshot">
+            <ToolIcon name="camera" />
+          </button>
+          <button v-if="fullscreenAvailable" type="button" aria-label="全屏" title="全屏" @click="toggleFullscreen">
+            <ToolIcon name="fullscreen" />
+          </button>
+        </div>
+      </header>
+
+      <aside class="side-tools" aria-label="侧边工具">
         <button
           type="button"
-          :aria-label="libraryOpen ? '关闭应用商店' : '应用商店'"
-          :aria-expanded="libraryOpen"
-          :aria-pressed="libraryOpen"
-          title="应用商店"
-          @click="libraryOpen = !libraryOpen; settingsOpen = false"
+          :aria-label="keymapOpen ? '关闭按键映射' : '按键映射'"
+          :aria-expanded="keymapOpen"
+          :aria-pressed="keymapOpen"
+          title="按键映射"
+          @click="toggleKeymap"
         >
-          <ToolIcon name="store" />
+          <ToolIcon name="keyboard" />
         </button>
-        <button v-if="osMode" type="button" aria-label="任务列表" title="任务列表" @click="openTasks">
+        <button
+          type="button"
+          aria-label="任务列表"
+          title="任务列表"
+          :disabled="!osMode"
+          @click="openTasks"
+        >
           <ToolIcon name="tasks" />
         </button>
         <button
           type="button"
-          :aria-label="settingsOpen ? '关闭设置' : '设置'"
-          :aria-expanded="settingsOpen"
-          :aria-pressed="settingsOpen"
-          title="设置"
-          @click="settingsOpen = !settingsOpen; libraryOpen = false"
+          :aria-label="screenOn ? '熄灭屏幕' : '点亮屏幕'"
+          :title="screenOn ? '熄灭屏幕' : '点亮屏幕'"
+          :aria-pressed="!screenOn"
+          @click="toggleScreen"
         >
-          <ToolIcon name="settings" />
+          <ToolIcon :name="screenOn ? 'screen-off' : 'screen'" />
         </button>
-        <button type="button" :aria-label="paused ? '继续' : '暂停'" title="暂停" @click="togglePause">
-          <ToolIcon :name="paused ? 'play' : 'pause'" />
+        <button
+          type="button"
+          :aria-label="`音量控制（当前 ${volume}%）`"
+          :title="`音量控制（当前 ${volume}%）`"
+          @click="cycleVolume"
+        >
+          <ToolIcon :name="volume === 0 ? 'mute' : volume < 50 ? 'volume-down' : 'volume-up'" />
         </button>
-        <button type="button" aria-label="重置" title="重置" @click="reset"><ToolIcon name="reset" /></button>
-        <button type="button" aria-label="截图" title="截图" @click="screenshot"><ToolIcon name="camera" /></button>
-        <button v-if="fullscreenAvailable" type="button" aria-label="全屏" title="全屏" @click="toggleFullscreen">
-          <ToolIcon name="fullscreen" />
-        </button>
-      </div>
-    </header>
+      </aside>
 
-    <section
-      class="device"
-      :style="deviceStyle"
-      aria-label="手机"
-      @pointerdown="onPointerDown"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerCancel"
-      @contextmenu.prevent
-    >
-      <div class="device__screen">
-        <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
-        <canvas v-else ref="canvas" width="240" height="320" @click="pickFile" />
-      </div>
+      <section
+        class="device"
+        :class="{ 'device--screen-off': !screenOn }"
+        :style="deviceStyle"
+        aria-label="手机"
+        @pointerdown="onPointerDown"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerCancel"
+        @contextmenu.prevent
+      >
+        <div class="device__screen">
+          <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
+          <canvas v-else ref="canvas" width="240" height="320" @click="pickFile" />
+        </div>
 
       <div class="device__keypad">
         <div class="keypad__top">
@@ -520,47 +539,14 @@ function onWindowDrop(event: DragEvent): void {
         </div>
       </div>
 
-      <div class="device__chin">
-        <span class="device__mic" aria-hidden="true"></span>
-      </div>
-    </section>
+        <div class="device__chin">
+          <span class="device__mic" aria-hidden="true"></span>
+        </div>
+      </section>
+    </div>
 
     <p v-if="status" class="status" aria-live="polite">{{ status }}</p>
-    <p class="debug">
-      FPS {{ fps }} · 屏幕 240×320 · 缩放 {{ zoom }}× · 手柄{{ gamepadConnected ? "已连接" : "未连接" }}
-    </p>
-
-    <div v-if="libraryOpen" class="library-backdrop" @click="libraryOpen = false" />
-
-    <section v-if="libraryOpen" class="library library--store" aria-label="应用商店">
-      <header class="library__head">
-        <span>应用商店</span>
-        <button type="button" class="library__close" aria-label="关闭应用商店" @click="libraryOpen = false">✕</button>
-      </header>
-      <ul class="library__list">
-        <li v-for="sample in storeSamples" :key="sample.url">
-          <span class="library__name">{{ sample.name }}</span>
-          <button
-            type="button"
-            :data-sample="sample.name"
-            :disabled="sampleLoading !== '' || isSampleInstalled(sample, library.games.value)"
-            @click="playSample(sample)"
-          >
-            {{
-              sampleLoading === sample.name
-                ? "安装中…"
-                : isSampleInstalled(sample, library.games.value)
-                  ? "已安装"
-                  : "安装"
-            }}
-          </button>
-        </li>
-      </ul>
-      <p v-if="sampleError" class="library__error" role="alert">{{ sampleError }}</p>
-      <p v-if="storeSamples.length === 0" class="library__empty">
-        {{ library.unavailable.value ? "应用商店不可用" : "应用商店暂无可安装应用" }}
-      </p>
-    </section>
+    <p class="debug">FPS {{ fps }}</p>
 
     <select
       v-if="midlets.length > 1"
@@ -583,6 +569,8 @@ function onWindowDrop(event: DragEvent): void {
       @update:render-filter="applyRenderFilter"
       @update:font-render-mode="applyFontRenderMode"
     />
+
+    <KeymapPanel :open="keymapOpen" @close="keymapOpen = false" />
 
     <input ref="fileInput" type="file" accept=".jar" hidden @change="onFileChange" />
   </main>
