@@ -121,10 +121,13 @@ export class OsHost {
   }
 
   /**
-   * 安装一个 JAR：预览 → S60 确认框 → 进度 → 成功/失败结果。
+   * 安装一个 JAR：预览 → S60 确认框（可跳过）→ 进度 → 成功/失败结果。
    * 失败会停在结果页并可读提示，不破坏已有安装。
    */
-  async install(bytes: Uint8Array): Promise<"installed" | "upgraded" | "unchanged" | "cancelled" | "failed"> {
+  async install(
+    bytes: Uint8Array,
+    options: { readonly confirm?: boolean } = {},
+  ): Promise<"installed" | "upgraded" | "unchanged" | "cancelled" | "failed"> {
     const { inspectJar, install, InstallError } = await import("@gausszhou/j2me-symbian");
     let preview;
     try {
@@ -135,13 +138,15 @@ export class OsHost {
       return "failed";
     }
     const detail = [preview.vendor, preview.version].filter(Boolean).join(" ");
-    this.shell.beginInstall(preview.name, detail || undefined);
-    const confirmed = await new Promise<boolean>((resolve) => {
-      this.pendingInstallConfirm = resolve;
-    });
-    if (!confirmed) {
-      this.shell.show(this.apps.length > 0 ? "menu" : "standby");
-      return "cancelled";
+    if (options.confirm !== false) {
+      this.shell.beginInstall(preview.name, detail || undefined);
+      const confirmed = await new Promise<boolean>((resolve) => {
+        this.pendingInstallConfirm = resolve;
+      });
+      if (!confirmed) {
+        this.shell.show(this.apps.length > 0 ? "menu" : "standby");
+        return "cancelled";
+      }
     }
 
     this.shell.installProgress(preview.name, "正在安装…", 0.35);

@@ -137,9 +137,9 @@ async function playSample(sample: SampleGame): Promise<void> {
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.length === 0) throw new Error("下载到的是空文件");
     if (osMode.value && osHost) {
-      // 安装确认/进度页画在 Symbian 屏幕上，先收起应用商店避免遮挡。
+      // 商店里已经点过一次安装，不再弹 S60 确认框；进度/结果页画在 Symbian 屏幕上，先收起应用商店避免遮挡。
       libraryOpen.value = false;
-      const result = await osHost.install(bytes);
+      const result = await osHost.install(bytes, { confirm: false });
       if (result === "failed" || result === "cancelled") return;
       await library.refresh();
     } else {
