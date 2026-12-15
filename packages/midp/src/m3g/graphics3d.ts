@@ -1,0 +1,493 @@
+import type { Runtime } from "@gausszhou/j2me-jvm";
+import type { Graphics as LcduiGraphics } from "../Graphics.ts";
+import { identity, matInvert, matMul, type Mat4 } from "./math.ts";
+import { hostOf, setHandler, throwJava, type HandlerMap } from "./native.ts";
+import {
+  clearViewport,
+  drawSubmesh,
+  type DrawCall,
+  type RenderTarget,
+  type RenderView,
+  type RenderViewport,
+} from "./rasterizer.ts";
+import {
+  AppearanceState,
+  BackgroundState,
+  CameraState,
+  GroupState,
+  Image2DState,
+  IndexBufferState,
+  LightState,
+  MeshState,
+  NodeState,
+  TransformState,
+  VertexBufferState,
+  WorldState,
+} from "./state.ts";
+
+const GRAPHICS_3D = "Graphics3D";
+const SCREEN = "javax/microedition/m3g/Graphics3D";
+
+export interface Graphics3DContext {
+  graphics?: Graphics3DState;
+}
+
+interface TargetBinding {
+  readonly handle: number;
+  readonly pixels: Uint8ClampedArray;
+  readonly width: number;
+  readonly height: number;
+  readonly originX: number;
+  readonly originY: number;
+  readonly clipX: number;
+  readonly clipY: number;
+  readonly clipWidth: number;
+  readonly clipHeight: number;
+  readonly depth: Float32Array;
+  readonly depthEnabled: boolean;
+  /** Image2D 目标格式；Graphics 目标为 null。 */
+  readonly format: number | null;
+}
+
+export class Graphics3DState {
+  handle = 0;
+  target: TargetBinding | null = null;
+  viewportX = 0;
+  viewportY = 0;
+  viewportWidth = 0;
+  viewportHeight = 0;
+  depthNear = 0;
+  depthFar = 1;
+  hints = 0;
+  camera: CameraState | null = null;
+  cameraTransform: Mat4 = identity();
+  lights: Array<{ light: LightState; transform: Mat4 }> = [];
+  lightTop = 0;
+}
+
+function currentGraphics(runtime: Runtime, handle: number): Graphics3DState {
+  return hostOf<Graphics3DState>(runtime, handle, "Graphics3D");
+}
+
+function visibleViewport(runtime: Runtime, state: Graphics3DState): RenderViewport {
+  const target = state.target;
+  if (!target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定渲染目标");
+  const deviceX = target.originX + state.viewportX;
+  const deviceY = target.originY + state.viewportY;
+  const clipLeft = Math.max(deviceX, target.clipX);
+  const clipTop = Math.max(deviceY, target.clipY);
+  const clipRight = Math.min(deviceX + state.viewportWidth, target.clipX + target.clipWidth);
+  const clipBottom = Math.min(deviceY + state.viewportHeight, target.clipY + target.clipHeight);
+  return {
+    x: deviceX,
+    y: deviceY,
+    width: state.viewportWidth,
+    height: state.viewportHeight,
+    clipX: clipLeft,
+    clipY: clipTop,
+    clipWidth: Math.max(0, clipRight - clipLeft),
+    clipHeight: Math.max(0, clipBottom - clipTop),
+  };
+}
+
+function renderTargetOf(runtime: Runtime, state: Graphics3DState): RenderTarget {
+  const target = state.target;
+  if (!target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定渲染目标");
+  return {
+    pixels: target.pixels,
+    width: target.width,
+    height: target.height,
+    depth: target.depth,
+    depthEnabled: target.depthEnabled,
+  };
+}
+
+function clearWithBackground(runtime: Runtime, state: Graphics3DState, background: BackgroundState | null): void {
+  const target = state.target;
+  if (!target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定渲染目标");
+  if (background?.image) {
+    if (target.format !== null && background.image.format !== target.format) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "背景图格式与渲染目标不一致");
+    }
+  }
+  const viewport = visibleViewport(runtime, state);
+  clearViewport(renderTargetOf(runtime, state), viewport, background, target.format);
+}
+
+function effectiveAlphaPath(node: NodeState, parentAlpha: number): number {
+  return parentAlpha * node.alphaFactor;
+}
+
+/** 从 World 根节点向下求一个节点的世界矩阵；World 自身变换被忽略。 */
+function worldMatrixFromWorld(node: NodeState, world: WorldState): Mat4 | null {
+  const chain: NodeState[] = [];
+  let current: NodeState | null = node;
+  while (current) {
+    if (current === world) break;
+    chain.push(current);
+    current = current.parent;
+  }
+  if (current !== world) return null;
+  let matrix = identity();
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    matrix = matMul(matrix, chain[i]!.compositeMatrix());
+  }
+  return matrix;
+}
+
+function collectDrawsFromNode(
+  runtime: Runtime,
+  node: NodeState,
+  worldMatrix: Mat4,
+  inheritedAlpha: number,
+  draws: DrawCall[],
+  explicitScope: number | null,
+  cameraScope: number,
+): void {
+  if (!node.renderingEnabled) return;
+  const alpha = effectiveAlphaPath(node, inheritedAlpha);
+  if (node instanceof MeshState) {
+    const vb = node.vertexBuffer;
+    if (!vb) return;
+    const objectScope = explicitScope ?? node.scope;
+    if (objectScope !== -1 && cameraScope !== -1 && (objectScope & cameraScope) === 0) return;
+    for (const submesh of node.submeshes) {
+      if (!submesh.appearance) continue;
+      if (!submesh.indexBuffer) continue;
+      const appearance = submesh.appearance;
+      const compositing = appearance.compositingMode;
+      const blended = (compositing?.blending ?? 68) !== 68;
+      draws.push({
+        vertices: vb,
+        triangles: submesh.indexBuffer,
+        appearance,
+        modelMatrix: worldMatrix,
+        alphaFactor: alpha,
+        layer: appearance.layer,
+        blended,
+      });
+    }
+    return;
+  }
+  if (node instanceof GroupState) {
+    // 根 Group/Mesh 的变换由调用方给出；子节点才乘自己的局部变换。
+    for (const child of node.children) {
+      const childWorld = matMul(worldMatrix, child.compositeMatrix());
+      collectDrawsFromNode(runtime, child, childWorld, alpha, draws, explicitScope, cameraScope);
+    }
+  }
+}
+
+function collectLights(
+  world: WorldState,
+  drawsLights: Array<{ light: LightState; transform: Mat4 }>,
+): void {
+  const visit = (node: NodeState, worldMatrix: Mat4): void => {
+    if (!node.renderingEnabled) return;
+    if (node instanceof LightState) {
+      drawsLights.push({ light: node, transform: worldMatrix });
+    }
+    if (node instanceof GroupState) {
+      for (const child of node.children) {
+        visit(child, matMul(worldMatrix, child.compositeMatrix()));
+      }
+    }
+  };
+  for (const child of world.children) {
+    visit(child, child.compositeMatrix());
+  }
+}
+
+function makeRenderView(
+  runtime: Runtime,
+  state: Graphics3DState,
+  camera: CameraState,
+  cameraWorld: Mat4,
+  lighting?: RenderView["lighting"],
+): RenderView | null {
+  const target = renderTargetOf(runtime, state);
+  const viewport = visibleViewport(runtime, state);
+  if (viewport.clipWidth <= 0 || viewport.clipHeight <= 0) return null;
+  const viewMatrix = matInvert(cameraWorld);
+  if (!viewMatrix) throwJava(runtime, "java/lang/ArithmeticException", "相机变换矩阵不可逆");
+  return {
+    runtime,
+    target,
+    viewport,
+    depthNear: state.depthNear,
+    depthFar: state.depthFar,
+    viewMatrix,
+    projection: camera.projectionMatrix,
+    lighting,
+  };
+}
+
+function renderDraws(
+  runtime: Runtime,
+  state: Graphics3DState,
+  draws: DrawCall[],
+  camera: CameraState,
+  cameraWorld: Mat4,
+): void {
+  if (draws.length === 0) return;
+  draws.sort((a, b) => a.layer - b.layer || Number(a.blended) - Number(b.blended));
+  // 光照将在 M3G-3 接入；当前 stage 先保留空灯光列表。
+  const view = makeRenderView(runtime, state, camera, cameraWorld);
+  if (!view) return;
+  for (const draw of draws) drawSubmesh(view, draw);
+}
+
+function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: number, depthBuffer: boolean, hints: number): void {
+  if (!targetHandle) throwJava(runtime, "java/lang/NullPointerException", "bindTarget 目标为空");
+  if (state.target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 已绑定渲染目标");
+  if ((hints & ~30) !== 0 || hints < 0) throwJava(runtime, "java/lang/IllegalArgumentException", `bindTarget hints 非法：${hints}`);
+  const className = runtime.classNameOf(targetHandle);
+  let binding: TargetBinding;
+  if (className === "javax/microedition/lcdui/Graphics") {
+    const graphics = runtime.hostAt<LcduiGraphics>(targetHandle);
+    const surface = graphics.surface;
+    const tx = graphics.getTranslateX();
+    const ty = graphics.getTranslateY();
+    const clipX = graphics.getClipX() + tx;
+    const clipY = graphics.getClipY() + ty;
+    const clipWidth = graphics.getClipWidth();
+    const clipHeight = graphics.getClipHeight();
+    binding = {
+      handle: targetHandle,
+      pixels: surface.pixels,
+      width: surface.width,
+      height: surface.height,
+      originX: tx,
+      originY: ty,
+      clipX,
+      clipY,
+      clipWidth,
+      clipHeight,
+      depth: new Float32Array(surface.width * surface.height),
+      depthEnabled: depthBuffer,
+      format: null,
+    };
+  } else if (className === `${"javax/microedition/m3g"}/Image2D`) {
+    const image = hostOf<Image2DState>(runtime, targetHandle, "Image2D");
+    if (!image.mutable) throwJava(runtime, "java/lang/IllegalArgumentException", "Image2D 目标必须是可变的");
+    if (image.format !== 99 && image.format !== 100) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "Image2D 目标格式必须是 RGB 或 RGBA");
+    }
+    if (image.width > 2048 || image.height > 2048) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "Image2D 目标尺寸超过上限");
+    }
+    binding = {
+      handle: targetHandle,
+      pixels: image.pixels,
+      width: image.width,
+      height: image.height,
+      originX: 0,
+      originY: 0,
+      clipX: 0,
+      clipY: 0,
+      clipWidth: image.width,
+      clipHeight: image.height,
+      depth: new Float32Array(image.width * image.height),
+      depthEnabled: depthBuffer,
+      format: image.format,
+    };
+  } else {
+    throwJava(runtime, "java/lang/IllegalArgumentException", `bindTarget 目标类型不支持：${className}`);
+  }
+  binding.depth.fill(1);
+  state.target = binding;
+  state.hints = hints;
+  state.viewportX = binding.clipX - binding.originX;
+  state.viewportY = binding.clipY - binding.originY;
+  state.viewportWidth = binding.clipWidth;
+  state.viewportHeight = binding.clipHeight;
+}
+
+export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphics3DContext): void {
+  const ensureCamera = (runtime: Runtime, state: Graphics3DState): CameraState => {
+    if (!state.camera) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有当前相机");
+    return state.camera;
+  };
+
+  setHandler(handlers, GRAPHICS_3D, "getInstance", "()Ljavax/microedition/m3g/Graphics3D;", (runtime) => {
+    if (!context.graphics) {
+      const state = new Graphics3DState();
+      const handle = runtime.allocateNative(SCREEN, state);
+      state.handle = handle;
+      context.graphics = state;
+    }
+    return context.graphics.handle;
+  });
+  setHandler(handlers, GRAPHICS_3D, "bindTarget", "(Ljava/lang/Object;)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    bindTarget(runtime, state, args[1], true, 0);
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "bindTarget", "(Ljava/lang/Object;ZI)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    bindTarget(runtime, state, args[1], args[2] !== 0, args[3] | 0);
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "releaseTarget", "()V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    state.target = null;
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "getTarget", "()Ljava/lang/Object;", (runtime, args) => currentGraphics(runtime, args[0]).target?.handle ?? 0);
+  setHandler(handlers, GRAPHICS_3D, "getHints", "()I", (runtime, args) => currentGraphics(runtime, args[0]).hints | 0);
+  setHandler(handlers, GRAPHICS_3D, "isDepthBufferEnabled", "()Z", (runtime, args) => (currentGraphics(runtime, args[0]).target?.depthEnabled ? 1 : 0));
+  setHandler(handlers, GRAPHICS_3D, "getViewportX", "()I", (runtime, args) => currentGraphics(runtime, args[0]).viewportX | 0);
+  setHandler(handlers, GRAPHICS_3D, "getViewportY", "()I", (runtime, args) => currentGraphics(runtime, args[0]).viewportY | 0);
+  setHandler(handlers, GRAPHICS_3D, "getViewportWidth", "()I", (runtime, args) => currentGraphics(runtime, args[0]).viewportWidth | 0);
+  setHandler(handlers, GRAPHICS_3D, "getViewportHeight", "()I", (runtime, args) => currentGraphics(runtime, args[0]).viewportHeight | 0);
+  setHandler(handlers, GRAPHICS_3D, "setViewport", "(IIII)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    const width = args[3] | 0;
+    const height = args[4] | 0;
+    if (width <= 0 || height <= 0) throwJava(runtime, "java/lang/IllegalArgumentException", "viewport 宽高必须为正");
+    if (width > 4096 || height > 4096) throwJava(runtime, "java/lang/IllegalArgumentException", "viewport 尺寸超过上限");
+    state.viewportX = args[1] | 0;
+    state.viewportY = args[2] | 0;
+    state.viewportWidth = width;
+    state.viewportHeight = height;
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "getDepthRangeNear", "()F", (runtime, args) => currentGraphics(runtime, args[0]).depthNear);
+  setHandler(handlers, GRAPHICS_3D, "getDepthRangeFar", "()F", (runtime, args) => currentGraphics(runtime, args[0]).depthFar);
+  setHandler(handlers, GRAPHICS_3D, "setDepthRange", "(FF)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    const near = Math.fround(args[1] ?? 0);
+    const far = Math.fround(args[2] ?? 0);
+    if (!Number.isFinite(near + far) || near < 0 || near > 1 || far < 0 || far > 1) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "depth range 必须在 [0,1]");
+    }
+    state.depthNear = near;
+    state.depthFar = far;
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "clear", "(Ljavax/microedition/m3g/Background;)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    const background = args[1] ? hostOf<BackgroundState>(runtime, args[1], "Background") : null;
+    clearWithBackground(runtime, state, background);
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "setCamera", "(Ljavax/microedition/m3g/Camera;Ljavax/microedition/m3g/Transform;)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    if (!args[1]) {
+      state.camera = null;
+      state.cameraTransform = identity();
+      return undefined;
+    }
+    const camera = hostOf<CameraState>(runtime, args[1], "Camera");
+    const transform = args[2] ? hostOf<TransformState>(runtime, args[2], "Transform").matrix.slice() : identity();
+    if (!matInvert(transform)) throwJava(runtime, "java/lang/ArithmeticException", "相机变换不可逆");
+    state.camera = camera;
+    state.cameraTransform = transform;
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "getCamera", "(Ljavax/microedition/m3g/Transform;)Ljavax/microedition/m3g/Camera;", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    if (args[1]) hostOf<TransformState>(runtime, args[1], "Transform").matrix = state.cameraTransform.slice();
+    return state.camera?.handle ?? 0;
+  });
+  setHandler(handlers, GRAPHICS_3D, "render", "(Ljavax/microedition/m3g/World;)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    if (!state.target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定渲染目标");
+    const world = hostOf<WorldState>(runtime, args[1], "World");
+    const camera = world.activeCamera;
+    if (!camera) throwJava(runtime, "java/lang/IllegalStateException", "World 没有 activeCamera");
+    const cameraWorld = worldMatrixFromWorld(camera, world);
+    if (!cameraWorld) throwJava(runtime, "java/lang/IllegalStateException", "World.activeCamera 不在场景中");
+    clearWithBackground(runtime, state, world.background);
+    state.camera = camera;
+    state.cameraTransform = cameraWorld;
+    const lights: Array<{ light: LightState; transform: Mat4 }> = [];
+    collectLights(world, lights);
+    state.lights = lights;
+    state.lightTop = lights.length;
+    const draws: DrawCall[] = [];
+    for (const child of world.children) {
+      collectDrawsFromNode(runtime, child, child.compositeMatrix(), 1, draws, null, camera.scope);
+    }
+    renderDraws(runtime, state, draws, camera, cameraWorld);
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "render", "(Ljavax/microedition/m3g/Node;Ljavax/microedition/m3g/Transform;)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    if (!state.target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定渲染目标");
+    const node = hostOf<NodeState>(runtime, args[1], "Node");
+    const transform = args[2] ? hostOf<TransformState>(runtime, args[2], "Transform").matrix.slice() : identity();
+    const camera = ensureCamera(runtime, state);
+    const draws: DrawCall[] = [];
+    collectDrawsFromNode(runtime, node, transform, 1, draws, null, camera.scope);
+    renderDraws(runtime, state, draws, camera, state.cameraTransform);
+    return undefined;
+  });
+  const renderSubmesh = (runtime: Runtime, args: readonly number[]): undefined => {
+    const state = currentGraphics(runtime, args[0]);
+    if (!state.target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定渲染目标");
+    if (!args[1]) throwJava(runtime, "java/lang/NullPointerException", "render vertices 为空");
+    if (!args[2]) throwJava(runtime, "java/lang/NullPointerException", "render triangles 为空");
+    if (!args[3]) throwJava(runtime, "java/lang/NullPointerException", "render appearance 为空");
+    const vertices = hostOf<VertexBufferState>(runtime, args[1], "VertexBuffer");
+    const triangles = hostOf<IndexBufferState>(runtime, args[2], "IndexBuffer");
+    const appearance = hostOf<AppearanceState>(runtime, args[3], "Appearance");
+    const transform = args[4] ? hostOf<TransformState>(runtime, args[4], "Transform").matrix.slice() : identity();
+    const scope = args.length > 5 ? (args[5] | 0) : -1;
+    const camera = ensureCamera(runtime, state);
+    const compositing = appearance.compositingMode;
+    const blended = (compositing?.blending ?? 68) !== 68;
+    if (scope !== -1 && camera.scope !== -1 && (scope & camera.scope) === 0) return undefined;
+    const draws: DrawCall[] = [{
+      vertices,
+      triangles,
+      appearance,
+      modelMatrix: transform,
+      alphaFactor: 1,
+      layer: appearance.layer,
+      blended,
+    }];
+    renderDraws(runtime, state, draws, camera, state.cameraTransform);
+    return undefined;
+  };
+  setHandler(handlers, GRAPHICS_3D, "render", "(Ljavax/microedition/m3g/VertexBuffer;Ljavax/microedition/m3g/IndexBuffer;Ljavax/microedition/m3g/Appearance;Ljavax/microedition/m3g/Transform;)V", (runtime, args) => renderSubmesh(runtime, args));
+  setHandler(handlers, GRAPHICS_3D, "render", "(Ljavax/microedition/m3g/VertexBuffer;Ljavax/microedition/m3g/IndexBuffer;Ljavax/microedition/m3g/Appearance;Ljavax/microedition/m3g/Transform;I)V", (runtime, args) => renderSubmesh(runtime, args));
+  setHandler(handlers, GRAPHICS_3D, "addLight", "(Ljavax/microedition/m3g/Light;Ljavax/microedition/m3g/Transform;)I", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    const light = hostOf<LightState>(runtime, args[1], "Light");
+    const transform = args[2] ? hostOf<TransformState>(runtime, args[2], "Transform").matrix.slice() : identity();
+    const index = state.lightTop;
+    state.lights[index] = { light, transform };
+    state.lightTop = index + 1;
+    return index;
+  });
+  setHandler(handlers, GRAPHICS_3D, "getLightCount", "()I", (runtime, args) => currentGraphics(runtime, args[0]).lightTop | 0);
+  setHandler(handlers, GRAPHICS_3D, "getLight", "(ILjavax/microedition/m3g/Transform;)Ljavax/microedition/m3g/Light;", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    const index = args[1] | 0;
+    if (index < 0 || index >= state.lightTop) throwJava(runtime, "java/lang/IndexOutOfBoundsException", `Light 下标越界：${index}`);
+    const slot = state.lights[index];
+    if (!slot) return 0;
+    if (args[2]) hostOf<TransformState>(runtime, args[2], "Transform").matrix = slot.transform.slice();
+    return slot.light.handle;
+  });
+  setHandler(handlers, GRAPHICS_3D, "setLight", "(ILjavax/microedition/m3g/Light;Ljavax/microedition/m3g/Transform;)V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    const index = args[1] | 0;
+    if (index < 0 || index >= state.lightTop) throwJava(runtime, "java/lang/IndexOutOfBoundsException", `Light 下标越界：${index}`);
+    if (!args[2]) {
+      state.lights[index] = undefined as never;
+      return undefined;
+    }
+    const light = hostOf<LightState>(runtime, args[2], "Light");
+    const transform = args[3] ? hostOf<TransformState>(runtime, args[3], "Transform").matrix.slice() : identity();
+    state.lights[index] = { light, transform };
+    return undefined;
+  });
+  setHandler(handlers, GRAPHICS_3D, "resetLights", "()V", (runtime, args) => {
+    const state = currentGraphics(runtime, args[0]);
+    state.lights = [];
+    state.lightTop = 0;
+    return undefined;
+  });
+}

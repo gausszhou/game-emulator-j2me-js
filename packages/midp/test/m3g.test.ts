@@ -12,8 +12,7 @@ import { DisplayHost, installLcdui, installM3g } from "../src/index.ts";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 const GRAPHICS_3D = `${M3G_PACKAGE}/Graphics3D`;
-const TRANSFORM = `${M3G_PACKAGE}/Transform`;
-const LOADER = `${M3G_PACKAGE}/Loader`;
+const RAY_INTERSECTION = `${M3G_PACKAGE}/RayIntersection`;
 
 function harness() {
   const runtime: Runtime = createRuntime();
@@ -108,8 +107,8 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
     try {
       interpreter.invokeStatic(
         GRAPHICS_3D,
-        "getInstance",
-        "()Ljavax/microedition/m3g/Graphics3D;",
+        "getProperties",
+        "()Ljava/util/Hashtable;",
       );
     } catch (caught) {
       error = caught;
@@ -119,10 +118,10 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
     expect(runtime.classNameOf(handle)).toBe("java/lang/UnsupportedOperationException");
     const message = runtime.messageOf(handle) ?? "";
     expect(message).toContain(M3G_UNSUPPORTED_MESSAGE);
-    expect(message).toContain("Graphics3D.getInstance");
+    expect(message).toContain("Graphics3D.getProperties");
 
-    const transform = runtime.allocateObject(TRANSFORM);
-    expect(() => interpreter.invokeVirtual(transform, "<init>", "()V")).toThrow(JavaException);
+    const ray = runtime.allocateObject(RAY_INTERSECTION);
+    expect(() => interpreter.invokeVirtual(ray, "<init>", "()V")).toThrow(JavaException);
 
     const events = diagnostics.snapshotOf("m3g");
     expect(events.length).toBeGreaterThanOrEqual(2);
@@ -130,7 +129,7 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
     expect(last.level).toBe("error");
     expect(last.message).toBe(M3G_UNSUPPORTED_MESSAGE);
     expect(last.data).toMatchObject({
-      className: TRANSFORM,
+      className: RAY_INTERSECTION,
       method: "<init>",
       descriptor: "()V",
     });
@@ -151,8 +150,8 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
           code: (ctx) => {
             const ref = ctx.methodRefTo(
               GRAPHICS_3D,
-              "getInstance",
-              "()Ljavax/microedition/m3g/Graphics3D;",
+              "getProperties",
+              "()Ljava/util/Hashtable;",
             );
             return [0xb8, (ref >>> 8) & 0xff, ref & 0xff, 0x57, 0xb1];
           },
@@ -181,7 +180,7 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
           maxStack: 2,
           maxLocals: 1,
           code: (ctx) => {
-            const ref = ctx.methodRefTo(LOADER, "load", "(Ljava/lang/String;)[Ljavax/microedition/m3g/Object3D;");
+            const ref = ctx.methodRefTo(GRAPHICS_3D, "getProperties", "()Ljava/util/Hashtable;");
             return [
               0x01, // aconst_null
               0xb8, // invokestatic Loader.load(String)
@@ -211,9 +210,9 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
 
     const events = diagnostics.snapshotOf("m3g");
     expect(events.at(-1)?.data).toMatchObject({
-      className: LOADER,
-      method: "load",
-      descriptor: "(Ljava/lang/String;)[Ljavax/microedition/m3g/Object3D;",
+      className: GRAPHICS_3D,
+      method: "getProperties",
+      descriptor: "()Ljava/util/Hashtable;",
     });
   });
 });
