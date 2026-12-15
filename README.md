@@ -3,7 +3,7 @@
 用 TypeScript 从零手写的 J2ME（CLDC 1.1 + MIDP 2.0）模拟器，核心无 DOM 依赖；Web 宿主使用 Vite + Vue 3，组织为 pnpm workspace。
 不依赖 Java、CheerpJ 或 Java→JS 翻译：字节码由自写解释器执行，类库是手写 TS 原生方法。
 
-![内置 hello-canvas 演示](docs/images/demo.png)
+![Symbian 外壳欢迎页（待机界面）](docs/images/demo.png)
 
 > 当前进度：**真实游戏已能玩**——三款《彩虹城堡》都能进入标题画面并按键进入游戏
 > （一路推进到地图 / 剧情对话）。包结构拆成六个：内核、CLDC、MIDP、平台装配、
