@@ -437,6 +437,26 @@ describe("Command / 软键", () => {
     expect(interpreter.invokeVirtual(host.current, "hit", "()I")).toBe(1);
   });
 
+  it("透传的 -6/-7 按键也按 Command 语义处理（OS 外壳路径）", () => {
+    const h = setup();
+    h.interpreter.invokeVirtual(h.midlet, "startApp", "()V");
+    h.interpreter.invokeVirtual(h.host.current, "setupTwoCommands", "()V");
+
+    // -6 打开命令菜单，方向键选中第二项 Exit，FIRE 触发。
+    h.host.keyPressed(h.interpreter, -6);
+    h.host.keyPressed(h.interpreter, -2);
+    h.host.keyPressed(h.interpreter, -5);
+    expect(h.interpreter.invokeVirtual(h.host.current, "hit", "()I")).toBe(1);
+
+    const other = setup();
+    other.interpreter.invokeVirtual(other.midlet, "startApp", "()V");
+    other.interpreter.invokeVirtual(other.host.current, "setupTwoCommands", "()V");
+    // -7 直接触发 Exit Command，而不是当普通键交给 Canvas。
+    other.host.keyPressed(other.interpreter, -7);
+    expect(other.host.destroyed).toBe(false);
+    expect(other.interpreter.invokeVirtual(other.host.current, "hit", "()I")).toBe(1);
+  });
+
   it("右软键优先触发 Exit 命令而不是直接退出", () => {
     const { host, interpreter, midlet } = setup();
     interpreter.invokeVirtual(midlet, "startApp", "()V");

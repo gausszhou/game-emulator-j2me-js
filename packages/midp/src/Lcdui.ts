@@ -372,13 +372,20 @@ export class DisplayHost {
         this.invokeCommand(interpreter, command);
         return;
       }
-      if (code === -3) {
+      if (code === -3 || code === -7) {
         this.menuOpen = false;
         this.repaintRequested = true;
         return;
       }
     }
     if (this.current === 0) return;
+    // 左右软键走 MIDP Command 语义：左侧触发/展开命令菜单，右侧触发 Exit。
+    // 没有对应 Command 时继续按原键码透传给 Canvas 游戏（真机也是软键码 -6/-7）。
+    if (code === -6) {
+      if (this.handleLeftSoftCommand(interpreter)) return;
+    } else if (code === -7) {
+      if (this.handleRightSoftExit(interpreter)) return;
+    }
     const kind = interpreter.runtime.classNameOf(this.current);
     if (kind === TEXTBOX) {
       this.editTextBox(interpreter, code);
@@ -456,17 +463,12 @@ export class DisplayHost {
     }
   }
 
-  /**
-   * 左软键：有 Command 时触发第一个命令/展开菜单；没有 Command 时把 -6
-   * 兼容地透传给当前 Displayable（很多 Canvas 游戏用左软键当菜单键）。
-   * 返回是否触发了 Command 菜单。
-   */
-  softKeyLeft(interpreter: Interpreter): boolean {
+  /** 左软键的 Command 语义；没有 Command/监听器时返回 false，由调用方透传 -6。 */
+  private handleLeftSoftCommand(interpreter: Interpreter): boolean {
     if (this.current === 0) return false;
     const commands = this.commands.get(this.current);
     const listener = this.listeners.get(this.current);
     if (!commands || commands.length === 0 || listener === undefined || listener === 0) {
-      this.keyPressed(interpreter, -6);
       return false;
     }
     if (commands.length === 1) {
@@ -479,18 +481,12 @@ export class DisplayHost {
     return true;
   }
 
-  /**
-   * 右软键：优先触发 Exit 命令；否则把 -7 透传给当前 Displayable。
-   *
-   * 真机上右软键是软键 2，Canvas/GameCanvas 会收到 keyPressed(-7)，由游戏
-   * 自己决定暂停/返回/菜单；只有系统挂断键（`shutdown`）才销毁 MIDlet，
-   * 不能因为没找到 Exit Command 就静默退出。
-   */
-  softKeyRight(interpreter: Interpreter): void {
+  /** 右软键的 Command 语义：关闭菜单或触发 Exit Command；否则返回 false 透传 -7。 */
+  private handleRightSoftExit(interpreter: Interpreter): boolean {
     if (this.menuOpen) {
       this.menuOpen = false;
       this.repaintRequested = true;
-      return;
+      return true;
     }
     const commands = this.current === 0 ? [] : (this.commands.get(this.current) ?? []);
     const exit = commands.find((command) => {
@@ -499,8 +495,32 @@ export class DisplayHost {
     });
     if (exit !== undefined) {
       this.invokeCommand(interpreter, exit);
-      return;
+      return true;
     }
+    return false;
+  }
+
+  /**
+   * 左软键：有 Command 时触发第一个命令/展开菜单；没有 Command 时把 -6
+   * 兼容地透传给当前 Displayable（很多 Canvas 游戏用左软键当菜单键）。
+   * 返回是否触发了 Command 菜单。
+   */
+  softKeyLeft(interpreter: Interpreter): boolean {
+    if (this.current === 0) return false;
+    if (this.handleLeftSoftCommand(interpreter)) return true;
+    this.keyPressed(interpreter, -6);
+    return false;
+  }
+
+  /**
+   * 右软键：优先触发 Exit 命令；否则把 -7 透传给当前 Displayable。
+   *
+   * 真机上右软键是软键 2，Canvas/GameCanvas 会收到 keyPressed(-7)，由游戏
+   * 自己决定暂停/返回/菜单；只有系统挂断键（`shutdown`）才销毁 MIDlet，
+   * 不能因为没找到 Exit Command 就静默退出。
+   */
+  softKeyRight(interpreter: Interpreter): void {
+    if (this.handleRightSoftExit(interpreter)) return;
     if (this.current !== 0) this.keyPressed(interpreter, -7);
   }
 
