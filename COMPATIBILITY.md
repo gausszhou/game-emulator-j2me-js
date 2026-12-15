@@ -110,6 +110,12 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 10. `MIDP-CANVAS-010`（`setFullScreenMode` 是否触发 `sizeChanged`）与
     `MIDP-CANVAS-012`（`isDoubleBuffered` 取值）规范允许实现自行决定，
     不做数值断言，见 `packages/midp/test/spec/canvas-display.test.ts`。
+11. 文字渲染（2026-12-15 与 KEmulator 2.22.1 的 `text-acid` / `key-test` 截图对比）：
+    Web 宿主用随包分发的 Ark Pixel 12px 二值点阵字体，ASCII 等宽 6px、中文 12px，
+    SMALL / MEDIUM / LARGE 为 10 / 12 / 16px，粗体/斜体/下划线/裁剪都在位图上处理；
+    KEmulator 用系统抗锯齿比例字体，中文块宽度与行位置基本对齐，ASCII 行宽更宽、有灰阶描边，
+    属于参考实现与设备字体差异。Node 宿主默认不注入 TextPainter，回落为内置 5×7 ASCII 点阵，
+    中文显示为 `?`，只用于逻辑与确定性像素测试。
 
 ## 自测方法
 

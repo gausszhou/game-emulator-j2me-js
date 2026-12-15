@@ -1,7 +1,7 @@
 import { computed, ref, type Ref } from "vue";
 import { createRuntime, Interpreter, Jar, Suite, diagnostics } from "@gausszhou/j2me";
 import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/j2me-midp";
-import { createCanvasTextPainter } from "./textPainter.ts";
+import { createCanvasTextPainter, ensurePixelFont } from "./textPainter.ts";
 import {
   actionCode,
   actionSpecial,
@@ -196,6 +196,9 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   async function preloadFont(): Promise<void> {
     if (typeof document === "undefined" || !document.fonts) return;
     try {
+      // 必须先注入 @font-face 再 load：否则 fonts.load 找不到这个 family
+      // 会立刻 resolve，首帧仍会落到系统字体，而且静态画面不会自动重绘。
+      ensurePixelFont();
       await Promise.race([
         document.fonts.load('12px "Ark Pixel 12px"', "新的故事"),
         new Promise((done) => setTimeout(done, 2000)),

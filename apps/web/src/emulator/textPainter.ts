@@ -1,8 +1,8 @@
-import { type Font, type TextPainter } from "@gausszhou/j2me-midp";
+import { Font, type TextClip, type TextPainter } from "@gausszhou/j2me-midp";
 import { publicUrl } from "../publicUrl.ts";
 
 /**
- * Web 端字形渲染：统一用 12px 点阵字体（Ark Pixel，随包分发）。
+ * Web 端字形渲染：用点阵字体（Ark Pixel，随包分发）渲染文字。
  *
  * 为什么必须自带字体：J2ME 设备用 12×12 点阵画中文。系统无衬线字体在 12px 下
  * 笔画会连成一团，二值化之后「新」「的」直接变成色块——和 KEmulator 一比就很明显。
@@ -11,9 +11,11 @@ import { publicUrl } from "../publicUrl.ts";
  * 字高 11px（装得进 12px 行高）。之前用系统字体时 ASCII 实际步进 7.3px、
  * 中文字高 13px，既会让纯 ASCII 文本整体偏移，也会把中文最后一行笔画切掉。
  */
-const LATIN_ADVANCE = 6;
-/** 中文渲染字号：小于 12px 时笔画会糊。 */
+/** 中文渲染字号（MEDIUM）：小于 12px 时笔画会糊。 */
 const CJK_SIZE = 12;
+/** SMALL / LARGE 的字号：与 12px 一样取整数步进（ASCII 为一半），避免逐字绘制错位。 */
+const SMALL_SIZE = 10;
+const LARGE_SIZE = 16;
 /**
  * 点阵中文字体（随包分发，OFL-1.1）。
  *
@@ -35,7 +37,7 @@ const ITALIC_SLANT = 0.2;
  * 放在这里而不是全局 CSS：字体是绘制器的实现细节，声明与「加载完清缓存」的逻辑
  * 必须待在一起，否则改一处忘一处就会出现「声明了但没人等它」的闪烁。
  */
-function ensurePixelFont(): void {
+export function ensurePixelFont(): void {
   if (typeof document === "undefined") return;
   if (document.getElementById("ark-pixel-font")) return;
   const style = document.createElement("style");
@@ -43,11 +45,20 @@ function ensurePixelFont(): void {
   style.textContent = `@font-face{font-family:"Ark Pixel 12px";src:url("${PIXEL_FONT_URL}") format("woff2");font-display:block;font-weight:normal;font-style:normal;}`;
   document.head.appendChild(style);
 }
-/** 中文双宽：与拉丁 6px 步进对齐成 2 倍，游戏按这个假设排版。 */
-const CJK_ADVANCE = 12;
-
 function isWide(code: number): boolean {
   return code > 0xff;
+}
+
+/** MIDP 的 SMALL / MEDIUM / LARGE 映射到点阵字号。 */
+function fontPixelSize(font?: Font): number {
+  switch (font?.size) {
+    case Font.SIZE_SMALL:
+      return SMALL_SIZE;
+    case Font.SIZE_LARGE:
+      return LARGE_SIZE;
+    default:
+      return CJK_SIZE;
+  }
 }
 
 /** 绘制器内部用的位图缓冲区；`ImageData` 可直接传入。 */
@@ -134,19 +145,20 @@ export function createCanvasTextPainter(): TextPainter {
   };
 
   function measure(text: string, font?: Font): number {
-    if (!context) return text.length * LATIN_ADVANCE;
+    const size = fontPixelSize(font);
+    if (!context) return text.length * Math.round(size / 2);
     let width = 0;
     let run = "";
     const flushRun = (): void => {
       if (run.length === 0) return;
-      context.font = fontSpec(CJK_SIZE, font);
+      context.font = fontSpec(size, font);
       width += context.measureText(run).width;
       run = "";
     };
     for (const character of text) {
       if (isWide(character.codePointAt(0) ?? 0)) {
         flushRun();
-        width += CJK_ADVANCE;
+        width += size;
       } else {
         run += character;
       }
@@ -155,35 +167,37 @@ export function createCanvasTextPainter(): TextPainter {
     return Math.ceil(width);
   }
 
-  function charWidth(character: string | number, _font: Font): number {
+  function charWidth(character: string | number, font: Font): number {
     const text = typeof character === "number" ? String.fromCharCode(character) : character;
-    if (!context) return text.length * LATIN_ADVANCE;
-    if (!isWide(text.codePointAt(0) ?? 0)) return LATIN_ADVANCE;
-    return CJK_ADVANCE;
+    const size = fontPixelSize(font);
+    if (!isWide(text.codePointAt(0) ?? 0)) return Math.round(size / 2);
+    return size;
   }
 
-  function height(_font: Font): number {
-    // 中文是双宽双高，行距也要跟着放大，否则相邻两行会压在一起。
-    return CJK_SIZE;
+  function height(font: Font): number {
+    return fontPixelSize(font);
   }
 
   function render(text: string, font?: Font): ImageData | undefined {
     if (!context) return undefined;
     const bold = font?.isBold?.() ?? false;
     const italic = font?.isItalic?.() ?? false;
+    const underlined = font?.isUnderlined?.() ?? false;
+    const size = fontPixelSize(font);
     const baseWidth = Math.max(1, measure(text, font));
     // 斜体顶行要右移，额外留出 2px，避免最后一列被裁掉。
-    const overhang = italic ? Math.round((CJK_SIZE - 1) * ITALIC_SLANT) : 0;
+    const overhang = italic ? Math.round((size - 1) * ITALIC_SLANT) : 0;
     const width = baseWidth + overhang;
-    const lineHeight = CJK_SIZE;
+    const lineHeight = size;
     canvas.width = width;
     canvas.height = lineHeight;
     context.clearRect(0, 0, width, lineHeight);
-    context.font = fontSpec(CJK_SIZE, font);
+    context.font = fontSpec(size, font);
     context.textBaseline = "top";
     context.fillStyle = "#fff";
     context.imageSmoothingEnabled = false;
     context.fillText(text, 0, 0);
+    if (underlined) context.fillRect(0, lineHeight - 1, baseWidth, 1);
     const glyphs = context.getImageData(0, 0, width, lineHeight);
     sharpenGlyphs(glyphs, bold);
     if (italic) slantGlyphs(glyphs);
@@ -197,26 +211,33 @@ export function createCanvasTextPainter(): TextPainter {
     y: number,
     rgb: number,
     font: Font,
+    clip?: TextClip,
   ): void {
     if (!context || text.length === 0) return;
-    const cacheKey = `${text}|${font.face}:${font.style & 0x0f}`;
+    const cacheKey = `${text}|${font.face}:${font.size}:${font.style & 0x0f}`;
     let glyphs = cache.get(cacheKey);
     if (!glyphs) {
-      context.font = fontSpec(CJK_SIZE, font);
+      context.font = fontSpec(fontPixelSize(font), font);
       glyphs = render(text, font);
       if (!glyphs) return;
       cache.set(cacheKey, glyphs);
     }
+
+    const clipX = clip?.x ?? 0;
+    const clipY = clip?.y ?? 0;
+    const clipRight = clip ? clip.x + clip.width : buffer.width;
+    const clipBottom = clip ? clip.y + clip.height : buffer.height;
+    if (clipX >= clipRight || clipY >= clipBottom) return;
 
     const red = (rgb >>> 16) & 0xff;
     const green = (rgb >>> 8) & 0xff;
     const blue = rgb & 0xff;
     for (let row = 0; row < glyphs.height; row += 1) {
       const targetY = y + row;
-      if (targetY < 0 || targetY >= buffer.height) continue;
+      if (targetY < clipY || targetY >= clipBottom || targetY < 0 || targetY >= buffer.height) continue;
       for (let column = 0; column < glyphs.width; column += 1) {
         const targetX = x + column;
-        if (targetX < 0 || targetX >= buffer.width) continue;
+        if (targetX < clipX || targetX >= clipRight || targetX < 0 || targetX >= buffer.width) continue;
         const alpha = glyphs.data[(row * glyphs.width + column) * 4 + 3] ?? 0;
         if (alpha < 96) continue;
         const index = (targetY * buffer.width + targetX) * 4;
