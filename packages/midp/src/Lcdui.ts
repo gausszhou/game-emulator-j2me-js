@@ -39,6 +39,7 @@ const ABSTRACT = 0x0400;
 
 const MIDLET = "javax/microedition/midlet/MIDlet";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
+const SCREEN = "javax/microedition/lcdui/Screen";
 const CANVAS = "javax/microedition/lcdui/Canvas";
 const DISPLAY = "javax/microedition/lcdui/Display";
 const GRAPHICS = "javax/microedition/lcdui/Graphics";
@@ -1022,6 +1023,11 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     ]),
   );
 
+  defineIfMissing(
+    runtime,
+    classDef(SCREEN, DISPLAYABLE, [], PUBLIC | ABSTRACT),
+  );
+
   const canvasClass = classDef(CANVAS, DISPLAYABLE, [
     nativeMethod("<init>", "()V"),
     abstractMethod("paint", `(L${GRAPHICS};)V`),
@@ -1122,7 +1128,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
 
   defineIfMissing(
     runtime,
-    classDef(TEXTBOX, DISPLAYABLE, [
+    classDef(TEXTBOX, SCREEN, [
       nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;II)V"),
       nativeMethod("getString", "()Ljava/lang/String;"),
       nativeMethod("setString", "(Ljava/lang/String;)V"),
@@ -1162,7 +1168,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
 
   defineIfMissing(
     runtime,
-    classDef(ALERT, DISPLAYABLE, [
+    classDef(ALERT, SCREEN, [
       nativeMethod("<init>", "(Ljava/lang/String;)V"),
       nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;I)V"),
       nativeMethod(
@@ -1200,7 +1206,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
 
   defineIfMissing(
     runtime,
-    classDef(LIST, DISPLAYABLE, [
+    classDef(LIST, SCREEN, [
       nativeMethod("<init>", "(Ljava/lang/String;I)V"),
       nativeMethod("append", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I"),
       nativeMethod("append", "(Ljava/lang/String;)I"),
@@ -1303,6 +1309,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime,
     classDef(CHOICE_GROUP, ITEM, [
       nativeMethod("<init>", "(Ljava/lang/String;I)V"),
+      nativeMethod("<init>", "(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;)V"),
       nativeMethod("append", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I"),
       nativeMethod("insert", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
       nativeMethod("delete", "(I)V"),
@@ -1312,6 +1319,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setString", "(ILjava/lang/String;)V"),
       nativeMethod("getSelectedIndex", "()I"),
       nativeMethod("setSelectedIndex", "(I)V"),
+      nativeMethod("setSelectedIndex", "(IZ)V"),
       nativeMethod("set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
       nativeMethod("isSelected", "(I)Z"),
       nativeMethod("getImage", "(I)Ljavax/microedition/lcdui/Image;"),
@@ -1366,7 +1374,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
 
   defineIfMissing(
     runtime,
-    classDef(FORM, DISPLAYABLE, [
+    classDef(FORM, SCREEN, [
       nativeMethod("<init>", "(Ljava/lang/String;)V"),
       nativeMethod("append", `(L${ITEM};)I`),
       nativeMethod("append", "(Ljava/lang/String;)I"),
@@ -2255,6 +2263,28 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(
     CHOICE_GROUP,
+    "<init>",
+    "(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;)V",
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__label", args[1]);
+      runtime_.setField(args[0], "__type", args[2]);
+      const strings = args[3] === 0 ? [] : runtime_.arrayAt(args[3]).values;
+      const images = args[4] === 0 ? [] : runtime_.arrayAt(args[4]).values;
+      const items = strings.map((handle) => (handle === 0 ? "" : runtime_.stringAt(handle)));
+      runtime_.setHost(args[0], {
+        items,
+        selected: 0,
+        flags: items.map(() => false),
+        images: items.map((_, index) => images[index] ?? 0),
+        fonts: items.map(() => undefined),
+        fitPolicy: 0,
+        selectCommand: 0,
+      } satisfies ChoiceState);
+      return undefined;
+    },
+  );
+  runtime.registerNative(
+    CHOICE_GROUP,
     "append",
     "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I",
     (runtime_, args) => {
@@ -2313,6 +2343,23 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const state = runtime_.hostAt<ChoiceState>(args[0]);
     state.selected = Math.max(0, Math.min(args[1], Math.max(0, state.items.length - 1)));
     state.flags = state.flags.map((_, index) => index === state.selected);
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "setSelectedIndex", "(IZ)V", (runtime_, args) => {
+    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    const index = args[1] | 0;
+    if (index < 0 || index >= state.items.length) {
+      throwJava("java/lang/IndexOutOfBoundsException", `ChoiceGroup.setSelectedIndex 下标越界：${index}`);
+    }
+    const selected = args[2] !== 0;
+    const type = runtime_.getField(args[0], "__type");
+    if (selected) {
+      if (type === 2) state.flags[index] = true; // MULTIPLE
+      else state.flags = state.flags.map((_, i) => i === index);
+      state.selected = index;
+    } else if (type === 2) {
+      state.flags[index] = false;
+    }
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "isSelected", "(I)Z", (runtime_, args) =>

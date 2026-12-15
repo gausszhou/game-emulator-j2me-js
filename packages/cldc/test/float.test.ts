@@ -101,3 +101,14 @@ describe("System.err", () => {
     expect(output).toBe("boot\n");
   });
 });
+
+describe("Object 同步方法", () => {
+  it("wait/notify/notifyAll 可作为原生方法调用", () => {
+    const h = harness();
+    const object = h.runtime.allocateObject("java/lang/Object");
+    expect(() => h.interpreter.invokeVirtual(object, "notify", "()V")).not.toThrow();
+    expect(() => h.interpreter.invokeVirtual(object, "notifyAll", "()V")).not.toThrow();
+    expect(() => h.interpreter.invokeVirtual(object, "wait", "()V")).not.toThrow();
+    expect(() => h.interpreter.invokeVirtual(object, "wait", "(J)V", [10, 0])).not.toThrow();
+  });
+});

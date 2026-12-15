@@ -55,6 +55,12 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("equals", "(Ljava/lang/Object;)Z", false),
       nativeMethod("getClass", "()Ljava/lang/Class;", false),
       nativeMethod("toString", "()Ljava/lang/String;", false),
+      // 线程同步方法：模拟器为协作式单线程模型，wait/notify 作为可调用原生实现，
+      // 避免依赖它们的 MIDlet（例如测试/基准程序）因缺方法失败。
+      nativeMethod("notify", "()V", false),
+      nativeMethod("notifyAll", "()V", false),
+      nativeMethod("wait", "()V", false),
+      nativeMethod("wait", "(J)V", false),
     ]),
     coreClass("java/lang/System", "java/lang/Object", [
       nativeMethod(

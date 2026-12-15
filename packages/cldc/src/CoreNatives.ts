@@ -142,6 +142,15 @@ export function registerCoreNatives(runtime: Runtime): void {
     "(Ljava/lang/Object;)Z",
     (_runtime, args) => (args[0] === args[1] ? 1 : 0),
   );
+  // wait/notify 在单线程协作模型下不阻塞；保留可调用语义，避免缺原生方法崩溃。
+  for (const [name, descriptor] of [
+    ["notify", "()V"],
+    ["notifyAll", "()V"],
+    ["wait", "()V"],
+    ["wait", "(J)V"],
+  ] as const) {
+    runtime.registerNative("java/lang/Object", name, descriptor, () => undefined);
+  }
 
   runtime.registerNative(
     "java/lang/System",
