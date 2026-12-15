@@ -15,6 +15,7 @@ import { Surface } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
 import { installIo } from "./Io.ts";
 import { installVendor } from "./Vendor.ts";
+import { installM3g } from "./m3g/index.ts";
 import { installMedia, type AudioOutput } from "./Media.ts";
 import { installRms, type RmsStorage } from "./Rms.ts";
 
@@ -1047,6 +1048,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   installGame(runtime, canvasClass, host.pressedBits, host);
   installVendor(runtime);
   installIo(runtime);
+  installM3g(runtime);
 
   for (const [name, value] of CANVAS_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);

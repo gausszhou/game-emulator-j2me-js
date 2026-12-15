@@ -19,3 +19,4 @@ export { installIo } from "./Io.ts";
 export { parseMidi, MidiError } from "./midi.ts";
 export type { MidiSong, MidiNote } from "./midi.ts";
 export { installMedia, decodeWav, decodeTtl, type AudioOutput, type ToneEvent } from "./Media.ts";
+export { installM3g, M3G_UNSUPPORTED_MESSAGE } from "./m3g/index.ts";
