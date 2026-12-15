@@ -23,6 +23,7 @@ const RS_EXCEPTION = "javax/microedition/rms/RecordStoreException";
 const RS_NOT_FOUND = "javax/microedition/rms/RecordStoreNotFoundException";
 const RS_FULL = "javax/microedition/rms/RecordStoreFullException";
 const RS_BAD_ID = "javax/microedition/rms/InvalidRecordIDException";
+const RS_NOT_OPEN = "javax/microedition/rms/RecordStoreNotOpenException";
 const RECORD_ENUMERATION = "javax/microedition/rms/RecordEnumeration";
 const RECORD_FILTER = "javax/microedition/rms/RecordFilter";
 const RECORD_COMPARATOR = "javax/microedition/rms/RecordComparator";
@@ -139,7 +140,8 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.defineCoreClass(exceptionClass(RS_NOT_FOUND, RS_EXCEPTION));
   runtime.defineCoreClass(exceptionClass(RS_FULL, RS_EXCEPTION));
   runtime.defineCoreClass(exceptionClass(RS_BAD_ID, RS_EXCEPTION));
-  for (const name of [RS_EXCEPTION, RS_NOT_FOUND, RS_FULL, RS_BAD_ID]) {
+  runtime.defineCoreClass(exceptionClass(RS_NOT_OPEN, RS_EXCEPTION));
+  for (const name of [RS_EXCEPTION, RS_NOT_FOUND, RS_FULL, RS_BAD_ID, RS_NOT_OPEN]) {
     runtime.registerNative(name, "<init>", "()V", () => undefined);
     runtime.registerNative(name, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
       runtime_.setField(args[0], "__message", args[1]);
@@ -178,15 +180,33 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     ]),
   );
 
-  for (const iface of [RECORD_ENUMERATION, RECORD_FILTER, RECORD_COMPARATOR, RECORD_LISTENER]) {
+  for (const iface of [RECORD_FILTER, RECORD_COMPARATOR, RECORD_LISTENER]) {
     runtime.defineCoreClass(classDef(iface, "java/lang/Object", []));
   }
+  // 接口本身也要有完整方法面：真实 JAR 用 invokeinterface 调
+  // `hasNextElement()`（`hasNextRecord()` 的历史别名）时，缺方法会直接
+  // 以「找不到虚方法」终止线程。
+  runtime.defineCoreClass(
+    classDef(RECORD_ENUMERATION, "java/lang/Object", [
+      nativeMethod("numRecords", "()I"),
+      nativeMethod("nextRecord", "()[B"),
+      nativeMethod("nextRecordId", "()I"),
+      nativeMethod("hasNextRecord", "()Z"),
+      nativeMethod("hasNextElement", "()Z"),
+      nativeMethod("reset", "()V"),
+      nativeMethod("destroy", "()V"),
+      nativeMethod("isKeptUpdated", "()Z"),
+      nativeMethod("keepUpdated", "(Z)V"),
+      nativeMethod("rebuild", "()V"),
+    ]),
+  );
   runtime.defineCoreClass(
     classDef(RECORD_ENUMERATION_IMPL, "java/lang/Object", [
       nativeMethod("numRecords", "()I"),
       nativeMethod("nextRecord", "()[B"),
       nativeMethod("nextRecordId", "()I"),
       nativeMethod("hasNextRecord", "()Z"),
+      nativeMethod("hasNextElement", "()Z"),
       nativeMethod("reset", "()V"),
       nativeMethod("destroy", "()V"),
       nativeMethod("isKeptUpdated", "()Z"),
@@ -519,10 +539,12 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "numRecords", "()I", (runtime_, args) =>
     enumOf(runtime_, args[0]).ids.length,
   );
-  runtime.registerNative(RECORD_ENUMERATION_IMPL, "hasNextRecord", "()Z", (runtime_, args) => {
+  const hasNext = (runtime_: Runtime, args: readonly number[]): number => {
     const state = enumOf(runtime_, args[0]);
     return !state.destroyed && state.index < state.ids.length ? 1 : 0;
-  });
+  };
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "hasNextRecord", "()Z", hasNext);
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "hasNextElement", "()Z", hasNext);
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "nextRecordId", "()I", (runtime_, args) => {
     const state = enumOf(runtime_, args[0]);
     if (state.index >= state.ids.length) throwRms(runtime_, RS_BAD_ID, "没有更多记录");

@@ -16,6 +16,7 @@ import { installGame } from "./Game.ts";
 import { installIo } from "./Io.ts";
 import { installVendor } from "./Vendor.ts";
 import { installM3g } from "./m3g/index.ts";
+import { installM3d } from "./m3d/index.ts";
 import { installMedia, type AudioOutput } from "./Media.ts";
 import { installRms, type RmsStorage } from "./Rms.ts";
 
@@ -1049,6 +1050,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   installVendor(runtime);
   installIo(runtime);
   installM3g(runtime);
+  installM3d(runtime);
 
   for (const [name, value] of CANVAS_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);
@@ -2232,11 +2234,23 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     items: string[];
     selected: number;
     flags: boolean[];
+    images: number[];
+    fonts: Array<number | undefined>;
+    fitPolicy: number;
+    selectCommand: number;
   }
   runtime.registerNative(CHOICE_GROUP, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
     runtime_.setField(args[0], "__label", args[1]);
     runtime_.setField(args[0], "__type", args[2]);
-    runtime_.setHost(args[0], { items: [], selected: 0, flags: [] } satisfies ChoiceState);
+    runtime_.setHost(args[0], {
+      items: [],
+      selected: 0,
+      flags: [],
+      images: [],
+      fonts: [],
+      fitPolicy: 0,
+      selectCommand: 0,
+    } satisfies ChoiceState);
     return undefined;
   });
   runtime.registerNative(
@@ -2247,6 +2261,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       const state = runtime_.hostAt<ChoiceState>(args[0]);
       state.items.push(args[1] === 0 ? "" : runtime_.stringAt(args[1]));
       state.flags.push(false);
+      state.images.push(args[2]);
+      state.fonts.push(undefined);
       return state.items.length - 1;
     },
   );
@@ -2258,6 +2274,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       const state = runtime_.hostAt<ChoiceState>(args[0]);
       state.items.splice(args[1], 0, args[2] === 0 ? "" : runtime_.stringAt(args[2]));
       state.flags.splice(args[1], 0, false);
+      state.images.splice(args[1], 0, args[3]);
+      state.fonts.splice(args[1], 0, undefined);
       return undefined;
     },
   );
@@ -2265,12 +2283,16 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const state = runtime_.hostAt<ChoiceState>(args[0]);
     state.items.splice(args[1], 1);
     state.flags.splice(args[1], 1);
+    state.images.splice(args[1], 1);
+    state.fonts.splice(args[1], 1);
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "deleteAll", "()V", (runtime_, args) => {
     const state = runtime_.hostAt<ChoiceState>(args[0]);
     state.items.length = 0;
     state.flags.length = 0;
+    state.images.length = 0;
+    state.fonts.length = 0;
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "size", "()I", (runtime_, args) =>
@@ -2317,6 +2339,37 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(CHOICE_GROUP, "getType", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__type"),
   );
+  runtime.registerNative(CHOICE_GROUP, "set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
+    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    if (args[1] < 0 || args[1] >= state.items.length) {
+      throwJava("java/lang/IndexOutOfBoundsException", `ChoiceGroup.set 下标越界：${args[1]}`);
+    }
+    state.items[args[1]] = args[2] === 0 ? "" : runtime_.stringAt(args[2]);
+    state.images[args[1]] = args[3];
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "getImage", "(I)Ljavax/microedition/lcdui/Image;", (runtime_, args) =>
+    runtime_.hostAt<ChoiceState>(args[0]).images[args[1]] ?? 0,
+  );
+  runtime.registerNative(CHOICE_GROUP, "getFitPolicy", "()I", (runtime_, args) =>
+    runtime_.hostAt<ChoiceState>(args[0]).fitPolicy,
+  );
+  runtime.registerNative(CHOICE_GROUP, "setFitPolicy", "(I)V", (runtime_, args) => {
+    runtime_.hostAt<ChoiceState>(args[0]).fitPolicy = args[1];
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "getFont", "(I)Ljavax/microedition/lcdui/Font;", (runtime_, args) =>
+    runtime_.hostAt<ChoiceState>(args[0]).fonts[args[1]] ?? 0,
+  );
+  runtime.registerNative(CHOICE_GROUP, "setFont", "(ILjavax/microedition/lcdui/Font;)V", (runtime_, args) => {
+    runtime_.hostAt<ChoiceState>(args[0]).fonts[args[1]] = args[2] === 0 ? undefined : args[2];
+    return undefined;
+  });
+  runtime.registerNative(CHOICE_GROUP, "setSelectCommand", "(Ljavax/microedition/lcdui/Command;)V", (runtime_, args) => {
+    runtime_.hostAt<ChoiceState>(args[0]).selectCommand = args[1];
+    runtime_.setField(args[0], "__selectCommand", args[1]);
+    return undefined;
+  });
 
   runtime.registerNative(DATE_FIELD, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
     runtime_.setField(args[0], "__label", args[1]);
@@ -2739,6 +2792,13 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return runtime_.allocateNative(IMAGE, Image.fromRgba(source.width, source.height, pixels));
   });
   runtime.registerNative(IMAGE, "createImage", `(Ljava/lang/String;)L${IMAGE};`, (runtime_, args) => {
+    // 资源名为 null 时按「资源不可用」处理，而不是让 `stringAt(0)` 抛 JS Error。
+    // 仙战奇侠会把可选图片名传成 null，并在 IOException 分支里回落；
+    // 若这里抛 NPE/JS Error 会直接终止渲染线程，表现为黑屏。
+    if (args[0] === 0) {
+      diagnostics.warn("resource", "图片资源名为空");
+      return throwJava("java/io/IOException", "图片资源名为空");
+    }
     const name = runtime_.stringAt(args[0]);
     const bytes =
       runtime_.readResource(name.startsWith("/") ? name.slice(1) : name) ??

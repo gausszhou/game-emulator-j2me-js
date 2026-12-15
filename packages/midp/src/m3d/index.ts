@@ -1,0 +1,1395 @@
+import {
+  ClassFile,
+  ConstantPool,
+  JavaException,
+  diagnostics,
+  type FieldInfo,
+  type MethodInfo,
+  type Runtime,
+} from "@gausszhou/j2me-jvm";
+import { Graphics } from "../Graphics.ts";
+
+/**
+ * Mascot Capsule Micro3D v3（`com.mascotcapsule.micro3d.v3.*`）。
+ *
+ * 这不是 M3G：M3D 是功能机时代的另一套厂商 3D API，使用定点数（4096 = 1.0）
+ * 与 MBAC/MTRA/BMP 资源格式。实现放在独立模块，复用 LCDUI 的 RGBA 画布，
+ * 不依赖 DOM，也不和 M3G 的场景图混在一起（ADR-0017）。
+ *
+ * 当前版本提供完整的类形状与数学/布局/纹理/绘制入口；尚未覆盖的动画骨骼与
+ * 命令列表细节会抛可读的 UnsupportedOperationException，而不是缺类崩溃。
+ */
+const PACKAGE = "com/mascotcapsule/micro3d/v3";
+const PUBLIC = 0x0001;
+const STATIC = 0x0008;
+const FINAL = 0x0010;
+const NATIVE = 0x0100;
+
+const CLASSES = [
+  "ActionTable",
+  "AffineTrans",
+  "Effect3D",
+  "Figure",
+  "FigureLayout",
+  "Graphics3D",
+  "Light",
+  "Texture",
+  "Util3D",
+  "Vector3D",
+] as const;
+
+function nativeMethod(name: string, descriptor: string, isStatic = false): MethodInfo {
+  return {
+    access: PUBLIC | NATIVE | (isStatic ? STATIC : 0),
+    name,
+    descriptor,
+    attributes: [],
+    code: null,
+  };
+}
+
+function publicField(name: string, descriptor = "I"): FieldInfo {
+  return { access: PUBLIC, name, descriptor, attributes: [] };
+}
+
+function constantField(name: string, descriptor = "I"): FieldInfo {
+  return { access: PUBLIC | STATIC | FINAL, name, descriptor, attributes: [] };
+}
+
+function classDef(
+  name: string,
+  fields: readonly FieldInfo[],
+  methods: readonly [string, string, boolean?][],
+): ClassFile {
+  return new ClassFile(`${PACKAGE}/${name}`, new Uint8Array(0), {
+    minor: 0,
+    major: 48,
+    accessFlags: PUBLIC,
+    superName: "java/lang/Object",
+    interfaces: [],
+    fields: [...fields],
+    methods: methods.map(([method, descriptor, isStatic]) =>
+      nativeMethod(method, descriptor, isStatic),
+    ),
+    attributes: [],
+    constantPool: new ConstantPool([]),
+  });
+}
+
+const AFFINE = "Lcom/mascotcapsule/micro3d/v3/AffineTrans;";
+const VECTOR = "Lcom/mascotcapsule/micro3d/v3/Vector3D;";
+const LIGHT = "Lcom/mascotcapsule/micro3d/v3/Light;";
+const TEXTURE = "Lcom/mascotcapsule/micro3d/v3/Texture;";
+const FIGURE = "Lcom/mascotcapsule/micro3d/v3/Figure;";
+const LAYOUT = "Lcom/mascotcapsule/micro3d/v3/FigureLayout;";
+const EFFECT = "Lcom/mascotcapsule/micro3d/v3/Effect3D;";
+const ACTION = "Lcom/mascotcapsule/micro3d/v3/ActionTable;";
+const GRAPHICS = "Ljavax/microedition/lcdui/Graphics;";
+
+const GRAPHICS3D_METHODS: [string, string, boolean?][] = [
+  ["<init>", "()V"],
+  ["bind", `(${GRAPHICS})V`],
+  ["dispose", "()V"],
+  ["drawCommandList", `([${TEXTURE}II${LAYOUT}${EFFECT}[I)V`],
+  ["drawCommandList", `(${TEXTURE}II${LAYOUT}${EFFECT}[I)V`],
+  ["drawFigure", `(${FIGURE}II${LAYOUT}${EFFECT})V`],
+  ["flush", "()V"],
+  ["release", `(${GRAPHICS})V`],
+  ["renderFigure", `(${FIGURE}II${LAYOUT}${EFFECT})V`],
+  ["renderPrimitives", `(${TEXTURE}II${LAYOUT}${EFFECT}II[I[I[I[I)V`],
+];
+
+const SPECS: Record<(typeof CLASSES)[number], ClassFile> = {
+  ActionTable: classDef("ActionTable", [], [
+    ["<init>", "([B)V"],
+    ["<init>", "(Ljava/lang/String;)V"],
+    ["dispose", "()V"],
+    ["getNumAction", "()I"],
+    ["getNumActions", "()I"],
+    ["getNumFrame", "(I)I"],
+    ["getNumFrames", "(I)I"],
+  ]),
+  AffineTrans: classDef(
+    "AffineTrans",
+    [
+      ...Array.from({ length: 3 }, (_, row) =>
+        Array.from({ length: 4 }, (_, column) => publicField(`m${row}${column}`)),
+      ).flat(),
+    ],
+    [
+      ["<init>", "()V"],
+      ["<init>", `(${AFFINE})V`],
+      ["<init>", "([I)V"],
+      ["<init>", "([[I)V"],
+      ["<init>", "([II)V"],
+      ["<init>", "(IIIIIIIIIIII)V"],
+      ["get", "([I)V"],
+      ["get", "([II)V"],
+      ["lookAt", `(${VECTOR}${VECTOR}${VECTOR})V`],
+      ["mul", `(${AFFINE})V`],
+      ["mul", `(${AFFINE}${AFFINE})V`],
+      ["multiply", `(${AFFINE})V`],
+      ["multiply", `(${AFFINE}${AFFINE})V`],
+      ["rotationV", `(${VECTOR}I)V`],
+      ["rotationX", "(I)V"],
+      ["rotationY", "(I)V"],
+      ["rotationZ", "(I)V"],
+      ["set", `(${AFFINE})V`],
+      ["set", "([I)V"],
+      ["set", "([[I)V"],
+      ["set", "([II)V"],
+      ["set", "(IIIIIIIIIIII)V"],
+      ["setIdentity", "()V"],
+      ["setRotation", `(${VECTOR}I)V`],
+      ["setRotationX", "(I)V"],
+      ["setRotationY", "(I)V"],
+      ["setRotationZ", "(I)V"],
+      ["setViewTrans", `(${VECTOR}${VECTOR}${VECTOR})V`],
+      ["transform", `(${VECTOR})${VECTOR}`],
+      ["transPoint", `(${VECTOR})${VECTOR}`],
+    ],
+  ),
+  Effect3D: classDef(
+    "Effect3D",
+    [
+      { access: PUBLIC, name: "__light", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__shading", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__transparency", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__texture", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__toonThreshold", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__toonHigh", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__toonLow", descriptor: "I", attributes: [] },
+      constantField("NORMAL_SHADING"),
+      constantField("TOON_SHADING"),
+    ],
+    [
+      ["<init>", "()V"],
+      ["<init>", `(${LIGHT}IZ${TEXTURE})V`],
+      ["getLight", `()${LIGHT}`],
+      ["getShading", "()I"],
+      ["getShadingType", "()I"],
+      ["getSphereMap", `()${TEXTURE}`],
+      ["getSphereTexture", `()${TEXTURE}`],
+      ["getThreshold", "()I"],
+      ["getThresholdHigh", "()I"],
+      ["getThresholdLow", "()I"],
+      ["getToonHigh", "()I"],
+      ["getToonLow", "()I"],
+      ["getToonThreshold", "()I"],
+      ["isSemiTransparentEnabled", "()Z"],
+      ["isTransparency", "()Z"],
+      ["setLight", `(${LIGHT})V`],
+      ["setSemiTransparentEnabled", "(Z)V"],
+      ["setShading", "(I)V"],
+      ["setShadingType", "(I)V"],
+      ["setSphereMap", `(${TEXTURE})V`],
+      ["setSphereTexture", `(${TEXTURE})V`],
+      ["setThreshold", "(III)V"],
+      ["setToonParams", "(III)V"],
+      ["setTransparency", "(Z)V"],
+    ],
+  ),
+  Figure: classDef(
+    "Figure",
+    [
+      { access: PUBLIC, name: "__textures", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__textureIndex", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__model", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__pattern", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__host", descriptor: "I", attributes: [] },
+    ],
+    [
+      ["<init>", "([B)V"],
+      ["<init>", "(Ljava/lang/String;)V"],
+      ["dispose", "()V"],
+      ["getNumPattern", "()I"],
+      ["getNumTextures", "()I"],
+      ["getTexture", `()${TEXTURE}`],
+      ["selectTexture", "(I)V"],
+      ["setPattern", "(I)V"],
+      ["setPosture", `(${ACTION}II)V`],
+      ["setTexture", `(${TEXTURE})V`],
+      ["setTexture", `([${TEXTURE})V`],
+    ],
+  ),
+  FigureLayout: classDef(
+    "FigureLayout",
+    [
+      { access: PUBLIC, name: "__affine", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__affineArray", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__scaleX", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__scaleY", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__centerX", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__centerY", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__parallelWidth", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__parallelHeight", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__near", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__far", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__angle", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__perspectiveWidth", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__perspectiveHeight", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__projection", descriptor: "I", attributes: [] },
+    ],
+    [
+      ["<init>", "()V"],
+      ["<init>", `(${AFFINE}IIII)V`],
+      ["getAffineTrans", `()${AFFINE}`],
+      ["getCenterX", "()I"],
+      ["getCenterY", "()I"],
+      ["getParallelHeight", "()I"],
+      ["getParallelWidth", "()I"],
+      ["getScaleX", "()I"],
+      ["getScaleY", "()I"],
+      ["selectAffineTrans", "(I)V"],
+      ["setAffineTrans", `(${AFFINE})V`],
+      ["setAffineTrans", `([${AFFINE})V`],
+      ["setAffineTransArray", `([${AFFINE})V`],
+      ["setCenter", "(II)V"],
+      ["setParallelSize", "(II)V"],
+      ["setPerspective", "(III)V"],
+      ["setPerspective", "(IIII)V"],
+      ["setScale", "(II)V"],
+    ],
+  ),
+  Graphics3D: classDef(
+    "Graphics3D",
+    [
+      { access: PUBLIC, name: "__graphics", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__texture", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__attrs", descriptor: "I", attributes: [] },
+      ...Object.entries({
+        COMMAND_AFFINE_INDEX: 0x87000000,
+        COMMAND_AMBIENT_LIGHT: 0xa0000000,
+        COMMAND_ATTRIBUTE: 0x83000000,
+        COMMAND_CENTER: 0x85000000,
+        COMMAND_CLIP: 0x84000000,
+        COMMAND_DIRECTION_LIGHT: 0xa1000000,
+        COMMAND_END: 0x80000000,
+        COMMAND_FLUSH: 0x82000000,
+        COMMAND_LIST_VERSION_1_0: 0xfe000001,
+        COMMAND_NOP: 0x81000000,
+        COMMAND_PARALLEL_SCALE: 0x90000000,
+        COMMAND_PARALLEL_SIZE: 0x91000000,
+        COMMAND_PERSPECTIVE_FOV: 0x92000000,
+        COMMAND_PERSPECTIVE_WH: 0x93000000,
+        COMMAND_TEXTURE_INDEX: 0x86000000,
+        COMMAND_THRESHOLD: 0xaf000000,
+        ENV_ATTR_LIGHTING: 1,
+        ENV_ATTR_SEMI_TRANSPARENT: 8,
+        ENV_ATTR_SPHERE_MAP: 2,
+        ENV_ATTR_TOON_SHADING: 4,
+        PATTR_BLEND_ADD: 64,
+        PATTR_BLEND_HALF: 32,
+        PATTR_BLEND_NORMAL: 0,
+        PATTR_BLEND_SUB: 96,
+        PATTR_COLORKEY: 16,
+        PATTR_LIGHTING: 1,
+        PATTR_SPHERE_MAP: 2,
+        PDATA_COLOR_NONE: 0,
+        PDATA_COLOR_PER_COMMAND: 1024,
+        PDATA_COLOR_PER_FACE: 2048,
+        PDATA_NORMAL_NONE: 0,
+        PDATA_NORMAL_PER_FACE: 512,
+        PDATA_NORMAL_PER_VERTEX: 768,
+        PDATA_POINT_SPRITE_PARAMS_PER_CMD: 4096,
+        PDATA_POINT_SPRITE_PARAMS_PER_FACE: 8192,
+        PDATA_POINT_SPRITE_PARAMS_PER_VERTEX: 12288,
+        PDATA_TEXURE_COORD: 12288,
+        PDATA_TEXURE_COORD_NONE: 0,
+        POINT_SPRITE_LOCAL_SIZE: 0,
+        POINT_SPRITE_NO_PERS: 2,
+        POINT_SPRITE_PERSPECTIVE: 0,
+        POINT_SPRITE_PIXEL_SIZE: 1,
+        PRIMITVE_LINES: 0x2000000,
+        PRIMITVE_POINTS: 0x1000000,
+        PRIMITVE_POINT_SPRITES: 0x5000000,
+        PRIMITVE_QUADS: 0x4000000,
+        PRIMITVE_TRIANGLES: 0x3000000,
+      }).map(([name]) => constantField(name)),
+    ],
+    GRAPHICS3D_METHODS,
+  ),
+  Light: classDef(
+    "Light",
+    [
+      { access: PUBLIC, name: "__direction", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__dirIntensity", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__ambIntensity", descriptor: "I", attributes: [] },
+    ],
+    [
+      ["<init>", "()V"],
+      ["<init>", `(${VECTOR}II)V`],
+      ["getAmbientIntensity", "()I"],
+      ["getAmbIntensity", "()I"],
+      ["getDirection", `()${VECTOR}`],
+      ["getDirIntensity", "()I"],
+      ["getParallelLightDirection", `()${VECTOR}`],
+      ["getParallelLightIntensity", "()I"],
+      ["setAmbientIntensity", "(I)V"],
+      ["setAmbIntensity", "(I)V"],
+      ["setDirection", `(${VECTOR})V`],
+      ["setDirIntensity", "(I)V"],
+      ["setParallelLightDirection", `(${VECTOR})V`],
+      ["setParallelLightIntensity", "(I)V"],
+    ],
+  ),
+  Texture: classDef(
+    "Texture",
+    [
+      { access: PUBLIC, name: "__pixels", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__width", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__height", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__forModel", descriptor: "I", attributes: [] },
+      { access: PUBLIC, name: "__image", descriptor: "I", attributes: [] },
+    ],
+    [
+      ["<init>", "([BZ)V"],
+      ["<init>", "(Ljava/lang/String;Z)V"],
+      ["dispose", "()V"],
+    ],
+  ),
+  Util3D: classDef("Util3D", [], [
+    ["sqrt", "(I)I", true],
+    ["sin", "(I)I", true],
+    ["cos", "(I)I", true],
+  ]),
+  Vector3D: classDef(
+    "Vector3D",
+    [publicField("x"), publicField("y"), publicField("z")],
+    [
+      ["<init>", "()V"],
+      ["<init>", "(III)V"],
+      ["<init>", `(${VECTOR})V`],
+      ["getX", "()I"],
+      ["getY", "()I"],
+      ["getZ", "()I"],
+      ["innerProduct", `(${VECTOR})I`],
+      ["innerProduct", `(${VECTOR}${VECTOR})I`, true],
+      ["outerProduct", `(${VECTOR})V`],
+      ["outerProduct", `(${VECTOR}${VECTOR})${VECTOR}`, true],
+      ["set", "(III)V"],
+      ["set", `(${VECTOR})V`],
+      ["setX", "(I)V"],
+      ["setY", "(I)V"],
+      ["setZ", "(I)V"],
+      ["unit", "()V"],
+    ],
+  ),
+};
+
+const FIXED = 4096;
+
+function cosFixed(angle: number): number {
+  return Math.round(Math.cos(((angle % 4096) / 4096) * Math.PI * 2) * FIXED);
+}
+
+function sinFixed(angle: number): number {
+  return Math.round(Math.sin(((angle % 4096) / 4096) * Math.PI * 2) * FIXED);
+}
+
+function throwJava(runtime: Runtime, className: string, message: string): never {
+  const handle = runtime.allocateObject(className);
+  runtime.setField(handle, "__message", runtime.internString(message));
+  throw new JavaException(handle);
+}
+
+function requireHandle(runtime: Runtime, handle: number, what: string): number {
+  if (handle === 0) throwJava(runtime, "java/lang/NullPointerException", `${what} 为 null`);
+  return handle;
+}
+
+function intArray(runtime: Runtime, handle: number, what: string): number[] {
+  requireHandle(runtime, handle, what);
+  return runtime.arrayAt(handle).values;
+}
+
+function vector(runtime: Runtime, handle: number): { x: number; y: number; z: number } {
+  requireHandle(runtime, handle, "Vector3D");
+  return {
+    x: runtime.getField(handle, "x"),
+    y: runtime.getField(handle, "y"),
+    z: runtime.getField(handle, "z"),
+  };
+}
+
+function setVector(runtime: Runtime, handle: number, x: number, y: number, z: number): void {
+  runtime.setField(handle, "x", x);
+  runtime.setField(handle, "y", y);
+  runtime.setField(handle, "z", z);
+}
+
+function affineOf(runtime: Runtime, handle: number): number[] {
+  requireHandle(runtime, handle, "AffineTrans");
+  return Array.from({ length: 12 }, (_, index) =>
+    runtime.getField(handle, `m${Math.floor(index / 4)}${index % 4}`),
+  );
+}
+
+function writeAffine(runtime: Runtime, handle: number, m: readonly number[]): void {
+  for (let index = 0; index < 12; index += 1) {
+    runtime.setField(handle, `m${Math.floor(index / 4)}${index % 4}`, m[index] ?? 0);
+  }
+}
+
+function mulAffine(a: readonly number[], b: readonly number[]): number[] {
+  const round = (value: number): number => (value + 2048) >> 12;
+  return [
+    round((a[0]! * b[0]! + a[1]! * b[4]! + a[2]! * b[8]!) | 0),
+    round((a[0]! * b[1]! + a[1]! * b[5]! + a[2]! * b[9]!) | 0),
+    round((a[0]! * b[2]! + a[1]! * b[6]! + a[2]! * b[10]!) | 0),
+    (round((a[0]! * b[3]! + a[1]! * b[7]! + a[2]! * b[11]!) | 0) + a[3]!) | 0,
+    round((a[4]! * b[0]! + a[5]! * b[4]! + a[6]! * b[8]!) | 0),
+    round((a[4]! * b[1]! + a[5]! * b[5]! + a[6]! * b[9]!) | 0),
+    round((a[4]! * b[2]! + a[5]! * b[6]! + a[6]! * b[10]!) | 0),
+    (round((a[4]! * b[3]! + a[5]! * b[7]! + a[6]! * b[11]!) | 0) + a[7]!) | 0,
+    round((a[8]! * b[0]! + a[9]! * b[4]! + a[10]! * b[8]!) | 0),
+    round((a[8]! * b[1]! + a[9]! * b[5]! + a[10]! * b[9]!) | 0),
+    round((a[8]! * b[2]! + a[9]! * b[6]! + a[10]! * b[10]!) | 0),
+    (round((a[8]! * b[3]! + a[9]! * b[7]! + a[10]! * b[11]!) | 0) + a[11]!) | 0,
+  ];
+}
+
+function transformFixed(m: readonly number[], point: { x: number; y: number; z: number }) {
+  const round = (value: number): number => (value + 2048) >> 12;
+  return {
+    x: round(m[0]! * point.x + m[1]! * point.y + m[2]! * point.z) + m[3]!,
+    y: round(m[4]! * point.x + m[5]! * point.y + m[6]! * point.z) + m[7]!,
+    z: round(m[8]! * point.x + m[9]! * point.y + m[10]! * point.z) + m[11]!,
+  };
+}
+
+/** 极简 BMP 解码：M3D 纹理几乎都是未压缩 16/24/32 位 BMP。 */
+function decodeBmp(bytes: Uint8Array): { width: number; height: number; pixels: Uint8ClampedArray } | null {
+  if (bytes.length < 54 || bytes[0] !== 0x42 || bytes[1] !== 0x4d) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const offset = view.getUint32(10, true);
+  const header = view.getUint32(14, true);
+  if (header < 12) return null;
+  const width = view.getInt32(18, true);
+  const rawHeight = view.getInt32(22, true);
+  const height = Math.abs(rawHeight);
+  const topDown = rawHeight < 0;
+  const bpp = view.getUint16(28, true);
+  if (width <= 0 || height <= 0 || width > 2048 || height > 2048) return null;
+  if (![16, 24, 32].includes(bpp)) return null;
+  const compression = view.getUint32(30, true);
+  if (compression !== 0) return null;
+  const stride = Math.floor((bpp * width + 31) / 32) * 4;
+  const out = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const sourceY = topDown ? y : height - 1 - y;
+    const row = offset + sourceY * stride;
+    for (let x = 0; x < width; x += 1) {
+      let r: number;
+      let g: number;
+      let b: number;
+      let a = 255;
+      if (bpp === 24) {
+        const index = row + x * 3;
+        b = bytes[index] ?? 0;
+        g = bytes[index + 1] ?? 0;
+        r = bytes[index + 2] ?? 0;
+      } else if (bpp === 32) {
+        const index = row + x * 4;
+        b = bytes[index] ?? 0;
+        g = bytes[index + 1] ?? 0;
+        r = bytes[index + 2] ?? 0;
+        a = bytes[index + 3] ?? 255;
+      } else {
+        const index = row + x * 2;
+        const value = (bytes[index] ?? 0) | ((bytes[index + 1] ?? 0) << 8);
+        r = ((value >> 10) & 0x1f) * 255 / 31;
+        g = ((value >> 5) & 0x1f) * 255 / 31;
+        b = (value & 0x1f) * 255 / 31;
+      }
+      const target = (y * width + x) * 4;
+      out[target] = r;
+      out[target + 1] = g;
+      out[target + 2] = b;
+      out[target + 3] = a;
+    }
+  }
+  return { width, height, pixels: out };
+}
+
+function textureOf(runtime: Runtime, handle: number): { width: number; height: number; pixels: Uint8ClampedArray } | null {
+  if (!handle) return null;
+  const state = runtime.hostAt<{ width: number; height: number; pixels: Uint8ClampedArray } | null>(handle);
+  return state && state.width > 0 ? state : null;
+}
+
+function layoutState(runtime: Runtime, layout: number) {
+  return {
+    affine: runtime.getField(layout, "__affine"),
+    centerX: runtime.getField(layout, "__centerX"),
+    centerY: runtime.getField(layout, "__centerY"),
+    projection: runtime.getField(layout, "__projection"),
+    scaleX: runtime.getField(layout, "__scaleX"),
+    scaleY: runtime.getField(layout, "__scaleY"),
+    parallelWidth: runtime.getField(layout, "__parallelWidth"),
+    parallelHeight: runtime.getField(layout, "__parallelHeight"),
+    near: runtime.getField(layout, "__near"),
+    far: runtime.getField(layout, "__far"),
+    angle: runtime.getField(layout, "__angle"),
+    perspectiveWidth: runtime.getField(layout, "__perspectiveWidth"),
+    perspectiveHeight: runtime.getField(layout, "__perspectiveHeight"),
+  };
+}
+
+const COMMAND_PARALLEL_SCALE = 0x90000000;
+const COMMAND_PARALLEL_SIZE = 0x91000000;
+const COMMAND_PERSPECTIVE_FOV = 0x92000000;
+const COMMAND_PERSPECTIVE_WH = 0x93000000;
+
+interface Projected {
+  x: number;
+  y: number;
+  z: number;
+  u: number;
+  v: number;
+}
+
+function project(
+  layout: ReturnType<typeof layoutState>,
+  centerX: number,
+  centerY: number,
+  vertex: { x: number; y: number; z: number },
+  u = 0,
+  v = 0,
+): Projected {
+  // M3D 使用右手坐标，+z 朝向观察者；先把固定点换成像素域。
+  const x = vertex.x / FIXED;
+  const y = vertex.y / FIXED;
+  const z = vertex.z / FIXED;
+  let scale = 1;
+  if (layout.projection === COMMAND_PARALLEL_SCALE) {
+    scale = (layout.scaleX || FIXED) / FIXED;
+  } else if (layout.projection === COMMAND_PARALLEL_SIZE) {
+    scale = layout.parallelWidth > 0 ? 240 / layout.parallelWidth : 1;
+  } else if (layout.projection === COMMAND_PERSPECTIVE_FOV) {
+    const angle = Math.max(1, layout.angle || 512);
+    scale = 240 / (2 * Math.tan((angle / 4096) * Math.PI) * Math.max(1, z));
+  } else if (layout.projection === COMMAND_PERSPECTIVE_WH) {
+    const width = layout.perspectiveWidth || 240;
+    scale = 240 / width / Math.max(1, z);
+  }
+  return {
+    x: centerX + x * scale,
+    y: centerY - y * scale,
+    z,
+    u,
+    v,
+  };
+}
+
+function drawTriangle(
+  surface: { pixels: Uint8ClampedArray; width: number; height: number },
+  a: Projected,
+  b: Projected,
+  c: Projected,
+  tint: number,
+  texture: { width: number; height: number; pixels: Uint8ClampedArray } | null,
+  depth: Float32Array | null,
+): void {
+  const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x)));
+  const maxX = Math.min(surface.width - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
+  const minY = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y)));
+  const maxY = Math.min(surface.height - 1, Math.ceil(Math.max(a.y, b.y, c.y)));
+  if (minX > maxX || minY > maxY) return;
+  const area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  if (Math.abs(area) < 0.0001) return;
+  const r = (tint >> 16) & 0xff;
+  const g = (tint >> 8) & 0xff;
+  const bl = tint & 0xff;
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const px = x + 0.5;
+      const py = y + 0.5;
+      const w0 = ((b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)) / area;
+      const w1 = ((c.x - b.x) * (py - b.y) - (c.y - b.y) * (px - b.x)) / area;
+      const w2 = ((a.x - c.x) * (py - c.y) - (a.y - c.y) * (px - c.x)) / area;
+      if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+      const z = a.z * w1 + b.z * w2 + c.z * w0;
+      const index = y * surface.width + x;
+      if (depth && z >= depth[index]!) continue;
+      if (depth) depth[index] = z;
+      const target = index * 4;
+      if (texture) {
+        const u = a.u * w1 + b.u * w2 + c.u * w0;
+        const v = a.v * w1 + b.v * w2 + c.v * w0;
+        const tx = Math.max(0, Math.min(texture.width - 1, Math.floor(u)));
+        const ty = Math.max(0, Math.min(texture.height - 1, Math.floor(v)));
+        const source = (ty * texture.width + tx) * 4;
+        const alpha = (texture.pixels[source + 3] ?? 255) / 255;
+        surface.pixels[target] = (texture.pixels[source] ?? r) * alpha + r * (1 - alpha);
+        surface.pixels[target + 1] = (texture.pixels[source + 1] ?? g) * alpha + g * (1 - alpha);
+        surface.pixels[target + 2] = (texture.pixels[source + 2] ?? bl) * alpha + bl * (1 - alpha);
+      } else {
+        surface.pixels[target] = r;
+        surface.pixels[target + 1] = g;
+        surface.pixels[target + 2] = bl;
+      }
+      surface.pixels[target + 3] = 255;
+    }
+  }
+}
+
+function drawPrimitives(
+  runtime: Runtime,
+  graphicsHandle: number,
+  layout: ReturnType<typeof layoutState>,
+  x: number,
+  y: number,
+  command: number,
+  count: number,
+  vertices: readonly number[],
+  textureCoords: readonly number[] | null,
+  colors: readonly number[] | null,
+  texture: { width: number; height: number; pixels: Uint8ClampedArray } | null,
+): void {
+  const graphics = runtime.hostAt<Graphics>(graphicsHandle);
+  const surface = graphics.surface;
+  const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
+  const kind = command & 0x0f000000;
+  const centerX = layout.centerX + x;
+  const centerY = layout.centerY + y;
+  const tint = colors && colors.length >= 3 ? ((colors[0]! & 0xff) << 16) | ((colors[1]! & 0xff) << 8) | (colors[2]! & 0xff) : 0xffffff;
+  const vertexAt = (index: number): Projected => {
+    const base = index * 3;
+    return project(
+      layout,
+      centerX,
+      centerY,
+      { x: vertices[base] ?? 0, y: vertices[base + 1] ?? 0, z: vertices[base + 2] ?? 0 },
+      textureCoords ? (textureCoords[index * 2] ?? 0) : 0,
+      textureCoords ? (textureCoords[index * 2 + 1] ?? 0) : 0,
+    );
+  };
+  if (kind === 0x03000000) {
+    for (let i = 0; i + 2 < count * 3; i += 3) {
+      drawTriangle(surface, vertexAt(i), vertexAt(i + 1), vertexAt(i + 2), tint, texture, depth);
+    }
+  } else if (kind === 0x04000000) {
+    for (let i = 0; i + 3 < count * 4; i += 4) {
+      drawTriangle(surface, vertexAt(i), vertexAt(i + 1), vertexAt(i + 2), tint, texture, depth);
+      drawTriangle(surface, vertexAt(i), vertexAt(i + 2), vertexAt(i + 3), tint, texture, depth);
+    }
+  } else if (kind === 0x02000000) {
+    for (let i = 0; i + 1 < count * 2; i += 2) {
+      drawTriangle(surface, vertexAt(i), vertexAt(i + 1), vertexAt(i + 1), tint, texture, depth);
+    }
+  }
+}
+
+/** 把 M3D 类形状与原生实现装进 runtime；重复调用幂等。 */
+export function installM3d(runtime: Runtime): void {
+  if (runtime.getClass(`${PACKAGE}/Graphics3D`)) return;
+
+  for (const name of CLASSES) runtime.defineCoreClass(SPECS[name]);
+
+  const g3d = `${PACKAGE}/Graphics3D`;
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_LIST_VERSION_1_0", "I"), 0xfe000001);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_END", "I"), 0x80000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_NOP", "I"), 0x81000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_FLUSH", "I"), 0x82000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_ATTRIBUTE", "I"), 0x83000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_CLIP", "I"), 0x84000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_CENTER", "I"), 0x85000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_TEXTURE_INDEX", "I"), 0x86000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_AFFINE_INDEX", "I"), 0x87000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_PARALLEL_SCALE", "I"), 0x90000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_PARALLEL_SIZE", "I"), 0x91000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_PERSPECTIVE_FOV", "I"), 0x92000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_PERSPECTIVE_WH", "I"), 0x93000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_AMBIENT_LIGHT", "I"), 0xa0000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_DIRECTION_LIGHT", "I"), 0xa1000000);
+  runtime.setStatic(runtime.staticKey(g3d, "COMMAND_THRESHOLD", "I"), 0xaf000000);
+  for (const [name, value] of Object.entries({
+    ENV_ATTR_LIGHTING: 1,
+    ENV_ATTR_SEMI_TRANSPARENT: 8,
+    ENV_ATTR_SPHERE_MAP: 2,
+    ENV_ATTR_TOON_SHADING: 4,
+    PATTR_BLEND_ADD: 64,
+    PATTR_BLEND_HALF: 32,
+    PATTR_BLEND_NORMAL: 0,
+    PATTR_BLEND_SUB: 96,
+    PATTR_COLORKEY: 16,
+    PATTR_LIGHTING: 1,
+    PATTR_SPHERE_MAP: 2,
+    PDATA_COLOR_NONE: 0,
+    PDATA_COLOR_PER_COMMAND: 1024,
+    PDATA_COLOR_PER_FACE: 2048,
+    PDATA_NORMAL_NONE: 0,
+    PDATA_NORMAL_PER_FACE: 512,
+    PDATA_NORMAL_PER_VERTEX: 768,
+    PDATA_POINT_SPRITE_PARAMS_PER_CMD: 4096,
+    PDATA_POINT_SPRITE_PARAMS_PER_FACE: 8192,
+    PDATA_POINT_SPRITE_PARAMS_PER_VERTEX: 12288,
+    PDATA_TEXURE_COORD: 12288,
+    PDATA_TEXURE_COORD_NONE: 0,
+    POINT_SPRITE_LOCAL_SIZE: 0,
+    POINT_SPRITE_NO_PERS: 2,
+    POINT_SPRITE_PERSPECTIVE: 0,
+    POINT_SPRITE_PIXEL_SIZE: 1,
+    PRIMITVE_LINES: 0x2000000,
+    PRIMITVE_POINTS: 0x1000000,
+    PRIMITVE_POINT_SPRITES: 0x5000000,
+    PRIMITVE_QUADS: 0x4000000,
+    PRIMITVE_TRIANGLES: 0x3000000,
+  })) {
+    runtime.setStatic(runtime.staticKey(g3d, name, "I"), value);
+  }
+
+  runtime.setStatic(runtime.staticKey(`${PACKAGE}/Effect3D`, "NORMAL_SHADING", "I"), 0);
+  runtime.setStatic(runtime.staticKey(`${PACKAGE}/Effect3D`, "TOON_SHADING", "I"), 1);
+
+  const unsupported = (fullName: string, method: string): never => {
+    diagnostics.warn("m3d", "M3D 方法尚未实现", { className: fullName, method });
+    return throwJava(
+      runtime,
+      "java/lang/UnsupportedOperationException",
+      `当前版本暂不支持 M3D 方法：${fullName}.${method}`,
+    );
+  };
+
+  for (const name of CLASSES) {
+    const fullName = `${PACKAGE}/${name}`;
+    const classFile = SPECS[name];
+    for (const method of classFile.methods) {
+      const key = `${fullName}.${method.name}${method.descriptor}`;
+      const handler = HANDLERS.get(key);
+      runtime.registerNative(fullName, method.name, method.descriptor, handler ?? (() =>
+        unsupported(fullName, `${method.name}${method.descriptor}`)));
+    }
+  }
+}
+
+type Handler = (runtime: Runtime, args: readonly number[]) => number | undefined;
+const HANDLERS = new Map<string, Handler>();
+
+function handler(className: string, method: string, descriptor: string, fn: Handler): void {
+  HANDLERS.set(`${PACKAGE}/${className}.${method}${descriptor}`, fn);
+}
+
+function newVector(runtime: Runtime, x: number, y: number, z: number): number {
+  const handle = runtime.allocateObject(`${PACKAGE}/Vector3D`);
+  setVector(runtime, handle, x, y, z);
+  return handle;
+}
+
+// ---- Vector3D -------------------------------------------------------------
+handler("Vector3D", "<init>", "()V", () => undefined);
+handler("Vector3D", "<init>", "(III)V", (runtime, args) => {
+  setVector(runtime, args[0], args[1], args[2], args[3]);
+  return undefined;
+});
+handler("Vector3D", "<init>", `(${VECTOR})V`, (runtime, args) => {
+  const v = vector(runtime, requireHandle(runtime, args[1], "Vector3D"));
+  setVector(runtime, args[0], v.x, v.y, v.z);
+  return undefined;
+});
+for (const [method, axis] of [
+  ["getX", "x"],
+  ["getY", "y"],
+  ["getZ", "z"],
+] as const) {
+  handler("Vector3D", method, "()I", (runtime, args) => runtime.getField(args[0], axis));
+}
+handler("Vector3D", "innerProduct", `(${VECTOR})I`, (runtime, args) => {
+  const a = vector(runtime, args[0]);
+  const b = vector(runtime, args[1]);
+  return (a.x * b.x + a.y * b.y + a.z * b.z) | 0;
+});
+handler("Vector3D", "innerProduct", `(${VECTOR}${VECTOR})I`, (runtime, args) => {
+  const a = vector(runtime, args[0]);
+  const b = vector(runtime, args[1]);
+  return (a.x * b.x + a.y * b.y + a.z * b.z) | 0;
+});
+handler("Vector3D", "outerProduct", `(${VECTOR})V`, (runtime, args) => {
+  const a = vector(runtime, args[0]);
+  const b = vector(runtime, args[1]);
+  setVector(runtime, args[0], a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+  return undefined;
+});
+handler("Vector3D", "outerProduct", `(${VECTOR}${VECTOR})${VECTOR}`, (runtime, args) => {
+  const a = vector(runtime, args[0]);
+  const b = vector(runtime, args[1]);
+  return newVector(runtime, a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+});
+handler("Vector3D", "set", "(III)V", (runtime, args) => {
+  setVector(runtime, args[0], args[1], args[2], args[3]);
+  return undefined;
+});
+handler("Vector3D", "set", `(${VECTOR})V`, (runtime, args) => {
+  const v = vector(runtime, args[1]);
+  setVector(runtime, args[0], v.x, v.y, v.z);
+  return undefined;
+});
+for (const [method, axis] of [
+  ["setX", "x"],
+  ["setY", "y"],
+  ["setZ", "z"],
+] as const) {
+  handler("Vector3D", method, "(I)V", (runtime, args) => {
+    runtime.setField(args[0], axis, args[1]);
+    return undefined;
+  });
+}
+handler("Vector3D", "unit", "()V", (runtime, args) => {
+  const v = vector(runtime, args[0]);
+  const length = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+  if (length < 1e-9) {
+    setVector(runtime, args[0], 0, 0, FIXED);
+  } else {
+    setVector(
+      runtime,
+      args[0],
+      Math.round((v.x / length) * FIXED),
+      Math.round((v.y / length) * FIXED),
+      Math.round((v.z / length) * FIXED),
+    );
+  }
+  return undefined;
+});
+
+// ---- AffineTrans ----------------------------------------------------------
+handler("AffineTrans", "<init>", "()V", (runtime, args) => {
+  writeAffine(runtime, args[0], [FIXED, 0, 0, 0, 0, FIXED, 0, 0, 0, 0, FIXED, 0]);
+  return undefined;
+});
+handler("AffineTrans", "<init>", `(${AFFINE})V`, (runtime, args) => {
+  writeAffine(runtime, args[0], affineOf(runtime, args[1]));
+  return undefined;
+});
+for (const [signature, fromArray] of [
+  ["([I)V", (runtime: Runtime, args: readonly number[]) => intArray(runtime, args[1], "AffineTrans")],
+  ["([II)V", (runtime: Runtime, args: readonly number[]) => intArray(runtime, args[1], "AffineTrans").slice(args[2], args[2] + 12)],
+] as const) {
+  handler("AffineTrans", "<init>", signature, (runtime, args) => {
+    writeAffine(runtime, args[0], fromArray(runtime, args));
+    return undefined;
+  });
+}
+handler("AffineTrans", "<init>", "([[I)V", (runtime, args) => {
+  const rows = intArray(runtime, args[1], "AffineTrans");
+  const values: number[] = [];
+  for (let row = 0; row < 3; row += 1) {
+    const handle = rows[row] ?? 0;
+    values.push(...intArray(runtime, handle, "AffineTrans row").slice(0, 4));
+  }
+  writeAffine(runtime, args[0], values);
+  return undefined;
+});
+handler("AffineTrans", "<init>", "(IIIIIIIIIIII)V", (runtime, args) => {
+  writeAffine(runtime, args[0], args.slice(1, 13));
+  return undefined;
+});
+handler("AffineTrans", "get", "([I)V", (runtime, args) => writeAffineArray(runtime, args, 0));
+handler("AffineTrans", "get", "([II)V", (runtime, args) => writeAffineArray(runtime, args, args[2]));
+handler("AffineTrans", "set", `(${AFFINE})V`, (runtime, args) => {
+  writeAffine(runtime, args[0], affineOf(runtime, args[1]));
+  return undefined;
+});
+for (const [signature, offsetIndex] of [
+  ["([I)V", -1],
+  ["([II)V", 2],
+] as const) {
+  handler("AffineTrans", "set", signature, (runtime, args) => {
+    const values = intArray(runtime, args[1], "AffineTrans");
+    const offset = offsetIndex < 0 ? 0 : args[offsetIndex]!;
+    writeAffine(runtime, args[0], values.slice(offset, offset + 12));
+    return undefined;
+  });
+}
+handler("AffineTrans", "set", "([[I)V", (runtime, args) => {
+  const rows = intArray(runtime, args[1], "AffineTrans");
+  const values: number[] = [];
+  for (let row = 0; row < 3; row += 1) {
+    values.push(...intArray(runtime, rows[row] ?? 0, "AffineTrans row").slice(0, 4));
+  }
+  writeAffine(runtime, args[0], values);
+  return undefined;
+});
+handler("AffineTrans", "set", "(IIIIIIIIIIII)V", (runtime, args) => {
+  writeAffine(runtime, args[0], args.slice(1, 13));
+  return undefined;
+});
+handler("AffineTrans", "setIdentity", "()V", (runtime, args) => {
+  writeAffine(runtime, args[0], [FIXED, 0, 0, 0, 0, FIXED, 0, 0, 0, 0, FIXED, 0]);
+  return undefined;
+});
+for (const [method, axis] of [
+  ["rotationX", "x"],
+  ["rotationY", "y"],
+  ["rotationZ", "z"],
+  ["setRotationX", "x"],
+  ["setRotationY", "y"],
+  ["setRotationZ", "z"],
+] as const) {
+  handler("AffineTrans", method, "(I)V", (runtime, args) => {
+    const c = cosFixed(args[1]);
+    const s = sinFixed(args[1]);
+    const m =
+      axis === "x"
+        ? [FIXED, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0]
+        : axis === "y"
+          ? [c, 0, s, 0, 0, FIXED, 0, 0, -s, 0, c, 0]
+          : [c, -s, 0, 0, s, c, 0, 0, 0, 0, FIXED, 0];
+    writeAffine(runtime, args[0], m);
+    return undefined;
+  });
+}
+handler("AffineTrans", "rotationV", `(${VECTOR}I)V`, (runtime, args) => {
+  setRotation(runtime, args[0], vector(runtime, args[1]), args[2]);
+  return undefined;
+});
+handler("AffineTrans", "setRotation", `(${VECTOR}I)V`, (runtime, args) => {
+  setRotation(runtime, args[0], vector(runtime, args[1]), args[2]);
+  return undefined;
+});
+handler("AffineTrans", "setViewTrans", `(${VECTOR}${VECTOR}${VECTOR})V`, (runtime, args) => {
+  lookAt(runtime, args[0], args[1], args[2], args[3]);
+  return undefined;
+});
+handler("AffineTrans", "lookAt", `(${VECTOR}${VECTOR}${VECTOR})V`, (runtime, args) => {
+  lookAt(runtime, args[0], args[1], args[2], args[3]);
+  return undefined;
+});
+handler("AffineTrans", "mul", `(${AFFINE})V`, (runtime, args) => {
+  writeAffine(runtime, args[0], mulAffine(affineOf(runtime, args[0]), affineOf(runtime, args[1])));
+  return undefined;
+});
+handler("AffineTrans", "mul", `(${AFFINE}${AFFINE})V`, (runtime, args) => {
+  writeAffine(runtime, args[0], mulAffine(affineOf(runtime, args[1]), affineOf(runtime, args[2])));
+  return undefined;
+});
+for (const method of ["multiply"] as const) {
+  handler("AffineTrans", method, `(${AFFINE})V`, (runtime, args) => {
+    writeAffine(runtime, args[0], mulAffine(affineOf(runtime, args[0]), affineOf(runtime, args[1])));
+    return undefined;
+  });
+  handler("AffineTrans", method, `(${AFFINE}${AFFINE})V`, (runtime, args) => {
+    writeAffine(runtime, args[0], mulAffine(affineOf(runtime, args[1]), affineOf(runtime, args[2])));
+    return undefined;
+  });
+}
+handler("AffineTrans", "transform", `(${VECTOR})${VECTOR}`, (runtime, args) => {
+  const out = transformFixed(affineOf(runtime, args[0]), vector(runtime, args[1]));
+  return newVector(runtime, out.x, out.y, out.z);
+});
+handler("AffineTrans", "transPoint", `(${VECTOR})${VECTOR}`, (runtime, args) => {
+  const out = transformFixed(affineOf(runtime, args[0]), vector(runtime, args[1]));
+  return newVector(runtime, out.x, out.y, out.z);
+});
+
+// ---- Light ----------------------------------------------------------------
+handler("Light", "<init>", "()V", (runtime, args) => {
+  runtime.setField(args[0], "__direction", newVector(runtime, 0, 0, FIXED));
+  runtime.setField(args[0], "__dirIntensity", FIXED);
+  runtime.setField(args[0], "__ambIntensity", 0);
+  return undefined;
+});
+handler("Light", "<init>", `(${VECTOR}II)V`, (runtime, args) => {
+  runtime.setField(args[0], "__direction", requireHandle(runtime, args[1], "Light.direction"));
+  runtime.setField(args[0], "__dirIntensity", args[2]);
+  runtime.setField(args[0], "__ambIntensity", args[3]);
+  return undefined;
+});
+for (const [method, field] of [
+  ["getAmbientIntensity", "__ambIntensity"],
+  ["getAmbIntensity", "__ambIntensity"],
+  ["getDirIntensity", "__dirIntensity"],
+  ["getParallelLightIntensity", "__dirIntensity"],
+] as const) {
+  handler("Light", method, "()I", (runtime, args) => runtime.getField(args[0], field));
+}
+for (const [method, field] of [
+  ["setAmbientIntensity", "__ambIntensity"],
+  ["setAmbIntensity", "__ambIntensity"],
+  ["setDirIntensity", "__dirIntensity"],
+  ["setParallelLightIntensity", "__dirIntensity"],
+] as const) {
+  handler("Light", method, "(I)V", (runtime, args) => {
+    runtime.setField(args[0], field, args[1]);
+    return undefined;
+  });
+}
+for (const method of ["getDirection", "getParallelLightDirection"] as const) {
+  handler("Light", method, `()${VECTOR}`, (runtime, args) => runtime.getField(args[0], "__direction"));
+}
+for (const method of ["setDirection", "setParallelLightDirection"] as const) {
+  handler("Light", method, `(${VECTOR})V`, (runtime, args) => {
+    runtime.setField(args[0], "__direction", requireHandle(runtime, args[1], "Light.direction"));
+    return undefined;
+  });
+}
+
+// ---- Effect3D -------------------------------------------------------------
+handler("Effect3D", "<init>", "()V", (runtime, args) => {
+  runtime.setField(args[0], "__shading", 0);
+  runtime.setField(args[0], "__transparency", 1);
+  return undefined;
+});
+handler("Effect3D", "<init>", `(${LIGHT}IZ${TEXTURE})V`, (runtime, args) => {
+  runtime.setField(args[0], "__light", args[1]);
+  runtime.setField(args[0], "__shading", args[2]);
+  runtime.setField(args[0], "__transparency", args[3]);
+  runtime.setField(args[0], "__texture", args[4]);
+  return undefined;
+});
+handler("Effect3D", "getLight", `()${LIGHT}`, (runtime, args) => runtime.getField(args[0], "__light"));
+handler("Effect3D", "getShading", "()I", (runtime, args) => runtime.getField(args[0], "__shading"));
+handler("Effect3D", "getShadingType", "()I", (runtime, args) => runtime.getField(args[0], "__shading"));
+handler("Effect3D", "getSphereMap", `()${TEXTURE}`, (runtime, args) => runtime.getField(args[0], "__texture"));
+handler("Effect3D", "getSphereTexture", `()${TEXTURE}`, (runtime, args) => runtime.getField(args[0], "__texture"));
+handler("Effect3D", "isSemiTransparentEnabled", "()Z", (runtime, args) => runtime.getField(args[0], "__transparency"));
+handler("Effect3D", "isTransparency", "()Z", (runtime, args) => runtime.getField(args[0], "__transparency"));
+handler("Effect3D", "setLight", `(${LIGHT})V`, (runtime, args) => {
+  runtime.setField(args[0], "__light", args[1]);
+  return undefined;
+});
+handler("Effect3D", "setShading", "(I)V", (runtime, args) => {
+  runtime.setField(args[0], "__shading", args[1]);
+  return undefined;
+});
+handler("Effect3D", "setShadingType", "(I)V", (runtime, args) => {
+  runtime.setField(args[0], "__shading", args[1]);
+  return undefined;
+});
+for (const method of ["setSphereMap", "setSphereTexture"] as const) {
+  handler("Effect3D", method, `(${TEXTURE})V`, (runtime, args) => {
+    runtime.setField(args[0], "__texture", args[1]);
+    return undefined;
+  });
+}
+for (const method of ["setSemiTransparentEnabled", "setTransparency"] as const) {
+  handler("Effect3D", method, "(Z)V", (runtime, args) => {
+    runtime.setField(args[0], "__transparency", args[1] ? 1 : 0);
+    return undefined;
+  });
+}
+for (const method of ["setThreshold", "setToonParams"] as const) {
+  handler("Effect3D", method, "(III)V", (runtime, args) => {
+    runtime.setField(args[0], "__toonThreshold", args[1]);
+    runtime.setField(args[0], "__toonHigh", args[2]);
+    runtime.setField(args[0], "__toonLow", args[3]);
+    return undefined;
+  });
+}
+for (const [method, field] of [
+  ["getThreshold", "__toonThreshold"],
+  ["getThresholdHigh", "__toonHigh"],
+  ["getThresholdLow", "__toonLow"],
+  ["getToonHigh", "__toonHigh"],
+  ["getToonLow", "__toonLow"],
+  ["getToonThreshold", "__toonThreshold"],
+] as const) {
+  handler("Effect3D", method, "()I", (runtime, args) => runtime.getField(args[0], field));
+}
+
+// ---- FigureLayout ---------------------------------------------------------
+handler("FigureLayout", "<init>", "()V", (runtime, args) => {
+  runtime.setField(args[0], "__scaleX", 512);
+  runtime.setField(args[0], "__scaleY", 512);
+  runtime.setField(args[0], "__projection", COMMAND_PARALLEL_SCALE);
+  return undefined;
+});
+handler("FigureLayout", "<init>", `(${AFFINE}IIII)V`, (runtime, args) => {
+  runtime.setField(args[0], "__affine", args[1]);
+  runtime.setField(args[0], "__scaleX", args[2]);
+  runtime.setField(args[0], "__scaleY", args[3]);
+  runtime.setField(args[0], "__centerX", args[4]);
+  runtime.setField(args[0], "__centerY", args[5]);
+  runtime.setField(args[0], "__projection", COMMAND_PARALLEL_SCALE);
+  return undefined;
+});
+for (const [method, field] of [
+  ["getCenterX", "__centerX"],
+  ["getCenterY", "__centerY"],
+  ["getParallelHeight", "__parallelHeight"],
+  ["getParallelWidth", "__parallelWidth"],
+  ["getScaleX", "__scaleX"],
+  ["getScaleY", "__scaleY"],
+] as const) {
+  handler("FigureLayout", method, "()I", (runtime, args) => runtime.getField(args[0], field));
+}
+handler("FigureLayout", "getAffineTrans", `()${AFFINE}`, (runtime, args) => runtime.getField(args[0], "__affine"));
+handler("FigureLayout", "setAffineTrans", `(${AFFINE})V`, (runtime, args) => {
+  runtime.setField(args[0], "__affine", args[1]);
+  return undefined;
+});
+for (const method of ["setAffineTrans", "setAffineTransArray"] as const) {
+  handler("FigureLayout", method, `([${AFFINE})V`, (runtime, args) => {
+    const values = intArray(runtime, args[1], "AffineTrans[]");
+    runtime.setField(args[0], "__affineArray", args[1]);
+    if (values.length > 0) runtime.setField(args[0], "__affine", values[0]!);
+    return undefined;
+  });
+}
+handler("FigureLayout", "selectAffineTrans", "(I)V", (runtime, args) => {
+  const values = intArray(runtime, runtime.getField(args[0], "__affineArray"), "AffineTrans[]");
+  if (args[1] < 0 || args[1] >= values.length) {
+    throwJava(runtime, "java/lang/IllegalArgumentException", "AffineTrans 下标越界");
+  }
+  runtime.setField(args[0], "__affine", values[args[1]]!);
+  return undefined;
+});
+handler("FigureLayout", "setCenter", "(II)V", (runtime, args) => {
+  runtime.setField(args[0], "__centerX", args[1]);
+  runtime.setField(args[0], "__centerY", args[2]);
+  return undefined;
+});
+handler("FigureLayout", "setParallelSize", "(II)V", (runtime, args) => {
+  runtime.setField(args[0], "__parallelWidth", args[1]);
+  runtime.setField(args[0], "__parallelHeight", args[2]);
+  runtime.setField(args[0], "__projection", COMMAND_PARALLEL_SIZE);
+  return undefined;
+});
+handler("FigureLayout", "setPerspective", "(III)V", (runtime, args) => {
+  runtime.setField(args[0], "__near", args[1]);
+  runtime.setField(args[0], "__far", args[2]);
+  runtime.setField(args[0], "__angle", args[3]);
+  runtime.setField(args[0], "__projection", COMMAND_PERSPECTIVE_FOV);
+  return undefined;
+});
+handler("FigureLayout", "setPerspective", "(IIII)V", (runtime, args) => {
+  runtime.setField(args[0], "__near", args[1]);
+  runtime.setField(args[0], "__far", args[2]);
+  runtime.setField(args[0], "__perspectiveWidth", args[3]);
+  runtime.setField(args[0], "__perspectiveHeight", args[4]);
+  runtime.setField(args[0], "__projection", COMMAND_PERSPECTIVE_WH);
+  return undefined;
+});
+handler("FigureLayout", "setScale", "(II)V", (runtime, args) => {
+  runtime.setField(args[0], "__scaleX", args[1]);
+  runtime.setField(args[0], "__scaleY", args[2]);
+  runtime.setField(args[0], "__projection", COMMAND_PARALLEL_SCALE);
+  return undefined;
+});
+
+// ---- Texture --------------------------------------------------------------
+function loadTexture(runtime: Runtime, bytes: Uint8Array, forModel: boolean, handle: number): void {
+  const decoded = decodeBmp(bytes);
+  runtime.setHost(handle, {
+    width: decoded?.width ?? 0,
+    height: decoded?.height ?? 0,
+    pixels: decoded?.pixels ?? new Uint8ClampedArray(0),
+    forModel,
+  });
+}
+handler("Texture", "<init>", "([BZ)V", (runtime, args) => {
+  const values = intArray(runtime, requireHandle(runtime, args[1], "Texture 数据"), "Texture 数据");
+  loadTexture(runtime, Uint8Array.from(values, (value) => value & 0xff), args[2] !== 0, args[0]);
+  return undefined;
+});
+handler("Texture", "<init>", "(Ljava/lang/String;Z)V", (runtime, args) => {
+  const name = runtime.stringAt(args[1]);
+  const bytes = runtime.readResource(name.startsWith("/") ? name.slice(1) : name);
+  if (!bytes) throwJava(runtime, "java/io/IOException", `找不到纹理资源：${name}`);
+  loadTexture(runtime, bytes, args[2] !== 0, args[0]);
+  return undefined;
+});
+handler("Texture", "dispose", "()V", () => undefined);
+
+// ---- Figure / ActionTable -------------------------------------------------
+handler("Figure", "<init>", "([B)V", (runtime, args) => {
+  intArray(runtime, requireHandle(runtime, args[1], "Figure 数据"), "Figure 数据");
+  runtime.setField(args[0], "__pattern", 0);
+  runtime.setHost(args[0], { bytes: args[1] });
+  return undefined;
+});
+handler("Figure", "<init>", "(Ljava/lang/String;)V", (runtime, args) => {
+  const name = runtime.stringAt(args[1]);
+  const bytes = runtime.readResource(name.startsWith("/") ? name.slice(1) : name);
+  if (!bytes) throwJava(runtime, "java/io/IOException", `找不到模型资源：${name}`);
+  const handle = runtime.allocateArray("B", bytes.length);
+  runtime.arrayAt(handle).values.splice(0, bytes.length, ...bytes);
+  runtime.setField(args[0], "__pattern", 0);
+  runtime.setHost(args[0], { bytes: handle });
+  return undefined;
+});
+handler("Figure", "dispose", "()V", () => undefined);
+handler("Figure", "getNumPattern", "()I", () => 1);
+handler("Figure", "getNumTextures", "()I", (runtime, args) => {
+  const raw = runtime.getField(args[0], "__textures");
+  return raw ? runtime.arrayAt(raw).values.length : 0;
+});
+handler("Figure", "getTexture", `()${TEXTURE}`, (runtime, args) => {
+  const raw = runtime.getField(args[0], "__textures");
+  if (!raw) return 0;
+  const index = runtime.getField(args[0], "__textureIndex");
+  return runtime.arrayAt(raw).values[index] ?? 0;
+});
+handler("Figure", "selectTexture", "(I)V", (runtime, args) => {
+  const raw = runtime.getField(args[0], "__textures");
+  const values = raw ? runtime.arrayAt(raw).values : [];
+  if (args[1] < 0 || args[1] >= values.length) {
+    throwJava(runtime, "java/lang/IllegalArgumentException", "纹理下标越界");
+  }
+  runtime.setField(args[0], "__textureIndex", args[1]);
+  return undefined;
+});
+handler("Figure", "setPattern", "(I)V", (runtime, args) => {
+  runtime.setField(args[0], "__pattern", args[1]);
+  return undefined;
+});
+handler("Figure", "setPosture", `(${ACTION}II)V`, () => undefined);
+handler("Figure", "setTexture", `(${TEXTURE})V`, (runtime, args) => {
+  requireHandle(runtime, args[1], "Texture");
+  const array = runtime.allocateArray(`L${PACKAGE}/Texture;`, 1);
+  runtime.arrayAt(array).values[0] = args[1];
+  runtime.setField(args[0], "__textures", array);
+  runtime.setField(args[0], "__textureIndex", 0);
+  return undefined;
+});
+handler("Figure", "setTexture", `([${TEXTURE})V`, (runtime, args) => {
+  intArray(runtime, requireHandle(runtime, args[1], "Texture[]"), "Texture[]");
+  runtime.setField(args[0], "__textures", args[1]);
+  runtime.setField(args[0], "__textureIndex", -1);
+  return undefined;
+});
+handler("ActionTable", "<init>", "([B)V", (runtime, args) => {
+  intArray(runtime, requireHandle(runtime, args[1], "ActionTable 数据"), "ActionTable 数据");
+  runtime.setHost(args[0], {});
+  return undefined;
+});
+handler("ActionTable", "<init>", "(Ljava/lang/String;)V", (runtime, args) => {
+  const name = runtime.stringAt(args[1]);
+  const bytes = runtime.readResource(name.startsWith("/") ? name.slice(1) : name);
+  if (!bytes) throwJava(runtime, "java/io/IOException", `找不到动作资源：${name}`);
+  runtime.setHost(args[0], {});
+  return undefined;
+});
+handler("ActionTable", "dispose", "()V", () => undefined);
+handler("ActionTable", "getNumAction", "()I", () => 0);
+handler("ActionTable", "getNumActions", "()I", () => 0);
+handler("ActionTable", "getNumFrame", "(I)I", () => 0);
+handler("ActionTable", "getNumFrames", "(I)I", () => 0);
+
+// ---- Graphics3D -----------------------------------------------------------
+handler("Graphics3D", "<init>", "()V", () => undefined);
+handler("Graphics3D", "bind", `(${GRAPHICS})V`, (runtime, args) => {
+  requireHandle(runtime, args[1], "Graphics");
+  runtime.setField(args[0], "__graphics", args[1]);
+  return undefined;
+});
+handler("Graphics3D", "release", `(${GRAPHICS})V`, (runtime, args) => {
+  runtime.setField(args[0], "__graphics", 0);
+  return undefined;
+});
+handler("Graphics3D", "dispose", "()V", (runtime, args) => {
+  runtime.setField(args[0], "__graphics", 0);
+  return undefined;
+});
+handler("Graphics3D", "flush", "()V", () => undefined);
+handler("Graphics3D", "renderFigure", `(${FIGURE}II${LAYOUT}${EFFECT})V`, (runtime, args) => {
+  // 当前仅建立资源/布局链路；模型光栅化在 M3D-2 接入。
+  const graphics = runtime.getField(args[0], "__graphics");
+  if (!graphics) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
+  requireHandle(runtime, args[1], "Figure");
+  requireHandle(runtime, args[4], "FigureLayout");
+  requireHandle(runtime, args[5], "Effect3D");
+  return undefined;
+});
+handler("Graphics3D", "drawFigure", `(${FIGURE}II${LAYOUT}${EFFECT})V`, (runtime, args) => {
+  const graphics = runtime.getField(args[0], "__graphics");
+  if (!graphics) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
+  requireHandle(runtime, args[1], "Figure");
+  requireHandle(runtime, args[4], "FigureLayout");
+  requireHandle(runtime, args[5], "Effect3D");
+  return undefined;
+});
+handler(
+  "Graphics3D",
+  "renderPrimitives",
+  `(${TEXTURE}II${LAYOUT}${EFFECT}II[I[I[I[I)V`,
+  (runtime, args) => {
+    const graphics = runtime.getField(args[0], "__graphics");
+    if (!graphics) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
+    const layout = layoutState(runtime, requireHandle(runtime, args[4], "FigureLayout"));
+    requireHandle(runtime, args[5], "Effect3D");
+    const texture = textureOf(runtime, args[1]);
+    drawPrimitives(
+      runtime,
+      graphics,
+      layout,
+      args[2],
+      args[3],
+      args[6],
+      args[7],
+      intArray(runtime, requireHandle(runtime, args[8], "vertexCoords"), "vertexCoords"),
+      intArray(runtime, requireHandle(runtime, args[10], "textureCoords"), "textureCoords"),
+      intArray(runtime, requireHandle(runtime, args[11], "colors"), "colors"),
+      texture,
+    );
+    return undefined;
+  },
+);
+handler("Graphics3D", "drawCommandList", `(${TEXTURE}II${LAYOUT}${EFFECT}[I)V`, () => undefined);
+handler("Graphics3D", "drawCommandList", `([${TEXTURE}II${LAYOUT}${EFFECT}[I)V`, () => undefined);
+
+// ---- Util3D ---------------------------------------------------------------
+handler("Util3D", "sqrt", "(I)I", (_runtime, args) => Math.floor(Math.sqrt(Math.max(0, args[0]))) | 0);
+handler("Util3D", "sin", "(I)I", (_runtime, args) => sinFixed(args[0]));
+handler("Util3D", "cos", "(I)I", (_runtime, args) => cosFixed(args[0]));
+
+function writeAffineArray(runtime: Runtime, args: readonly number[], offset: number): undefined {
+  const values = intArray(runtime, args[1], "AffineTrans");
+  const m = affineOf(runtime, args[0]);
+  for (let index = 0; index < 12; index += 1) values[offset + index] = m[index] ?? 0;
+  return undefined;
+}
+
+function setRotation(runtime: Runtime, handle: number, v: { x: number; y: number; z: number }, angle: number): void {
+  const c = cosFixed(angle);
+  const s = sinFixed(angle);
+  const nc = FIXED - c;
+  const length = Math.hypot(v.x, v.y, v.z) || 1;
+  const x = Math.round((v.x / length) * FIXED);
+  const y = Math.round((v.y / length) * FIXED);
+  const z = Math.round((v.z / length) * FIXED);
+  const xs = (x * s + 2048) >> 12;
+  const ys = (y * s + 2048) >> 12;
+  const zs = (z * s + 2048) >> 12;
+  const xync = ((((x * y + 2048) >> 12) * nc + 2048) >> 12) | 0;
+  const yznc = ((((y * z + 2048) >> 12) * nc + 2048) >> 12) | 0;
+  const zxnc = ((((z * x + 2048) >> 12) * nc + 2048) >> 12) | 0;
+  writeAffine(runtime, handle, [
+    (c + ((((x * x + 2048) >> 12) * nc + 2048) >> 12)) | 0,
+    (xync - zs) | 0,
+    (zxnc + ys) | 0,
+    0,
+    (zs + xync) | 0,
+    (c + ((((y * y + 2048) >> 12) * nc + 2048) >> 12)) | 0,
+    (yznc - xs) | 0,
+    0,
+    (zxnc - ys) | 0,
+    (xs + yznc) | 0,
+    (c + ((((z * z + 2048) >> 12) * nc + 2048) >> 12)) | 0,
+    0,
+  ]);
+}
+
+function lookAt(runtime: Runtime, handle: number, posHandle: number, lookHandle: number, upHandle: number): void {
+  const pos = vector(runtime, requireHandle(runtime, posHandle, "lookAt.pos"));
+  const look = vector(runtime, requireHandle(runtime, lookHandle, "lookAt.look"));
+  const up = vector(runtime, requireHandle(runtime, upHandle, "lookAt.up"));
+  const normalize = (x: number, y: number, z: number) => {
+    const length = Math.hypot(x, y, z) || 1;
+    return { x: Math.round((x / length) * FIXED), y: Math.round((y / length) * FIXED), z: Math.round((z / length) * FIXED) };
+  };
+  const right = normalize(look.y * up.z - look.z * up.y, look.z * up.x - look.x * up.z, look.x * up.y - look.y * up.x);
+  const realUp = normalize(look.y * right.z - look.z * right.y, look.z * right.x - look.x * right.z, look.x * right.y - look.y * right.x);
+  const forward = normalize(look.x, look.y, look.z);
+  const dot = (a: { x: number; y: number; z: number }) =>
+    Math.round(((-pos.x * a.x - pos.y * a.y - pos.z * a.z) / FIXED + 2048) >> 12);
+  writeAffine(runtime, handle, [
+    right.x, right.y, right.z, dot(right),
+    realUp.x, realUp.y, realUp.z, dot(realUp),
+    forward.x, forward.y, forward.z, dot(forward),
+  ]);
+}
+
+export function installM3dLibrary(runtime: Runtime): void {
+  installM3d(runtime);
+}

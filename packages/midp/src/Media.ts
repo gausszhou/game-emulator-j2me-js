@@ -32,6 +32,8 @@ const CONTROLLABLE = "javax/microedition/media/Controllable";
 const CONTROL = "javax/microedition/media/Control";
 const VOLUME = "javax/microedition/media/control/VolumeControl";
 const TONE = "javax/microedition/media/control/ToneControl";
+const MEDIA_EXCEPTION = "javax/microedition/media/MediaException";
+const PLAYER_LISTENER = "javax/microedition/media/PlayerListener";
 
 export const PLAYER_UNREALIZED = 100;
 export const PLAYER_REALIZED = 200;
@@ -243,10 +245,31 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   runtime.defineCoreClass(
     classDef(CONTROL, "java/lang/Object", []),
   );
+  // MediaException 是 MMAPI 的检查型异常，按其规范继承 java.lang.Exception。
+  runtime.defineCoreClass(
+    classDef(MEDIA_EXCEPTION, "java/lang/Exception", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+    ]),
+  );
+  runtime.registerNative(MEDIA_EXCEPTION, "<init>", "()V", () => undefined);
+  runtime.registerNative(MEDIA_EXCEPTION, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__message", args[1]);
+    return undefined;
+  });
+  // PlayerListener 是接口：只有抽象方法，由游戏的实现类覆盖。
+  runtime.defineCoreClass(
+    classDef(PLAYER_LISTENER, "java/lang/Object", [
+      abstractMethod("playerUpdate", "(Ljavax/microedition/media/Player;Ljava/lang/String;)V"),
+    ]),
+  );
   runtime.defineCoreClass(
     classDef(VOLUME, CONTROL, [
       nativeMethod("setLevel", "(I)I"),
       nativeMethod("getLevel", "()I"),
+      // MMAPI 1.0 的 setMute 返回 void，1.1 改成返回 boolean；两个重载都保留，
+      // 否则按 1.0 编译的游戏会在运行时才报「找不到虚方法」。
+      nativeMethod("setMute", "(Z)V"),
       nativeMethod("setMute", "(Z)Z"),
       nativeMethod("isMuted", "()Z"),
     ]),
@@ -575,6 +598,10 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   runtime.registerNative(VOLUME, "getLevel", "()I", (runtime_, args) =>
     runtime_.hostAt<{ player: PlayerState }>(args[0]).player.volume,
   );
+  runtime.registerNative(VOLUME, "setMute", "(Z)V", (runtime_, args) => {
+    runtime_.hostAt<{ player: PlayerState }>(args[0]).player.muted = args[1] !== 0;
+    return undefined;
+  });
   runtime.registerNative(VOLUME, "setMute", "(Z)Z", (runtime_, args) => {
     const player = runtime_.hostAt<{ player: PlayerState }>(args[0]).player;
     const previous = player.muted;
