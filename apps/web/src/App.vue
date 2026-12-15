@@ -440,20 +440,19 @@ function onWindowDrop(event: DragEvent): void {
 <template>
   <main class="app" :class="{ 'app--capture': capture }">
     <div class="device-stage">
-      <button
-        type="button"
-        class="corner-tool"
-        :aria-label="settingsOpen ? '关闭设置' : '设置'"
-        :aria-expanded="settingsOpen"
-        :aria-pressed="settingsOpen"
-        title="设置"
-        @click="toggleSettings"
-      >
-        <ToolIcon name="settings" />
-      </button>
-
       <header class="toolbar">
         <div class="toolbar__actions">
+          <button
+            type="button"
+            class="corner-tool"
+            :aria-label="settingsOpen ? '关闭设置' : '设置'"
+            :aria-expanded="settingsOpen"
+            :aria-pressed="settingsOpen"
+            title="设置"
+            @click="toggleSettings"
+          >
+            <ToolIcon name="settings" />
+          </button>
           <select
             v-model.number="zoom"
             class="toolbar__zoom"
