@@ -17,10 +17,19 @@ function readManifest(): Manifest {
 }
 
 describe("预装 JAR 清单", () => {
-  it("测试与性能基准 JAR 都在站点资源里", () => {
+  it("测试、性能基准与经典 JBenchmark JAR 都在站点资源里", () => {
     const manifest = readManifest();
     expect(manifest.jars.map((entry) => entry.name)).toEqual(
-      expect.arrayContaining(["text-acid", "key-test", "benchmark_2d", "benchmark_3d"]),
+      expect.arrayContaining([
+        "text-acid",
+        "key-test",
+        "benchmark_2d",
+        "benchmark_3d",
+        "JBenchmark",
+        "JBenchmark2",
+        "JBenchmark3D",
+        "JBenchmarkHD",
+      ]),
     );
     for (const entry of manifest.jars) {
       const path = join(publicDir, entry.url);
