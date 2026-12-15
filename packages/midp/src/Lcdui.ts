@@ -2623,6 +2623,38 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     if (args[1] === 0) return throwJava("java/lang/NullPointerException", "drawImage 的 img 为 null");
     return javaGuarded(() => graphicsOf(args[0]).drawImage(imageOf(args[1]), args[2], args[3], args[4]));
   });
+  runtime.registerNative(GRAPHICS, "drawRegion", `(L${IMAGE};IIIIIIII)V`, (_runtime, args) => {
+    if (args[1] === 0) return throwJava("java/lang/NullPointerException", "drawRegion 的 img 为 null");
+    return javaGuarded(() =>
+      graphicsOf(args[0]).drawRegion(
+        imageOf(args[1]),
+        args[2],
+        args[3],
+        args[4],
+        args[5],
+        args[6],
+        args[7],
+        args[8],
+        args[9],
+      ),
+    );
+  });
+  runtime.registerNative(GRAPHICS, "drawRGB", "([IIIIIIIZ)V", (runtime_, args) => {
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "drawRGB 的 rgbData 为 null");
+    const data = runtime_.arrayAt(args[1]).values;
+    return javaGuarded(() =>
+      graphicsOf(args[0]).drawRGB(
+        data,
+        args[2],
+        args[3],
+        args[4],
+        args[5],
+        args[6],
+        args[7],
+        args[8] !== 0,
+      ),
+    );
+  });
   runtime.registerNative(GRAPHICS, "drawChars", "([CIIIII)V", (_runtime, args) => {
     const graphics = graphicsOf(args[0]);
     const data = _runtime.arrayAt(args[1]).values;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { Graphics, Image, Surface } from "../src/index.ts";
+import { createRuntime } from "@gausszhou/j2me-cldc";
+import { Interpreter } from "@gausszhou/j2me-jvm";
+import { DisplayHost, Graphics, Image, Surface, installLcdui } from "../src/index.ts";
 
 function makeImage(): Image {
   const image = Image.createImage(2, 2);
@@ -54,5 +56,42 @@ describe("Graphics.drawRegion（M4）", () => {
     graphics.drawRegion(makeImage(), 0, 0, 2, 2, 2, 0, 0);
     expect(pixel(surface, 0, 0)).toEqual([0, 255, 0]);
     expect(pixel(surface, 1, 0)).toEqual([255, 0, 0]);
+  });
+
+  it("Java 侧 drawRegion/drawRGB 已注册原生方法且可绘制像素", () => {
+    const runtime = createRuntime();
+    installLcdui(runtime, new DisplayHost(16, 16));
+    const interpreter = new Interpreter(runtime);
+    const createImage = () =>
+      interpreter.invokeStatic(
+        "javax/microedition/lcdui/Image",
+        "createImage",
+        "(II)Ljavax/microedition/lcdui/Image;",
+        [2, 2],
+      )!;
+    const target = createImage();
+    const source = createImage();
+    const sourceImage = runtime.hostAt<Image>(source);
+    sourceImage.pixels.set([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]);
+    const graphics = interpreter.invokeVirtual(
+      target,
+      "getGraphics",
+      "()Ljavax/microedition/lcdui/Graphics;",
+    )!;
+    // 只铺满目标画布 (16x16)，画一个 2x2 区域到 (0,0)
+    interpreter.invokeVirtual(
+      graphics,
+      "drawRegion",
+      "(Ljavax/microedition/lcdui/Image;IIIIIIII)V",
+      [source, 0, 0, 2, 2, 2, 0, 0, 20],
+    );
+    const pixels = runtime.hostAt<Image>(target).pixels;
+    // transform=2 水平翻转：目标 (0,0) 来自源 (1,0)=绿
+    expect([...pixels.slice(0, 4)]).toEqual([0, 255, 0, 255]);
+    // drawRGB 覆盖 (0,0) 为 0x112233
+    const array = runtime.allocateArray("I", 1);
+    runtime.arrayAt(array).values[0] = 0xff112233;
+    interpreter.invokeVirtual(graphics, "drawRGB", "([IIIIIIIZ)V", [array, 0, 1, 0, 0, 1, 1, 0]);
+    expect([...pixels.slice(0, 3)]).toEqual([0x11, 0x22, 0x33]);
   });
 });

@@ -97,7 +97,8 @@ export function decodeTtl(sequence: ArrayLike<number>): ToneEvent[] {
       const start = index;
       while (index < bytes.length && bytes[index] !== -6) index += 1;
       blocks.set(blockNumber, bytes.slice(start, index));
-      index += 2;
+      // 只跳过当前的 BLOCK_END；旧实现多跳 1 字节会把紧随其后的 PLAY_BLOCK 吞掉。
+      if (index < bytes.length) index += 1;
     } else if (tag === -7) {
       const block = blocks.get(bytes[index++] ?? 0);
       if (block) playTokens(block);
@@ -126,6 +127,8 @@ interface PlayerState {
   state: number;
   type: string;
   data: Uint8Array;
+  /** ToneControl.setSequence 保存的 Java byte[] 句柄，供 getSequence 原样取回。 */
+  sequenceHandle?: number;
   volume: number;
   muted: boolean;
   loop: boolean;
@@ -410,15 +413,23 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   });
   runtime.registerNative(PLAYER, "prefetch", "()V", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
+    if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
     if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
     return undefined;
   });
   runtime.registerNative(PLAYER, "start", "()V", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
+    if (player.state === PLAYER_CLOSED) return undefined;
+    // 真机/规范允许 start() 隐式完成 realize + prefetch，而且这很常见：
+    // 只判断 PREFETCHED 会让「直接 start()」的游戏音效完全静音。
+    const wasStarted = player.state === PLAYER_STARTED;
+    if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
     if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
-    if (player.state !== PLAYER_PREFETCHED) return undefined;
     player.state = PLAYER_STARTED;
     if (player.type.includes("tone")) {
+      // ToneControl.setSequence 会更新 player.data；旧实现只读构造时的空流。
+      // 复用的播放器再次 start 时先停旧音效再重播，避免第二次起播静音。
+      if (wasStarted && output?.stopTone) output.stopTone();
       output?.playTone(player.data);
     } else if (player.type.includes("wav")) {
       const wav = decodeWav(player.data);
@@ -491,7 +502,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         return runtime_.allocateNative(VOLUME, { player });
       }
       if (name === "ToneControl") {
-        return runtime_.allocateNative(TONE, { player, sequence: 0 });
+        return runtime_.allocateNative(TONE, { player });
       }
       return 0;
     },
@@ -575,10 +586,20 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   );
 
   runtime.registerNative(TONE, "setSequence", "([B)V", (runtime_, args) => {
-    runtime_.hostAt<{ sequence: number }>(args[0]).sequence = args[1];
+    const target = runtime_.hostAt<{ player: PlayerState }>(args[0]);
+    const sequence = args[1];
+    if (sequence === 0) {
+      target.player.data = new Uint8Array(0);
+      target.player.sequenceHandle = 0;
+      return undefined;
+    }
+    const values = runtime_.arrayAt(sequence).values;
+    target.player.data = Uint8Array.from(values, (value) => value & 0xff);
+    target.player.sequenceHandle = sequence;
     return undefined;
   });
-  runtime.registerNative(TONE, "getSequence", "()[B", (runtime_, args) =>
-    runtime_.hostAt<{ sequence: number }>(args[0]).sequence,
-  );
+  runtime.registerNative(TONE, "getSequence", "()[B", (runtime_, args) => {
+    const target = runtime_.hostAt<{ player: PlayerState }>(args[0]);
+    return target.player.sequenceHandle ?? 0;
+  });
 }
