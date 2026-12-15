@@ -125,6 +125,12 @@ export class OsHost {
       onOpenSettings: () => void this.openSettings(),
       onSettingSelect: (key) => void this.selectSetting(key),
       onAppExit: () => this.handleAppExit(),
+      onAppBackground: () => {
+        // 挂断键切后台：会话已由 Shell.hangup() 调用 pauseApp + 音频挂起，
+        // 这里只停止宿主帧循环；activeTaskId/session 保留供任务列表切回。
+        this.running = false;
+        this.tasksPausedActive = false;
+      },
       storeEnabled: true,
       onOpenStore: () => this.openStore(),
       onStoreSelect: (index) => void this.installStoreSample(index),
@@ -666,9 +672,16 @@ export class OsHost {
     this.shell.handleKeyUp(code);
   }
 
-  /** 挂断/结束键：独立于右软键，应用视图下退出应用回菜单。 */
-  hangup(): void {
+  /**
+   * 挂断/结束键：独立于右软键，应用视图下把应用切到后台并回菜单。
+   *
+   * 不销毁会话：调用 pauseApp、挂起音频、停止帧循环，任务保留在内存任务表中，
+   * 可从菜单重新进入或通过任务列表切回。返回是否执行了切后台。
+   */
+  hangup(): boolean {
+    if (this.shell.currentView !== "app") return false;
     this.shell.hangup();
+    return true;
   }
 
   /** 启动帧循环。 */

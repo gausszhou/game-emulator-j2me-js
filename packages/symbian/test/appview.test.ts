@@ -18,6 +18,7 @@ class FakeApp {
   readonly status = "running";
   pressed: number[] = [];
   released: number[] = [];
+  paused = false;
   destroyed = false;
   readonly surface: { width: number; height: number; pixels: Uint8ClampedArray };
 
@@ -49,7 +50,9 @@ class FakeApp {
     this.released.push(code);
   }
 
-  pause(): void {}
+  pause(): void {
+    this.paused = true;
+  }
 
   destroy(): void {
     this.destroyed = true;
@@ -124,13 +127,14 @@ describe("Shell：按键路由", () => {
     expect(shell.foreground).toBe(app);
   });
 
-  it("挂断键退出应用并回菜单", () => {
+  it("挂断键暂停应用并切到后台回菜单，不销毁会话", () => {
     const shell = new Shell({ clock: () => FIXED });
     const app = new FakeApp(appArea(false).height, [0, 0, 0]);
     shell.launch(app);
 
     shell.hangup();
-    expect(app.destroyed).toBe(true);
+    expect(app.paused).toBe(true);
+    expect(app.destroyed).toBe(false);
     expect(shell.currentView).toBe("menu");
     expect(shell.foreground).toBeUndefined();
   });
@@ -155,12 +159,23 @@ describe("Shell：按键路由", () => {
     expect(app.released).toEqual([KEY.up]);
   });
 
-  it("退出应用时回调 onAppExit，宿主据此清理会话", () => {
+  it("挂断只回调 onAppBackground（会话保留），closeApp 才回调 onAppExit", () => {
     let exited = 0;
-    const shell = new Shell({ clock: () => FIXED, onAppExit: () => (exited += 1) });
-    shell.launch(new FakeApp(appArea(false).height, [0, 0, 0]));
+    let backgrounded = 0;
+    const shell = new Shell({
+      clock: () => FIXED,
+      onAppExit: () => (exited += 1),
+      onAppBackground: () => (backgrounded += 1),
+    });
+    const app = new FakeApp(appArea(false).height, [0, 0, 0]);
+    shell.launch(app);
 
     shell.hangup();
+    expect(backgrounded).toBe(1);
+    expect(exited).toBe(0);
+
+    shell.launch(app);
+    shell.closeApp();
     expect(exited).toBe(1);
   });
 

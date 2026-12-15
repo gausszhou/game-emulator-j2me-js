@@ -190,7 +190,7 @@ try {
     process.exitCode = 1;
   }
 
-  console.log("5. 右软键透传不退出，挂断键退出应用");
+  console.log("5. 右软键透传不退出，挂断键切到后台并保留任务");
   await press('[data-soft="right"]');
   await delay(300);
   const afterSoftRight = await evaluate("window.__os?.shell.currentView ?? null");
@@ -201,13 +201,34 @@ try {
   }
   await press('[data-action="hangup"]');
   await delay(600);
-  const afterExit = await evaluate("window.__os?.shell.currentView ?? null");
-  console.log(`   退出后视图：${afterExit}`);
+  const hangupState = await evaluate(`(() => ({
+    view: window.__os?.shell.currentView ?? null,
+    tasks: window.__os?.taskCount ?? -1,
+    status: window.__os?.currentSession?.status ?? null,
+  }))()`);
+  console.log(
+    `   挂断后视图：${hangupState.view}，任务数：${hangupState.tasks}，会话状态：${hangupState.status}`,
+  );
+  if (hangupState.view !== "menu" || hangupState.tasks < 1 || hangupState.status !== "paused") {
+    console.error("挂断键应切到后台并保留暂停任务，不能关闭应用");
+    process.exitCode = 1;
+  }
   await shot("05-back-menu");
 
-  console.log("6. 多任务：回主菜单保留后台任务，启动第二个应用并切换");
+  // 从菜单重新进入同一应用：应恢复原后台任务并继续运行，不新建第二个任务。
   await evaluate("(async () => { await window.__os?.launch(0); return window.__os?.shell.currentView ?? null; })()");
   await delay(900);
+  const resumedState = await evaluate(`(() => ({
+    tasks: window.__os?.taskCount ?? -1,
+    status: window.__os?.currentSession?.status ?? null,
+  }))()`);
+  console.log(`   重新进入后任务数：${resumedState.tasks}，会话状态：${resumedState.status}`);
+  if (resumedState.tasks !== 1 || resumedState.status !== "running") {
+    console.error("重新进入应恢复挂起的后台任务");
+    process.exitCode = 1;
+  }
+
+  console.log("6. 多任务：回主菜单保留后台任务，启动第二个应用并切换");
   await evaluate(`document.querySelector('[aria-label="返回主菜单（后台保留）"]')?.click()`);
   await delay(600);
   const homeView = await evaluate("window.__os?.shell.currentView ?? null");

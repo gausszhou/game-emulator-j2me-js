@@ -57,8 +57,10 @@ export interface ShellOptions {
   /** 待机页进入设置、设置项修改回调。 */
   onOpenSettings?: () => void;
   onSettingSelect?: (key: string) => void;
-  /** 应用退出（自己销毁或被用户挂断）后回调，宿主据此清理会话。 */
+  /** 应用退出（自己销毁或宿主 closeApp）后回调，宿主据此清理会话。 */
   onAppExit?: () => void;
+  /** 挂断键把应用切到后台（pauseApp 后回菜单）时回调，宿主据此停止推进。 */
+  onAppBackground?: () => void;
   /** 打开应用商店 / 在商店内确认安装 / 离开商店。 */
   onOpenStore?: () => void;
   onStoreSelect?: (index: number) => void;
@@ -101,6 +103,7 @@ export class Shell {
   private readonly onOpenSettings: (() => void) | undefined;
   private readonly onSettingSelect: ((key: string) => void) | undefined;
   private readonly onAppExit: (() => void) | undefined;
+  private readonly onAppBackground: (() => void) | undefined;
   private readonly onOpenStore: (() => void) | undefined;
   private readonly onStoreSelect: ((index: number) => void) | undefined;
   private readonly onStoreClose: (() => void) | undefined;
@@ -133,6 +136,7 @@ export class Shell {
     this.onOpenSettings = options.onOpenSettings;
     this.onSettingSelect = options.onSettingSelect;
     this.onAppExit = options.onAppExit;
+    this.onAppBackground = options.onAppBackground;
     this.onOpenStore = options.onOpenStore;
     this.onStoreSelect = options.onStoreSelect;
     this.onStoreClose = options.onStoreClose;
@@ -165,9 +169,19 @@ export class Shell {
     this.onAppExit?.();
   }
 
-  /** 挂断/结束键：应用视图下销毁应用并回菜单。 */
+  /**
+   * 挂断/结束键：应用视图下把应用切到后台并回菜单，不销毁会话。
+   *
+   * 与应用调用 `pauseApp()` 后回主菜单一致：任务仍保留在宿主任务列表中，
+   * 之后可从菜单重新进入或经任务列表切回；真正销毁走 `closeApp()` 或应用
+   * 自己的 `notifyDestroyed()`。
+   */
   hangup(): void {
-    if (this.view === "app" && this.app) this.closeApp();
+    if (this.view !== "app" || !this.app) return;
+    this.app.pause();
+    this.app = undefined;
+    this.view = "menu";
+    this.onAppBackground?.();
   }
 
   get currentView(): ShellView {
@@ -329,7 +343,7 @@ export class Shell {
    * 处理一个按键。返回是否被 OS 消费。
    *
    * 应用视图下所有 MIDP 键码（包括左右软键 -6/-7）都透传给应用，由 MIDlet
-   * 按真机语义自行处理；退出应用由独立的挂断键 `hangup()` 负责。
+   * 按真机语义自行处理；独立的挂断键 `hangup()` 负责把应用切到后台。
    */
   handleKey(code: number): boolean {
     const action = keyToAction(code);

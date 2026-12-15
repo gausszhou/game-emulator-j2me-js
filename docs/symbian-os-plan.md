@@ -192,13 +192,14 @@ S60 的设备键与 MIDP 键码映射：
 | 中键（确认） | `-5` | 确认 / `FIRE` |
 | 左软键 | `-6` | 透传给应用（有 `Command` 时由 LCDUI 触发命令菜单/第一项） |
 | 右软键 | `-7` | 透传给应用（有 Exit `Command` 时触发，否则 Canvas 收到 `keyPressed(-7)`） |
-| 挂断 | 独立 OS 挂断动作 | 退出应用（`closeApp` → `destroyApp`） |
+| 挂断 | 独立 OS 挂断动作 | 切到后台（`pauseApp` 并回菜单，任务保留；真正退出走 `closeApp` / `notifyDestroyed`） |
 | 通话 | `-6` | 透传（或切后台） |
 | 数字键 | `0-9`、`*`、`#` | 直接透传 |
 
 OS 层在 `app` 状态下**不再拦截任何 MIDP 键码**（含左右软键 -6/-7，全部交给应用），
-在 `menu`/`standby` 等系统视图下软键由 OS 使用；退出应用走独立的挂断键动作
-`Shell.hangup()`，不再借用右软键码 `-7`。
+在 `menu`/`standby` 等系统视图下软键由 OS 使用；挂断键动作 `Shell.hangup()`
+只把当前应用切到后台（`pauseApp` 并回菜单，任务与内存状态保留），不再借用
+右软键码 `-7`，也不关闭应用；真正退出由应用 `notifyDestroyed` 或宿主 `closeApp()` 负责。
 真机语义：右软键是软键 2，Canvas 游戏会收到 `-7` 并自行决定暂停/返回/菜单；
 游戏不处理时只是无操作，不会静默退出 MIDlet。
 
@@ -285,8 +286,10 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
       installLcdui + installMedia + Font.setTextPainter
       newInstance(midlet) → startApp()
       rAF 循环：dispatchEvents → runSlice → render → present
-  → 应用调 notifyDestroyed / 用户按挂断
+  → 应用调 notifyDestroyed / 宿主 closeApp
   → destroyApp(true) → 释放 → 回菜单（图标恢复）
+  → 用户按挂断
+  → pauseApp() + 音频挂起 → 回菜单（任务保留在后台，可重新进入）
 ```
 
 ## 7. 分阶段里程碑
@@ -296,7 +299,7 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 | **S0** ✅ | 存储与迁移：`packages/symbian` 的 `types/store/memory/migrate/uid`；`library.ts` 改适配层，旧数据自动导入 | 已达成：18 个单测（SHA-1 向量、删除级联、存档隔离、迁移幂等/失败重试） |
 | **S1** ✅ | 安装链路：`ams.ts` 的 `install/uninstall/listInstalled` + 版本比较 | 已达成：四个真实 JAR 均装出 1 套件 + 1 菜单项 + 图标；重复安装返回 unchanged；降级被拒；31 个单测 |
 | **S2** ✅ | 屏幕与视图：`screen.ts` 合成 + 状态栏/软键栏/九宫格/单列列表 + 待机/菜单/选项视图 | 菜单列出已装应用；方向键+确认键可导航；选项页支持卸载与保留存档 |
-| **S3** ✅ | 接入运行时：启动应用、`240×272` 应用区、应用帧合成、全屏切换 | 已完成：`RuntimeSession` + `Shell` app 视图 + `DisplayHost` 可变尺寸；浏览器实测「安装 → 启动 → 应用区合成 → 挂断退出」全链路（`scripts/os-shell-e2e.mjs`） |
+| **S3** ✅ | 接入运行时：启动应用、`240×272` 应用区、应用帧合成、全屏切换 | 已完成：`RuntimeSession` + `Shell` app 视图 + `DisplayHost` 可变尺寸；浏览器实测「安装 → 启动 → 应用区合成 → 挂断切后台」全链路（`scripts/os-shell-e2e.mjs`） |
 | **S4** ✅ | 安装 UI：拖放→确认→进度→完成/失败提示 | 已完成：`inspectJar` 预览 → S60 确认页 → 进度页 → 成功/失败结果页；损坏文件显示可读原因且不写入存储；取消安装无残留 |
 | **S5** ✅ | 多应用与生命周期：切后台 `pauseApp`、任务列表、内存上限 | 已完成：任务列表（工具栏任务按钮）与前后台切换，后台 `runSlice` 停止推进，最多保留 2 个 Runtime 并按 LRU 销毁；`pause`/`resume` 支持主线程挂起帧 |
 | **S6** ✅ | 卸载 / 升级 / 每应用存档隔离 + 设置页 | 已完成：默认卸载连 RMS 清除、选项页可「卸载并保留存档」、升级失败回滚旧版本、RMS 在会话启动前同步预取、设置页可切换并持久化菜单布局（`custom:menuLayout`） |

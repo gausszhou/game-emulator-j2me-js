@@ -246,7 +246,7 @@ describe("S3 端到端：菜单 → 启动 → 合成 → 全屏 → 退出", ()
     expect(pixel(shell, 120, SCREEN.height - 4)).toEqual([255, 0, 255]);
   });
 
-  it("挂断键结束应用、销毁会话并回到菜单", () => {
+  it("挂断键暂停应用并切到后台回菜单，会话保留可恢复", () => {
     const shell = machine();
     shell.handleKey(KEY.softLeft);
     shell.handleKey(KEY.select);
@@ -254,9 +254,16 @@ describe("S3 端到端：菜单 → 启动 → 合成 → 全屏 → 退出", ()
     session.step();
 
     shell.hangup();
-    expect(session.status).toBe("destroyed");
+    expect(session.status).toBe("paused");
     expect(shell.foreground).toBeUndefined();
     expect(shell.currentView).toBe("menu");
+
+    // 后台会话没有被销毁，重新进入时仍是同一个会话。
+    session.resume();
+    expect(session.status).toBe("running");
+    shell.launch(session);
+    expect(shell.currentView).toBe("app");
+    expect(shell.foreground).toBe(session);
   });
 
   it("应用帧按需推进：没有 repaint 请求时不会每拍空转 paint", () => {

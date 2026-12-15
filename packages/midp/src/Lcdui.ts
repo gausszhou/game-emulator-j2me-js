@@ -516,7 +516,7 @@ export class DisplayHost {
    * 右软键：优先触发 Exit 命令；否则把 -7 透传给当前 Displayable。
    *
    * 真机上右软键是软键 2，Canvas/GameCanvas 会收到 keyPressed(-7)，由游戏
-   * 自己决定暂停/返回/菜单；只有系统挂断键（`shutdown`）才销毁 MIDlet，
+   * 自己决定暂停/返回/菜单；只有宿主销毁（`shutdown`）才结束 MIDlet，
    * 不能因为没找到 Exit Command 就静默退出。
    */
   softKeyRight(interpreter: Interpreter): void {

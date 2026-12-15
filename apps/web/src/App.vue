@@ -245,8 +245,11 @@ function onPointerDown(event: PointerEvent): void {
     return;
   }
   if (action === "hangup") {
-    if (osMode.value && osHost) osHost.hangup();
-    else hangupMidlet();
+    if (osMode.value && osHost) {
+      if (osHost.hangup()) showToast("已转入后台运行");
+    } else {
+      hangupMidlet();
+    }
     return;
   }
   if (osMode.value && osHost) {

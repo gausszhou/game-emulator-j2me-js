@@ -95,6 +95,8 @@ Node 里完整测试——`packages/symbian/test/` 里有 9 个测试文件，�
 - **界面只在 `render()` 里画**，状态机（`handleKey`）不碰像素；
 - **安装与运行分离**：`ams.ts` 只做校验与登记，启动应用是会话层的事，
   所以整个安装路径能脱离浏览器测试；
+- **挂断切后台**：`Shell.hangup()` 调 `pauseApp()` 并回主菜单，任务保留在后台，
+  不销毁会话；真正退出走 `closeApp()` 或应用自身的 `notifyDestroyed()`；
 - 图标解码复用了 MIDP 的 PNG/GIF 解码器（`decodePng` / `decodeGif`），
   不另写一份。
 
