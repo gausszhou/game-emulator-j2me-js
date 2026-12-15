@@ -2,15 +2,18 @@
   "games": [
     {
       "name": "彩虹城堡1-七彩宝石篇",
-      "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡1-七彩宝石篇.jar"
+      "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡1-七彩宝石篇.jar",
+      "uid": "1c17e4eca9969db4"
     },
     {
       "name": "彩虹城堡2-魔界双星篇",
-      "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡2-魔界双星篇.jar"
+      "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡2-魔界双星篇.jar",
+      "uid": "779c6ed6fc7f5cc0"
     },
     {
       "name": "彩虹城堡3-命运的征程",
-      "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡3-命运的征程.jar"
+      "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡3-命运的征程.jar",
+      "uid": "2fb2551c588f9f60"
     }
   ]
 }

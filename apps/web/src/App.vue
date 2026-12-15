@@ -4,6 +4,7 @@ import SettingsPanel from "./components/SettingsPanel.vue";
 import ToolIcon from "./components/ToolIcon.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { useLibrary } from "./useLibrary.ts";
+import { isSampleInstalled, type SampleGame } from "./samples.ts";
 import { OsHost } from "./os/host.ts";
 import { idbStorage } from "./os/idb.ts";
 import { mapKey } from "./input.ts";
@@ -108,11 +109,6 @@ const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
  * 目标站没给 `Access-Control-Allow-Origin`，跨域会被浏览器拦下，
  * 所以失败要给出可操作的提示（换同源部署、或先下载再拖入），而不是只报 network error。
  */
-interface SampleGame {
-  readonly name: string;
-  readonly url: string;
-}
-
 const samples = ref<SampleGame[]>([]);
 const sampleLoading = ref<string>("");
 const sampleError = ref<string>("");
@@ -130,14 +126,6 @@ async function loadSampleCatalog(): Promise<void> {
 
 /** 商店里的条目就是 samples.json 的全部应用。 */
 const storeSamples = computed(() => samples.value);
-
-/** 该商店条目是否已进入本机游戏库（安装过就显示「已安装」）。 */
-function isSampleInstalled(sample: SampleGame): boolean {
-  const base = sample.name.replace(/\.jar$/i, "");
-  return library.games.value.some(
-    (game) => game.name === sample.name || (game.name.length >= 2 && base.startsWith(game.name)),
-  );
-}
 
 async function playSample(sample: SampleGame): Promise<void> {
   if (sampleLoading.value) return;
@@ -534,13 +522,13 @@ function onWindowDrop(event: DragEvent): void {
           <button
             type="button"
             :data-sample="sample.name"
-            :disabled="sampleLoading !== '' || isSampleInstalled(sample)"
+            :disabled="sampleLoading !== '' || isSampleInstalled(sample, library.games.value)"
             @click="playSample(sample)"
           >
             {{
               sampleLoading === sample.name
                 ? "安装中…"
-                : isSampleInstalled(sample)
+                : isSampleInstalled(sample, library.games.value)
                   ? "已安装"
                   : "安装"
             }}
