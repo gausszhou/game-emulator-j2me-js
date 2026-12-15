@@ -18,6 +18,14 @@ public class Graphics {
 
     public void drawLine(int x1, int y1, int x2, int y2) {}
 
+    public void drawRect(int x, int y, int width, int height) {}
+
+    public void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3) {}
+
+    public void fillRoundRect(int x, int y, int width, int height, int arcWidth, int arcHeight) {}
+
+    public void setAlpha(int alpha) {}
+
     public void drawString(String str, int x, int y, int anchor) {}
 
     public void setFont(Font font) {}

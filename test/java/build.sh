@@ -1,5 +1,5 @@
 #!/bin/sh
-# 构建 text-acid.jar 与 key-test.jar（J2ME MIDlet 测试包）。
+# 构建 text-acid / key-test / benchmark_2d / benchmark_3d（J2ME MIDlet 测试包）。
 # 用法：test/java/build.sh [输出目录，默认 .tmp/roms]
 # 环境变量：JAVA_HOME（JDK 17，可选）
 #
@@ -12,6 +12,11 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 OUT=${1:-$ROOT/.tmp/roms}
+# 打包时会在子目录里执行 jar，输出路径必须是绝对路径。
+case "$OUT" in
+  /*) ;;
+  *) OUT="$ROOT/$OUT" ;;
+esac
 if [ -n "${JAVA_HOME:-}" ]; then
   JAVAC="$JAVA_HOME/bin/javac"; JAR="$JAVA_HOME/bin/jar"
 else
@@ -41,3 +46,5 @@ build() {
 
 build text-acid TextAcid
 build key-test KeyTest
+build benchmark_2d Benchmark2D
+build benchmark_3d Benchmark3D

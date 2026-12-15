@@ -1,0 +1,9 @@
+{
+  "version": "2",
+  "jars": [
+    { "name": "text-acid", "url": "preinstalled/text-acid.jar" },
+    { "name": "key-test", "url": "preinstalled/key-test.jar" },
+    { "name": "benchmark_2d", "url": "preinstalled/benchmark_2d.jar" },
+    { "name": "benchmark_3d", "url": "preinstalled/benchmark_3d.jar" }
+  ]
+}
