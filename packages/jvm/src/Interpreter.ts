@@ -1681,6 +1681,37 @@ export class Interpreter {
         return;
       }
 
+      case 0x2f: { // laload：数组里按 JS number 存 long 值
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
+        const [high, low] = this.longFromNumber(array.values[index] ?? 0);
+        this.pushLong(stack, high, low);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x30: { // faload
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
+        stack.push(Math.fround(array.values[index] ?? 0));
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x31: { // daload
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
+        this.pushDouble(stack, array.values[index] ?? 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
       case 0x4f: // iastore
       case 0x53: // aastore
       case 0x54: // bastore
@@ -1692,6 +1723,40 @@ export class Interpreter {
         const array = this.arrayElement(frame, reference, index);
         if (!array) return;
         array.values[index] = value | 0;
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x50: { // lastore
+        const low = stack.pop() ?? 0;
+        const high = stack.pop() ?? 0;
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
+        array.values[index] = high * 4294967296 + (low >>> 0);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x51: { // fastore
+        const value = stack.pop() ?? 0;
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
+        array.values[index] = Math.fround(value);
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x52: { // dastore
+        const [high, low] = this.popDouble(stack);
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
+        array.values[index] = this.doubleFromSlots(high, low);
         frame.pc = pc + 1;
         return;
       }
