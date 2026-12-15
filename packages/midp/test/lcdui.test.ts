@@ -396,7 +396,7 @@ describe("宿主销毁生命周期", () => {
     expect(destroyedNotified).toBe(1);
   });
 
-  it("右软键退出会停止音频", () => {
+  it("宿主关闭（挂断）会停止音频", () => {
     const calls: string[] = [];
     const audio: AudioSink = {
       playPcm: () => undefined,
@@ -405,7 +405,7 @@ describe("宿主销毁生命周期", () => {
     };
     const { host, interpreter, midlet } = setup(audio);
     interpreter.invokeVirtual(midlet, "startApp", "()V");
-    host.softKeyRight(interpreter);
+    host.shutdown(interpreter);
     expect(host.destroyed).toBe(true);
     expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(1);
     expect(calls).toEqual(["stop"]);
@@ -447,13 +447,23 @@ describe("Command / 软键", () => {
     expect(interpreter.invokeVirtual(host.current, "hit", "()I")).toBe(1);
   });
 
-  it("右软键调用 destroyApp 并退出", () => {
+  it("左软键没有 Command 时透传 -6 给 Canvas，不销毁 MIDlet", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+
+    expect(host.softKeyLeft(interpreter)).toBe(false);
+    expect(host.destroyed).toBe(false);
+    expect(interpreter.invokeVirtual(host.current, "lastKey", "()I")).toBe(-6);
+  });
+
+  it("右软键没有 Exit Command 时透传 -7 给 Canvas，不退出游戏", () => {
     const { host, interpreter, midlet } = setup();
     interpreter.invokeVirtual(midlet, "startApp", "()V");
 
     host.softKeyRight(interpreter);
-    expect(host.destroyed).toBe(true);
-    expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(1);
+    expect(host.destroyed).toBe(false);
+    expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(0);
+    expect(interpreter.invokeVirtual(host.current, "lastKey", "()I")).toBe(-7);
   });
 });
 

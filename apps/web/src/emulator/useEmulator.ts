@@ -403,6 +403,34 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     if (!host || !interpreter) return;
     try {
       host.softKeyRight(interpreter);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function softKeyLeftUp(): void {
+    if (!host || !interpreter) return;
+    try {
+      host.keyReleased(interpreter, -6);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function softKeyRightUp(): void {
+    if (!host || !interpreter) return;
+    try {
+      host.keyReleased(interpreter, -7);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  /** 挂断键：宿主销毁会话并停止音频（真机上由系统结束 MIDlet）。 */
+  function hangup(): void {
+    if (!host || !interpreter) return;
+    try {
+      host.shutdown(interpreter);
       status.value = "已退出";
     } catch (error) {
       fail(error);
@@ -494,17 +522,14 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     for (const action of next.actions) {
       if (padHeldActions.has(action)) continue;
       const special = actionSpecial(action);
-      if (special === "softLeft") softKeyLeft();
-      else if (special === "softRight") softKeyRight();
-      else if (special === "start") togglePause();
-      else {
-        const code = actionCode(action);
-        if (code !== undefined) {
-          try {
-            host.keyPressed(interpreter, code);
-          } catch (error) {
-            fail(error);
-          }
+      // 左右软键与开始键由下面的边沿检测统一触发，避免同一帧触发两次。
+      if (special === "softLeft" || special === "softRight" || special === "start") continue;
+      const code = actionCode(action);
+      if (code !== undefined) {
+        try {
+          host.keyPressed(interpreter, code);
+        } catch (error) {
+          fail(error);
         }
       }
     }
@@ -521,7 +546,9 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     padHeldActions = next.actions;
 
     if (next.softLeft && !padSoftLeft) softKeyLeft();
+    if (!next.softLeft && padSoftLeft) softKeyLeftUp();
     if (next.softRight && !padSoftRight) softKeyRight();
+    if (!next.softRight && padSoftRight) softKeyRightUp();
     padSoftLeft = next.softLeft;
     padSoftRight = next.softRight;
 
@@ -556,8 +583,13 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     const action = resolveKeyboard(event);
     if (action) {
       event.preventDefault();
-      const code = actionCode(action);
-      if (code !== undefined) keyUp(code);
+      const special = actionSpecial(action);
+      if (special === "softLeft") softKeyLeftUp();
+      else if (special === "softRight") softKeyRightUp();
+      else {
+        const code = actionCode(action);
+        if (code !== undefined) keyUp(code);
+      }
       return;
     }
     const code = fallbackCode(event);
@@ -670,6 +702,9 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     keyUp,
     softKeyLeft,
     softKeyRight,
+    softKeyLeftUp,
+    softKeyRightUp,
+    hangup,
     screenshot,
     toggleFullscreen,
     fail,

@@ -89,7 +89,8 @@ packages/midp/src/m3g/
   对齐朝向烘焙、`Object3D.duplicate` 子树复制已实现；M3G 1.1 公共方法
   不再落入 `UnsupportedOperationException` 桩（兜底保留以防未来缺口）。
 - 预装 JAR：`apps/web/public/preinstalled.json` 首次启动时自动安装
-  `text-acid`、`key-test`、`benchmark_2d`、`benchmark_3d`；清单走
+  `text-acid`、`key-test`、`benchmark_2d`、`benchmark_3d` 与经典
+  `JBenchmark`/`JBenchmark2`/`JBenchmark3D`/`JBenchmarkHD`；清单走
   `publicUrl`，卸载后不会因刷新被强制装回。
 
 

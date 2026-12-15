@@ -190,8 +190,16 @@ try {
     process.exitCode = 1;
   }
 
-  console.log("5. 挂断键退出应用");
+  console.log("5. 右软键透传不退出，挂断键退出应用");
   await press('[data-soft="right"]');
+  await delay(300);
+  const afterSoftRight = await evaluate("window.__os?.shell.currentView ?? null");
+  console.log(`   右软键后视图：${afterSoftRight}`);
+  if (afterSoftRight !== "app") {
+    console.error("右软键不应退出应用视图");
+    process.exitCode = 1;
+  }
+  await press('[data-action="hangup"]');
   await delay(600);
   const afterExit = await evaluate("window.__os?.shell.currentView ?? null");
   console.log(`   退出后视图：${afterExit}`);

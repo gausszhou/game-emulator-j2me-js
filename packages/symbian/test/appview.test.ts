@@ -110,12 +110,26 @@ describe("Shell：按键路由", () => {
     expect(shell.currentView).toBe("app");
   });
 
-  it("右软键（挂断）退出应用并回菜单", () => {
+  it("右软键作为软键 2（-7）透传给应用，不直接退出", () => {
     const shell = new Shell({ clock: () => FIXED });
     const app = new FakeApp(appArea(false).height, [0, 0, 0]);
     shell.launch(app);
 
     shell.handleKey(KEY.softRight);
+    shell.handleKeyUp(KEY.softRight);
+    expect(app.pressed).toEqual([-7]);
+    expect(app.released).toEqual([-7]);
+    expect(app.destroyed).toBe(false);
+    expect(shell.currentView).toBe("app");
+    expect(shell.foreground).toBe(app);
+  });
+
+  it("挂断键退出应用并回菜单", () => {
+    const shell = new Shell({ clock: () => FIXED });
+    const app = new FakeApp(appArea(false).height, [0, 0, 0]);
+    shell.launch(app);
+
+    shell.hangup();
     expect(app.destroyed).toBe(true);
     expect(shell.currentView).toBe("menu");
     expect(shell.foreground).toBeUndefined();
@@ -146,7 +160,7 @@ describe("Shell：按键路由", () => {
     const shell = new Shell({ clock: () => FIXED, onAppExit: () => (exited += 1) });
     shell.launch(new FakeApp(appArea(false).height, [0, 0, 0]));
 
-    shell.handleKey(KEY.softRight);
+    shell.hangup();
     expect(exited).toBe(1);
   });
 

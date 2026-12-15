@@ -253,7 +253,7 @@ describe("S3 端到端：菜单 → 启动 → 合成 → 全屏 → 退出", ()
     const session = shell.foreground as RuntimeSession;
     session.step();
 
-    shell.handleKey(KEY.softRight);
+    shell.hangup();
     expect(session.status).toBe("destroyed");
     expect(shell.foreground).toBeUndefined();
     expect(shell.currentView).toBe("menu");

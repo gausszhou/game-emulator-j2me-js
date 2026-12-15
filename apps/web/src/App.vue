@@ -79,6 +79,9 @@ const {
   keyUp,
   softKeyLeft,
   softKeyRight,
+  softKeyLeftUp,
+  softKeyRightUp,
+  hangup: hangupMidlet,
   screenshot,
   toggleFullscreen,
   selectMidlet,
@@ -222,8 +225,14 @@ function onPointerDown(event: PointerEvent): void {
   if (!target) return;
   event.preventDefault();
   (target as Element & { setPointerCapture?: (id: number) => void }).setPointerCapture?.(event.pointerId);
-  if (target.getAttribute("data-action") === "pause") {
+  const action = target.getAttribute("data-action");
+  if (action === "pause") {
     togglePause();
+    return;
+  }
+  if (action === "hangup") {
+    if (osMode.value && osHost) osHost.hangup();
+    else hangupMidlet();
     return;
   }
   if (osMode.value && osHost) {
@@ -253,9 +262,26 @@ function onPointerDown(event: PointerEvent): void {
   }
 }
 
+function releaseSoftKey(which: "left" | "right"): void {
+  const code = which === "left" ? -6 : -7;
+  if (osMode.value && osHost) {
+    osHost.handleKeyUp(code);
+  } else if (which === "left") {
+    softKeyLeftUp();
+  } else {
+    softKeyRightUp();
+  }
+}
+
 function onPointerUp(event: PointerEvent): void {
   stopRepeat();
-  const target = (event.target as Element).closest("[data-key]");
+  const element = event.target as Element;
+  const soft = element.closest("[data-soft]")?.getAttribute("data-soft");
+  if (soft === "left" || soft === "right") {
+    releaseSoftKey(soft);
+    return;
+  }
+  const target = element.closest("[data-key]");
   if (!target) return;
   const key = target.getAttribute("data-key") ?? undefined;
   if (key === undefined) return;
@@ -268,7 +294,13 @@ function onPointerUp(event: PointerEvent): void {
 
 function onPointerCancel(event: PointerEvent): void {
   stopRepeat();
-  const target = (event.target as Element).closest("[data-key]");
+  const element = event.target as Element;
+  const soft = element.closest("[data-soft]")?.getAttribute("data-soft");
+  if (soft === "left" || soft === "right") {
+    releaseSoftKey(soft);
+    return;
+  }
+  const target = element.closest("[data-key]");
   if (!target) return;
   const key = target.getAttribute("data-key") ?? undefined;
   if (key !== undefined) keyUp(Number(key));
@@ -519,7 +551,7 @@ function onWindowDrop(event: DragEvent): void {
               <path d="M5 17.5v-4C5 9 10 6.3 20 6.3s15 2.7 15 7.2v4" />
             </svg>
           </button>
-          <button type="button" class="key key--end" data-key="-7" aria-label="挂断" title="挂断">
+          <button type="button" class="key key--end" data-action="hangup" aria-label="挂断" title="挂断">
             <svg class="key__icon" viewBox="0 0 40 20" aria-hidden="true">
               <path d="M6 11.5v-1.2c0-2.7 4.2-4.8 14-4.8s14 2.1 14 4.8v1.2" />
               <circle cx="20" cy="14.2" r="3.4" />

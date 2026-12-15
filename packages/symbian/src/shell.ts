@@ -165,6 +165,11 @@ export class Shell {
     this.onAppExit?.();
   }
 
+  /** 挂断/结束键：应用视图下销毁应用并回菜单。 */
+  hangup(): void {
+    if (this.view === "app" && this.app) this.closeApp();
+  }
+
   get currentView(): ShellView {
     return this.view;
   }
@@ -323,24 +328,14 @@ export class Shell {
   /**
    * 处理一个按键。返回是否被 OS 消费。
    *
-   * 应用视图下**不拦截**按键：只有挂断键（右软键/-7）与左软键是 OS 保留的，
-   * 其余（方向、确认、数字）全部透传给应用，和真机一致。
+   * 应用视图下所有 MIDP 键码（包括左右软键 -6/-7）都透传给应用，由 MIDlet
+   * 按真机语义自行处理；退出应用由独立的挂断键 `hangup()` 负责。
    */
   handleKey(code: number): boolean {
     const action = keyToAction(code);
     if (!action) return false;
 
     if (this.view === "app" && this.app) {
-      if (action === "soft-right") {
-        // 挂断 = 退出应用（S60 的通用约定）。
-        this.closeApp();
-        return true;
-      }
-      if (action === "soft-left") {
-        // 左软键交给应用自己当「选项/确认」处理（很多游戏把它当菜单键）。
-        this.app.keyPressed(-6);
-        return true;
-      }
       this.app.keyPressed(code);
       return true;
     }

@@ -538,6 +538,11 @@ export class OsHost {
     this.shell.handleKeyUp(code);
   }
 
+  /** 挂断/结束键：独立于右软键，应用视图下退出应用回菜单。 */
+  hangup(): void {
+    this.shell.hangup();
+  }
+
   /** 启动帧循环。 */
   start(): void {
     if (this.frame !== undefined) return;
