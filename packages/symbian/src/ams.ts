@@ -192,6 +192,27 @@ function inspect(bytes: Uint8Array): { uid: string; suite: Suite; apps: AppRecor
   return { uid, suite, apps, name };
 }
 
+/** 安装前的轻量预览：给 S60 安装确认对话框用，不写盘。 */
+export interface PackagePreview {
+  uid: string;
+  name: string;
+  vendor: string;
+  version: string;
+  midlets: Array<{ name: string; index: number }>;
+}
+
+/** 校验并预览一个 JAR；失败抛 InstallError，便于安装确认前给出可读原因。 */
+export function inspectJar(bytes: Uint8Array): PackagePreview {
+  const { uid, suite, apps, name } = inspect(bytes);
+  return {
+    uid,
+    name,
+    vendor: suite.attributes.get("MIDlet-Vendor") ?? apps[0]?.vendor ?? "",
+    version: suite.attributes.get("MIDlet-Version") ?? apps[0]?.version ?? "",
+    midlets: apps.map((app) => ({ name: app.midletName, index: app.midletIndex })),
+  };
+}
+
 /**
  * 安装一个 JAR。
  *
@@ -228,6 +249,11 @@ export async function install(storage: OsStorage, bytes: Uint8Array): Promise<In
     installedAt: existing?.installedAt ?? now,
     lastLaunched: now,
   };
+  // 升级失败要恢复旧版本，而不是把旧版本一起删掉。
+  const previousJar = existing ? await storage.getJar(uid) : undefined;
+  const previousApps = existing
+    ? (await storage.listApps()).filter((app) => app.uid === uid)
+    : [];
 
   try {
     await storage.putJar(uid, bytes);
@@ -236,8 +262,18 @@ export async function install(storage: OsStorage, bytes: Uint8Array): Promise<In
     await storage.deleteAppsOf(uid);
     for (const app of apps) await storage.putApp(app);
   } catch (error) {
-    // 半途失败会把系统留在不一致状态，回滚到安装前。
-    await storage.deletePackage(uid);
+    try {
+      if (existing) {
+        if (previousJar) await storage.putJar(uid, previousJar);
+        await storage.putPackage(existing);
+        await storage.deleteAppsOf(uid);
+        for (const app of previousApps) await storage.putApp(app);
+      } else {
+        await storage.deletePackage(uid);
+      }
+    } catch (restoreError) {
+      console.error("[symbian] 安装回滚失败：", restoreError);
+    }
     throw error;
   }
 
@@ -251,9 +287,26 @@ export async function install(storage: OsStorage, bytes: Uint8Array): Promise<In
   };
 }
 
-/** 卸载：连 JAR、菜单项与存档一起清掉。 */
-export async function uninstall(storage: OsStorage, uid: string): Promise<void> {
+export interface UninstallOptions {
+  /** 为 true 时卸载套件但保留该应用的 RMS 存档，重装后可继续读取。 */
+  readonly keepRms?: boolean;
+}
+
+/** 卸载：默认连 JAR、菜单项与存档一起清掉；可显式选择保留存档。 */
+export async function uninstall(
+  storage: OsStorage,
+  uid: string,
+  options: UninstallOptions = {},
+): Promise<void> {
+  if (!options.keepRms) {
+    await storage.deletePackage(uid);
+    return;
+  }
+  const rms = await storage.listRms(uid);
   await storage.deletePackage(uid);
+  for (const entry of rms) {
+    await storage.saveRms(uid, entry.store, entry.data);
+  }
 }
 
 /** 列出全部已安装应用，供菜单渲染。 */

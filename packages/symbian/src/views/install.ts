@@ -1,0 +1,80 @@
+import { METRICS, S60 } from "../theme.ts";
+import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
+import { drawSoftkeyBar } from "../ui/softkeyBar.ts";
+import type { Screen } from "../screen.ts";
+
+export type InstallPhase = "confirm" | "progress" | "done" | "error";
+
+export interface InstallState {
+  readonly phase: InstallPhase;
+  readonly name: string;
+  readonly message?: string;
+  /** 0..1，仅 progress 阶段使用。 */
+  readonly progress?: number;
+}
+
+function titleOf(phase: InstallPhase): string {
+  switch (phase) {
+    case "confirm":
+      return "安装应用？";
+    case "progress":
+      return "正在安装";
+    case "done":
+      return "安装完成";
+    case "error":
+      return "安装失败";
+  }
+}
+
+/** 画安装确认 / 进度 / 结果对话框。 */
+export function renderInstall(screen: Screen, state: InstallState): void {
+  const graphics = screen.begin(S60.contentBottom);
+  screen.gradient(
+    S60.contentTop,
+    S60.contentBottom,
+    0,
+    STATUS_BAR_HEIGHT,
+    SCREEN.width,
+    SCREEN.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
+  );
+
+  graphics.setColor(S60.headerBg);
+  graphics.fillRect(0, STATUS_BAR_HEIGHT, SCREEN.width, METRICS.header);
+  graphics.setColor(S60.headerText);
+  graphics.drawString(titleOf(state.phase), 8, STATUS_BAR_HEIGHT + 6, 20);
+
+  const boxLeft = 14;
+  const boxTop = 70;
+  const boxWidth = SCREEN.width - boxLeft * 2;
+  const boxHeight = 150;
+  graphics.setColor(0x1b344d);
+  graphics.fillRoundRect(boxLeft, boxTop, boxWidth, boxHeight, 10, 10);
+  graphics.setColor(S60.cellSelectedBorder);
+  graphics.drawRoundRect(boxLeft, boxTop, boxWidth, boxHeight, 10, 10);
+
+  graphics.setColor(S60.cellText);
+  graphics.drawString(state.name, SCREEN.width >> 1, boxTop + 14, 17);
+  if (state.message) {
+    const lines = state.message.match(/.{1,15}/g) ?? [];
+    let y = boxTop + 38;
+    for (const line of lines.slice(0, 5)) {
+      graphics.drawString(line, SCREEN.width >> 1, y, 17);
+      y += 12;
+    }
+  }
+
+  if (state.phase === "progress") {
+    const ratio = Math.max(0, Math.min(1, state.progress ?? 0.35));
+    const barLeft = boxLeft + 16;
+    const barWidth = boxWidth - 32;
+    const barTop = boxTop + boxHeight - 28;
+    graphics.setColor(0x0b1a26);
+    graphics.fillRect(barLeft, barTop, barWidth, 10);
+    graphics.setColor(S60.statusGlyph);
+    graphics.fillRect(barLeft + 1, barTop + 1, Math.max(0, Math.floor((barWidth - 2) * ratio)), 8);
+  }
+
+  if (state.phase === "confirm") drawSoftkeyBar(graphics, "安装", "取消");
+  else if (state.phase === "progress") drawSoftkeyBar(graphics, "", "");
+  else drawSoftkeyBar(graphics, "确定", "");
+}

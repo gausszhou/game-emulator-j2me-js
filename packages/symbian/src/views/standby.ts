@@ -46,5 +46,5 @@ export function renderStandby(screen: Screen, state: StandbyState): void {
     graphics.drawString(state.hint, SCREEN.width >> 1, SCREEN.height - SOFTKEY_BAR_HEIGHT - 20, 17);
   }
 
-  drawSoftkeyBar(graphics, "菜单", "演示");
+  drawSoftkeyBar(graphics, "菜单", "设置");
 }

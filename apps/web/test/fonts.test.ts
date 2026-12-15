@@ -23,7 +23,8 @@ describe("12px 点阵字体（WEB-FONT-001）", () => {
 
   it("绘制器注入 @font-face，并指向随包分发的文件", () => {
     expect(painter).toContain("@font-face");
-    expect(painter).toContain("/fonts/ark-pixel-12px.woff2");
+    // 路径必须经 publicUrl() 拼上 BASE_URL，否则 Pages 子路径部署会 404。
+    expect(painter).toContain('publicUrl("fonts/ark-pixel-12px.woff2")');
     // 声明与「加载完清缓存」必须在同一处，避免改一个忘一个
     expect(painter).toContain("ensurePixelFont()");
     expect(painter).toContain("cache.clear()");

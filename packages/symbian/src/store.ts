@@ -1,4 +1,4 @@
-import type { AppRecord, PackageRecord, SettingKey } from "./types.ts";
+import type { AppRecord, PackageRecord, RmsEntry, SettingKey } from "./types.ts";
 
 /**
  * 系统存储接口（ADR-0015 §5）。
@@ -27,6 +27,8 @@ export interface OsStorage {
 
   // ---- 每应用存档 ----
   loadRms(uid: string, store: string): Promise<unknown | undefined>;
+  /** 列出某应用全部 RecordStore，供启动前同步预取到宿主缓存。 */
+  listRms(uid: string): Promise<RmsEntry[]>;
   saveRms(uid: string, store: string, data: unknown): Promise<void>;
   deleteRmsOf(uid: string): Promise<void>;
 

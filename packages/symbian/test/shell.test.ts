@@ -137,8 +137,17 @@ describe("Shell 状态机", () => {
     removeShell.handleKey(KEY.softLeft);
     removeShell.handleKey(KEY.down);
     removeShell.handleKey(KEY.select);
-    expect(onUninstall).toHaveBeenCalledWith(0);
+    expect(onUninstall).toHaveBeenCalledWith(0, false);
     expect(removeShell.currentView).toBe("menu");
+
+    const keepShell = new Shell({ clock: () => FIXED, onSelect, onUninstall });
+    keepShell.setApps(cells(2));
+    keepShell.show("menu");
+    keepShell.handleKey(KEY.softLeft);
+    keepShell.handleKey(KEY.down);
+    keepShell.handleKey(KEY.down);
+    keepShell.handleKey(KEY.select);
+    expect(onUninstall).toHaveBeenLastCalledWith(0, true);
   });
 
   it("setApps 收缩时把选中项夹回合法范围", () => {
@@ -148,6 +157,78 @@ describe("Shell 状态机", () => {
     expect(shell.selectedIndex).toBe(5);
     shell.setApps(cells(2));
     expect(shell.selectedIndex).toBe(1);
+  });
+});
+
+describe("Shell 安装 / 任务 / 设置", () => {
+  it("安装确认页：确认/取消/结果确认分别回调", () => {
+    const onInstallConfirm = vi.fn();
+    const onInstallCancel = vi.fn();
+    const onInstallDismiss = vi.fn();
+    const shell = new Shell({
+      clock: () => FIXED,
+      onInstallConfirm,
+      onInstallCancel,
+      onInstallDismiss,
+    });
+    shell.beginInstall("Demo");
+    expect(shell.currentView).toBe("install");
+    expect(shell.currentInstall?.phase).toBe("confirm");
+    shell.handleKey(KEY.select);
+    expect(onInstallConfirm).toHaveBeenCalledTimes(1);
+
+    shell.beginInstall("Demo");
+    shell.handleKey(KEY.softRight);
+    expect(onInstallCancel).toHaveBeenCalledTimes(1);
+
+    shell.installProgress("Demo");
+    shell.finishInstall(false, "文件已损坏");
+    expect(shell.currentInstall?.phase).toBe("error");
+    shell.handleKey(KEY.select);
+    expect(onInstallDismiss).toHaveBeenCalledTimes(1);
+
+    // 离开安装页后不残留上一次对话框状态。
+    shell.show("menu");
+    expect(shell.currentInstall).toBeUndefined();
+  });
+
+  it("任务列表上下选择、切换与取消回调", () => {
+    const onTaskSelect = vi.fn();
+    const onTaskCancel = vi.fn();
+    const shell = new Shell({
+      clock: () => FIXED,
+      onTaskSelect,
+      onTaskCancel,
+    });
+    shell.openTasks(cells(3), "应用 1");
+    expect(shell.currentView).toBe("tasks");
+    shell.handleKey(KEY.down);
+    expect(shell.selectedTaskIndex).toBe(1);
+    shell.handleKey(KEY.select);
+    expect(onTaskSelect).toHaveBeenCalledWith(1);
+    shell.handleKey(KEY.softRight);
+    expect(onTaskCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("待机页右软键进设置，选择设置项回调 key", () => {
+    const onOpenSettings = vi.fn();
+    const onSettingSelect = vi.fn();
+    const shell = new Shell({
+      clock: () => FIXED,
+      onOpenSettings,
+      onSettingSelect,
+    });
+    shell.handleKey(KEY.softRight);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    shell.openSettings([
+      { key: "menuLayout", label: "应用列表布局", value: "列表" },
+      { key: "appCount", label: "已安装应用", value: "2" },
+    ]);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.select);
+    expect(onSettingSelect).toHaveBeenCalledWith("appCount");
+    shell.handleKey(KEY.softRight);
+    expect(shell.currentView).toBe("standby");
   });
 });
 

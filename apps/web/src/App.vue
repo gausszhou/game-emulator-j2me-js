@@ -8,6 +8,7 @@ import { OsHost } from "./os/host.ts";
 import { idbStorage } from "./os/idb.ts";
 import { mapKey } from "./input.ts";
 import { AUDIO_STYLES, type AudioStyle } from "./emulator/audio.ts";
+import { publicUrl } from "./publicUrl.ts";
 
 
 const canvas = ref<HTMLCanvasElement | null>(null);
@@ -89,6 +90,10 @@ function onAudioStyleChange(event: Event): void {
   osHost?.setAudioStyle(style);
 }
 
+function openTasks(): void {
+  osHost?.openTasks();
+}
+
 const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
 
 
@@ -112,7 +117,7 @@ const sampleError = ref<string>("");
 
 async function loadSampleCatalog(): Promise<void> {
   try {
-    const response = await fetch("/samples.json");
+    const response = await fetch(publicUrl("samples.json"));
     if (!response.ok) return;
     const data = (await response.json()) as { games?: SampleGame[] };
     samples.value = Array.isArray(data.games) ? data.games : [];
@@ -141,7 +146,15 @@ async function playSample(sample: SampleGame): Promise<void> {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.length === 0) throw new Error("下载到的是空文件");
-    await library.importGame(sample.name, bytes);
+    if (osMode.value && osHost) {
+      // 安装确认/进度页画在 Symbian 屏幕上，先收起应用商店避免遮挡。
+      libraryOpen.value = false;
+      const result = await osHost.install(bytes);
+      if (result === "failed" || result === "cancelled") return;
+      await library.refresh();
+    } else {
+      await library.importGame(sample.name, bytes);
+    }
     closeLibraryOnMobile();
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -274,16 +287,30 @@ function closeLibraryOnMobile(): void {
   if (window.matchMedia("(max-width: 760px)").matches) libraryOpen.value = false;
 }
 
+async function importFile(file: File): Promise<void> {
+  if (osMode.value && osHost) {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const result = await osHost.install(bytes);
+      if (result !== "failed" && result !== "cancelled") await library.refresh();
+    } catch (error) {
+      status.value = `错误：${error instanceof Error ? error.message : String(error)}`;
+    }
+    return;
+  }
+  void library.importFile(file);
+}
+
 function onFileChange(): void {
   const file = fileInput.value?.files?.[0];
   if (!file) return;
-  void library.importFile(file);
+  void importFile(file);
   fileInput.value!.value = "";
 }
 
 function onDrop(event: DragEvent): void {
   const file = event.dataTransfer?.files?.[0];
-  if (file) void library.importFile(file);
+  if (file) void importFile(file);
 }
 
 onMounted(() => {
@@ -367,6 +394,9 @@ function onWindowDrop(event: DragEvent): void {
           @click="libraryOpen = !libraryOpen; keymapOpen = false"
         >
           <ToolIcon name="store" />
+        </button>
+        <button v-if="osMode" type="button" aria-label="任务列表" title="任务列表" @click="openTasks">
+          <ToolIcon name="tasks" />
         </button>
         <button
           type="button"

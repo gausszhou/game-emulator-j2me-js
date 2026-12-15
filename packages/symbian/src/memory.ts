@@ -3,6 +3,7 @@ import {
   type AppRecord,
   appId,
   type PackageRecord,
+  type RmsEntry,
   rmsKey,
   type SettingKey,
 } from "./types.ts";
@@ -83,6 +84,19 @@ export class MemoryStorage implements OsStorage {
 
   async loadRms(uid: string, store: string): Promise<unknown | undefined> {
     return this.rms.get(rmsKey(uid, store));
+  }
+
+  async listRms(uid: string): Promise<RmsEntry[]> {
+    const prefix = `${uid}/`;
+    return [...this.rms.entries()]
+      // saveRms(..., null) 表示删除；不要把它当成存在的存档返回。
+      .filter(([key, data]) => key.startsWith(prefix) && data !== null && data !== undefined)
+      .map(([key, data]) => ({
+        key,
+        uid,
+        store: key.slice(prefix.length),
+        data,
+      }));
   }
 
   async saveRms(uid: string, store: string, data: unknown): Promise<void> {

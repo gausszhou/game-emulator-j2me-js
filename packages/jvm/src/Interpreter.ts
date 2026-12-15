@@ -49,6 +49,8 @@ interface Frame {
   readonly stack: number[];
   /** 调用方 invoke 指令的 pc；异常向上传播时用来在调用方查异常表。 */
   readonly callerPc: number | undefined;
+  /** 宿主入口帧：返回时不要把返回值压进下面被挂起的那一层栈。 */
+  discardReturn?: boolean;
   pc: number;
 }
 
@@ -303,6 +305,104 @@ export class Interpreter {
     this.runToDepth(0);
     this.drainThreadStarts();
     return this.lastReturn;
+  }
+
+  /**
+   * 宿主同步调用主线程上的实例方法，允许主线程已有挂起帧。
+   *
+   * 应用的 `startApp` 或 `runSlice` 可能在预算耗尽后留下未返回的帧栈，
+   * 这时从宿主调用 `pauseApp` 不能要求栈为空：在主线程栈顶压入一个
+   * 宿主入口帧，执行到它返回后丢弃返回值，再恢复外层帧。
+   */
+  invokeVirtualOnMainThread(
+    handle: number,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[] = [],
+  ): number | undefined {
+    const previousThread = this.activeThread;
+    this.activeThread = 0;
+    try {
+      if (this.frames.length === 0) {
+        return this.invokeVirtualOnThread0(handle, methodName, descriptor, args);
+      }
+      const depth = this.frames.length;
+      const previousReturn = this.lastReturn;
+      const previousBoundary = this.nestedBoundary;
+      const previousYieldAbort = this.yieldAbort;
+      this.lastReturn = undefined;
+      this.nestedBoundary = depth;
+      this.yieldAbort = false;
+      try {
+        const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+        const target = this.findVirtual(classFile, methodName, descriptor);
+        const expected = argumentSlots(descriptor);
+        if (args.length !== expected) {
+          throw new Error(
+            `参数个数不符：${classFile.name}.${methodName}${descriptor} 需要 ${expected}，收到 ${args.length}`,
+          );
+        }
+        if (this.runtime.isNative(target.method)) {
+          this.lastReturn = this.runtime.invokeNative(
+            target.classFile.name,
+            methodName,
+            descriptor,
+            [handle, ...args],
+          );
+          return this.lastReturn;
+        }
+        this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
+        this.runToDepth(depth);
+        return this.lastReturn;
+      } finally {
+        this.lastReturn = previousReturn;
+        this.nestedBoundary = previousBoundary;
+        this.yieldAbort = previousYieldAbort;
+      }
+    } finally {
+      this.activeThread = previousThread;
+    }
+  }
+
+  /**
+   * 把实例方法作为宿主入口帧压到主线程上，不立即执行到返回。
+   *
+   * 用于恢复前台时的 `startApp`：它既可能很快返回，也可能是整帧主循环；
+   * 交给 `runSlice` 按帧预算执行，避免同步跑死宿主。返回值会被丢弃，
+   * 不会污染下面可能仍挂起的外层帧。
+   */
+  beginVirtualOnMainThread(
+    handle: number,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[] = [],
+  ): void {
+    const previousThread = this.activeThread;
+    this.activeThread = 0;
+    try {
+      const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+      const target = this.findVirtual(classFile, methodName, descriptor);
+      const expected = argumentSlots(descriptor);
+      if (args.length !== expected) {
+        throw new Error(
+          `参数个数不符：${classFile.name}.${methodName}${descriptor} 需要 ${expected}，收到 ${args.length}`,
+        );
+      }
+      if (this.runtime.isNative(target.method)) {
+        this.runtime.invokeNative(
+          target.classFile.name,
+          methodName,
+          descriptor,
+          [handle, ...args],
+        );
+        return;
+      }
+      const frame = this.createFrame(target.classFile, target.method, [handle, ...args], 0);
+      frame.discardReturn = true;
+      this.frames.push(frame);
+    } finally {
+      this.activeThread = previousThread;
+    }
   }
 
   /**
@@ -574,8 +674,8 @@ export class Interpreter {
   }
 
   private finishFrame(value: number | undefined): void {
-    this.frames.pop();
-    if (this.atNestedBoundary()) {
+    const frame = this.frames.pop();
+    if (frame?.discardReturn || this.atNestedBoundary()) {
       this.lastReturn = value;
       return;
     }
@@ -591,8 +691,8 @@ export class Interpreter {
 
   /** long 的调用帧返回值：高 32 位先入栈，低 32 位在栈顶。 */
   private finishFrameLong(high: number, low: number): void {
-    this.frames.pop();
-    if (this.atNestedBoundary()) {
+    const frame = this.frames.pop();
+    if (frame?.discardReturn || this.atNestedBoundary()) {
       this.lastReturn = low | 0;
       return;
     }
@@ -647,8 +747,8 @@ export class Interpreter {
 
   /** double 的调用帧返回值：高 32 位先入栈，低 32 位在栈顶。 */
   private finishFrameDouble(high: number, low: number): void {
-    this.frames.pop();
-    if (this.atNestedBoundary()) {
+    const frame = this.frames.pop();
+    if (frame?.discardReturn || this.atNestedBoundary()) {
       this.lastReturn = low | 0;
       return;
     }

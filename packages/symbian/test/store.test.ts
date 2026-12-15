@@ -74,6 +74,23 @@ describe("MemoryStorage", () => {
     expect(await storage.loadRms("bbb", "config")).toEqual({ owner: "bbb" });
   });
 
+  it("listRms 只返回指定应用的 RecordStore 全量数据", async () => {
+    const storage = new MemoryStorage();
+    await storage.saveRms("aaa", "config", { owner: "aaa" });
+    await storage.saveRms("aaa", "member", { level: 3 });
+    await storage.saveRms("bbb", "config", { owner: "bbb" });
+
+    const rows = await storage.listRms("aaa");
+    expect(rows.map((row) => row.store).sort()).toEqual(["config", "member"]);
+    expect(rows.every((row) => row.uid === "aaa")).toBe(true);
+    expect(rows.find((row) => row.store === "member")?.data).toEqual({ level: 3 });
+    expect(await storage.listRms("missing")).toEqual([]);
+
+    // saveRms 写 null 表示删除，listRms 不应再返回它。
+    await storage.saveRms("aaa", "member", null);
+    expect((await storage.listRms("aaa")).map((row) => row.store)).toEqual(["config"]);
+  });
+
   it("设置读写与默认值分离（默认值由调用方决定）", async () => {
     const storage = new MemoryStorage();
     expect(await storage.getSetting("osShell")).toBeUndefined();

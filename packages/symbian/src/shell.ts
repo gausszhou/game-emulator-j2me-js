@@ -5,11 +5,14 @@ import { drawStatusBar, type StatusInfo } from "./ui/statusBar.ts";
 import { drawSoftkeyBar } from "./ui/softkeyBar.ts";
 import { renderMenu, type MenuLayout } from "./views/menu.ts";
 import { OPTION_ITEMS, renderOptions } from "./views/options.ts";
+import { renderInstall, type InstallState } from "./views/install.ts";
+import { renderSettings, type SettingsItem } from "./views/settings.ts";
+import { renderTasks } from "./views/tasks.ts";
 import { renderStandby } from "./views/standby.ts";
 import { appArea } from "./types.ts";
 
-/** 当前显示哪个界面。`app` 表示前台有一个应用在跑（S3），`options` 是应用选项页。 */
-export type ShellView = "standby" | "menu" | "app" | "options";
+/** 当前显示哪个界面。`app` 表示前台有应用在跑，其余是 S60 系统页面。 */
+export type ShellView = "standby" | "menu" | "app" | "options" | "install" | "tasks" | "settings";
 
 /** 前台应用需要向 OS 提供的最小接口，便于测试注入假实现。 */
 export interface ShellApp {
@@ -34,7 +37,17 @@ export interface ShellOptions {
   /** `soft-left` 在菜单里打开选项页前回调，宿主可记录意图。 */
   onOptions?: () => void;
   /** 选项页选择「卸载应用」时回调，参数是当前菜单项索引。 */
-  onUninstall?: (index: number) => void;
+  onUninstall?: (index: number, keepRms: boolean) => void;
+  /** 安装确认/取消/结果确认回调。 */
+  onInstallConfirm?: () => void;
+  onInstallCancel?: () => void;
+  onInstallDismiss?: () => void;
+  /** 任务列表切换/取消回调。 */
+  onTaskSelect?: (index: number) => void;
+  onTaskCancel?: () => void;
+  /** 待机页进入设置、设置项修改回调。 */
+  onOpenSettings?: () => void;
+  onSettingSelect?: (key: string) => void;
   /** 应用退出（自己销毁或被用户挂断）后回调，宿主据此清理会话。 */
   onAppExit?: () => void;
   /** 应用列表布局，默认单列列表（`list`）；传 `grid` 可切回宫格。 */
@@ -64,10 +77,23 @@ export class Shell {
   private readonly battery: number;
   private readonly onSelect: ((index: number) => void) | undefined;
   private readonly onOptions: (() => void) | undefined;
-  private readonly onUninstall: ((index: number) => void) | undefined;
+  private readonly onUninstall: ((index: number, keepRms: boolean) => void) | undefined;
+  private readonly onInstallConfirm: (() => void) | undefined;
+  private readonly onInstallCancel: (() => void) | undefined;
+  private readonly onInstallDismiss: (() => void) | undefined;
+  private readonly onTaskSelect: ((index: number) => void) | undefined;
+  private readonly onTaskCancel: (() => void) | undefined;
+  private readonly onOpenSettings: (() => void) | undefined;
+  private readonly onSettingSelect: ((key: string) => void) | undefined;
   private readonly onAppExit: (() => void) | undefined;
-  private readonly menuLayout: MenuLayout;
+  private menuLayout: MenuLayout;
   private optionSelected = 0;
+  private installState: InstallState | undefined;
+  private taskCells: GridCell[] = [];
+  private taskSelected = 0;
+  private taskActiveLabel: string | undefined;
+  private settingsItems: SettingsItem[] = [];
+  private settingSelected = 0;
   private app: ShellApp | undefined;
 
   constructor(options: ShellOptions = {}) {
@@ -77,6 +103,13 @@ export class Shell {
     this.onSelect = options.onSelect;
     this.onOptions = options.onOptions;
     this.onUninstall = options.onUninstall;
+    this.onInstallConfirm = options.onInstallConfirm;
+    this.onInstallCancel = options.onInstallCancel;
+    this.onInstallDismiss = options.onInstallDismiss;
+    this.onTaskSelect = options.onTaskSelect;
+    this.onTaskCancel = options.onTaskCancel;
+    this.onOpenSettings = options.onOpenSettings;
+    this.onSettingSelect = options.onSettingSelect;
     this.onAppExit = options.onAppExit;
     this.menuLayout = options.menuLayout ?? "list";
   }
@@ -119,6 +152,91 @@ export class Shell {
     return this.optionSelected;
   }
 
+  /** 当前安装对话框状态，供宿主/测试观察。 */
+  get currentInstall(): InstallState | undefined {
+    return this.installState;
+  }
+
+  get selectedTaskIndex(): number {
+    return this.taskSelected;
+  }
+
+  get selectedSettingIndex(): number {
+    return this.settingSelected;
+  }
+
+  /** 动态切换应用列表布局（设置页修改后立即生效）。 */
+  setMenuLayout(layout: MenuLayout): void {
+    this.menuLayout = layout;
+  }
+
+  get currentMenuLayout(): MenuLayout {
+    return this.menuLayout;
+  }
+
+  /** 进入安装确认页。 */
+  beginInstall(name: string, detail?: string): void {
+    this.installState = { phase: "confirm", name, message: detail };
+    this.view = "install";
+  }
+
+  /** 显示安装进度页。 */
+  installProgress(name: string, message = "正在安装…", progress = 0.6): void {
+    this.installState = { phase: "progress", name, message, progress };
+    this.view = "install";
+  }
+
+  /** 显示安装成功或失败结果页。 */
+  finishInstall(ok: boolean, message: string): void {
+    const name = this.installState?.name ?? "";
+    this.installState = { phase: ok ? "done" : "error", name, message };
+    this.view = "install";
+  }
+
+  /** 直接显示一个安装错误（例如文件无法解析）。 */
+  showInstallError(name: string, message: string): void {
+    this.installState = { phase: "error", name, message };
+    this.view = "install";
+  }
+
+  /** 打开任务列表。 */
+  openTasks(cells: GridCell[], activeLabel?: string): void {
+    this.taskCells = cells;
+    this.taskActiveLabel = activeLabel;
+    this.taskSelected = Math.max(0, Math.min(this.taskSelected, cells.length - 1));
+    if (cells.length === 0) this.taskSelected = 0;
+    this.view = "tasks";
+  }
+
+  setTasks(cells: GridCell[], activeLabel?: string): void {
+    this.taskCells = cells;
+    this.taskActiveLabel = activeLabel;
+    this.taskSelected = Math.max(0, Math.min(this.taskSelected, cells.length - 1));
+    if (cells.length === 0) this.taskSelected = 0;
+  }
+
+  get currentTasks(): readonly GridCell[] {
+    return this.taskCells;
+  }
+
+  openSettings(items?: SettingsItem[]): void {
+    if (items) {
+      this.settingsItems = items;
+      this.settingSelected = 0;
+    }
+    this.view = "settings";
+  }
+
+  setSettings(items: SettingsItem[]): void {
+    this.settingsItems = items;
+    this.settingSelected = Math.max(0, Math.min(this.settingSelected, items.length - 1));
+    if (items.length === 0) this.settingSelected = 0;
+  }
+
+  get currentSettings(): readonly SettingsItem[] {
+    return this.settingsItems;
+  }
+
   get apps(): readonly GridCell[] {
     return this.cells;
   }
@@ -131,6 +249,8 @@ export class Shell {
   }
 
   show(view: ShellView): void {
+    // 离开安装页就清掉对话框状态，下一次安装失败才不会沿用上一次的应用名。
+    if (view !== "install") this.installState = undefined;
     this.view = view;
   }
 
@@ -159,6 +279,11 @@ export class Shell {
       return true;
     }
 
+    if (this.view === "install") {
+      this.performInstall(action);
+      return true;
+    }
+
     this.perform(action);
     return true;
   }
@@ -171,9 +296,14 @@ export class Shell {
   /** 直接执行动作（手柄/触屏也可以走这里）。 */
   perform(action: OsAction): void {
     if (this.view === "standby") {
-      // 待机界面：左软键进主菜单，上下键也可以直接进（S60 里菜单键才进，这里放宽）。
+      // 待机界面：左软键进主菜单，右软键进设置。
       if (action === "soft-left") {
         this.view = "menu";
+        return;
+      }
+      if (action === "soft-right") {
+        if (this.onOpenSettings) this.onOpenSettings();
+        else this.openSettings();
         return;
       }
       return;
@@ -182,7 +312,57 @@ export class Shell {
       this.performOptions(action);
       return;
     }
+    if (this.view === "install") {
+      this.performInstall(action);
+      return;
+    }
+    if (this.view === "tasks") {
+      this.performTasks(action);
+      return;
+    }
+    if (this.view === "settings") {
+      this.performSettings(action);
+      return;
+    }
     this.performMenu(action);
+  }
+
+  private performInstall(action: OsAction): void {
+    const phase = this.installState?.phase;
+    if (!phase) return;
+    if (phase === "confirm") {
+      if (action === "select" || action === "soft-left") this.onInstallConfirm?.();
+      else if (action === "soft-right") this.onInstallCancel?.();
+      return;
+    }
+    if (phase === "progress") return;
+    if (action === "select" || action === "soft-left" || action === "soft-right") {
+      this.onInstallDismiss?.();
+    }
+  }
+
+  private performTasks(action: OsAction): void {
+    const count = this.taskCells.length;
+    if (action === "up" && count > 0) this.taskSelected = (this.taskSelected + count - 1) % count;
+    else if (action === "down" && count > 0) this.taskSelected = (this.taskSelected + 1) % count;
+    else if ((action === "select" || action === "soft-left") && count > 0) {
+      this.onTaskSelect?.(this.taskSelected);
+    } else if (action === "soft-right") {
+      if (this.onTaskCancel) this.onTaskCancel();
+      else this.view = this.app ? "app" : "menu";
+    }
+  }
+
+  private performSettings(action: OsAction): void {
+    const count = this.settingsItems.length;
+    if (action === "up" && count > 0) this.settingSelected = (this.settingSelected + count - 1) % count;
+    else if (action === "down" && count > 0) this.settingSelected = (this.settingSelected + 1) % count;
+    else if ((action === "select" || action === "soft-left") && count > 0) {
+      const item = this.settingsItems[this.settingSelected];
+      if (item) this.onSettingSelect?.(item.key);
+    } else if (action === "soft-right") {
+      this.view = "standby";
+    }
   }
 
   private performMenu(action: OsAction): void {
@@ -252,7 +432,9 @@ export class Shell {
     if (option === 0) {
       this.onSelect?.(index);
     } else if (option === 1) {
-      this.onUninstall?.(index);
+      this.onUninstall?.(index, false);
+    } else if (option === 2) {
+      this.onUninstall?.(index, true);
     }
   }
 
@@ -280,6 +462,19 @@ export class Shell {
     if (this.view === "app") {
       this.renderApp();
       if (this.app?.isFullscreen) return this.screen;
+    } else if (this.view === "install") {
+      if (this.installState) renderInstall(this.screen, this.installState);
+    } else if (this.view === "tasks") {
+      renderTasks(this.screen, {
+        labels: this.taskCells.map((cell) => cell.label),
+        selected: this.taskSelected,
+        active: this.taskActiveLabel,
+      });
+    } else if (this.view === "settings") {
+      renderSettings(this.screen, {
+        items: this.settingsItems,
+        selected: this.settingSelected,
+      });
     } else if (this.view === "options") {
       renderOptions(this.screen, {
         appLabel: this.cells[this.selected]?.label,

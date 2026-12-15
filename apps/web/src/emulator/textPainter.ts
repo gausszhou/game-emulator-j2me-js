@@ -1,4 +1,5 @@
 import { type Font, type TextPainter } from "@gausszhou/j2me-midp";
+import { publicUrl } from "../publicUrl.ts";
 
 /**
  * Web 端字形渲染：统一用 12px 点阵字体（Ark Pixel，随包分发）。
@@ -22,7 +23,7 @@ const CJK_SIZE = 12;
  */
 const PIXEL_FAMILY = '"Ark Pixel 12px"';
 /** 字体文件（OFL-1.1，见 public/fonts/ark-pixel-12px-OFL.txt）。 */
-const PIXEL_FONT_URL = "/fonts/ark-pixel-12px.woff2";
+const PIXEL_FONT_URL = publicUrl("fonts/ark-pixel-12px.woff2");
 /** 二值化阈值：低于它的是抗锯齿灰边，不能留。 */
 const ALPHA_THRESHOLD = 96;
 /** 斜体在 12px 点阵上的倾斜量：顶行比底行右移约 2px。 */

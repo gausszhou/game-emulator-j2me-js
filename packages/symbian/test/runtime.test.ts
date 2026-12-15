@@ -228,6 +228,19 @@ describe("RuntimeSession：启动与帧推进", () => {
     session.destroy();
   });
 
+  it("startApp 还没执行到返回时也能 pause/resume（主线程有挂起帧）", () => {
+    const { session } = makeSession();
+    session.start();
+    // 故意不 step：此时 startApp 帧还压在解释器栈上。
+    expect(() => session.pause()).not.toThrow();
+    expect(session.status).toBe("paused");
+    expect(session.step()).toBe(false);
+    expect(() => session.resume()).not.toThrow();
+    expect(session.status).toBe("running");
+    expect(session.step()).toBe(true);
+    session.destroy();
+  });
+
   it("destroy 后幂等，重复调用不抛错", () => {
     const { session } = makeSession();
     session.start();

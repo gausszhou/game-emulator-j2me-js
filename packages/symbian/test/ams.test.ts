@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { compareVersions, install, InstallError, listInstalled, uninstall } from "../src/ams.ts";
+import { compareVersions, inspectJar, install, InstallError, listInstalled, uninstall } from "../src/ams.ts";
 import { MemoryStorage } from "../src/memory.ts";
 
 const ROMS = join(process.cwd(), ".tmp", "roms");
@@ -136,6 +136,63 @@ describe.skipIf(available.length === 0)("install 真实样本", () => {
 
     expect(storage.stats).toEqual({ packages: 0, jars: 0, apps: 0, rms: 0 });
     expect(await listInstalled(storage)).toEqual([]);
+  });
+
+  it("inspectJar 只返回预览信息，不写存储", async () => {
+    const preview = inspectJar(read(available[0]!));
+    expect(preview.name.length).toBeGreaterThan(0);
+    expect(preview.midlets.length).toBeGreaterThan(0);
+    expect(preview.uid).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("卸载选择保留存档时，JAR 与菜单项仍清除，RMS 留下", async () => {
+    const storage = new MemoryStorage();
+    const bytes = read(available[0]!);
+    const result = await install(storage, bytes);
+    await storage.saveRms(result.uid, "config", { records: [1, 2, 3] });
+
+    await uninstall(storage, result.uid, { keepRms: true });
+
+    expect(await storage.getPackage(result.uid)).toBeUndefined();
+    expect(await storage.getJar(result.uid)).toBeUndefined();
+    expect((await storage.listApps()).filter((app) => app.uid === result.uid)).toEqual([]);
+    expect(await storage.loadRms(result.uid, "config")).toEqual({ records: [1, 2, 3] });
+
+    // 重新安装后仍可读到旧存档
+    await install(storage, bytes);
+    expect(await storage.loadRms(result.uid, "config")).toEqual({ records: [1, 2, 3] });
+  });
+
+  it("升级中途失败会恢复旧版本而不是把旧版本删掉", async () => {
+    const storage = new MemoryStorage();
+    const bytes = read(available[0]!);
+    const first = await install(storage, bytes);
+    // 伪造一个更低的旧版本，并写入旧 JAR 哨兵，触发真实升级路径。
+    const oldRecord = { ...(await storage.getPackage(first.uid))!, version: "0.1.0" };
+    await storage.putPackage(oldRecord);
+    await storage.putJar(first.uid, new Uint8Array([1, 2, 3]));
+
+    let failPutApp = true;
+    const broken = new Proxy(storage, {
+      get(target, property) {
+        if (property === "putApp") {
+          return async (record: unknown) => {
+            if (failPutApp) {
+              failPutApp = false;
+              throw new Error("模拟升级写盘失败");
+            }
+            return target.putApp(record as never);
+          };
+        }
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    await expect(install(broken as never, bytes)).rejects.toThrow("模拟升级写盘失败");
+    expect((await storage.getPackage(first.uid))?.version).toBe("0.1.0");
+    expect([...(await storage.getJar(first.uid))!]).toEqual([1, 2, 3]);
+    expect((await storage.listApps()).filter((app) => app.uid === first.uid)).toHaveLength(first.apps.length);
   });
 
   it("listInstalled 把套件与菜单项配对，并让空套件排在最后", async () => {

@@ -1,4 +1,4 @@
-import type { AppRecord, LegacyGame, OsStorage, PackageRecord, SettingKey } from "@gausszhou/j2me-symbian";
+import type { AppRecord, LegacyGame, OsStorage, PackageRecord, RmsEntry, SettingKey } from "@gausszhou/j2me-symbian";
 import { rmsKey } from "@gausszhou/j2me-symbian";
 
 /**
@@ -168,6 +168,13 @@ export const idbStorage: OsStorage = {
   async loadRms(uid: string, store: string): Promise<unknown | undefined> {
     const row = await read<RmsRow>(RMS, rmsKey(uid, store));
     return row?.data;
+  },
+
+  async listRms(uid: string): Promise<RmsEntry[]> {
+    const rows = await readAll<RmsRow>(RMS);
+    return rows
+      .filter((row) => row.uid === uid && row.data !== null && row.data !== undefined)
+      .map((row) => ({ key: row.key, uid: row.uid, store: row.store, data: row.data }));
   },
 
   async saveRms(uid: string, store: string, data: unknown): Promise<void> {

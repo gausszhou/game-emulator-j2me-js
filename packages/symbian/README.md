@@ -11,12 +11,15 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 | 模块 | 内容 |
 |---|---|
 | 待机界面 | `renderStandby`：信号/电量/时钟状态栏、运营商名、左右软键 |
-| 应用网格 | `drawGrid` / `visibleRows`：图标 + 名称的 3×4 网格，支持选中与翻页 |
+| 应用菜单 | `renderMenu`：单列列表（默认）与 3×4 宫格两种布局，支持选中、翻页与最近启动排序 |
 | 软键栏 | `drawSoftkeyBar`：S60 的左/右软键文案（选中/选项/返回/退出） |
 | 输入映射 | `KEY` / `keyToAction` / `actionToKey`：S60 设备键 ↔ OS 动作（上/下/左/右/选择/左右软键/退出） |
 | 应用身份 | `appUid(jar)`：`sha1(jar)` 的前 8 字节，16 位十六进制，用作稳定 UID |
-| AMS | 安装 / 卸载 / 枚举：校验 ZIP、解析 JAD 清单、检查 MIDlet 类是否存在、拒绝版本降级 |
-| 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换 |
+| AMS | 安装 / 卸载 / 枚举：校验 ZIP、解析 JAD 清单、检查 MIDlet 类是否存在、拒绝版本降级、升级失败回滚、卸载可保留存档 |
+| 安装 UI | `renderInstall`：确认 → 进度 → 完成/失败的结果页状态 |
+| 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换、`pauseApp`/`startApp` 生命周期 |
+| 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停；宿主最多保留 2 个 Runtime（LRU） |
+| 设置 | `renderSettings`：应用列表布局等可持久化设置项 |
 | 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储 |
 | 主题 | `S60` / `METRICS`：配色与度量常量 |
 
@@ -31,6 +34,10 @@ shell.handleKey(KEY.select);        // 选中应用（返回 true 表示已消�
 shell.launch(app);                  // 前台切到应用
 shell.render();                     // 得到一块 240×320 的 Screen
 
+shell.beginInstall("Demo", "1.0");  // 安装确认页；宿主再调用 installProgress/finishInstall
+shell.openTasks(cells, "Demo");     // 打开任务列表
+shell.openSettings([{ key: "menuLayout", label: "应用列表布局", value: "列表" }]);
+
 // 应用会话：创建 MIDP 环境并推进
 const session = new RuntimeSession({ record, app, jar, storage });
 session.start();
@@ -42,10 +49,12 @@ session.step();                     // 每帧调用，返回是否仍需继续�
 安装侧不碰运行时，所以在 Node 里就能跑：
 
 ```ts
-import { install, listInstalled } from "@gausszhou/j2me-symbian";
+import { inspectJar, install, listInstalled, uninstall } from "@gausszhou/j2me-symbian";
 
+const preview = inspectJar(bytes);              // 只校验并返回名称/厂商/版本，不写存储
 const result = await install(storage, bytes);   // 校验 ZIP / 清单 / MIDlet 类，登记到存储
 const apps = await listInstalled(storage);
+await uninstall(storage, result.uid, { keepRms: true }); // 保留每应用存档
 ```
 
 ## 目录
@@ -63,8 +72,8 @@ src/
 ├── store.ts      # OsStorage / LegacySource 接口
 ├── memory.ts     # 内存实现，供测试与无持久化场景
 ├── migrate.ts    # 旧宿主数据迁移
-├── ui/           # statusBar / softkeyBar / grid / icon
-└── views/        # standby / menu
+├── ui/           # statusBar / softkeyBar / grid / list / icon
+└── views/        # standby / menu / options / install / tasks / settings
 ```
 
 ## 设计约束
@@ -102,9 +111,10 @@ pnpm vitest run packages/symbian
 ## 已知限制
 
 - 只模拟 S60 3rd 的一屏 240×320，没有多分辨率与主题切换；
-- 网格固定 3 列 × 4 行，没有文件夹与长按菜单；
+- 菜单没有文件夹与长按菜单；
 - 输入映射覆盖 S60 的常用键，缺少拨号盘长按、音量键等次要按键；
-- 没有进程管理：同一时刻只有一个应用在前台（符合 MIDP 的约定）。
+- 同一时刻只有一个应用在前台；后台最多保留一个暂停的 Runtime，超出按 LRU 销毁；
+- 设置页目前只有应用列表布局等少量可持久化项（`custom:menuLayout`）。
 
 ## 相关文档
 

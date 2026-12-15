@@ -170,7 +170,8 @@ export class RuntimeSession {
   /** 切到后台：调用 `pauseApp()`，之后 `step()` 不再推进。 */
   pause(): void {
     if (this.state !== "running" || !this.interpreter) return;
-    this.interpreter.invokeVirtual(this.midlet, "pauseApp", "()V");
+    // 主线程可能停在上一帧预算耗尽的半途中，不能假设调用栈为空。
+    this.interpreter.invokeVirtualOnMainThread(this.midlet, "pauseApp", "()V");
     this.state = "paused";
     diagnostics.info("symbian", "应用切后台", { app: this.app.id });
   }
@@ -178,7 +179,8 @@ export class RuntimeSession {
   /** 切回前台：MIDP 规范里恢复也走 `startApp()`。 */
   resume(): void {
     if (this.state !== "paused" || !this.interpreter) return;
-    this.interpreter.invokeVirtual(this.midlet, "startApp", "()V");
+    // startApp 可能只是设置界面，也可能直接进入游戏主循环；交给逐帧调度。
+    this.interpreter.beginVirtualOnMainThread(this.midlet, "startApp", "()V");
     this.state = "running";
     diagnostics.info("symbian", "应用回到前台", { app: this.app.id });
   }

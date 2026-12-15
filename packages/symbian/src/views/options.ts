@@ -4,7 +4,7 @@ import { drawSoftkeyBar } from "../ui/softkeyBar.ts";
 import type { Screen } from "../screen.ts";
 
 /** 应用选项页的条目。顺序与 Shell 的选项索引一致。 */
-export const OPTION_ITEMS = ["打开应用", "卸载应用", "取消"] as const;
+export const OPTION_ITEMS = ["打开应用", "卸载应用", "卸载并保留存档", "取消"] as const;
 
 export interface OptionsState {
   /** 当前选中的应用名；为空菜单时为 undefined。 */

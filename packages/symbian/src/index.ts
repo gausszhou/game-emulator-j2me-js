@@ -27,11 +27,14 @@ export {
   install,
   uninstall,
   listInstalled,
+  inspectJar,
   compareVersions,
   InstallError,
   type InstallFailure,
   type InstallResult,
   type InstalledPackage,
+  type PackagePreview,
+  type UninstallOptions,
 } from "./ams.ts";
 export { Screen, mix, type PixelSource } from "./screen.ts";
 export { S60, METRICS } from "./theme.ts";
@@ -44,6 +47,9 @@ export { drawList, visibleListRows, LIST_TOP, LIST_BOTTOM, type ListCell } from 
 export { decodeIcon, drawIcon, type DecodedIcon } from "./ui/icon.ts";
 export { renderMenu, type MenuState, type MenuLayout } from "./views/menu.ts";
 export { renderOptions, OPTION_ITEMS, type OptionsState } from "./views/options.ts";
+export { renderInstall, type InstallState, type InstallPhase } from "./views/install.ts";
+export { renderTasks, type TaskListState } from "./views/tasks.ts";
+export { renderSettings, type SettingsItem, type SettingsState } from "./views/settings.ts";
 export { renderStandby, type StandbyState } from "./views/standby.ts";
 
 /* ---- S3：运行时接入 ---- */

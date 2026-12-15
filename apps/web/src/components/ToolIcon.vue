@@ -3,6 +3,7 @@ defineProps<{
   name:
     | "library"
     | "store"
+    | "tasks"
     | "keyboard"
     | "skin"
     | "pause"
@@ -35,6 +36,11 @@ defineProps<{
       <path d="M4 8h16l-1 12H5z" />
       <path d="M8 8V6a4 4 0 0 1 8 0v2" />
       <path d="M9 12h.01M15 12h.01" />
+    </template>
+    <template v-else-if="name === 'tasks'">
+      <rect x="4" y="5" width="16" height="5" rx="1.5" />
+      <rect x="4" y="14" width="16" height="5" rx="1.5" />
+      <path d="M7 7.5h.01M7 16.5h.01" />
     </template>
     <template v-else-if="name === 'keyboard'">
       <rect x="3" y="6" width="18" height="12" rx="2" />

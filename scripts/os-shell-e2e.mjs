@@ -134,11 +134,28 @@ try {
     const response = await fetch("hello-canvas.jar");
     if (!response.ok) return "no-jar";
     const bytes = new Uint8Array(await response.arrayBuffer());
-    await os.install(bytes);
-    return "ok";
+    window.__osPendingInstall = os.install(bytes);
+    return "confirming";
   })()`);
-  console.log(`   安装结果：${installed}`);
-  await delay(600);
+  console.log(`   安装对话框：${installed}`);
+  for (let i = 0; i < 50; i += 1) {
+    await delay(100);
+    const phase = await evaluate("window.__os?.shell.currentInstall?.phase ?? null");
+    if (phase === "confirm") break;
+  }
+  await shot("03-install-confirm");
+  // 左软键确认安装
+  await evaluate("window.__os.shell.handleKey(-5)");
+  for (let i = 0; i < 50; i += 1) {
+    await delay(100);
+    const phase = await evaluate("window.__os?.shell.currentInstall?.phase ?? null");
+    if (phase === "done" || phase === "error") break;
+  }
+  await shot("03-install-done");
+  // 结果页点确定返回菜单
+  await evaluate("window.__os.shell.handleKey(-5)");
+  await delay(400);
+  console.log(`   安装结果：${await evaluate("window.__os?.shell.apps.length ?? 0")} 个应用`);
   await shot("03-installed");
 
   console.log("4. 从菜单启动应用");

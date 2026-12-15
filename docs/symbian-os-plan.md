@@ -1,7 +1,8 @@
 # Symbian OS 外壳实现方案
 
-> 状态：**实施中**。ADR-0015 已接受；S0（存储与迁移）、S1（安装链路）、
-> S2（屏幕与界面）、S3（运行时接入）已完成，S4 起为安装 UI 与生命周期。
+> 状态：**已完成**。ADR-0015 已接受；S0（存储与迁移）、S1（安装链路）、
+> S2（屏幕与界面）、S3（运行时接入）、S4（安装 UI）、S5（多应用生命周期）与
+> S6（卸载/升级/每应用存档隔离与设置页）均已完成。
 >
 > 目标：把现在的「拖入 JAR 就直接全屏跑一个 MIDlet」，改造成「拖入 JAR 会**安装**进
 > 一个 Symbian S60 系统，出现在菜单里，点图标才启动；退出回到菜单；可以卸载」。
@@ -287,11 +288,11 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 | --- | --- | --- |
 | **S0** ✅ | 存储与迁移：`packages/symbian` 的 `types/store/memory/migrate/uid`；`library.ts` 改适配层，旧数据自动导入 | 已达成：18 个单测（SHA-1 向量、删除级联、存档隔离、迁移幂等/失败重试） |
 | **S1** ✅ | 安装链路：`ams.ts` 的 `install/uninstall/listInstalled` + 版本比较 | 已达成：四个真实 JAR 均装出 1 套件 + 1 菜单项 + 图标；重复安装返回 unchanged；降级被拒；31 个单测 |
-| **S2** | 屏幕与视图：`screen.ts` 合成 + 状态栏/软键栏/九宫格 + 待机/菜单视图 | 菜单列出已装应用；方向键+确认键可导航；golden 像素比对 |
-| **S3** | 接入运行时：启动应用、`240×272` 应用区、应用帧合成、全屏切换 | ✅ 已完成：`RuntimeSession` + `Shell` app 视图 + `DisplayHost` 可变尺寸；浏览器实测「安装 → 启动 → 应用区合成 → 挂断退出」全链路（`scripts/os-shell-e2e.mjs`） |
-| **S4** | 安装 UI：拖放→确认→进度→完成/失败提示 | 拖入 4 个样本都能装；损坏文件有提示 |
-| **S5** | 多应用与生命周期：切后台 `pauseApp`、任务列表、内存上限 | 两个应用来回切换不崩；后台应用不再吃 CPU |
-| **S6** | 卸载 / 升级 / 每应用存档隔离 + 设置页 | 卸载后存档一起清；重装能读到旧存档（若选择保留） |
+| **S2** ✅ | 屏幕与视图：`screen.ts` 合成 + 状态栏/软键栏/九宫格/单列列表 + 待机/菜单/选项视图 | 菜单列出已装应用；方向键+确认键可导航；选项页支持卸载与保留存档 |
+| **S3** ✅ | 接入运行时：启动应用、`240×272` 应用区、应用帧合成、全屏切换 | 已完成：`RuntimeSession` + `Shell` app 视图 + `DisplayHost` 可变尺寸；浏览器实测「安装 → 启动 → 应用区合成 → 挂断退出」全链路（`scripts/os-shell-e2e.mjs`） |
+| **S4** ✅ | 安装 UI：拖放→确认→进度→完成/失败提示 | 已完成：`inspectJar` 预览 → S60 确认页 → 进度页 → 成功/失败结果页；损坏文件显示可读原因且不写入存储；取消安装无残留 |
+| **S5** ✅ | 多应用与生命周期：切后台 `pauseApp`、任务列表、内存上限 | 已完成：任务列表（工具栏任务按钮）与前后台切换，后台 `runSlice` 停止推进，最多保留 2 个 Runtime 并按 LRU 销毁；`pause`/`resume` 支持主线程挂起帧 |
+| **S6** ✅ | 卸载 / 升级 / 每应用存档隔离 + 设置页 | 已完成：默认卸载连 RMS 清除、选项页可「卸载并保留存档」、升级失败回滚旧版本、RMS 在会话启动前同步预取、设置页可切换并持久化菜单布局（`custom:menuLayout`） |
 
 每阶段都要有 Node 侧单测（S0/S1/S5 的大部分逻辑不依赖 DOM）。
 
@@ -329,7 +330,12 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 | 阶段 | 状态 | 落点 |
 | --- | --- | --- |
 | S0 存储与迁移 | 完成 | `packages/symbian/src/{types,uid,store,memory,migrate}.ts`、`apps/web/src/os/idb.ts`、`apps/web/src/library.ts` |
-| S1 安装链路 | 完成 | `packages/symbian/src/ams.ts` |
+| S1 安装链路 | 完成 | `packages/symbian/src/ams.ts`（`inspectJar` / `install` / `uninstall` / 升级回滚） |
+| S2 屏幕与视图 | 完成 | `packages/symbian/src/{screen,theme,input,shell}.ts`、`ui/*`、`views/{standby,menu,options}.ts` |
+| S3 运行时接入 | 完成 | `packages/symbian/src/runtime.ts`、`apps/web/src/os/host.ts`、`scripts/os-shell-e2e.mjs` |
+| S4 安装 UI | 完成 | `packages/symbian/src/views/install.ts`、`apps/web/src/os/host.ts`、`apps/web/src/App.vue` |
+| S5 任务与生命周期 | 完成 | `packages/symbian/src/views/tasks.ts`、`shell.ts`、`runtime.ts`、`apps/web/src/os/host.ts` |
+| S6 卸载/升级/存档/设置 | 完成 | `views/{options,settings}.ts`、`ams.ts`、`store.ts`、`memory.ts`、`apps/web/src/os/idb.ts`、`host.ts` |
 
 S1 实测（四个样本，`MemoryStorage`）：
 
@@ -345,13 +351,23 @@ S1 实测（四个样本，`MemoryStorage`）：
 
 - `Jar` 对垃圾字节很宽容（会当成空归档），所以「是不是 ZIP」必须自己判签名，
   否则错误会从「不是 JAR」退化成含糊的「没有 MIDlet-1」；
-- 安装失败要回滚：`putJar/putPackage/putApp` 任一步抛错都 `deletePackage`，
-  不留半成品。
+- 安装失败要回滚：`putJar/putPackage/putApp` 任一步抛错都恢复旧版本（新装则
+  `deletePackage`），不留半成品。
+
+S4–S6 浏览器实测（真实 IndexedDB + 真实 headless Chrome，共 29 项检查通过）：
+
+- 损坏 JAR 显示可读错误且不写入存储；取消安装无残留；确认/进度/结果页正常；
+- 两个应用通过任务列表来回切换，后台 `runSlice` 计数停止增长；启动第三个应用时
+  按 LRU 销毁最久未用的会话，内存中最多保留 2 个 Runtime；
+- 设置页切换「应用列表布局」为宫格并持久化，刷新页面后保持；
+- `SaveWriter` 写入的每应用 RMS 落盘；刷新页面后全新会话启动 `SaveReader` 能读到
+  旧存档且不新建；「卸载并保留存档」后重装仍可读回；默认卸载连 RMS 一起清除。
 
 ## 10. 下一步
 
 1. ~~评审 D1–D6~~ 已完成：D1 定为「仅 240×320」，D6 定为「外壳与主题解耦」；
 2. ADR-0015 已落地（`docs/adr/0015-symbian-shell-and-ams.md`）
    （记录两条已定决策及其被否决的备选：设备分辨率绑定、外壳绑定主题）；
-3. 从 S0 开始实现：先做 `os/store.ts` 与迁移（可单测），再 `os/ams.ts`，
-   界面留到最后。
+3. ~~完成 S0–S6 实施~~ 已完成；验收与浏览器实测结果记录在本文件 §7 / §9.5；
+4. 后续可选增强（不属于本次路线图验收项）：D2 的「拖入即运行」设置、D3 的存储卡
+   `E:\` 展示、更多系统设置项（主题/音量/语言）。
