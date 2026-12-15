@@ -146,6 +146,15 @@ describe("M3G MorphingMesh / SkinnedMesh", () => {
     // 骨骼在绑定姿态基础上平移 2 个单位，四边形整体右移，中心露出背景。
     h.call(bone, "setTranslation", "(FFF)V", [2, 0, 0]);
     expect(render()[center]).toBeLessThan(40);
+
+    // getBoneTransform 返回 addTransform 时记录的绑定姿态，而不是当前姿态。
+    const rest = h.make(`${P}/Transform`);
+    h.call(mesh, "getBoneTransform", `(L${P}/Node;L${P}/Transform;)V`, [bone, rest]);
+    const matrix = h.array("F", new Array(16).fill(0));
+    h.call(rest, "get", "([F)V", [matrix]);
+    expect(h.runtime.arrayAt(matrix).values[3]).toBe(0);
+    expect(h.runtime.arrayAt(matrix).values[7]).toBe(0);
+    expect(h.runtime.arrayAt(matrix).values[11]).toBe(0);
   });
 
   it("SkinnedMesh 绑定骨骼并可查询顶点权重", () => {

@@ -657,7 +657,7 @@ export function installObjectHandlers(handlers: HandlerMap): void {
       throwJava(runtime, "java/lang/IllegalArgumentException", "bone 不属于该 SkinnedMesh");
     }
     const transform = hostOf<TransformState>(runtime, args[2], "Transform");
-    transform.matrix = worldMatrix(node).slice();
+    transform.matrix = (state.bindTransforms.get(node) ?? worldMatrix(node)).slice();
     return undefined;
   });
   setHandler(handlers, SKINNED_MESH, "getBoneVertices", "(Ljavax/microedition/m3g/Node;[I[F)I", (runtime, args) => {
