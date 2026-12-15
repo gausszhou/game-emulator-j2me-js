@@ -30,12 +30,12 @@ function close(): void {
   emit("close");
 }
 
-function onAudioChange(event: Event): void {
-  emit("update:audioStyle", (event.target as HTMLSelectElement).value as AudioStyle);
+function selectAudioStyle(style: AudioStyle): void {
+  emit("update:audioStyle", style);
 }
 
-function onShowHitsChange(event: Event): void {
-  emit("update:showHits", (event.target as HTMLInputElement).checked);
+function toggleShowHits(): void {
+  emit("update:showHits", !props.showHits);
 }
 </script>
 
@@ -53,22 +53,40 @@ function onShowHitsChange(event: Event): void {
     <div class="settings__body">
       <section class="settings__section">
         <h3>音效设置</h3>
-        <label class="settings__row">
+        <div class="settings__row">
           <span>音频风格</span>
-          <select class="settings__select" :value="audioStyle" @change="onAudioChange">
-            <option v-for="style in AUDIO_STYLES" :key="style.id" :value="style.id">
+          <div class="settings__group" role="group" aria-label="音频风格">
+            <button
+              v-for="style in AUDIO_STYLES"
+              :key="style.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': audioStyle === style.id }"
+              :aria-pressed="audioStyle === style.id"
+              @click="selectAudioStyle(style.id)"
+            >
               {{ style.label }}
-            </option>
-          </select>
-        </label>
+            </button>
+          </div>
+        </div>
       </section>
 
       <section class="settings__section">
         <h3>按键显示</h3>
-        <label class="settings__row">
-          <span>显示按键响应区域</span>
-          <input type="checkbox" :checked="showHits" @change="onShowHitsChange" />
-        </label>
+        <div class="settings__row">
+          <span id="show-hits-label">显示按键响应区域</span>
+          <button
+            type="button"
+            class="settings__switch"
+            :class="{ 'settings__switch--on': showHits }"
+            role="switch"
+            :aria-checked="showHits"
+            aria-labelledby="show-hits-label"
+            @click="toggleShowHits"
+          >
+            <span class="settings__switch-thumb" aria-hidden="true" />
+          </button>
+        </div>
         <p class="settings__hint">用半透明高亮核对机身按键的响应范围。</p>
       </section>
 
