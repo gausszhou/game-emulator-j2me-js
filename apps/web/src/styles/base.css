@@ -855,3 +855,30 @@ html.show-hits .device .key:active {
   background: #eaf4ee;
   color: #1f6b45;
 }
+
+/* 工具栏动作的短暂反馈；固定在手机模型下方，不遮挡屏幕。 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  translate: -50% 0;
+  z-index: 80;
+  max-width: min(80vw, 320px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgb(28 30 33 / 92%);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 28%);
+  animation: toast-in 140ms ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: -50% 6px;
+  }
+}

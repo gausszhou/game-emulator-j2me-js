@@ -118,7 +118,7 @@
 .device__keypad {
   display: grid;
   gap: 8px;
-  padding: 30px 20px 0;
+  padding: 20px 20px 0;
 }
 
 .keypad__top {

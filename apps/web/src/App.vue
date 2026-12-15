@@ -33,6 +33,18 @@ watch(
   { immediate: true },
 );
 const capture = new URLSearchParams(window.location.search).has("capture");
+/** 工具栏动作的短暂反馈：按钮本身只有图标，没有 toast 时用户不知道点没点上。 */
+const toast = ref("");
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+function showToast(message: string): void {
+  toast.value = message;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.value = "";
+    toastTimer = undefined;
+  }, 1800);
+}
 /**
  * OS 外壳模式（S3）：默认进入 Symbian 待机/菜单，拖入 JAR 变成「安装」。
  * `?os=0` 退回直接全屏运行；`?jar=` 仍保持快速试玩直达。
@@ -122,6 +134,7 @@ function toggleKeymap(): void {
 
 function toggleScreen(): void {
   screenOn.value = !screenOn.value;
+  showToast(screenOn.value ? "屏幕已点亮" : "屏幕已熄灭");
 }
 
 const VOLUME_LEVELS = [0, 20, 40, 60, 80, 100] as const;
@@ -130,6 +143,20 @@ function cycleVolume(): void {
   const next = VOLUME_LEVELS.find((level) => level > volume.value) ?? VOLUME_LEVELS[0];
   setVolume(next);
   osHost?.setVolume(next);
+  showToast(next === 0 ? "已静音（0%）" : `音量 ${next}%`);
+}
+
+function notifyZoom(): void {
+  showToast(`缩放 ${zoom.value}×`);
+}
+
+async function captureScreenshot(): Promise<void> {
+  showToast((await screenshot()) ? "截图已保存" : "截图失败");
+}
+
+async function requestFullscreen(): Promise<void> {
+  const ok = await toggleFullscreen();
+  showToast(ok ? (document.fullscreenElement ? "已进入全屏" : "已退出全屏") : "全屏不可用");
 }
 
 const deviceStyle = computed(() => ({ zoom: String(zoom.value) }));
@@ -348,6 +375,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (toastTimer) clearTimeout(toastTimer);
   osHost?.stop();
   osHost = null;
   window.removeEventListener("keydown", onOsKeyDown);
@@ -385,17 +413,29 @@ function onWindowDrop(event: DragEvent): void {
 
       <header class="toolbar">
         <div class="toolbar__actions">
-          <select v-model.number="zoom" class="toolbar__zoom" aria-label="缩放" title="缩放">
+          <select
+            v-model.number="zoom"
+            class="toolbar__zoom"
+            aria-label="缩放"
+            title="缩放"
+            @change="notifyZoom"
+          >
             <option :value="0.5">0.5×</option>
             <option :value="1">1×</option>
             <option :value="1.25">1.25×</option>
             <option :value="1.5">1.5×</option>
             <option :value="2">2×</option>
           </select>
-          <button type="button" aria-label="截图" title="截图" @click="screenshot">
+          <button type="button" aria-label="截图" title="截图" @click="captureScreenshot">
             <ToolIcon name="camera" />
           </button>
-          <button v-if="fullscreenAvailable" type="button" aria-label="全屏" title="全屏" @click="toggleFullscreen">
+          <button
+            v-if="fullscreenAvailable"
+            type="button"
+            aria-label="全屏"
+            title="全屏"
+            @click="requestFullscreen"
+          >
             <ToolIcon name="fullscreen" />
           </button>
         </div>
@@ -571,6 +611,8 @@ function onWindowDrop(event: DragEvent): void {
     />
 
     <KeymapPanel :open="keymapOpen" @close="keymapOpen = false" />
+
+    <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>
 
     <input ref="fileInput" type="file" accept=".jar" hidden @change="onFileChange" />
   </main>

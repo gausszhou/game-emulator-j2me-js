@@ -409,22 +409,49 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     }
   }
 
-  function screenshot(): void {
-    if (!canvas.value) return;
-    const link = document.createElement("a");
-    link.download = `j2me-${Date.now()}.png`;
-    link.href = canvas.value.toDataURL("image/png");
-    link.click();
+  /**
+   * 把当前画面存成 PNG。
+   *
+   * 用 `toBlob` + `<a download>`，而不是裸 `toDataURL().click()`：
+   * 某些浏览器要求下载链接先挂到 DOM 上，否则点击被静默丢弃；
+   * Blob URL 也避免超长 data URL 在移动端被截断。
+   */
+  async function screenshot(): Promise<boolean> {
+    const target = canvas.value;
+    if (!target) return false;
+    try {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        target.toBlob((value) => resolve(value), "image/png"),
+      );
+      if (!blob) return false;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.download = `j2me-${Date.now()}.png`;
+      link.href = url;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch (error) {
+      status.value = `截图失败：${error instanceof Error ? error.message : String(error)}`;
+      return false;
+    }
   }
 
-  function toggleFullscreen(): void {
-    if (!document.documentElement.requestFullscreen) return;
-    const request = document.fullscreenElement
-      ? document.exitFullscreen()
-      : document.documentElement.requestFullscreen();
-    void request?.catch((error: unknown) => {
+  async function toggleFullscreen(): Promise<boolean> {
+    if (!document.documentElement.requestFullscreen) return false;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+      return true;
+    } catch (error) {
       status.value = `全屏不可用：${error instanceof Error ? error.message : String(error)}`;
-    });
+      return false;
+    }
   }
 
   function releasePadKeys(): void {
