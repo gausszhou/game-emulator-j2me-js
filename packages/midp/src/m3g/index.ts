@@ -13,6 +13,8 @@ import { installComponentsHandlers } from "./components.ts";
 import { installAnimationHandlers } from "./animation.ts";
 import { installGraphics3DHandlers, type Graphics3DContext } from "./graphics3d.ts";
 import { installLoaderHandlers } from "./loader.ts";
+import { installPickingHandlers } from "./picking.ts";
+import { installDuplicateHandlers } from "./duplicate.ts";
 import { installObjectHandlers } from "./objects.ts";
 
 /**
@@ -92,6 +94,8 @@ export function installM3g(runtime: Runtime): void {
   const graphicsContext: Graphics3DContext = {};
   installGraphics3DHandlers(handlers, graphicsContext);
   installLoaderHandlers(handlers);
+  installPickingHandlers(handlers);
+  installDuplicateHandlers(handlers);
 
   for (const spec of M3G_CLASSES) {
     const fullName = `${M3G_PACKAGE}/${spec.name}`;

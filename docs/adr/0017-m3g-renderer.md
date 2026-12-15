@@ -83,8 +83,14 @@ packages/midp/src/m3g/
   `Object3D.animate` 按规范递归更新可达对象，并实现 `find` / `getReferences`。
 - 光照：环境光、平行光、点光、聚光与距离/聚光衰减已接入软件光栅器；
   无灯光时保持材质/顶点颜色，不把「无光照」误判为全黑。
-- 网格：`Sprite3D` 屏幕对齐绘制、`MorphingMesh` 顶点混合已接入；
-  `SkinnedMesh` 已具备类形状、骨骼绑定与查询 API，蒙皮光栅化仍在后续提交。
+- 网格：`Sprite3D` 屏幕对齐绘制、`MorphingMesh` 顶点混合、`SkinnedMesh`
+  骨骼绑定与蒙皮光栅化均已接入。
+- 场景图工具：`Group.pick` / `RayIntersection` 射线拾取、`Node.align`
+  对齐朝向烘焙、`Object3D.duplicate` 子树复制已实现；M3G 1.1 公共方法
+  不再落入 `UnsupportedOperationException` 桩（兜底保留以防未来缺口）。
+- 预装 JAR：`apps/web/public/preinstalled.json` 首次启动时自动安装
+  `text-acid`、`key-test`、`benchmark_2d`、`benchmark_3d`；清单走
+  `publicUrl`，卸载后不会因刷新被强制装回。
 
 
 ### 四、错误语义与宿主可见性

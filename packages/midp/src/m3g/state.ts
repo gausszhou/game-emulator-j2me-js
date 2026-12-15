@@ -353,6 +353,22 @@ export class FogState extends Object3DState {
   far = 1;
 }
 
+export class RayIntersectionState {
+  readonly handle: number;
+  rayOrigin: Vec3 = [0, 0, 0];
+  rayDirection: Vec3 = [0, 0, 1];
+  intersected: NodeState | null = null;
+  submeshIndex = 0;
+  distance = 0;
+  normal: Vec3 = [0, 0, 1];
+  textureS: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  textureT: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+
+  constructor(handle: number) {
+    this.handle = handle;
+  }
+}
+
 export class LightState extends NodeState {
   attenuationConstant = 1;
   attenuationLinear = 0;

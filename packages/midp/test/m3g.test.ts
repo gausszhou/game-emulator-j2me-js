@@ -1,7 +1,6 @@
 import {
   ClassFile,
   Interpreter,
-  JavaException,
   diagnostics,
   type Runtime,
 } from "@gausszhou/j2me-jvm";
@@ -100,84 +99,29 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
     expect(runtime.getStatic(runtime.staticKey(`${M3G_PACKAGE}/Node`, "NONE", "I"))).toBe(144);
   });
 
-  it("调用 M3G 构造器/方法抛可读 UnsupportedOperationException 并记录诊断", () => {
+  it("M3G 1.1 公共方法不再落入 UnsupportedOperationException 桩", () => {
     const { runtime, interpreter } = harness();
     diagnostics.clear();
 
-    let error: unknown;
-    try {
-      const group = runtime.allocateObject(GROUP);
-      interpreter.invokeVirtual(group, "duplicate", "()Ljavax/microedition/m3g/Object3D;");
-    } catch (caught) {
-      error = caught;
-    }
-    expect(error).toBeInstanceOf(JavaException);
-    const handle = (error as JavaException).handle;
-    expect(runtime.classNameOf(handle)).toBe("java/lang/UnsupportedOperationException");
-    const message = runtime.messageOf(handle) ?? "";
-    expect(message).toContain(M3G_UNSUPPORTED_MESSAGE);
-    expect(message).toContain("Object3D.duplicate");
+    const group = runtime.allocateObject(GROUP);
+    interpreter.invokeVirtual(group, "<init>", "()V");
+    const copy = interpreter.invokeVirtual(group, "duplicate", "()Ljavax/microedition/m3g/Object3D;")!;
+    expect(copy).not.toBe(0);
+    expect(copy).not.toBe(group);
 
     const ray = runtime.allocateObject(RAY_INTERSECTION);
-    expect(() => interpreter.invokeVirtual(ray, "<init>", "()V")).toThrow(JavaException);
+    interpreter.invokeVirtual(ray, "<init>", "()V");
+    expect(interpreter.invokeVirtual(ray, "getNormalZ", "()F")).toBe(1);
 
-    const events = diagnostics.snapshotOf("m3g");
-    expect(events.length).toBeGreaterThanOrEqual(2);
-    const last = events.at(-1)!;
-    expect(last.level).toBe("error");
-    expect(last.message).toBe(M3G_UNSUPPORTED_MESSAGE);
-    expect(last.data).toMatchObject({
-      className: RAY_INTERSECTION,
-      method: "<init>",
-      descriptor: "()V",
-    });
+    const properties = interpreter.invokeStatic(GRAPHICS_3D, "getProperties", "()Ljava/util/Hashtable;")!;
+    expect(properties).not.toBe(0);
+    expect(diagnostics.snapshotOf("m3g")).toEqual([]);
+    expect(M3G_UNSUPPORTED_MESSAGE).toContain("M3G");
   });
 
-  it("Java 字节码调用 M3G 时未捕获异常带明确提示，catch 可接住降级", () => {
+  it("Java 字节码调用 M3G 抛出的异常可被 catch 捕获", () => {
     const { runtime, interpreter } = harness();
-    diagnostics.clear();
-
-    const uncaught = buildClassWithMethods({
-      name: "M3gUncaught",
-      methods: [
-        {
-          name: "run",
-          descriptor: "()V",
-          maxStack: 1,
-          maxLocals: 0,
-          code: (ctx) => {
-            const classRef = ctx.classIndex(GROUP);
-            const ctor = ctx.methodRefTo(GROUP, "<init>", "()V");
-            const duplicate = ctx.methodRefTo(
-              GROUP,
-              "duplicate",
-              "()Ljavax/microedition/m3g/Object3D;",
-            );
-            return [
-              0xbb, (classRef >>> 8) & 0xff, classRef & 0xff,
-              0x59,
-              0xb7, (ctor >>> 8) & 0xff, ctor & 0xff,
-              0xb6, (duplicate >>> 8) & 0xff, duplicate & 0xff,
-              0x57,
-              0xb1,
-            ];
-          },
-        },
-      ],
-    });
-    runtime.defineClass(ClassFile.parse(uncaught.bytes));
-
-    let thrown: unknown;
-    try {
-      interpreter.invokeStatic("M3gUncaught", "run", "()V");
-    } catch (caught) {
-      thrown = caught;
-    }
-    expect(thrown).toBeInstanceOf(Error);
-    const text = (thrown as Error).message;
-    expect(text).toContain("未捕获异常：java/lang/UnsupportedOperationException");
-    expect(text).toContain(M3G_UNSUPPORTED_MESSAGE);
-
+    const loader = `${M3G_PACKAGE}/Loader`;
     const caught = buildClassWithMethods({
       name: "M3gCaught",
       methods: [
@@ -187,18 +131,17 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
           maxStack: 2,
           maxLocals: 1,
           code: (ctx) => {
-            const classRef = ctx.classIndex(GROUP);
-            const ctor = ctx.methodRefTo(GROUP, "<init>", "()V");
-            const duplicate = ctx.methodRefTo(
-              GROUP,
-              "duplicate",
-              "()Ljavax/microedition/m3g/Object3D;",
+            const load = ctx.methodRefTo(
+              loader,
+              "load",
+              "([BI)[Ljavax/microedition/m3g/Object3D;",
             );
             return [
-              0xbb, (classRef >>> 8) & 0xff, classRef & 0xff,
-              0x59,
-              0xb7, (ctor >>> 8) & 0xff, ctor & 0xff,
-              0xb6, (duplicate >>> 8) & 0xff, duplicate & 0xff,
+              0x01, // aconst_null
+              0x03, // iconst_0
+              0xb8, // invokestatic Loader.load(null, 0)
+              (load >>> 8) & 0xff,
+              load & 0xff,
               0x57, // pop
               0x03, // iconst_0
               0xac, // ireturn
@@ -210,8 +153,8 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
           exceptions: [
             {
               startPc: 0,
-              endPc: 11,
-              handlerPc: 13,
+              endPc: 6,
+              handlerPc: 8,
               catchType: "java/lang/RuntimeException",
             },
           ],
@@ -220,12 +163,5 @@ describe("M3G-1 类形状与优雅失败（JSR-184）", () => {
     });
     runtime.defineClass(ClassFile.parse(caught.bytes));
     expect(interpreter.invokeStatic("M3gCaught", "run", "()I")).toBe(1);
-
-    const events = diagnostics.snapshotOf("m3g");
-    expect(events.at(-1)?.data).toMatchObject({
-      className: `${M3G_PACKAGE}/Object3D`,
-      method: "duplicate",
-      descriptor: "()Ljavax/microedition/m3g/Object3D;",
-    });
   });
 });

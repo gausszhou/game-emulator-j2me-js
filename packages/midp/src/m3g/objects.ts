@@ -123,6 +123,185 @@ function meshInit(
   runtime.setHost(handle, state);
 }
 
+
+// ---------------------------------------------------------------------------
+// Node.align：把对齐目标烘焙进节点的 orientation（JSR-184 §Node.align）。
+function normalizeAxis(x: number, y: number, z: number): [number, number, number] | null {
+  const length = Math.hypot(x, y, z);
+  if (length < 1e-12) return null;
+  return [x / length, y / length, z / length];
+}
+
+function crossAxis(a: readonly number[], b: readonly number[]): [number, number, number] {
+  return [
+    (a[1] ?? 0) * (b[2] ?? 0) - (a[2] ?? 0) * (b[1] ?? 0),
+    (a[2] ?? 0) * (b[0] ?? 0) - (a[0] ?? 0) * (b[2] ?? 0),
+    (a[0] ?? 0) * (b[1] ?? 0) - (a[1] ?? 0) * (b[0] ?? 0),
+  ];
+}
+
+function matrixWorldPosition(matrix: number[]): [number, number, number] {
+  return [matrix[3] ?? 0, matrix[7] ?? 0, matrix[11] ?? 0];
+}
+
+function matrixAxis(matrix: number[], axis: number): [number, number, number] {
+  const column = axis === 145 ? -1 : axis === 146 ? 0 : axis === 147 ? 1 : 2;
+  if (column < 0) return [0, 0, 0];
+  return normalizeAxis(
+    matrix[column] ?? 0,
+    matrix[4 + column] ?? 0,
+    matrix[8 + column] ?? 0,
+  ) ?? [0, 0, 1];
+}
+
+function matrixBasis(matrix: number[]): {
+  x: [number, number, number];
+  y: [number, number, number];
+  z: [number, number, number];
+} {
+  let y = normalizeAxis(matrix[1] ?? 0, matrix[5] ?? 1, matrix[9] ?? 0) ?? [0, 1, 0];
+  let z = normalizeAxis(matrix[2] ?? 0, matrix[6] ?? 0, matrix[10] ?? 1) ?? [0, 0, 1];
+  // 去掉缩放可能带来的正交性误差
+  const yz = y[0] * z[0] + y[1] * z[1] + y[2] * z[2];
+  y = [y[0] - z[0] * yz, y[1] - z[1] * yz, y[2] - z[2] * yz];
+  y = normalizeAxis(y[0], y[1], y[2]) ?? [0, 1, 0];
+  const x2 = normalizeAxis(...crossAxis(y, z)) ?? [1, 0, 0];
+  z = normalizeAxis(...crossAxis(x2, y)) ?? [0, 0, 1];
+  return { x: x2, y, z };
+}
+
+function quatFromBasis(x: readonly number[], y: readonly number[], z: readonly number[]): [number, number, number, number] {
+  // 行主序旋转矩阵：列为 x/y/z 基向量
+  const m00 = x[0] ?? 1, m01 = y[0] ?? 0, m02 = z[0] ?? 0;
+  const m10 = x[1] ?? 0, m11 = y[1] ?? 1, m12 = z[1] ?? 0;
+  const m20 = x[2] ?? 0, m21 = y[2] ?? 0, m22 = z[2] ?? 1;
+  const trace = m00 + m11 + m22;
+  if (trace > 0) {
+    const s = Math.sqrt(trace + 1) * 2;
+    return [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4];
+  }
+  if (m00 > m11 && m00 > m22) {
+    const s = Math.sqrt(1 + m00 - m11 - m22) * 2;
+    return [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
+  }
+  if (m11 > m22) {
+    const s = Math.sqrt(1 + m11 - m00 - m22) * 2;
+    return [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s];
+  }
+  const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
+  return [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s];
+}
+
+function transposeBasisMultiply(
+  parent: { x: [number, number, number]; y: [number, number, number]; z: [number, number, number] },
+  worldX: readonly number[],
+  worldY: readonly number[],
+  worldZ: readonly number[],
+): { x: [number, number, number]; y: [number, number, number]; z: [number, number, number] } {
+  const project = (v: readonly number[], axis: readonly number[]): number =>
+    (v[0] ?? 0) * (axis[0] ?? 0) + (v[1] ?? 0) * (axis[1] ?? 0) + (v[2] ?? 0) * (axis[2] ?? 0);
+  return {
+    x: [project(worldX, parent.x), project(worldY, parent.x), project(worldZ, parent.x)],
+    y: [project(worldX, parent.y), project(worldY, parent.y), project(worldZ, parent.y)],
+    z: [project(worldX, parent.z), project(worldY, parent.z), project(worldZ, parent.z)],
+  };
+}
+
+function isDescendantNode(candidate: NodeState, ancestor: NodeState): boolean {
+  let current: NodeState | null = candidate;
+  while (current) {
+    if (current === ancestor) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+function alignSubtree(runtime: Runtime, root: NodeState, reference: NodeState): void {
+  const visit = (node: NodeState): void => {
+    const zRef = node.zRef ?? reference;
+    const yRef = node.yRef ?? reference;
+    const zActive = node.zTarget !== 144;
+    const yActive = node.yTarget !== 144;
+    if (zActive && zRef && isDescendantNode(zRef, node)) {
+      throwJava(runtime, "java/lang/IllegalStateException", "Node 不能对齐到自身或后代");
+    }
+    if (yActive && yRef && isDescendantNode(yRef, node)) {
+      throwJava(runtime, "java/lang/IllegalStateException", "Node 不能对齐到自身或后代");
+    }
+    if ((zActive || yActive) && rootOf(node) !== rootOf(reference)) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "对齐参考节点不在同一场景图中");
+    }
+    if (zActive || yActive) {
+      const nodeWorld = worldMatrix(node);
+      const nodePosition = matrixWorldPosition(nodeWorld);
+      const current = matrixBasis(nodeWorld);
+      const targetDirection = (ref: NodeState, target: number): [number, number, number] | null => {
+        const refWorld = worldMatrix(ref);
+        if (target === 145) { // ORIGIN
+          const origin = matrixWorldPosition(refWorld);
+          return normalizeAxis(origin[0] - nodePosition[0], origin[1] - nodePosition[1], origin[2] - nodePosition[2]);
+        }
+        return matrixAxis(refWorld, target);
+      };
+      let zAxis: [number, number, number] = current.z;
+      let yAxis: [number, number, number] = current.y;
+      if (zActive && zRef) {
+        const dir = targetDirection(zRef, node.zTarget);
+        if (!dir) throwJava(runtime, "java/lang/ArithmeticException", "无法计算 Z 轴朝向");
+        zAxis = dir;
+      }
+      if (yActive && yRef) {
+        const dir = targetDirection(yRef, node.yTarget);
+        if (!dir) throwJava(runtime, "java/lang/ArithmeticException", "无法计算 Y 轴朝向");
+        if (zActive) {
+          const dot = dir[0] * zAxis[0] + dir[1] * zAxis[1] + dir[2] * zAxis[2];
+          const orthogonal = normalizeAxis(
+            dir[0] - zAxis[0] * dot,
+            dir[1] - zAxis[1] * dot,
+            dir[2] - zAxis[2] * dot,
+          );
+          if (!orthogonal) throwJava(runtime, "java/lang/ArithmeticException", "Y/Z 对齐方向共线");
+          yAxis = orthogonal;
+        } else {
+          yAxis = dir;
+          const dot = zAxis[0] * yAxis[0] + zAxis[1] * yAxis[1] + zAxis[2] * yAxis[2];
+          const orthogonal = normalizeAxis(
+            zAxis[0] - yAxis[0] * dot,
+            zAxis[1] - yAxis[1] * dot,
+            zAxis[2] - yAxis[2] * dot,
+          );
+          if (!orthogonal) throwJava(runtime, "java/lang/ArithmeticException", "Y/Z 对齐方向共线");
+          zAxis = orthogonal;
+        }
+      } else if (zActive) {
+        const dot = yAxis[0] * zAxis[0] + yAxis[1] * zAxis[1] + yAxis[2] * zAxis[2];
+        yAxis =
+          normalizeAxis(
+            yAxis[0] - zAxis[0] * dot,
+            yAxis[1] - zAxis[1] * dot,
+            yAxis[2] - zAxis[2] * dot,
+          ) ??
+          normalizeAxis(...crossAxis([0, 1, 0], zAxis)) ??
+          normalizeAxis(...crossAxis([1, 0, 0], zAxis))!;
+      }
+      const xAxis = normalizeAxis(...crossAxis(yAxis, zAxis));
+      if (!xAxis) throwJava(runtime, "java/lang/ArithmeticException", "对齐基向量退化");
+      const finalY = normalizeAxis(...crossAxis(zAxis, xAxis)) ?? yAxis;
+      const worldBasis = { x: xAxis, y: finalY, z: zAxis };
+      // 世界旋转 → 父节点局部旋转（父节点基向量正交归一，转置即逆）
+      const parent = node.parent;
+      const parentWorld = parent ? worldMatrix(parent) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+      const parentBasis = matrixBasis(parentWorld);
+      const local = transposeBasisMultiply(parentBasis, worldBasis.x, worldBasis.y, worldBasis.z);
+      node.orientation = quatFromBasis(local.x, local.y, local.z);
+    }
+    if (node instanceof GroupState) {
+      for (const child of node.children) visit(child);
+    }
+  };
+  visit(root);
+}
+
 export function installObjectHandlers(handlers: HandlerMap): void {
   // --------------------------------------------------------------- Object3D
   setHandler(handlers, OBJECT3D, "getUserID", "()I", (runtime, args) => objectOf(runtime, args[0]).userID | 0);
@@ -360,6 +539,15 @@ export function installObjectHandlers(handlers: HandlerMap): void {
     if (!inverse) return 0;
     transform.matrix = matMul(inverse, worldMatrix(source));
     return 1;
+  });
+  setHandler(handlers, NODE, "align", "(Ljavax/microedition/m3g/Node;)V", (runtime, args) => {
+    const node = nodeOf(runtime, args[0]);
+    const reference = args[1] === 0 ? node : nodeOf(runtime, args[1]);
+    if (rootOf(reference) !== rootOf(node)) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "对齐参考节点不在同一场景图中");
+    }
+    alignSubtree(runtime, node, reference);
+    return undefined;
   });
   setHandler(handlers, NODE, "setAlignment", "(Ljavax/microedition/m3g/Node;ILjavax/microedition/m3g/Node;I)V", (runtime, args) => {
     const state = nodeOf(runtime, args[0]);
