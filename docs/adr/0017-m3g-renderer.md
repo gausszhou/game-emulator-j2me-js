@@ -71,6 +71,22 @@ packages/midp/src/m3g/
 各档独立提交、独立验收；M3G-2 未达 20 FPS 或 M3G-3 未跑通真实样本时，
 不对外宣称「支持 M3G」，只描述已完成档位。
 
+**实现快照（M3G-2 / M3G-3 进行中）**
+
+- 静态场景 golden：`node scripts/m3g-golden.mjs` 生成
+  `test/goldens/m3g-static.png`，由 `packages/midp/test/m3g-golden.test.ts`
+  逐像素比对；覆盖 Loader → 场景图 → 相机 → z-buffer → 纹理/混合整条链路。
+- 性能门禁：`pnpm bench:m3g` 渲染 576 个纹理四边形（1152 三角形，240×320），
+  低于 20 FPS 时以非零码退出。
+- 动画：`KeyframeSequence` / `AnimationTrack` / `AnimationController` 已实现
+  LINEAR/STEP/SLERP（SPLINE 为 Catmull-Rom，SQUAD 暂以 SLERP 近似），
+  `Object3D.animate` 按规范递归更新可达对象，并实现 `find` / `getReferences`。
+- 光照：环境光、平行光、点光、聚光与距离/聚光衰减已接入软件光栅器；
+  无灯光时保持材质/顶点颜色，不把「无光照」误判为全黑。
+- 网格：`Sprite3D` 屏幕对齐绘制、`MorphingMesh` 顶点混合已接入；
+  `SkinnedMesh` 已具备类形状、骨骼绑定与查询 API，蒙皮光栅化仍在后续提交。
+
+
 ### 四、错误语义与宿主可见性
 
 - M3G-1 阶段所有 M3G 方法都是原生桩，调用即抛 Java

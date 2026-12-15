@@ -23,7 +23,8 @@
     "api:spec-gap": "node scripts/api-spec-gap.mjs",
     "api:descriptor-gap": "node scripts/api-descriptor-gap.mjs",
     "goldens": "node scripts/render-goldens.mjs",
-    "inspect": "node scripts/inspect.mjs"
+    "inspect": "node scripts/inspect.mjs",
+    "bench:m3g": "node scripts/bench-m3g.mjs"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^5.1.2",
