@@ -93,5 +93,27 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("doubleValue", "()D"),
       nativeMethod("toString", "()Ljava/lang/String;"),
     ], 0x0001, [VALUE]),
+    // CLDC 1.1 的 Float：`__value` 存 floatToIntBits 的原始位。
+    // 不少游戏用 Float.floatToIntBits 做快速哈希/比较，必须保留位级语义。
+    coreClass("java/lang/Float", "java/lang/Object", [
+      nativeMethod("<init>", "(F)V"),
+      nativeMethod("floatValue", "()F"),
+      nativeMethod("byteValue", "()B"),
+      nativeMethod("shortValue", "()S"),
+      nativeMethod("intValue", "()I"),
+      nativeMethod("isNaN", "()Z"),
+      nativeMethod("isInfinite", "()Z"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("hashCode", "()I"),
+      nativeMethod("toString", "()Ljava/lang/String;"),
+      nativeMethod("isNaN", "(F)Z", true),
+      nativeMethod("isInfinite", "(F)Z", true),
+      nativeMethod("valueOf", "(F)Ljava/lang/Float;", true),
+      nativeMethod("valueOf", "(Ljava/lang/String;)Ljava/lang/Float;", true),
+      nativeMethod("parseFloat", "(Ljava/lang/String;)F", true),
+      nativeMethod("toString", "(F)Ljava/lang/String;", true),
+      nativeMethod("floatToIntBits", "(F)I", true),
+      nativeMethod("intBitsToFloat", "(I)F", true),
+    ], 0x0001, [VALUE]),
   ];
 }

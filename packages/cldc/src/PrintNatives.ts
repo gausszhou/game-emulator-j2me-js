@@ -160,4 +160,9 @@ export function registerPrintNatives(runtime: Runtime): void {
     runtime.staticKey("java/lang/System", "out", "Ljava/io/PrintStream;"),
     out,
   );
+  const err = runtime.allocateObject("java/io/PrintStream");
+  runtime.setStatic(
+    runtime.staticKey("java/lang/System", "err", "Ljava/io/PrintStream;"),
+    err,
+  );
 }

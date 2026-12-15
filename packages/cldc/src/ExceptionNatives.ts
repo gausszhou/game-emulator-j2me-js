@@ -21,6 +21,7 @@ export function registerExceptionNatives(runtime: Runtime): void {
     "java/lang/IllegalStateException",
     "java/lang/ArithmeticException",
     "java/lang/NegativeArraySizeException",
+    "java/lang/SecurityException",
   ];
 
   for (const name of names) {

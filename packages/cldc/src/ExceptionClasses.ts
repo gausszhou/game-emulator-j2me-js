@@ -45,6 +45,8 @@ export function createExceptionClasses(): ClassFile[] {
     exceptionClass("java/lang/InterruptedException", "java/lang/Exception"),
     exceptionClass("java/lang/IllegalArgumentException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/IllegalStateException", "java/lang/RuntimeException"),
+    // 权限检查失败；JAR 在受限环境里访问受保护资源时会抛它。
+    exceptionClass("java/lang/SecurityException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/ArithmeticException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/NegativeArraySizeException", "java/lang/RuntimeException"),
     // CLDC 必需：parseInt/parseLong 非法输入时抛它（继承 IllegalArgumentException）。

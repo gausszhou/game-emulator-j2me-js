@@ -1,7 +1,42 @@
 import type { Runtime } from "@gausszhou/j2me-jvm";
 import { throwJava } from "./errors.ts";
+import { javaFloatString } from "./format.ts";
 
 const LONG_BASE = 4294967296;
+
+const FLOAT_BYTES = new DataView(new ArrayBuffer(4));
+
+/** `Float.floatToIntBits`：NaN 归一化成规范位型，其余保留原始 32 位。 */
+function floatToBits(value: number): number {
+  if (Number.isNaN(value)) return 0x7fc00000;
+  FLOAT_BYTES.setFloat32(0, Math.fround(value), false);
+  return FLOAT_BYTES.getInt32(0, false);
+}
+
+function bitsToFloat(bits: number): number {
+  FLOAT_BYTES.setInt32(0, bits | 0, false);
+  return FLOAT_BYTES.getFloat32(0, false);
+}
+
+/**
+ * `Float.parseFloat`：允许首尾空白与结尾的 `f`/`F`/`d`/`D`，非法输入抛
+ * `NumberFormatException`（不是返回 0 或 NaN）。
+ */
+function parseJavaFloat(runtime: Runtime, text: string): number {
+  let source = text.trim();
+  const end = source.charCodeAt(source.length - 1);
+  if (end === 0x66 || end === 0x46 || end === 0x64 || end === 0x44) {
+    source = source.slice(0, -1);
+  }
+  if (source.length === 0) {
+    throwJava(runtime, "java/lang/NumberFormatException", `不是合法浮点数：“${text}”`);
+  }
+  const value = Number(source);
+  if (Number.isNaN(value) && source !== "NaN") {
+    throwJava(runtime, "java/lang/NumberFormatException", `不是合法浮点数：“${text}”`);
+  }
+  return Math.fround(value);
+}
 
 function longValueOf(runtime: Runtime, handle: number): number {
   return (
@@ -382,4 +417,81 @@ export function registerBoxedNatives(runtime: Runtime): void {
     const low = value >>> 0;
     return (high ^ low) | 0;
   });
+
+  // ---- Float --------------------------------------------------------------
+  const floatOf = (runtime_: Runtime, handle: number): number =>
+    bitsToFloat(runtime_.getField(handle, "__value") | 0);
+
+  runtime.registerNative("java/lang/Float", "<init>", "(F)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", floatToBits(args[1]));
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Float", "floatValue", "()F", (runtime_, args) =>
+    floatOf(runtime_, args[0]),
+  );
+  runtime.registerNative("java/lang/Float", "byteValue", "()B", (runtime_, args) =>
+    floatOf(runtime_, args[0]) | 0,
+  );
+  runtime.registerNative("java/lang/Float", "shortValue", "()S", (runtime_, args) =>
+    floatOf(runtime_, args[0]) | 0,
+  );
+  runtime.registerNative("java/lang/Float", "intValue", "()I", (runtime_, args) => {
+    const value = floatOf(runtime_, args[0]);
+    // Java 的 float→int 是向零截断；NaN→0，超范围饱和到边界。
+    if (Number.isNaN(value)) return 0;
+    if (value >= 2147483647) return 2147483647;
+    if (value <= -2147483648) return -2147483648;
+    return Math.trunc(value) | 0;
+  });
+  runtime.registerNative("java/lang/Float", "isNaN", "()Z", (runtime_, args) =>
+    Number.isNaN(floatOf(runtime_, args[0])) ? 1 : 0,
+  );
+  runtime.registerNative("java/lang/Float", "isInfinite", "()Z", (runtime_, args) => {
+    const value = floatOf(runtime_, args[0]);
+    return value === Infinity || value === -Infinity ? 1 : 0;
+  });
+  runtime.registerNative("java/lang/Float", "equals", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    const other = args[1];
+    if (!sameClass(runtime_, other, "java/lang/Float")) return 0;
+    return floatToBits(floatOf(runtime_, args[0])) === floatToBits(floatOf(runtime_, other)) ? 1 : 0;
+  });
+  runtime.registerNative("java/lang/Float", "hashCode", "()I", (runtime_, args) =>
+    floatToBits(floatOf(runtime_, args[0])),
+  );
+  runtime.registerNative("java/lang/Float", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(javaFloatString(floatOf(runtime_, args[0]))),
+  );
+  runtime.registerNative("java/lang/Float", "isNaN", "(F)Z", (_runtime, args) =>
+    Number.isNaN(args[0]) ? 1 : 0,
+  );
+  runtime.registerNative("java/lang/Float", "isInfinite", "(F)Z", (_runtime, args) =>
+    args[0] === Infinity || args[0] === -Infinity ? 1 : 0,
+  );
+  runtime.registerNative("java/lang/Float", "valueOf", "(F)Ljava/lang/Float;", (runtime_, args) => {
+    const handle = runtime_.allocateObject("java/lang/Float");
+    runtime_.setField(handle, "__value", floatToBits(args[0]));
+    return handle;
+  });
+  runtime.registerNative(
+    "java/lang/Float",
+    "valueOf",
+    "(Ljava/lang/String;)Ljava/lang/Float;",
+    (runtime_, args) => {
+      const handle = runtime_.allocateObject("java/lang/Float");
+      runtime_.setField(handle, "__value", floatToBits(parseJavaFloat(runtime_, runtime_.stringAt(args[0]))));
+      return handle;
+    },
+  );
+  runtime.registerNative("java/lang/Float", "parseFloat", "(Ljava/lang/String;)F", (runtime_, args) =>
+    parseJavaFloat(runtime_, runtime_.stringAt(args[0])),
+  );
+  runtime.registerNative("java/lang/Float", "toString", "(F)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(javaFloatString(args[0])),
+  );
+  runtime.registerNative("java/lang/Float", "floatToIntBits", "(F)I", (_runtime, args) =>
+    floatToBits(args[0]),
+  );
+  runtime.registerNative("java/lang/Float", "intBitsToFloat", "(I)F", (_runtime, args) =>
+    bitsToFloat(args[0]),
+  );
 }

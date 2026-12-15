@@ -69,6 +69,8 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("getProperty", "(Ljava/lang/String;)Ljava/lang/String;", true),
     ], 0x0001, [
       { access: 0x0009, name: "out", descriptor: "Ljava/io/PrintStream;", attributes: [] },
+      // CLDC 1.1 同时提供 System.err；不少游戏把调试日志写到 stderr。
+      { access: 0x0009, name: "err", descriptor: "Ljava/io/PrintStream;", attributes: [] },
     ]),
     coreClass("java/lang/Math", "java/lang/Object", [
       nativeMethod("abs", "(I)I", true),
