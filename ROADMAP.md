@@ -8,6 +8,7 @@
 > 同一套 MIDP 实现可跑在浏览器与 Node 两种宿主上。
 > 下一步：v1.1 扩展项 M8（MMAPI）/M9（Nokia UI）/M10（M3G），见
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
+> 其中 M10-1（M3G 优雅失败）已完成：M3G 公共类形状齐全，调用会给出明确「暂不支持 3D」提示。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
 
@@ -550,7 +551,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
 
-## 阶段 10：M3G（JSR-184）· 规模 XL · 三档独立放行
+## 阶段 10：M3G（JSR-184）· 规模 XL · M3G-1 已完成，三档独立放行
 
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)、
 > [ADR-0017](docs/adr/0017-m3g-renderer.md)。唯一需要新渲染子系统的项。
@@ -568,6 +569,11 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - 方法调用抛可读的 `UnsupportedOperationException`，并记录诊断。
 
 **验收**：依赖 M3G 的样本给出明确「不支持 M3G」提示，不是白屏或崩溃。
+
+> 状态：✅ 已完成（2026-12-15）。`packages/midp/src/m3g/` 注册 JSR-184 M3G 1.1 全部
+> 30 个类、构造器、方法描述符与静态常量；任意调用抛 `UnsupportedOperationException`
+> （消息含「当前版本暂不支持 M3G (JSR-184) 3D」）并写 `m3g` 诊断。
+> `packages/midp/test/m3g.test.ts` 覆盖类形状、常量、未捕获异常提示与 Java 字节码 catch 降级。
 
 ### 10.2 M3G-2 软件光栅器子集 · P2
 
@@ -643,7 +649,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | M-OS | Symbian OS 外壳 | L | 待机/菜单/合成 + 应用启动与退出（S0–S3 完成） | ✅ S3 完成 |
 | M8 | MMAPI 补全（JSR-135） | L | 状态机矩阵 + 监听器事件 + MP3 可播 | 规划中 |
 | M9 | Nokia UI 补全 | M | DirectGraphics 逐像素断言 + Sound/DeviceControl 降级 | 规划中 |
-| M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | 规划中 |
+| M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | ✅ 完成 |
 | M10-2 | M3G 静态场景 | XL | 渲染 `.m3g` 静态场景 ≥ 20 FPS | 规划中 |
 | M10-3 | M3G 动画与光照 | XL | 2 个真实 3D 样本可玩 | 规划中 |
 

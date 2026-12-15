@@ -35,7 +35,7 @@
 | `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
 | `MIDIControl` / `VideoControl` / `RecordControl` | 部分游戏无法控制 MIDI 音色、无法播视频 | **计划补全**，见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md) 与路线图阶段 8（M8） |
 | Nokia UI 的其余部分（`DeviceControl`、`Sound`、`drawPolygon` 等） | 少量国产游戏会黑屏或无声 | **计划补全**，见 ADR-0014 与阶段 9（M9）；现有 4 个类（`DirectGraphics`/`DirectUtils`/`FullCanvas`/`UI`）只是骨架 |
-| M3G / OpenGL ES | 3D 游戏无法运行 | **分三档规划**（优雅失败 → 静态场景 → 动画光照），见 ADR-0014 与阶段 10（M10）。当前连"优雅失败"都未做，依赖 M3G 的样本会静默失败 |
+| M3G（JSR-184）/ OpenGL ES | 3D 游戏无法运行 | **M3G-1 已完成**：`javax.microedition.m3g.*` 30 个公共类/常量已注册，调用抛可读的「当前版本暂不支持 M3G (JSR-184) 3D」并记录诊断；M3G-2/3（静态场景、动画光照）仍规划中，见 ADR-0017 与阶段 10。OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
 | 蓝牙 / `FileConnection` / PIM | 原生能力 | ADR-0001 范围外，未纳入 ADR-0014 |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
