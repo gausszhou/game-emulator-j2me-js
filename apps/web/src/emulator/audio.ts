@@ -6,6 +6,7 @@ export interface AudioContextLike {
   readonly state: string;
   readonly destination: unknown;
   resume(): Promise<void> | void;
+  suspend?(): Promise<void> | void;
   createBuffer(channels: number, length: number, sampleRate: number): AudioBufferLike;
   createBufferSource(): AudioBufferSourceLike;
   createOscillator(): OscillatorLike;
@@ -257,6 +258,8 @@ export class BrowserAudio implements AudioOutput {
   /** 音乐声道的当前音源（PCM 或离线渲染的 MIDI）。 */
   private music: AudioBufferSourceLike | undefined;
   private midiTimer: ReturnType<typeof setInterval> | undefined;
+  /** 是否被后台挂起：挂起期间不恢复上下文，也不继续排布循环 MIDI 的下一轮。 */
+  private suspended = false;
   private readonly midiNodes: OscillatorLike[] = [];
   private readonly tones: OscillatorLike[] = [];
   /** 当前正在播放的音频，用于切换风格时按新音色重新起播。 */
@@ -321,7 +324,7 @@ export class BrowserAudio implements AudioOutput {
 
   private ensure(): AudioContextLike {
     if (!this.context) this.context = this.factory();
-    if (this.context.state === "suspended") void this.context.resume();
+    if (!this.suspended && this.context.state === "suspended") void this.context.resume();
     return this.context;
   }
 
@@ -439,6 +442,8 @@ export class BrowserAudio implements AudioOutput {
     let round = 1;
     this.midiTimer = setInterval(
       () => {
+        // 挂起时 context.currentTime 不再推进；跳过排布，恢复后按上下文时间轴继续。
+        if (this.suspended) return;
         this.scheduleMidiRound(track.song, startAt, round * seconds);
         round += 1;
       },
@@ -529,7 +534,25 @@ export class BrowserAudio implements AudioOutput {
     }
   }
 
+  /** 挂起音频（应用切后台）：冻结 WebAudio 时钟与已排程音符，保留当前音乐/音效状态。 */
+  suspend(): void {
+    if (this.suspended) return;
+    this.suspended = true;
+    if (this.context?.state === "running" && this.context.suspend) {
+      void this.context.suspend();
+    }
+  }
+
+  /** 恢复音频（应用切回前台）：从挂起处继续播放。 */
+  resume(): void {
+    if (!this.suspended) return;
+    this.suspended = false;
+    if (!this.context) return;
+    if (this.context.state === "suspended") void this.context.resume();
+  }
+
   stop(): void {
+    this.suspended = false;
     this.stopMusic();
     this.stopTone();
   }

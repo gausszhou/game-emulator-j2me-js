@@ -75,7 +75,16 @@ class FakeContext implements AudioContextLike {
   readonly gains: FakeGain[] = [];
   readonly buffers: Array<{ length: number; sampleRate: number; data: Float32Array }> = [];
 
-  resume(): void {}
+  suspendCalls = 0;
+  resumeCalls = 0;
+  resume(): void {
+    this.resumeCalls += 1;
+    this.state = "running";
+  }
+  suspend(): void {
+    this.suspendCalls += 1;
+    this.state = "suspended";
+  }
   createBuffer(_channels: number, length: number, sampleRate: number): AudioBufferLike {
     const data = new Float32Array(length);
     this.buffers.push({ length, sampleRate, data });
@@ -335,5 +344,27 @@ describe("BrowserAudio 的音频风格", () => {
     audio.playPcm(new Float32Array(100), 8000, true);
     audio.setStyle("modern");
     expect(context.sources.length).toBe(1);
+  });
+});
+
+
+describe("BrowserAudio 前后台挂起", () => {
+  it("suspend/resume 冻结并恢复上下文，保留当前音乐", () => {
+    const context = new FakeContext();
+    const audio = new BrowserAudio(() => context);
+    audio.playPcm(new Float32Array(100), 8000, true);
+    const music = context.sources[0]!;
+
+    audio.suspend();
+    expect(context.state).toBe("suspended");
+    expect(context.suspendCalls).toBe(1);
+    expect(music.stopped).toBe(false);
+
+    audio.resume();
+    expect(context.state).toBe("running");
+    expect(context.resumeCalls).toBe(1);
+    expect(music.started).toBe(true);
+    expect(music.stopped).toBe(false);
+    audio.stop();
   });
 });

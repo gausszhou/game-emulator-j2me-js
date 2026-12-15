@@ -4,7 +4,7 @@ import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
 import { diagnostics, type PersistedStore } from "@gausszhou/j2me";
 import { isSampleInstalled, type SampleGame } from "../samples.ts";
-import { BrowserAudio, loadAudioStyle, type AudioStyle } from "../emulator/audio.ts";
+import { BrowserAudio, loadAudioStyle, loadVolume, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
@@ -22,6 +22,16 @@ import { publicUrl } from "../publicUrl.ts";
  *
  * 因此这个文件是**唯一**允许出现 `requestAnimationFrame` / `canvas` 的地方。
  */
+/** 同时保留在内存中的任务上限（前台 + 后台暂停会话）；超出按 LRU 关闭后台任务。 */
+export const DEFAULT_MAX_TASKS = 4;
+
+interface TaskEntry {
+  app: AppRecord;
+  session: RuntimeSession;
+  audio: BrowserAudio;
+  lastUsed: number;
+}
+
 export interface OsHostOptions {
   readonly canvas: HTMLCanvasElement;
   readonly storage: OsStorage;
@@ -34,6 +44,10 @@ export interface OsHostOptions {
   readonly renderFilter?: RenderFilter;
   readonly fontRenderMode?: FontRenderMode;
   readonly fontSize?: FontSize;
+  /** 任务上限，默认 4（至少 2：前台 + 一个后台）。 */
+  readonly maxTasks?: number;
+  /** 后台任务数超限、按 LRU 销毁旧会话时通知名称（用于 toast 提示）。 */
+  readonly onTaskEvicted?: (name: string) => void;
 }
 
 export class OsHost {
@@ -41,10 +55,13 @@ export class OsHost {
   private readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
   private readonly storage: OsStorage;
-  private readonly audio: BrowserAudio;
+  private readonly maxTasks: number;
+  private readonly onTaskEvicted: ((name: string) => void) | undefined;
+  private audioStyle: AudioStyle;
+  private audioVolume: number;
   private session: RuntimeSession | undefined;
   private apps: AppRecord[] = [];
-  private tasks: Array<{ app: AppRecord; session: RuntimeSession; lastUsed: number }> = [];
+  private tasks: TaskEntry[] = [];
   private activeTaskId: string | undefined;
   private tasksReturnView: "menu" | "standby" | "app" = "menu";
   private tasksPausedActive = false;
@@ -85,10 +102,13 @@ export class OsHost {
     this.storage = options.storage;
     this.onFps = options.onFps;
     this.onError = options.onError;
+    this.onTaskEvicted = options.onTaskEvicted;
+    this.maxTasks = Math.max(2, Math.floor(options.maxTasks ?? DEFAULT_MAX_TASKS));
+    this.audioStyle = loadAudioStyle();
+    this.audioVolume = loadVolume();
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
     this.fontRenderMode = options.fontRenderMode ?? loadFontRenderMode();
     this.fontSize = options.fontSize ?? loadFontSize();
-    this.audio = new BrowserAudio(undefined, loadAudioStyle());
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
     // 应用文本走设置页选择的统一字号，Symbian 系统页面用紧凑档避免超出固定栏高。
     this.rebuildPainters();
@@ -115,14 +135,26 @@ export class OsHost {
     return this.session;
   }
 
-  /** 工具栏切换音频风格时同步到 OS 模式共用的音频输出。 */
-  setAudioStyle(style: AudioStyle): void {
-    this.audio.setStyle(style);
+  /** 当前内存中保留的任务数（前台 + 后台暂停会话），供验收与设置显示。 */
+  get taskCount(): number {
+    return this.tasks.length;
   }
 
-  /** 调整主音量（0 = 静音），同时作用于 OS 模式下应用发出的音乐与音效。 */
+  /** 当前正在前台或最近被用户激活的任务 id；回主菜单后仍指向挂起任务。 */
+  get foregroundTaskId(): string | undefined {
+    return this.activeTaskId;
+  }
+
+  /** 工具栏切换音频风格时同步到所有任务会话的音频输出。 */
+  setAudioStyle(style: AudioStyle): void {
+    this.audioStyle = style;
+    for (const task of this.tasks) task.audio.setStyle(style);
+  }
+
+  /** 调整主音量（0 = 静音），同时作用于所有任务会话的音乐与音效。 */
   setVolume(volume: number): void {
-    this.audio.setVolume(volume);
+    this.audioVolume = Math.max(0, Math.min(100, Math.round(volume)));
+    for (const task of this.tasks) task.audio.setVolume(this.audioVolume);
   }
 
   /** 切换屏幕滤镜并立即重绘当前 OS 画面。 */
@@ -254,6 +286,10 @@ export class OsHost {
     const app = this.apps[index];
     if (!app) return;
     try {
+      // 卸载/升级前先销毁该套件的所有会话（含后台挂起任务），避免旧会话继续写回存档。
+      for (const task of [...this.tasks]) {
+        if (task.app.uid === app.uid) this.destroyTask(task);
+      }
       const { uninstall } = await import("@gausszhou/j2me-symbian");
       await uninstall(this.storage, app.uid, { keepRms });
       await this.load();
@@ -342,32 +378,48 @@ export class OsHost {
     });
   }
 
-  /** 启动菜单里的第 index 个应用；已有任务则切回，最多保留 2 个 Runtime。 */
+  /**
+   * 启动菜单里的第 index 个应用；已有任务则恢复，最多保留 maxTasks 个 Runtime。
+   *
+   * 每个任务拥有独立的 Runtime/Interpreter/DisplayHost/BrowserAudio：
+   * 切到后台只调用 pauseApp 并停止推进（内存中的堆、线程栈、画面缓冲保留），
+   * 切回前台调用 startApp 并继续逐帧执行；超出上限时只淘汰最久未用的后台任务。
+   */
   async launch(index: number): Promise<void> {
     const app = this.apps[index];
     if (!app) return;
     let session: RuntimeSession | undefined;
+    let taskAudio: BrowserAudio | undefined;
     try {
       const existing = this.tasks.find((task) => task.app.id === app.id);
       if (existing) {
-        this.activateTask(existing);
-        return;
+        if (existing.session.status !== "destroyed") {
+          this.activateTask(existing);
+          return;
+        }
+        this.tasks = this.tasks.filter((task) => task !== existing);
       }
       const record = await this.storage.getPackage(app.uid);
       const jar = await this.storage.getJar(app.uid);
       if (!record || !jar) return;
 
       const storage = await this.sessionStorage(app.uid);
+      taskAudio = new BrowserAudio(undefined, this.audioStyle, this.audioVolume);
       session = new RuntimeSession({
         record,
         app,
         jar,
         storage,
-        audio: this.audio,
+        audio: taskAudio,
       });
       session.start();
       const now = Date.now();
-      const task = { app: { ...app, lastLaunched: now }, session, lastUsed: now };
+      const task: TaskEntry = {
+        app: { ...app, lastLaunched: now },
+        session,
+        audio: taskAudio,
+        lastUsed: now,
+      };
       this.tasks.push(task);
       // 更新最近使用时间，菜单的最近启动排序会跟着变化。
       void this.storage.putApp(task.app).catch(() => undefined);
@@ -388,6 +440,11 @@ export class OsHost {
         }
         this.tasks = this.tasks.filter((task) => task.session !== session);
       }
+      try {
+        taskAudio?.stop();
+      } catch {
+        // 尚未创建 AudioContext 时无需处理
+      }
       if (this.session === session) {
         this.session = undefined;
         this.activeTaskId = undefined;
@@ -402,10 +459,11 @@ export class OsHost {
     }
   }
 
-  private activateTask(
-    task: { app: AppRecord; session: RuntimeSession; lastUsed: number },
-    fresh = false,
-  ): void {
+  private activateTask(task: TaskEntry, fresh = false): void {
+    if (task.session.status === "destroyed") {
+      this.tasks = this.tasks.filter((candidate) => candidate !== task);
+      return;
+    }
     if (this.activeTaskId && this.activeTaskId !== task.app.id) {
       const previous = this.tasks.find((candidate) => candidate.app.id === this.activeTaskId);
       if (previous && previous.session.status === "running") previous.session.pause();
@@ -419,22 +477,59 @@ export class OsHost {
     this.shell.launch(task.session);
   }
 
-  /** 最多保留前台 + 一个后台 Runtime，超出按 LRU 销毁最久未使用的后台任务。 */
+  /** 销毁单个任务：调用 destroyApp(true)、停止音频并从内存任务表移除。 */
+  private destroyTask(task: TaskEntry): void {
+    const wasActive = this.activeTaskId === task.app.id;
+    this.tasks = this.tasks.filter((candidate) => candidate !== task);
+    try {
+      task.session.destroy();
+    } catch (error) {
+      diagnostics.warn("symbian", "销毁后台任务失败", {
+        app: task.app.midletName,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    try {
+      task.audio.stop();
+    } catch {
+      // 无 AudioContext 时忽略
+    }
+    if (wasActive) {
+      this.session = undefined;
+      this.activeTaskId = undefined;
+      this.running = false;
+      this.tasksPausedActive = false;
+    }
+  }
+
+  /** 超出 maxTasks 时按 LRU 销毁最久未使用的后台任务；前台与刚启动的任务不淘汰。 */
   private enforceTaskLimit(keepId: string): void {
-    while (this.tasks.length > 2) {
+    while (this.tasks.length > this.maxTasks) {
       const candidates = this.tasks
         .filter((task) => task.app.id !== this.activeTaskId && task.app.id !== keepId)
         .sort((a, b) => a.lastUsed - b.lastUsed);
       const victim = candidates[0];
       if (!victim) break;
-      victim.session.destroy();
-      this.tasks = this.tasks.filter((task) => task !== victim);
+      diagnostics.info("symbian", "后台任务超出上限，按 LRU 关闭", {
+        app: victim.app.midletName,
+        maxTasks: this.maxTasks,
+      });
+      this.destroyTask(victim);
+      this.onTaskEvicted?.(victim.app.midletName);
     }
   }
 
   private handleAppExit(): void {
     if (this.activeTaskId) {
-      this.tasks = this.tasks.filter((task) => task.app.id !== this.activeTaskId);
+      const active = this.tasks.find((task) => task.app.id === this.activeTaskId);
+      if (active) {
+        this.tasks = this.tasks.filter((task) => task !== active);
+        try {
+          active.audio.stop();
+        } catch {
+          // 会话已停止音频时忽略
+        }
+      }
     }
     this.session = undefined;
     this.activeTaskId = undefined;
@@ -477,6 +572,22 @@ export class OsHost {
       this.shell.show(this.tasksReturnView);
     }
     this.tasksPausedActive = false;
+  }
+
+  /**
+   * 把前台应用挂到后台并回到主菜单，保留任务与内存状态。
+   * 之后可从菜单重新进入同一应用，或启动别的应用后通过任务列表切回。
+   * 返回是否真的执行了挂起（非应用视图返回 false）。
+   */
+  goHome(): boolean {
+    if (this.shell.currentView !== "app") return false;
+    const active = this.tasks.find((task) => task.app.id === this.activeTaskId);
+    if (!active) return false;
+    if (active.session.status === "running") active.session.pause();
+    this.running = false;
+    this.tasksPausedActive = false;
+    this.shell.show("menu");
+    return true;
   }
 
   private settingsItems() {

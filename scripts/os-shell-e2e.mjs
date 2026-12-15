@@ -205,8 +205,46 @@ try {
   console.log(`   退出后视图：${afterExit}`);
   await shot("05-back-menu");
 
+  console.log("6. 多任务：回主菜单保留后台任务，启动第二个应用并切换");
+  await evaluate("(async () => { await window.__os?.launch(0); return window.__os?.shell.currentView ?? null; })()");
+  await delay(900);
+  await evaluate(`document.querySelector('[aria-label="返回主菜单（后台保留）"]')?.click()`);
+  await delay(600);
+  const homeView = await evaluate("window.__os?.shell.currentView ?? null");
+  const afterHome = await evaluate("window.__os?.taskCount ?? -1");
+  console.log(`   回主菜单视图：${homeView}，保留任务数：${afterHome}`);
+  if (homeView !== "menu" || afterHome < 1) {
+    console.error("回主菜单未保留后台任务");
+    process.exitCode = 1;
+  }
+  await evaluate("(async () => { await window.__os?.launch(1); return window.__os?.shell.currentView ?? null; })()");
+  await delay(900);
+  const multiCount = await evaluate("window.__os?.taskCount ?? -1");
+  console.log(`   启动第二个应用后任务数：${multiCount}`);
+  if (multiCount !== 2) {
+    console.error(`预期保留 2 个任务，实际 ${multiCount}`);
+    process.exitCode = 1;
+  }
+  await evaluate("window.__os?.openTasks()");
+  await delay(300);
+  const tasksView = await evaluate("window.__os?.shell.currentView ?? null");
+  console.log(`   任务列表视图：${tasksView}`);
+  if (tasksView !== "tasks") {
+    console.error("未进入任务列表");
+    process.exitCode = 1;
+  }
+  await evaluate("window.__os?.shell.handleKey(-5)");
+  await delay(600);
+  const switchedView = await evaluate("window.__os?.shell.currentView ?? null");
+  const switchedCount = await evaluate("window.__os?.taskCount ?? -1");
+  console.log(`   切换任务后视图：${switchedView}，任务数：${switchedCount}`);
+  if (switchedView !== "app" || switchedCount !== 2) {
+    console.error("任务切换后视图或任务数不正确");
+    process.exitCode = 1;
+  }
+
   const errors = await evaluate("window.__osErrors ? window.__osErrors.length : 0");
-  console.log(`6. 控制台错误数：${errors}`);
+  console.log(`7. 控制台错误数：${errors}`);
 
   ws.close();
   if (errors > 0) {

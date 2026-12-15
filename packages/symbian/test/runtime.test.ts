@@ -83,6 +83,10 @@ function midletClass() {
   return buildClassWithMethods({
     name: "SessionMidlet",
     superClass: MIDLET,
+    fields: [
+      { name: "starts", descriptor: "I" },
+      { name: "counter", descriptor: "I" },
+    ],
     methods: [
       {
         name: "<init>",
@@ -96,7 +100,10 @@ function midletClass() {
         descriptor: "()V",
         maxStack: 4,
         maxLocals: 1,
-        code: ({ classIndex, methodRefTo }) => [
+        code: ({ classIndex, fieldRef, methodRefTo }) => [
+          // starts++
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("starts", "I"), 0x04, 0x60,
+          0xb5, 0x00, fieldRef("starts", "I"),
           0x2a, 0x2a,
           0xb8, 0x00, methodRefTo(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`),
           0xbb, 0x00, classIndex("SessionCanvas"),
@@ -108,6 +115,30 @@ function midletClass() {
       },
       { name: "pauseApp", descriptor: "()V", code: () => [0xb1] },
       { name: "destroyApp", descriptor: "(Z)V", code: () => [0xb1] },
+      {
+        name: "starts",
+        descriptor: "()I",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [0x2a, 0xb4, 0x00, fieldRef("starts", "I"), 0xac],
+      },
+      {
+        name: "bump",
+        descriptor: "()V",
+        maxStack: 3,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [
+          0x2a, 0x59, 0xb4, 0x00, fieldRef("counter", "I"), 0x04, 0x60,
+          0xb5, 0x00, fieldRef("counter", "I"), 0xb1,
+        ],
+      },
+      {
+        name: "counter",
+        descriptor: "()I",
+        maxStack: 1,
+        maxLocals: 1,
+        code: ({ fieldRef }) => [0x2a, 0xb4, 0x00, fieldRef("counter", "I"), 0xac],
+      },
     ],
   });
 }
@@ -238,7 +269,62 @@ describe("RuntimeSession：启动与帧推进", () => {
     expect(() => session.resume()).not.toThrow();
     expect(session.status).toBe("running");
     expect(session.step()).toBe(true);
+    const interpreter = session.interpreterInstance!;
+    // 恢复时继续原来的 startApp 挂起帧，不能再压一个 startApp 重复初始化。
+    expect(interpreter.invokeVirtual(session.display.midlet, "starts", "()I")).toBe(1);
     session.destroy();
+  });
+
+  it("切后台保留 Java 堆状态与画面缓冲，恢复后继续运行", () => {
+    const { session } = makeSession();
+    session.start();
+    session.step();
+    const interpreter = session.interpreterInstance!;
+    const midlet = session.display.midlet;
+    const surface = session.surface;
+    const canvas = session.display.current;
+    interpreter.invokeVirtual(midlet, "bump", "()V");
+    expect(interpreter.invokeVirtual(midlet, "counter", "()I")).toBe(1);
+
+    session.pause();
+    expect(session.status).toBe("paused");
+    expect(session.step()).toBe(false);
+    // 后台不再接收输入，也不推进/销毁堆对象。
+    expect(session.keyPressed(-1)).toBe(false);
+    expect(session.step()).toBe(false);
+    expect(interpreter.invokeVirtual(midlet, "counter", "()I")).toBe(1);
+    expect(session.surface).toBe(surface);
+    expect(session.display.current).not.toBe(0);
+
+    session.resume();
+    expect(session.status).toBe("running");
+    expect(session.step()).toBe(true);
+    expect(session.interpreterInstance).toBe(interpreter);
+    expect(interpreter.invokeVirtual(midlet, "counter", "()I")).toBe(1);
+    interpreter.invokeVirtual(midlet, "bump", "()V");
+    expect(interpreter.invokeVirtual(midlet, "counter", "()I")).toBe(2);
+    expect(canvas).not.toBe(0);
+    session.destroy();
+  });
+
+  it("pause/resume 会挂起并恢复会话音频", () => {
+    const calls: string[] = [];
+    const audio: AudioSink = {
+      playPcm: () => undefined,
+      playTone: () => undefined,
+      stop: () => void calls.push("stop"),
+      suspend: () => void calls.push("suspend"),
+      resume: () => void calls.push("resume"),
+    };
+    const { session } = makeSession(buildJar(), audio);
+    session.start();
+    session.step();
+    session.pause();
+    expect(calls).toEqual(["suspend"]);
+    session.resume();
+    expect(calls).toEqual(["suspend", "resume"]);
+    session.destroy();
+    expect(calls).toContain("stop");
   });
 
   it("destroy 后幂等，重复调用不抛错", () => {

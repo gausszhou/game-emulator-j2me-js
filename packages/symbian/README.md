@@ -18,7 +18,7 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 | AMS | 安装 / 卸载 / 枚举：校验 ZIP、解析 JAD 清单、检查 MIDlet 类是否存在、拒绝版本降级、升级失败回滚、卸载可保留存档 |
 | 安装 UI | `renderInstall`：确认 → 进度 → 完成/失败的结果页状态 |
 | 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换、`pauseApp`/`startApp` 生命周期 |
-| 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停；宿主最多保留 2 个 Runtime（LRU） |
+| 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停；宿主默认保留 4 个 Runtime（`maxTasks` 可配置，超出按 LRU 销毁并提示） |
 | 设置 | `renderSettings`：应用列表布局等可持久化设置项 |
 | 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储 |
 | 主题 | `S60` / `METRICS`：配色与度量常量 |
@@ -113,7 +113,8 @@ pnpm vitest run packages/symbian
 - 只模拟 S60 3rd 的一屏 240×320，没有多分辨率与主题切换；
 - 菜单没有文件夹与长按菜单；
 - 输入映射覆盖 S60 的常用键，缺少拨号盘长按、音量键等次要按键；
-- 同一时刻只有一个应用在前台；后台最多保留一个暂停的 Runtime，超出按 LRU 销毁；
+- 同一时刻只有一个应用在前台；后台默认最多保留 3 个暂停的 Runtime（总数
+  `maxTasks` 默认 4，可配置），超出按 LRU 销毁最久未用的后台任务并提示；
 - 设置页目前只有应用列表布局等少量可持久化项（`custom:menuLayout`）。
 
 ## 相关文档

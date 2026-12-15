@@ -133,6 +133,12 @@ function openTasks(): void {
   osHost?.openTasks();
 }
 
+function goHome(): void {
+  settingsOpen.value = false;
+  keymapOpen.value = false;
+  if (osHost?.goHome()) showToast("已转入后台运行");
+}
+
 function toggleSettings(): void {
   settingsOpen.value = !settingsOpen.value;
   keymapOpen.value = false;
@@ -394,6 +400,9 @@ onMounted(() => {
       onFps: (value) => {
         fps.value = value;
       },
+      onTaskEvicted: (name) => {
+        showToast(`后台任务过多，已关闭「${name}」`);
+      },
       onError: (error) => {
         status.value = `错误：${error instanceof Error ? error.message : String(error)}`;
       },
@@ -477,6 +486,15 @@ function onWindowDrop(event: DragEvent): void {
             @click="requestFullscreen"
           >
             <ToolIcon name="fullscreen" />
+          </button>
+          <button
+            type="button"
+            aria-label="返回主菜单（后台保留）"
+            title="返回主菜单（后台保留）"
+            :disabled="!osMode"
+            @click="goHome"
+          >
+            <ToolIcon name="home" />
           </button>
           <button
             type="button"

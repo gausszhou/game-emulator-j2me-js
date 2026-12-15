@@ -2,6 +2,7 @@
 defineProps<{
   name:
     | "library"
+    | "home"
     | "store"
     | "tasks"
     | "keyboard"
@@ -37,6 +38,10 @@ defineProps<{
   >
     <template v-if="name === 'library'">
       <path d="M4 6h16M4 12h16M4 18h16" />
+    </template>
+    <template v-else-if="name === 'home'">
+      <path d="M4 11l8-7 8 7" />
+      <path d="M6 10v10h12V10" />
     </template>
     <template v-else-if="name === 'store'">
       <path d="M4 8h16l-1 12H5z" />
