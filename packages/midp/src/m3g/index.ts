@@ -10,6 +10,7 @@ import {
 import { M3G_CLASSES, M3G_PACKAGE, M3G_UNSUPPORTED_MESSAGE, type M3gClassSpec } from "./spec.ts";
 import type { HandlerMap } from "./native.ts";
 import { installComponentsHandlers } from "./components.ts";
+import { installAnimationHandlers } from "./animation.ts";
 import { installGraphics3DHandlers, type Graphics3DContext } from "./graphics3d.ts";
 import { installLoaderHandlers } from "./loader.ts";
 import { installObjectHandlers } from "./objects.ts";
@@ -87,6 +88,7 @@ export function installM3g(runtime: Runtime): void {
   const handlers: HandlerMap = new Map();
   installObjectHandlers(handlers);
   installComponentsHandlers(handlers);
+  installAnimationHandlers(handlers);
   const graphicsContext: Graphics3DContext = {};
   installGraphics3DHandlers(handlers, graphicsContext);
   installLoaderHandlers(handlers);

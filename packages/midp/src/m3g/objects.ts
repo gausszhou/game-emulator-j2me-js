@@ -33,6 +33,8 @@ import {
   WorldState,
   IndexBufferState,
   AppearanceState,
+  MorphingMeshState,
+  SkinnedMeshState,
   type Object3DState,
 } from "./state.ts";
 
@@ -44,6 +46,8 @@ const GROUP = "Group";
 const WORLD = "World";
 const CAMERA = "Camera";
 const MESH = "Mesh";
+const MORPHING_MESH = "MorphingMesh";
+const SKINNED_MESH = "SkinnedMesh";
 
 const transformOf = (runtime: Runtime, handle: number): TransformState =>
   hostOf<TransformState>(runtime, handle, "Transform");
@@ -84,7 +88,14 @@ function orientationFromAxisAngle(runtime: Runtime, angle: number, ax: number, a
   return q;
 }
 
-function meshInit(runtime: Runtime, handle: number, verticesHandle: number, submeshHandles: number[], appearanceHandles: number[] | null): void {
+function meshInit(
+  runtime: Runtime,
+  handle: number,
+  verticesHandle: number,
+  submeshHandles: number[],
+  appearanceHandles: number[] | null,
+  createState: (handle: number) => MeshState = (stateHandle) => new MeshState(stateHandle),
+): void {
   if (!verticesHandle) throwJava(runtime, "java/lang/NullPointerException", "Mesh vertices 为空");
   const vertices = hostOf<VertexBufferState>(runtime, verticesHandle, "VertexBuffer");
   if (submeshHandles.length === 0) {
@@ -106,7 +117,7 @@ function meshInit(runtime: Runtime, handle: number, verticesHandle: number, subm
       }
     }
   }
-  const state = new MeshState(handle);
+  const state = createState(handle);
   state.vertexBuffer = vertices;
   state.submeshes = submeshes;
   runtime.setHost(handle, state);
@@ -522,5 +533,150 @@ export function installObjectHandlers(handlers: HandlerMap): void {
     if (index < 0 || index >= state.submeshes.length) throwJava(runtime, "java/lang/IndexOutOfBoundsException", `Mesh submesh 越界：${index}`);
     state.submeshes[index]!.appearance = args[2] ? hostOf<AppearanceState>(runtime, args[2], "Appearance") : null;
     return undefined;
+  });
+
+  // ---------------------------------------------------------- MorphingMesh
+  const objectArray = (runtime: Runtime, handle: number, what: string): number[] => {
+    if (!handle) throwJava(runtime, "java/lang/NullPointerException", `${what} 数组为空`);
+    return runtime.arrayAt(handle).values;
+  };
+  const morphInit = (
+    runtime: Runtime,
+    handle: number,
+    baseHandle: number,
+    targetsHandle: number,
+    submeshHandles: number[],
+    appearanceHandles: number[] | null,
+  ): void => {
+    if (!targetsHandle) throwJava(runtime, "java/lang/NullPointerException", "MorphingMesh targets 为空");
+    const targetHandles = objectArray(runtime, targetsHandle, "MorphingMesh targets");
+    if (targetHandles.length === 0) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "MorphingMesh 至少需要一个 morph target");
+    }
+    meshInit(runtime, handle, baseHandle, submeshHandles, appearanceHandles, (stateHandle) => new MorphingMeshState(stateHandle));
+    const state = hostOf<MorphingMeshState>(runtime, handle, "MorphingMesh");
+    state.morphTargets = targetHandles.map((target) => {
+      if (!target) throwJava(runtime, "java/lang/NullPointerException", "MorphingMesh target 为空");
+      const vertexBuffer = hostOf<VertexBufferState>(runtime, target, "VertexBuffer");
+      if (state.vertexBuffer && vertexBuffer.vertexCount() !== state.vertexBuffer.vertexCount()) {
+        throwJava(runtime, "java/lang/IllegalArgumentException", "Morph target 顶点数必须与 base 一致");
+      }
+      return { vertexBuffer, initialWeight: 0 };
+    });
+    state.weights = new Array(state.morphTargets.length).fill(0);
+  };
+  setHandler(handlers, MORPHING_MESH, "<init>", `(L${"javax/microedition/m3g"}/VertexBuffer;[L${"javax/microedition/m3g"}/VertexBuffer;L${"javax/microedition/m3g"}/IndexBuffer;L${"javax/microedition/m3g"}/Appearance;)V`, (runtime, args) => {
+    morphInit(runtime, args[0], args[1], args[2], [args[3]], args[4] ? [args[4]] : null);
+    return undefined;
+  });
+  setHandler(handlers, MORPHING_MESH, "<init>", `(L${"javax/microedition/m3g"}/VertexBuffer;[L${"javax/microedition/m3g"}/VertexBuffer;[L${"javax/microedition/m3g"}/IndexBuffer;[L${"javax/microedition/m3g"}/Appearance;)V`, (runtime, args) => {
+    if (!args[3]) throwJava(runtime, "java/lang/NullPointerException", "MorphingMesh submeshes 为空");
+    const submeshes = objectArray(runtime, args[3], "MorphingMesh submeshes");
+    const appearances = args[4] ? objectArray(runtime, args[4], "MorphingMesh appearances") : null;
+    morphInit(runtime, args[0], args[1], args[2], submeshes, appearances);
+    return undefined;
+  });
+  setHandler(handlers, MORPHING_MESH, "getMorphTargetCount", "()I", (runtime, args) =>
+    hostOf<MorphingMeshState>(runtime, args[0], "MorphingMesh").morphTargets.length,
+  );
+  setHandler(handlers, MORPHING_MESH, "getMorphTarget", "(I)Ljavax/microedition/m3g/VertexBuffer;", (runtime, args) => {
+    const state = hostOf<MorphingMeshState>(runtime, args[0], "MorphingMesh");
+    const index = args[1] | 0;
+    if (index < 0 || index >= state.morphTargets.length) {
+      throwJava(runtime, "java/lang/IndexOutOfBoundsException", `Morph target 越界：${index}`);
+    }
+    return state.morphTargets[index]!.vertexBuffer.handle;
+  });
+  setHandler(handlers, MORPHING_MESH, "getWeights", "([F)V", (runtime, args) => {
+    const state = hostOf<MorphingMeshState>(runtime, args[0], "MorphingMesh");
+    const target = floatArrayValues(runtime, args[1], state.weights.length, "MorphingMesh weights");
+    writeFloats(target, 0, state.weights);
+    return undefined;
+  });
+  setHandler(handlers, MORPHING_MESH, "setWeights", "([F)V", (runtime, args) => {
+    const state = hostOf<MorphingMeshState>(runtime, args[0], "MorphingMesh");
+    const values = floatArrayValues(runtime, args[1], state.weights.length, "MorphingMesh weights");
+    state.weights = values.slice(0, state.weights.length).map((value) => Math.fround(value));
+    return undefined;
+  });
+
+  // ----------------------------------------------------------- SkinnedMesh
+  const skinnedInit = (
+    runtime: Runtime,
+    handle: number,
+    baseHandle: number,
+    submeshHandles: number[],
+    appearanceHandles: number[] | null,
+    skeletonHandle: number,
+  ): void => {
+    if (!skeletonHandle) throwJava(runtime, "java/lang/NullPointerException", "SkinnedMesh skeleton 为空");
+    meshInit(runtime, handle, baseHandle, submeshHandles, appearanceHandles, (stateHandle) => new SkinnedMeshState(stateHandle));
+    const skeleton = hostOf<GroupState>(runtime, skeletonHandle, "Group");
+    const state = hostOf<SkinnedMeshState>(runtime, handle, "SkinnedMesh");
+    state.skeleton = skeleton;
+    return undefined;
+  };
+  setHandler(handlers, SKINNED_MESH, "<init>", `(L${"javax/microedition/m3g"}/VertexBuffer;L${"javax/microedition/m3g"}/IndexBuffer;L${"javax/microedition/m3g"}/Appearance;L${"javax/microedition/m3g"}/Group;)V`, (runtime, args) => {
+    skinnedInit(runtime, args[0], args[1], [args[2]], args[3] ? [args[3]] : null, args[4]);
+    return undefined;
+  });
+  setHandler(handlers, SKINNED_MESH, "<init>", `(L${"javax/microedition/m3g"}/VertexBuffer;[L${"javax/microedition/m3g"}/IndexBuffer;[L${"javax/microedition/m3g"}/Appearance;L${"javax/microedition/m3g"}/Group;)V`, (runtime, args) => {
+    if (!args[2]) throwJava(runtime, "java/lang/NullPointerException", "SkinnedMesh submeshes 为空");
+    const submeshes = objectArray(runtime, args[2], "SkinnedMesh submeshes");
+    const appearances = args[3] ? objectArray(runtime, args[3], "SkinnedMesh appearances") : null;
+    skinnedInit(runtime, args[0], args[1], submeshes, appearances, args[4]);
+    return undefined;
+  });
+  setHandler(handlers, SKINNED_MESH, "getSkeleton", "()Ljavax/microedition/m3g/Group;", (runtime, args) =>
+    hostOf<SkinnedMeshState>(runtime, args[0], "SkinnedMesh").skeleton?.handle ?? 0,
+  );
+  setHandler(handlers, SKINNED_MESH, "addTransform", "(Ljavax/microedition/m3g/Node;III)V", (runtime, args) => {
+    const state = hostOf<SkinnedMeshState>(runtime, args[0], "SkinnedMesh");
+    if (!args[1]) throwJava(runtime, "java/lang/NullPointerException", "SkinnedMesh bone 为空");
+    const node = nodeOf(runtime, args[1]);
+    const weight = args[2] | 0;
+    const firstVertex = args[3] | 0;
+    const vertexCount = args[4] | 0;
+    if (weight < 0) throwJava(runtime, "java/lang/IllegalArgumentException", "bone 权重不能为负");
+    if (firstVertex < 0 || vertexCount <= 0) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "bone 顶点范围非法");
+    }
+    const maxVertices = state.vertexBuffer?.vertexCount() ?? 0;
+    if (firstVertex + vertexCount > maxVertices) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "bone 顶点范围超出 VertexBuffer");
+    }
+    state.boneRefs.push({ node, firstVertex, vertexCount, weight });
+    if (!state.bindTransforms.has(node)) state.bindTransforms.set(node, worldMatrix(node));
+    return undefined;
+  });
+  setHandler(handlers, SKINNED_MESH, "getBoneTransform", "(Ljavax/microedition/m3g/Node;Ljavax/microedition/m3g/Transform;)V", (runtime, args) => {
+    const state = hostOf<SkinnedMeshState>(runtime, args[0], "SkinnedMesh");
+    if (!args[1]) throwJava(runtime, "java/lang/NullPointerException", "bone 为空");
+    const node = nodeOf(runtime, args[1]);
+    if (!state.boneRefs.some((ref) => ref.node === node)) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "bone 不属于该 SkinnedMesh");
+    }
+    const transform = hostOf<TransformState>(runtime, args[2], "Transform");
+    transform.matrix = worldMatrix(node).slice();
+    return undefined;
+  });
+  setHandler(handlers, SKINNED_MESH, "getBoneVertices", "(Ljavax/microedition/m3g/Node;[I[F)I", (runtime, args) => {
+    const state = hostOf<SkinnedMeshState>(runtime, args[0], "SkinnedMesh");
+    if (!args[1]) throwJava(runtime, "java/lang/NullPointerException", "bone 为空");
+    const node = nodeOf(runtime, args[1]);
+    const pairs: Array<[number, number]> = [];
+    for (const ref of state.boneRefs) {
+      if (ref.node !== node || ref.weight === 0) continue;
+      for (let i = 0; i < ref.vertexCount; i += 1) pairs.push([ref.firstVertex + i, ref.weight]);
+    }
+    if (args[2] !== 0) {
+      const indices = runtime.arrayAt(args[2]).values;
+      for (let i = 0; i < pairs.length && i < indices.length; i += 1) indices[i] = pairs[i]![0];
+    }
+    if (args[3] !== 0) {
+      const weights = runtime.arrayAt(args[3]).values;
+      for (let i = 0; i < pairs.length && i < weights.length; i += 1) weights[i] = pairs[i]![1];
+    }
+    return pairs.length;
   });
 }

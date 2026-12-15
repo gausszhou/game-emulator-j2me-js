@@ -80,6 +80,8 @@ export class SkinnedMeshState extends MeshState {
     vertexCount: number;
     weight: number;
   }> = [];
+  /** addTransform / 首次渲染时记录的绑定姿态（world 矩阵）。 */
+  bindTransforms = new Map<NodeState, Mat4>();
 }
 
 export class MorphingMeshState extends MeshState {

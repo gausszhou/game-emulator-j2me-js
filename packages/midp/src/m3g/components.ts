@@ -20,8 +20,10 @@ import {
   FogState,
   Image2DState,
   IndexBufferState,
+  LightState,
   MaterialState,
   PolygonModeState,
+  Sprite3DState,
   Texture2DState,
   VertexArrayState,
   VertexBufferState,
@@ -42,6 +44,8 @@ const POLYGON_MODE = "PolygonMode";
 const COMPOSITING_MODE = "CompositingMode";
 const BACKGROUND = "Background";
 const FOG = "Fog";
+const LIGHT = "Light";
+const SPRITE_3D = "Sprite3D";
 
 const imageOf = (runtime: Runtime, handle: number, what = "Image2D"): Image2DState =>
   hostOf<Image2DState>(runtime, handle, what);
@@ -900,4 +904,130 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
   });
   setHandler(handlers, FOG, "getNearDistance", "()F", (runtime, args) => hostOf<FogState>(runtime, args[0], "Fog").near);
   setHandler(handlers, FOG, "getFarDistance", "()F", (runtime, args) => hostOf<FogState>(runtime, args[0], "Fog").far);
+
+  // -------------------------------------------------------------------- Light
+  setHandler(handlers, LIGHT, "<init>", "()V", (runtime, args) => {
+    runtime.setHost(args[0], new LightState(args[0]));
+    return undefined;
+  });
+  setHandler(handlers, LIGHT, "getColor", "()I", (runtime, args) => {
+    const light = hostOf<LightState>(runtime, args[0], "Light");
+    return light.color & 0xffffff;
+  });
+  setHandler(handlers, LIGHT, "setColor", "(I)V", (runtime, args) => {
+    hostOf<LightState>(runtime, args[0], "Light").color = args[1] & 0xffffff;
+    return undefined;
+  });
+  setHandler(handlers, LIGHT, "getMode", "()I", (runtime, args) => hostOf<LightState>(runtime, args[0], "Light").mode);
+  setHandler(handlers, LIGHT, "setMode", "(I)V", (runtime, args) => {
+    const mode = args[1] | 0;
+    if (mode < 128 || mode > 131) throwJava(runtime, "java/lang/IllegalArgumentException", `Light 模式非法：${mode}`);
+    hostOf<LightState>(runtime, args[0], "Light").mode = mode;
+    return undefined;
+  });
+  setHandler(handlers, LIGHT, "setIntensity", "(F)V", (runtime, args) => {
+    const intensity = Math.fround(args[1] ?? 0);
+    if (!Number.isFinite(intensity)) throwJava(runtime, "java/lang/IllegalArgumentException", "Light 强度非法");
+    hostOf<LightState>(runtime, args[0], "Light").intensity = intensity;
+    return undefined;
+  });
+  setHandler(handlers, LIGHT, "getIntensity", "()F", (runtime, args) =>
+    hostOf<LightState>(runtime, args[0], "Light").intensity,
+  );
+  setHandler(handlers, LIGHT, "setAttenuation", "(FFF)V", (runtime, args) => {
+    const constant = Math.fround(args[1] ?? 0);
+    const linear = Math.fround(args[2] ?? 0);
+    const quadratic = Math.fround(args[3] ?? 0);
+    if (constant < 0 || linear < 0 || quadratic < 0 || (constant === 0 && linear === 0 && quadratic === 0)) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "Light 衰减系数非法");
+    }
+    const light = hostOf<LightState>(runtime, args[0], "Light");
+    light.attenuationConstant = constant;
+    light.attenuationLinear = linear;
+    light.attenuationQuadratic = quadratic;
+    return undefined;
+  });
+  setHandler(handlers, LIGHT, "getConstantAttenuation", "()F", (runtime, args) =>
+    hostOf<LightState>(runtime, args[0], "Light").attenuationConstant,
+  );
+  setHandler(handlers, LIGHT, "getLinearAttenuation", "()F", (runtime, args) =>
+    hostOf<LightState>(runtime, args[0], "Light").attenuationLinear,
+  );
+  setHandler(handlers, LIGHT, "getQuadraticAttenuation", "()F", (runtime, args) =>
+    hostOf<LightState>(runtime, args[0], "Light").attenuationQuadratic,
+  );
+  setHandler(handlers, LIGHT, "setSpotAngle", "(F)V", (runtime, args) => {
+    const angle = Math.fround(args[1] ?? 0);
+    if (!(angle >= 0 && angle <= 90)) throwJava(runtime, "java/lang/IllegalArgumentException", `聚光角非法：${angle}`);
+    hostOf<LightState>(runtime, args[0], "Light").spotAngle = angle;
+    return undefined;
+  });
+  setHandler(handlers, LIGHT, "getSpotAngle", "()F", (runtime, args) =>
+    hostOf<LightState>(runtime, args[0], "Light").spotAngle,
+  );
+  setHandler(handlers, LIGHT, "setSpotExponent", "(F)V", (runtime, args) => {
+    const exponent = Math.fround(args[1] ?? 0);
+    if (!(exponent >= 0 && exponent <= 128)) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", `聚光指数非法：${exponent}`);
+    }
+    hostOf<LightState>(runtime, args[0], "Light").spotExponent = exponent;
+    return undefined;
+  });
+  setHandler(handlers, LIGHT, "getSpotExponent", "()F", (runtime, args) =>
+    hostOf<LightState>(runtime, args[0], "Light").spotExponent,
+  );
+
+  // ----------------------------------------------------------------- Sprite3D
+  setHandler(handlers, SPRITE_3D, "<init>", "(ZLjavax/microedition/m3g/Image2D;Ljavax/microedition/m3g/Appearance;)V", (runtime, args) => {
+    if (args[2] === 0) throwJava(runtime, "java/lang/NullPointerException", "Sprite3D image 不能为空");
+    const image = imageOf(runtime, args[2], "Sprite3D image");
+    const sprite = new Sprite3DState(args[0]);
+    sprite.scaled = args[1] !== 0;
+    sprite.image = image;
+    sprite.appearance = args[3] === 0 ? null : hostOf<AppearanceState>(runtime, args[3], "Sprite3D appearance");
+    sprite.crop = [0, 0, image.width, image.height];
+    runtime.setHost(args[0], sprite);
+    return undefined;
+  });
+  setHandler(handlers, SPRITE_3D, "getImage", "()Ljavax/microedition/m3g/Image2D;", (runtime, args) =>
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").image?.handle ?? 0,
+  );
+  setHandler(handlers, SPRITE_3D, "setImage", "(Ljavax/microedition/m3g/Image2D;)V", (runtime, args) => {
+    if (args[1] === 0) throwJava(runtime, "java/lang/NullPointerException", "Sprite3D image 不能为空");
+    const sprite = hostOf<Sprite3DState>(runtime, args[0], "Sprite3D");
+    const image = imageOf(runtime, args[1], "Sprite3D image");
+    sprite.image = image;
+    if (sprite.crop[2] === 0 || sprite.crop[3] === 0) sprite.crop = [0, 0, image.width, image.height];
+    return undefined;
+  });
+  setHandler(handlers, SPRITE_3D, "getAppearance", "()Ljavax/microedition/m3g/Appearance;", (runtime, args) =>
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").appearance?.handle ?? 0,
+  );
+  setHandler(handlers, SPRITE_3D, "setAppearance", "(Ljavax/microedition/m3g/Appearance;)V", (runtime, args) => {
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").appearance =
+      args[1] === 0 ? null : hostOf<AppearanceState>(runtime, args[1], "Sprite3D appearance");
+    return undefined;
+  });
+  setHandler(handlers, SPRITE_3D, "isScaled", "()Z", (runtime, args) =>
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").scaled ? 1 : 0,
+  );
+  setHandler(handlers, SPRITE_3D, "setCrop", "(IIII)V", (runtime, args) => {
+    const width = args[3] | 0;
+    const height = args[4] | 0;
+    if (width < 0 || height < 0) throwJava(runtime, "java/lang/IllegalArgumentException", "Sprite3D 裁剪尺寸不能为负");
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").crop = [args[1] | 0, args[2] | 0, width, height];
+    return undefined;
+  });
+  setHandler(handlers, SPRITE_3D, "getCropX", "()I", (runtime, args) =>
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").crop[0],
+  );
+  setHandler(handlers, SPRITE_3D, "getCropY", "()I", (runtime, args) =>
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").crop[1],
+  );
+  setHandler(handlers, SPRITE_3D, "getCropWidth", "()I", (runtime, args) =>
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").crop[2],
+  );
+  setHandler(handlers, SPRITE_3D, "getCropHeight", "()I", (runtime, args) =>
+    hostOf<Sprite3DState>(runtime, args[0], "Sprite3D").crop[3],
+  );
 }

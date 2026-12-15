@@ -5,6 +5,7 @@ import {
   CompositingModeState,
   Image2DState,
   IndexBufferState,
+  MaterialState,
   PolygonModeState,
   Texture2DState,
   VertexBufferState,
@@ -54,6 +55,30 @@ export interface DrawCall {
   /** 局部坐标 → 世界坐标。 */
   readonly modelMatrix: Mat4;
   /** 节点及其祖先的 alphaFactor 乘积。 */
+  readonly alphaFactor: number;
+  readonly layer: number;
+  readonly blended: boolean;
+  /** MorphingMesh 的目标顶点与权重；普通 Mesh 为 undefined。 */
+  readonly morph?: { readonly targets: readonly VertexBufferState[]; readonly weights: readonly number[] };
+  /** SkinnedMesh 的骨骼变形矩阵；普通 Mesh 为 undefined。 */
+  readonly skin?: { readonly bindings: readonly SkinBinding[] };
+}
+
+/** 一根骨骼对一段顶点的变形：mesh 局部坐标 → mesh 局部坐标。 */
+export interface SkinBinding {
+  readonly firstVertex: number;
+  readonly vertexCount: number;
+  readonly weight: number;
+  readonly deform: Mat4;
+}
+
+/** Sprite3D 的绘制调用：屏幕对齐的纹理矩形。 */
+export interface SpriteDrawCall {
+  readonly image: Image2DState;
+  readonly appearance: AppearanceState | null;
+  readonly crop: readonly [number, number, number, number];
+  readonly scaled: boolean;
+  readonly modelMatrix: Mat4;
   readonly alphaFactor: number;
   readonly layer: number;
   readonly blended: boolean;
@@ -152,6 +177,96 @@ function rgbaFromArgb(argb: number): [number, number, number, number] {
     (argb & 0xff) / 255,
     ((argb >>> 24) & 0xff) / 255,
   ];
+}
+
+function normalize3(x: number, y: number, z: number): [number, number, number] | null {
+  const length = Math.hypot(x, y, z);
+  if (length < 1e-12) return null;
+  return [x / length, y / length, z / length];
+}
+
+function normalizeVec3(v: [number, number, number]): [number, number, number] {
+  return normalize3(v[0], v[1], v[2]) ?? [0, 0, 1];
+}
+
+/** 行主序矩阵变换点（带平移）。 */
+function transformPoint(m: Mat4, x: number, y: number, z: number): [number, number, number] {
+  const [tx, ty, tz, tw] = matApply4(m, x, y, z, 1);
+  if (Math.abs(tw) > 1e-12 && Math.abs(tw - 1) > 1e-12) {
+    return [tx / tw, ty / tw, tz / tw];
+  }
+  return [tx, ty, tz];
+}
+
+/** 行主序矩阵变换方向（忽略平移）。 */
+function transformDirection(m: Mat4, x: number, y: number, z: number): [number, number, number] {
+  return [
+    (m[0] ?? 0) * x + (m[1] ?? 0) * y + (m[2] ?? 0) * z,
+    (m[4] ?? 0) * x + (m[5] ?? 0) * y + (m[6] ?? 0) * z,
+    (m[8] ?? 0) * x + (m[9] ?? 0) * y + (m[10] ?? 0) * z,
+  ];
+}
+
+/**
+ * 单顶点光照（Lambert + 环境光 + 自发光）。
+ *
+ * 实现的是 M3G-3 的实用子集：平行光/点光/聚光、距离衰减与聚光锥。
+ * 高光与双面光照暂不参与，保持每次提交可解释、可测试。
+ */
+function shadeVertex(
+  material: MaterialState | null,
+  lighting: LightingContext,
+  base: readonly [number, number, number, number],
+  normal: readonly [number, number, number],
+  worldPosition: readonly [number, number, number],
+): [number, number, number, number] {
+  const emissive = material ? rgbaFromArgb(material.emissive) : ([0, 0, 0, 0] as const);
+  const ambientMaterial = material ? rgbaFromArgb(material.ambient) : ([0, 0, 0, 0] as const);
+  let r = emissive[0] + ambientMaterial[0] * (lighting.ambientLight[0] ?? 0);
+  let g = emissive[1] + ambientMaterial[1] * (lighting.ambientLight[1] ?? 0);
+  let b = emissive[2] + ambientMaterial[2] * (lighting.ambientLight[2] ?? 0);
+
+  for (const binding of lighting.lights) {
+    const light = binding.light;
+    const color = rgbaFromArgb(light.color);
+    let direction: [number, number, number];
+    let attenuation = 1;
+    if (light.mode === 129) {
+      // DIRECTIONAL：灯光本地 -Z 轴指向场景。
+      const axis = normalizeVec3(transformDirection(binding.worldTransform, 0, 0, -1));
+      direction = [-axis[0], -axis[1], -axis[2]];
+    } else {
+      const position = transformPoint(binding.worldTransform, 0, 0, 0);
+      const dx = position[0] - worldPosition[0];
+      const dy = position[1] - worldPosition[1];
+      const dz = position[2] - worldPosition[2];
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance < 1e-9) continue;
+      direction = [dx / distance, dy / distance, dz / distance];
+      const denominator =
+        light.attenuationConstant + light.attenuationLinear * distance + light.attenuationQuadratic * distance * distance;
+      attenuation = denominator > 1e-9 ? 1 / denominator : 0;
+      if (light.mode === 131) {
+        const axis = normalizeVec3(transformDirection(binding.worldTransform, 0, 0, -1));
+        const cosAngle = Math.max(0, -(direction[0] * axis[0] + direction[1] * axis[1] + direction[2] * axis[2]));
+        const cosLimit = Math.cos((Math.max(0, Math.min(90, light.spotAngle)) * Math.PI) / 360);
+        if (cosAngle < cosLimit) attenuation = 0;
+        else attenuation *= Math.pow(cosAngle, Math.max(0, light.spotExponent));
+      }
+    }
+    if (attenuation <= 0) continue;
+    const lambert = Math.max(
+      0,
+      normal[0] * direction[0] + normal[1] * direction[1] + normal[2] * direction[2],
+    );
+    if (lambert <= 0) continue;
+    const factor = light.intensity * attenuation * lambert;
+    r += base[0] * color[0] * factor;
+    g += base[1] * color[1] * factor;
+    b += base[2] * color[2] * factor;
+  }
+
+  return [clamp01(r), clamp01(g), clamp01(b), base[3]];
 }
 
 function interpolateClipVertex(a: ClipVertex, b: ClipVertex, t: number): ClipVertex {
@@ -556,30 +671,90 @@ export function drawSubmesh(view: RenderView, call: DrawCall): void {
   // 读取每个顶点的属性（不做复杂对象分配）。
   const clipPos = new Float64Array(vertexCount * 4);
   const colors = new Float32Array(vertexCount * 4);
+  const baseColors = new Float32Array(vertexCount * 4);
+  const worldPositions = new Float32Array(vertexCount * 3);
+  const vertexNormals = new Float32Array(vertexCount * 3);
   const uvs = new Float32Array(vertexCount * 4);
   const material = call.appearance.material;
   const tracking = material ? material.vertexColorTracking && vertices.colors !== null : false;
   const materialColor = material ? rgbaFromArgb(material.diffuse) : null;
-  if (material && materialColor) {
-    // 没有灯光时（M3G-2）材质退化为漫反射颜色；开启顶点颜色跟踪时用顶点色取代。
-  }
   const defaultColor = rgbaFromArgb(vertices.defaultColor);
   const posData = positions.data;
   const posScale = vertices.positionScale;
   const pBias = vertices.positionBias;
   const colorArray = vertices.colors;
+  const normalArray = vertices.normals;
   const tex0 = vertices.texCoords[0] ?? null;
   const tex1 = vertices.texCoords[1] ?? null;
+  const lighting = view.lighting;
+  const flatShading = (call.appearance.polygonMode ?? DEFAULT_POLYGON).shading === 164;
   const viewModel = matMul(view.viewMatrix, call.modelMatrix);
   const clipMatrix = matMul(view.projection, viewModel);
 
   for (let i = 0; i < vertexCount; i += 1) {
     const basePos = i * 3;
-    const ox = (posData[basePos] ?? 0) * posScale + (pBias[0] ?? 0);
-    const oy = (posData[basePos + 1] ?? 0) * posScale + (pBias[1] ?? 0);
-    const oz = (posData[basePos + 2] ?? 0) * posScale + (pBias[2] ?? 0);
+    let rawX = posData[basePos] ?? 0;
+    let rawY = posData[basePos + 1] ?? 0;
+    let rawZ = posData[basePos + 2] ?? 0;
+    if (call.morph) {
+      for (let targetIndex = 0; targetIndex < call.morph.targets.length; targetIndex += 1) {
+        const weight = call.morph.weights[targetIndex] ?? 0;
+        if (weight === 0) continue;
+        const target = call.morph.targets[targetIndex]!.positions;
+        if (!target) continue;
+        const tbase = i * 3;
+        rawX += weight * ((target.data[tbase] ?? 0) - (posData[basePos] ?? 0));
+        rawY += weight * ((target.data[tbase + 1] ?? 0) - (posData[basePos + 1] ?? 0));
+        rawZ += weight * ((target.data[tbase + 2] ?? 0) - (posData[basePos + 2] ?? 0));
+      }
+    }
+    let ox = rawX * posScale + (pBias[0] ?? 0);
+    let oy = rawY * posScale + (pBias[1] ?? 0);
+    let oz = rawZ * posScale + (pBias[2] ?? 0);
+    if (call.skin) {
+      let totalWeight = 0;
+      let skinnedX = 0;
+      let skinnedY = 0;
+      let skinnedZ = 0;
+      for (const binding of call.skin.bindings) {
+        if (i < binding.firstVertex || i >= binding.firstVertex + binding.vertexCount) continue;
+        if (binding.weight === 0) continue;
+        const [dx, dy, dz] = matApply4(binding.deform, ox, oy, oz, 1);
+        totalWeight += binding.weight;
+        skinnedX += dx * binding.weight;
+        skinnedY += dy * binding.weight;
+        skinnedZ += dz * binding.weight;
+      }
+      if (totalWeight > 0) {
+        ox = skinnedX / totalWeight;
+        oy = skinnedY / totalWeight;
+        oz = skinnedZ / totalWeight;
+      }
+    }
     const [cx, cy, cz, cw] = matApply4(clipMatrix, ox, oy, oz, 1);
     clipPos.set([cx, cy, cz, cw], i * 4);
+    const [wx, wy, wz] = matApply4(call.modelMatrix, ox, oy, oz, 1);
+    worldPositions[i * 3] = wx;
+    worldPositions[i * 3 + 1] = wy;
+    worldPositions[i * 3 + 2] = wz;
+    if (normalArray) {
+      const ncomps = normalArray.numComponents;
+      const nbase = i * ncomps;
+      const signed = (value: number): number =>
+        normalArray.componentSize === 2 ? (value << 16) >> 16 : (value << 24) >> 24;
+      const nx = signed(normalArray.data[nbase] ?? 0);
+      const ny = signed(normalArray.data[nbase + 1] ?? 0);
+      const nz = signed(normalArray.data[nbase + 2] ?? 0);
+      if (ncomps >= 3) {
+        const [tx, ty, tz] = transformDirection(call.modelMatrix, nx, ny, nz);
+        const normal = normalize3(tx, ty, tz);
+        if (normal) {
+          vertexNormals[i * 3] = normal[0];
+          vertexNormals[i * 3 + 1] = normal[1];
+          vertexNormals[i * 3 + 2] = normal[2];
+        }
+      }
+    }
     // 颜色：要么逐顶点，要么默认色
     let vr = defaultColor[0];
     let vg = defaultColor[1];
@@ -607,10 +782,28 @@ export function drawSubmesh(view: RenderView, call: DrawCall): void {
       // 顶点色跟踪时，默认色也被视为顶点色；使用 defaultColor
       vr = defaultColor[0]; vg = defaultColor[1]; vb = defaultColor[2]; va = defaultColor[3];
     }
-    colors[i * 4] = vr;
-    colors[i * 4 + 1] = vg;
-    colors[i * 4 + 2] = vb;
-    colors[i * 4 + 3] = va;
+    baseColors[i * 4] = vr;
+    baseColors[i * 4 + 1] = vg;
+    baseColors[i * 4 + 2] = vb;
+    baseColors[i * 4 + 3] = va;
+    if (lighting && normalArray && !flatShading) {
+      const [lr, lg, lb, la] = shadeVertex(
+        material,
+        lighting,
+        [vr, vg, vb, va],
+        [vertexNormals[i * 3] ?? 0, vertexNormals[i * 3 + 1] ?? 0, vertexNormals[i * 3 + 2] ?? 0],
+        [wx, wy, wz],
+      );
+      colors[i * 4] = lr;
+      colors[i * 4 + 1] = lg;
+      colors[i * 4 + 2] = lb;
+      colors[i * 4 + 3] = la;
+    } else {
+      colors[i * 4] = vr;
+      colors[i * 4 + 1] = vg;
+      colors[i * 4 + 2] = vb;
+      colors[i * 4 + 3] = va;
+    }
     let su0 = 0;
     let sv0 = 0;
     let su1 = 0;
@@ -631,27 +824,31 @@ export function drawSubmesh(view: RenderView, call: DrawCall): void {
     uvs[i * 4 + 3] = sv1;
   }
 
-  const makeClipVertex = (index: number): ClipVertex => {
+  const makeClipVertex = (
+    index: number,
+    shaded?: readonly [number, number, number, number],
+  ): ClipVertex => {
     const ci = index * 4;
+    const wi = index * 3;
     return {
       x: clipPos[ci] ?? 0,
       y: clipPos[ci + 1] ?? 0,
       z: clipPos[ci + 2] ?? 0,
       w: clipPos[ci + 3] ?? 0,
-      r: colors[ci] ?? 0,
-      g: colors[ci + 1] ?? 0,
-      b: colors[ci + 2] ?? 0,
-      a: colors[ci + 3] ?? 1,
+      r: shaded?.[0] ?? colors[ci] ?? 0,
+      g: shaded?.[1] ?? colors[ci + 1] ?? 0,
+      b: shaded?.[2] ?? colors[ci + 2] ?? 0,
+      a: shaded?.[3] ?? colors[ci + 3] ?? 1,
       u0: uvs[ci] ?? 0,
       v0: uvs[ci + 1] ?? 0,
       u1: uvs[ci + 2] ?? 0,
       v1: uvs[ci + 3] ?? 0,
-      nx: 0,
-      ny: 0,
-      nz: 0,
-      wx: 0,
-      wy: 0,
-      wz: 0,
+      nx: vertexNormals[wi] ?? 0,
+      ny: vertexNormals[wi + 1] ?? 0,
+      nz: vertexNormals[wi + 2] ?? 0,
+      wx: worldPositions[wi] ?? 0,
+      wy: worldPositions[wi + 1] ?? 0,
+      wz: worldPositions[wi + 2] ?? 0,
     };
   };
 
@@ -664,7 +861,42 @@ export function drawSubmesh(view: RenderView, call: DrawCall): void {
     if (ia < 0 || ib < 0 || ic < 0 || ia >= vertexCount || ib >= vertexCount || ic >= vertexCount) {
       throwJava(runtime, "java/lang/IllegalArgumentException", "IndexBuffer 引用了越界顶点");
     }
-    let polygon: ClipVertex[] = [makeClipVertex(ia), makeClipVertex(ib), makeClipVertex(ic)];
+    let shade: Array<readonly [number, number, number, number]> | null = null;
+    if (lighting && (flatShading || !normalArray)) {
+      const p0 = [worldPositions[ia * 3] ?? 0, worldPositions[ia * 3 + 1] ?? 0, worldPositions[ia * 3 + 2] ?? 0];
+      const p1 = [worldPositions[ib * 3] ?? 0, worldPositions[ib * 3 + 1] ?? 0, worldPositions[ib * 3 + 2] ?? 0];
+      const p2 = [worldPositions[ic * 3] ?? 0, worldPositions[ic * 3 + 1] ?? 0, worldPositions[ic * 3 + 2] ?? 0];
+      const ux = p1[0]! - p0[0]!;
+      const uy = p1[1]! - p0[1]!;
+      const uz = p1[2]! - p0[2]!;
+      const vx = p2[0]! - p0[0]!;
+      const vy = p2[1]! - p0[1]!;
+      const vz = p2[2]! - p0[2]!;
+      const face = normalize3(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) ?? [0, 0, 1];
+      shade = [ia, ib, ic].map((index) =>
+        shadeVertex(
+          material,
+          lighting,
+          [
+            baseColors[index * 4] ?? 0,
+            baseColors[index * 4 + 1] ?? 0,
+            baseColors[index * 4 + 2] ?? 0,
+            baseColors[index * 4 + 3] ?? 1,
+          ],
+          face,
+          [
+            worldPositions[index * 3] ?? 0,
+            worldPositions[index * 3 + 1] ?? 0,
+            worldPositions[index * 3 + 2] ?? 0,
+          ],
+        ),
+      );
+    }
+    let polygon: ClipVertex[] = [
+      makeClipVertex(ia, shade?.[0]),
+      makeClipVertex(ib, shade?.[1]),
+      makeClipVertex(ic, shade?.[2]),
+    ];
     polygon = clipPolygon(polygon, [0, 0, 1, 1]); // near: z + w >= 0
     if (polygon.length < 3) continue;
     polygon = clipPolygon(polygon, [0, 0, -1, 1]); // far: w - z >= 0
@@ -678,6 +910,124 @@ export function drawSubmesh(view: RenderView, call: DrawCall): void {
     if (projected.length < 3) continue;
     for (let i = 1; i + 1 < projected.length; i += 1) {
       rasterizeTriangle(view, projected[0]!, projected[i]!, projected[i + 1]!, call);
+    }
+  }
+}
+
+/**
+ * 绘制 Sprite3D。
+ *
+ * Sprite 始终面向屏幕：把节点原点投影到屏幕后，按裁剪区尺寸铺一个矩形。
+ * `isScaled` 为真时再乘节点世界缩放；否则 1 个单位就是 1 像素。
+ * 深度取节点原点的投影深度，并参与 z-buffer 测试/写入。
+ */
+export function drawSprite(view: RenderView, call: SpriteDrawCall): void {
+  const { target, viewport } = view;
+  const image = call.image;
+  const [cropX, cropY, cropW, cropH] = call.crop;
+  const srcX = Math.max(0, cropX | 0);
+  const srcY = Math.max(0, cropY | 0);
+  const srcW = cropW > 0 ? Math.min(cropW | 0, image.width - srcX) : image.width;
+  const srcH = cropH > 0 ? Math.min(cropH | 0, image.height - srcY) : image.height;
+  if (srcW <= 0 || srcH <= 0) return;
+
+  const [wx, wy, wz] = transformPoint(call.modelMatrix, 0, 0, 0);
+  const [vx, vy, vz] = transformPoint(view.viewMatrix, wx, wy, wz);
+  const [cx, cy, cz, cw] = matApply4(view.projection, vx, vy, vz, 1);
+  if (!(cw > 1e-6)) return;
+  const ndcX = cx / cw;
+  const ndcY = cy / cw;
+  const ndcZ = cz / cw;
+  const centerX = viewport.x + 0.5 * (ndcX + 1) * viewport.width;
+  const centerY = viewport.y + 0.5 * (1 - ndcY) * viewport.height;
+  const depth = view.depthNear + 0.5 * (ndcZ + 1) * (view.depthFar - view.depthNear);
+
+  let width = srcW;
+  let height = srcH;
+  if (call.scaled) {
+    const sx = Math.hypot(call.modelMatrix[0] ?? 1, call.modelMatrix[4] ?? 0, call.modelMatrix[8] ?? 0);
+    const sy = Math.hypot(call.modelMatrix[1] ?? 0, call.modelMatrix[5] ?? 1, call.modelMatrix[9] ?? 0);
+    width *= sx;
+    height *= sy;
+  }
+  if (!(width > 0) || !(height > 0)) return;
+
+  const left = centerX - width / 2;
+  const top = centerY - height / 2;
+  const minX = Math.max(viewport.clipX, Math.floor(left));
+  const maxX = Math.min(viewport.clipX + viewport.clipWidth - 1, Math.ceil(left + width) - 1);
+  const minY = Math.max(viewport.clipY, Math.floor(top));
+  const maxY = Math.min(viewport.clipY + viewport.clipHeight - 1, Math.ceil(top + height) - 1);
+  if (minX > maxX || minY > maxY) return;
+
+  const composite = call.appearance?.compositingMode ?? DEFAULT_COMPOSITING;
+  const depthEnabled = target.depthEnabled;
+  const depthTest = depthEnabled && composite.depthTest;
+  const depthWrite = depthEnabled && composite.depthWrite;
+  const alphaThreshold = composite.alphaThreshold;
+  const blending = composite.blending;
+  const colorWrite = composite.colorWrite;
+  const alphaWrite = composite.alphaWrite;
+  const pixels = target.pixels;
+  const depthBuffer = target.depth;
+  const targetWidth = target.width;
+
+  for (let py = minY; py <= maxY; py += 1) {
+    const v = (py + 0.5 - top) / height;
+    const sy = Math.min(srcY + srcH - 1, Math.max(srcY, Math.floor(srcY + v * srcH)));
+    for (let px = minX; px <= maxX; px += 1) {
+      const u = (px + 0.5 - left) / width;
+      const sx = Math.min(srcX + srcW - 1, Math.max(srcX, Math.floor(srcX + u * srcW)));
+      const index = py * targetWidth + px;
+      if (depthTest && depth >= (depthBuffer[index] ?? 1)) continue;
+      let sr = (image.pixels[(sy * image.width + sx) * 4] ?? 0) / 255;
+      let sg = (image.pixels[(sy * image.width + sx) * 4 + 1] ?? 0) / 255;
+      let sb = (image.pixels[(sy * image.width + sx) * 4 + 2] ?? 0) / 255;
+      let sa = (image.pixels[(sy * image.width + sx) * 4 + 3] ?? 0) / 255;
+      sa *= call.alphaFactor;
+      if (alphaThreshold > 0 && sa < alphaThreshold) continue;
+      if (depthWrite) depthBuffer[index] = depth;
+      if (!colorWrite && !alphaWrite) continue;
+      const pixelIndex = index * 4;
+      let outR = sr;
+      let outG = sg;
+      let outB = sb;
+      let outA = sa;
+      if (blending !== 68) {
+        const dr = (pixels[pixelIndex] ?? 0) / 255;
+        const dg = (pixels[pixelIndex + 1] ?? 0) / 255;
+        const db = (pixels[pixelIndex + 2] ?? 0) / 255;
+        const da = (pixels[pixelIndex + 3] ?? 0) / 255;
+        if (blending === 64) {
+          const inv = 1 - sa;
+          outA = sa + da * inv;
+          const oa = outA > 0 ? outA : 1;
+          outR = (sr * sa + dr * da * inv) / oa;
+          outG = (sg * sa + dg * da * inv) / oa;
+          outB = (sb * sa + db * da * inv) / oa;
+        } else if (blending === 65) {
+          outR = clamp01(dr + sr * sa);
+          outG = clamp01(dg + sg * sa);
+          outB = clamp01(db + sb * sa);
+          outA = clamp01(da + sa);
+        } else if (blending === 66) {
+          outR = dr * sr;
+          outG = dg * sg;
+          outB = db * sb;
+          outA = da * sa;
+        } else {
+          outR = clamp01(2 * dr * sr);
+          outG = clamp01(2 * dg * sg);
+          outB = clamp01(2 * db * sb);
+          outA = clamp01(2 * da * sa);
+        }
+      }
+      if (colorWrite) {
+        pixels[pixelIndex] = Math.round(clamp01(outR) * 255);
+        pixels[pixelIndex + 1] = Math.round(clamp01(outG) * 255);
+        pixels[pixelIndex + 2] = Math.round(clamp01(outB) * 255);
+      }
+      if (alphaWrite) pixels[pixelIndex + 3] = Math.round(clamp01(outA) * 255);
     }
   }
 }

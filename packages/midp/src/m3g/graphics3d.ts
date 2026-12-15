@@ -4,11 +4,15 @@ import { identity, matInvert, matMul, type Mat4 } from "./math.ts";
 import { hostOf, setHandler, throwJava, type HandlerMap } from "./native.ts";
 import {
   clearViewport,
+  drawSprite,
   drawSubmesh,
   type DrawCall,
+  type LightingContext,
   type RenderTarget,
   type RenderView,
   type RenderViewport,
+  type SkinBinding,
+  type SpriteDrawCall,
 } from "./rasterizer.ts";
 import {
   AppearanceState,
@@ -19,7 +23,10 @@ import {
   IndexBufferState,
   LightState,
   MeshState,
+  MorphingMeshState,
   NodeState,
+  SkinnedMeshState,
+  Sprite3DState,
   TransformState,
   VertexBufferState,
   WorldState,
@@ -135,12 +142,53 @@ function worldMatrixFromWorld(node: NodeState, world: WorldState): Mat4 | null {
   return matrix;
 }
 
+/** 节点自身的世界矩阵（仅用于骨骼绑定姿态与当前姿态，不含 World 根变换）。 */
+function nodeWorldMatrix(node: NodeState): Mat4 {
+  const chain: NodeState[] = [];
+  let current: NodeState | null = node;
+  while (current) {
+    chain.push(current);
+    current = current.parent;
+  }
+  let matrix = identity();
+  for (let i = chain.length - 1; i >= 0; i -= 1) matrix = matMul(matrix, chain[i]!.compositeMatrix());
+  return matrix;
+}
+
+/** 为 SkinnedMesh 计算当前姿态相对绑定姿态的变形矩阵。 */
+function buildSkin(node: SkinnedMeshState, meshWorld: Mat4): { bindings: SkinBinding[] } | undefined {
+  if (node.boneRefs.length === 0) return undefined;
+  const inverseMesh = matInvert(meshWorld);
+  if (!inverseMesh) return undefined;
+  const bindings: SkinBinding[] = [];
+  for (const ref of node.boneRefs) {
+    let bind = node.bindTransforms.get(ref.node);
+    if (!bind) {
+      // 从文件加载的骨骼没有经过 addTransform，首次渲染时把当前姿态视为绑定姿态。
+      bind = nodeWorldMatrix(ref.node);
+      node.bindTransforms.set(ref.node, bind);
+    }
+    const inverseBind = matInvert(bind);
+    if (!inverseBind) continue;
+    const current = nodeWorldMatrix(ref.node);
+    const deform = matMul(inverseMesh, matMul(current, matMul(inverseBind, meshWorld)));
+    bindings.push({
+      firstVertex: ref.firstVertex,
+      vertexCount: ref.vertexCount,
+      weight: ref.weight,
+      deform,
+    });
+  }
+  return bindings.length > 0 ? { bindings } : undefined;
+}
+
 function collectDrawsFromNode(
   runtime: Runtime,
   node: NodeState,
   worldMatrix: Mat4,
   inheritedAlpha: number,
   draws: DrawCall[],
+  sprites: SpriteDrawCall[],
   explicitScope: number | null,
   cameraScope: number,
 ): void {
@@ -157,6 +205,14 @@ function collectDrawsFromNode(
       const appearance = submesh.appearance;
       const compositing = appearance.compositingMode;
       const blended = (compositing?.blending ?? 68) !== 68;
+      const morph =
+        node instanceof MorphingMeshState && node.morphTargets.length > 0
+          ? {
+              targets: node.morphTargets.map((target) => target.vertexBuffer),
+              weights: node.weights,
+            }
+          : undefined;
+      const skin = node instanceof SkinnedMeshState ? buildSkin(node, worldMatrix) : undefined;
       draws.push({
         vertices: vb,
         triangles: submesh.indexBuffer,
@@ -165,15 +221,34 @@ function collectDrawsFromNode(
         alphaFactor: alpha,
         layer: appearance.layer,
         blended,
+        morph,
+        skin,
       });
     }
+    return;
+  }
+  if (node instanceof Sprite3DState) {
+    if (!node.image) return;
+    const objectScope = explicitScope ?? node.scope;
+    if (objectScope !== -1 && cameraScope !== -1 && (objectScope & cameraScope) === 0) return;
+    const compositing = node.appearance?.compositingMode;
+    sprites.push({
+      image: node.image,
+      appearance: node.appearance,
+      crop: node.crop,
+      scaled: node.scaled,
+      modelMatrix: worldMatrix,
+      alphaFactor: alpha,
+      layer: node.appearance?.layer ?? 0,
+      blended: (compositing?.blending ?? 68) !== 68,
+    });
     return;
   }
   if (node instanceof GroupState) {
     // 根 Group/Mesh 的变换由调用方给出；子节点才乘自己的局部变换。
     for (const child of node.children) {
       const childWorld = matMul(worldMatrix, child.compositeMatrix());
-      collectDrawsFromNode(runtime, child, childWorld, alpha, draws, explicitScope, cameraScope);
+      collectDrawsFromNode(runtime, child, childWorld, alpha, draws, sprites, explicitScope, cameraScope);
     }
   }
 }
@@ -222,19 +297,55 @@ function makeRenderView(
   };
 }
 
+/**
+ * 把当前灯光列表整理成光栅器使用的上下文；环境光单独累加。
+ *
+ * 没有任何灯光时返回 null：M3G 的默认行为是直接使用材质/顶点颜色，
+ * 不能把「无光照」当成「全黑」。这也保证 M3G-2 的静态场景像素不变。
+ */
+function buildLighting(state: Graphics3DState, cameraWorld: Mat4): LightingContext | null {
+  const ambient: [number, number, number] = [0, 0, 0];
+  const lights: Array<{ light: LightState; worldTransform: Mat4 }> = [];
+  let any = false;
+  for (const slot of state.lights) {
+    if (!slot) continue;
+    const { light, transform } = slot;
+    if (!light.renderingEnabled) continue;
+    any = true;
+    const intensity = light.intensity;
+    if (light.mode === 128) {
+      ambient[0] += ((light.color >>> 16) & 0xff) / 255 * intensity;
+      ambient[1] += ((light.color >>> 8) & 0xff) / 255 * intensity;
+      ambient[2] += (light.color & 0xff) / 255 * intensity;
+    } else {
+      lights.push({ light, worldTransform: transform });
+    }
+  }
+  if (!any) return null;
+  return {
+    lights,
+    ambientLight: ambient,
+    cameraWorldMatrix: cameraWorld,
+    localCameraLighting: false,
+  };
+}
+
 function renderDraws(
   runtime: Runtime,
   state: Graphics3DState,
   draws: DrawCall[],
+  sprites: SpriteDrawCall[],
   camera: CameraState,
   cameraWorld: Mat4,
 ): void {
-  if (draws.length === 0) return;
+  if (draws.length === 0 && sprites.length === 0) return;
   draws.sort((a, b) => a.layer - b.layer || Number(a.blended) - Number(b.blended));
-  // 光照将在 M3G-3 接入；当前 stage 先保留空灯光列表。
-  const view = makeRenderView(runtime, state, camera, cameraWorld);
+  sprites.sort((a, b) => a.layer - b.layer || Number(a.blended) - Number(b.blended));
+  const lighting = buildLighting(state, cameraWorld);
+  const view = makeRenderView(runtime, state, camera, cameraWorld, lighting ?? undefined);
   if (!view) return;
   for (const draw of draws) drawSubmesh(view, draw);
+  for (const sprite of sprites) drawSprite(view, sprite);
 }
 
 function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: number, depthBuffer: boolean, hints: number): void {
@@ -406,10 +517,11 @@ export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphic
     state.lights = lights;
     state.lightTop = lights.length;
     const draws: DrawCall[] = [];
+    const sprites: SpriteDrawCall[] = [];
     for (const child of world.children) {
-      collectDrawsFromNode(runtime, child, child.compositeMatrix(), 1, draws, null, camera.scope);
+      collectDrawsFromNode(runtime, child, child.compositeMatrix(), 1, draws, sprites, null, camera.scope);
     }
-    renderDraws(runtime, state, draws, camera, cameraWorld);
+    renderDraws(runtime, state, draws, sprites, camera, cameraWorld);
     return undefined;
   });
   setHandler(handlers, GRAPHICS_3D, "render", "(Ljavax/microedition/m3g/Node;Ljavax/microedition/m3g/Transform;)V", (runtime, args) => {
@@ -419,8 +531,9 @@ export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphic
     const transform = args[2] ? hostOf<TransformState>(runtime, args[2], "Transform").matrix.slice() : identity();
     const camera = ensureCamera(runtime, state);
     const draws: DrawCall[] = [];
-    collectDrawsFromNode(runtime, node, transform, 1, draws, null, camera.scope);
-    renderDraws(runtime, state, draws, camera, state.cameraTransform);
+    const sprites: SpriteDrawCall[] = [];
+    collectDrawsFromNode(runtime, node, transform, 1, draws, sprites, null, camera.scope);
+    renderDraws(runtime, state, draws, sprites, camera, state.cameraTransform);
     return undefined;
   });
   const renderSubmesh = (runtime: Runtime, args: readonly number[]): undefined => {
@@ -447,7 +560,7 @@ export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphic
       layer: appearance.layer,
       blended,
     }];
-    renderDraws(runtime, state, draws, camera, state.cameraTransform);
+    renderDraws(runtime, state, draws, [], camera, state.cameraTransform);
     return undefined;
   };
   setHandler(handlers, GRAPHICS_3D, "render", "(Ljavax/microedition/m3g/VertexBuffer;Ljavax/microedition/m3g/IndexBuffer;Ljavax/microedition/m3g/Appearance;Ljavax/microedition/m3g/Transform;)V", (runtime, args) => renderSubmesh(runtime, args));
