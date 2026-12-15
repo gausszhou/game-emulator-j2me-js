@@ -91,17 +91,7 @@ select {
   grid-row: 1;
 }
 
-.side-tools {
-  grid-column: 1;
-  grid-row: 2;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-self: start;
-}
-
-.corner-tool,
-.side-tools button {
+.corner-tool {
   width: 32px;
   min-width: 32px;
   height: 32px;
@@ -115,21 +105,14 @@ select {
   place-items: center;
 }
 
-.corner-tool:hover:not(:disabled),
-.side-tools button:hover:not(:disabled) {
+.corner-tool:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-.corner-tool[aria-pressed="true"],
-.side-tools button[aria-pressed="true"] {
+.corner-tool[aria-pressed="true"] {
   border-color: var(--accent);
   background: #eaf4ee;
   color: #1f6b45;
-}
-
-.side-tools button:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 /* ---------- 工具栏：尽量只有图标 ---------- */
@@ -179,9 +162,14 @@ select {
   place-items: center;
 }
 
-.toolbar__actions button:hover,
+.toolbar__actions button:hover:not(:disabled),
 .toolbar__theme:hover {
   border-color: var(--accent);
+}
+
+.toolbar__actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .toolbar__theme {
@@ -389,7 +377,6 @@ select {
 
 .app--capture .corner-tool,
 .app--capture .toolbar,
-.app--capture .side-tools,
 .app--capture .status,
 .app--capture .debug,
 .app--capture .library,

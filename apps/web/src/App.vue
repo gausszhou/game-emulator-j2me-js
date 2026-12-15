@@ -438,47 +438,44 @@ function onWindowDrop(event: DragEvent): void {
           >
             <ToolIcon name="fullscreen" />
           </button>
+          <button
+            type="button"
+            :aria-label="keymapOpen ? '关闭按键映射' : '按键映射'"
+            :aria-expanded="keymapOpen"
+            :aria-pressed="keymapOpen"
+            title="按键映射"
+            @click="toggleKeymap"
+          >
+            <ToolIcon name="keyboard" />
+          </button>
+          <button
+            type="button"
+            aria-label="任务列表"
+            title="任务列表"
+            :disabled="!osMode"
+            @click="openTasks"
+          >
+            <ToolIcon name="tasks" />
+          </button>
+          <button
+            type="button"
+            :aria-label="screenOn ? '熄灭屏幕' : '点亮屏幕'"
+            :title="screenOn ? '熄灭屏幕' : '点亮屏幕'"
+            :aria-pressed="!screenOn"
+            @click="toggleScreen"
+          >
+            <ToolIcon :name="screenOn ? 'screen-off' : 'screen'" />
+          </button>
+          <button
+            type="button"
+            :aria-label="`音量控制（当前 ${volume}%）`"
+            :title="`音量控制（当前 ${volume}%）`"
+            @click="cycleVolume"
+          >
+            <ToolIcon :name="volume === 0 ? 'mute' : volume < 50 ? 'volume-down' : 'volume-up'" />
+          </button>
         </div>
       </header>
-
-      <aside class="side-tools" aria-label="侧边工具">
-        <button
-          type="button"
-          :aria-label="keymapOpen ? '关闭按键映射' : '按键映射'"
-          :aria-expanded="keymapOpen"
-          :aria-pressed="keymapOpen"
-          title="按键映射"
-          @click="toggleKeymap"
-        >
-          <ToolIcon name="keyboard" />
-        </button>
-        <button
-          type="button"
-          aria-label="任务列表"
-          title="任务列表"
-          :disabled="!osMode"
-          @click="openTasks"
-        >
-          <ToolIcon name="tasks" />
-        </button>
-        <button
-          type="button"
-          :aria-label="screenOn ? '熄灭屏幕' : '点亮屏幕'"
-          :title="screenOn ? '熄灭屏幕' : '点亮屏幕'"
-          :aria-pressed="!screenOn"
-          @click="toggleScreen"
-        >
-          <ToolIcon :name="screenOn ? 'screen-off' : 'screen'" />
-        </button>
-        <button
-          type="button"
-          :aria-label="`音量控制（当前 ${volume}%）`"
-          :title="`音量控制（当前 ${volume}%）`"
-          @click="cycleVolume"
-        >
-          <ToolIcon :name="volume === 0 ? 'mute' : volume < 50 ? 'volume-down' : 'volume-up'" />
-        </button>
-      </aside>
 
       <section
         class="device"
