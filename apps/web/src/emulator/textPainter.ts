@@ -11,16 +11,21 @@ import type { FontRenderMode } from "./fontRender.ts";
  *   public/fonts/ark-pixel-12px-OFL.txt），按 J2ME 设备的整数网格步进并做
  *   二值化，字形更接近功能机/ KEmulator 的像素感。
  *
- * 点阵模式里 SMALL / MEDIUM / LARGE 分别使用 10 / 12 / 16px 三套原生点阵字体，
- * 不再缩放同一套字形：12px 按 5/6 缩到 10px 会把「m」糊成实心块，按 4/3 放到
- * 16px 也会让笔画粗细不匀。每套字体的 ASCII 步进都是字号的一半（5 / 6 / 8px），
+ * 点阵模式随包分发 10 / 12 / 16px 三套原生点阵字体；应用正文默认放大到
+ * 12 / 16 / 20px（点阵在 240×272 屏幕上更清晰易读），系统外壳的紧凑档仍用
+ * 10 / 12 / 16px，避免状态栏/软键栏的固定行高被撑破。字体优先按同字号匹配
+ * 原生字体，放大档位沿用最近的原生字号。每套字体的 ASCII 步进都是字号的一半，
  * 中文步进等于字号，才能与逐字绘制和行高假设对齐。
  * 核心层保持 DOM-free，只有浏览器宿主安装这个 painter。
  */
-/** 三档原生点阵字号（MEDIUM 是默认 12px）。 */
+/** 三档原生点阵字号（也是外壳紧凑档的字号，MEDIUM 为 12px）。 */
 const SMALL_SIZE = 10;
 const CJK_SIZE = 12;
 const LARGE_SIZE = 16;
+/** 应用点阵字号：整体放大一档，默认 MEDIUM 从 12px 提到 16px。 */
+const PIXEL_SMALL_SIZE = 12;
+const PIXEL_MEDIUM_SIZE = 16;
+const PIXEL_LARGE_SIZE = 20;
 interface PixelFont {
   readonly size: number;
   readonly family: string;
@@ -28,14 +33,13 @@ interface PixelFont {
 }
 
 /**
- * 默认浏览器字体模式参照 Rosabis/J2meJS 的 LCDUI Font 实现：
- * - SMALL / MEDIUM / LARGE 默认 18 / 22 / 26px（可用 URL fontSmall/Medium/Large 调整）；
- * - 行高为字号 × 1.3，基线落在字号处；
- * - 直接用 Canvas2D fillText 按系统 sans/monospace 字体栈绘制，保留抗锯齿。
+ * 浏览器字体模式沿用 J2meJS 的度量思路（行高 = 字号 × 1.3、基线落在字号处、
+ * Canvas2D fillText 保留抗锯齿），但默认字号从 18 / 22 / 26px 收小到
+ * 12 / 14 / 18px，贴近 240×272 设备上的文本密度，避免菜单/对白溢出屏幕。
  */
-const BROWSER_SMALL_SIZE = 18;
-const BROWSER_MEDIUM_SIZE = 22;
-const BROWSER_LARGE_SIZE = 26;
+const BROWSER_SMALL_SIZE = 12;
+const BROWSER_MEDIUM_SIZE = 14;
+const BROWSER_LARGE_SIZE = 18;
 const BROWSER_HEIGHT_MULTIPLIER = 1.3;
 
 /** 浏览器系统字体栈：默认 Arial/Helvetica，保留中文平台字体作为回落。 */
@@ -73,10 +77,11 @@ const ALPHA_THRESHOLD = 96;
 const ITALIC_SLANT = 0.2;
 
 function pixelFontFor(size: number): PixelFont {
-  return (
-    PIXEL_FONTS.find((font) => font.size === size) ??
-    PIXEL_FONTS.find((font) => font.size === CJK_SIZE)!
-  );
+  const exact = PIXEL_FONTS.find((font) => font.size === size);
+  if (exact) return exact;
+  // 放大档（如 20px）没有对应原生字体时，使用不大于目标字号的最大原生字体。
+  const smaller = [...PIXEL_FONTS].reverse().find((font) => font.size < size);
+  return smaller ?? PIXEL_FONTS.find((font) => font.size === CJK_SIZE)!;
 }
 
 /**
@@ -114,8 +119,8 @@ function isWide(code: number): boolean {
   return code > 0xff;
 }
 
-/** MIDP 的 SMALL / MEDIUM / LARGE 映射到点阵字号。 */
-function fontPixelSize(font?: Font): number {
+/** 外壳紧凑档字号：保持原有的 10 / 12 / 16px，避免固定栏高布局错位。 */
+function compactFontSize(font?: Font): number {
   switch (font?.size) {
     case Font.SIZE_SMALL:
       return SMALL_SIZE;
@@ -126,11 +131,24 @@ function fontPixelSize(font?: Font): number {
   }
 }
 
+/** MIDP 的 SMALL / MEDIUM / LARGE 映射到点阵应用字号（12 / 16 / 20px）。 */
+function fontPixelSize(font?: Font, profile: FontProfile = "j2mejs"): number {
+  if (profile === "compact") return compactFontSize(font);
+  switch (font?.size) {
+    case Font.SIZE_SMALL:
+      return PIXEL_SMALL_SIZE;
+    case Font.SIZE_LARGE:
+      return PIXEL_LARGE_SIZE;
+    default:
+      return PIXEL_MEDIUM_SIZE;
+  }
+}
+
 export type FontProfile = "j2mejs" | "compact";
 
-/** 浏览器模式字号：j2mejs 档与 J2meJS 的 18/22/26 一致；compact 保留宿主外壳的紧凑旧字号。 */
+/** 浏览器模式字号：应用走收小后的 12/14/18px；compact 外壳保留 10/12/16px。 */
 function browserFontSize(font?: Font, profile: FontProfile = "j2mejs"): number {
-  if (profile === "compact") return fontPixelSize(font);
+  if (profile === "compact") return compactFontSize(font);
   switch (font?.size) {
     case Font.SIZE_SMALL:
       return BROWSER_SMALL_SIZE;
@@ -225,7 +243,7 @@ export function createCanvasTextPainter(
    * 把 MIDP 的 face/style 映射成 CSS 字体串。
    *
    * 点阵模式的 face 不分流到系统字体：Ark Pixel Mono 本身是等宽拉丁 + 方块中文，
-   * 三档字号各用自己那套原生点阵。粗体/斜体也不写进 CSS，而是交给
+   * 优先使用同字号原生点阵。粗体/斜体也不写进 CSS，而是交给
    * `sharpenGlyphs` / `slantGlyphs` 在点阵上处理。
    *
    * 浏览器模式则把 face/style 交给浏览器：等宽 face 用 monospace 栈，其余用
@@ -244,11 +262,14 @@ export function createCanvasTextPainter(
   };
 
   const sizeFor = (font?: Font): number =>
-    mode === "browser" ? browserFontSize(font, profile) : fontPixelSize(font);
-  const heightFor = (font?: Font): number =>
-    mode === "browser" && profile === "j2mejs"
-      ? Math.floor(browserFontSize(font, profile) * BROWSER_HEIGHT_MULTIPLIER)
-      : fontPixelSize(font);
+    mode === "browser" ? browserFontSize(font, profile) : fontPixelSize(font, profile);
+  const heightFor = (font?: Font): number => {
+    if (profile === "compact") return compactFontSize(font);
+    if (mode === "browser") {
+      return Math.floor(browserFontSize(font, profile) * BROWSER_HEIGHT_MULTIPLIER);
+    }
+    return fontPixelSize(font, profile);
+  };
 
   function measure(text: string, font?: Font): number {
     const size = sizeFor(font);

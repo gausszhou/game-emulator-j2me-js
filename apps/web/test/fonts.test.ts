@@ -44,6 +44,18 @@ describe("Ark Pixel 点阵字体（WEB-FONT-001）", () => {
     expect(stack).toBe(true);
   });
 
+  it("浏览器默认字号收小，点阵应用字号放大，外壳紧凑档保持不变", () => {
+    expect(painter).toContain("BROWSER_SMALL_SIZE = 12");
+    expect(painter).toContain("BROWSER_MEDIUM_SIZE = 14");
+    expect(painter).toContain("BROWSER_LARGE_SIZE = 18");
+    expect(painter).toContain("PIXEL_SMALL_SIZE = 12");
+    expect(painter).toContain("PIXEL_MEDIUM_SIZE = 16");
+    expect(painter).toContain("PIXEL_LARGE_SIZE = 20");
+    expect(painter).toContain("const SMALL_SIZE = 10;");
+    expect(painter).toContain("const CJK_SIZE = 12;");
+    expect(painter).toContain("const LARGE_SIZE = 16;");
+  });
+
   it("默认浏览器字体渲染，点阵字体作为可选模式", () => {
     expect(painter).toContain('mode: FontRenderMode = "browser"');
     expect(painter).toContain('mode === "pixel"');
