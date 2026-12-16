@@ -108,6 +108,27 @@ export class Graphics {
     this.clipHeight = surface.height;
   }
 
+  /**
+   * 每次 `paint` 前恢复规范默认状态。
+   *
+   * 规范和真机都不保证 Graphics 的裁剪区、平移、颜色、字体、透明度和描边样式
+   * 跨 paint 保留；我们复用同一个 Graphics 对象，必须显式复位，否则上一帧或
+   * 上一个 Displayable 的 `setClip` / `translate` 会泄漏到下一次绘制。
+   */
+  resetForPaint(): void {
+    this.color = 0x000000;
+    this.clipX = 0;
+    this.clipY = 0;
+    this.clipWidth = this.surface.width;
+    this.clipHeight = this.surface.height;
+    this.translateX = 0;
+    this.translateY = 0;
+    this.font = Font.getDefaultFont();
+    this.alpha = 255;
+    this.strokeStyle = Graphics.SOLID;
+    this.grayscale = 0;
+  }
+
   getColor(): number {
     return this.color;
   }

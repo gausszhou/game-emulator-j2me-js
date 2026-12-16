@@ -376,6 +376,8 @@ export class DisplayHost {
     // 或仍有视频覆盖层在播放，下面会重新置位。否则宿主每帧都会误以为需要重绘，
     // 对「repaint + serviceRepaints 主循环」的游戏会造成每帧重复 paint（闪屏）。
     this.repaintRequested = false;
+    this.graphics.resetForPaint();
+    this.uiGraphics.resetForPaint();
     const kind = interpreter.runtime.classNameOf(this.current);
     const highLevel = [TEXTBOX, ALERT, LIST, FORM].find((base) =>
       this.isSubclassOf(interpreter, kind, base),

@@ -1,7 +1,7 @@
 import { Interpreter } from "@gausszhou/j2me-cldc";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
-import { DisplayHost, Graphics, installLcdui, Surface } from "../src/index.ts";
+import { DisplayHost, Font, Graphics, installLcdui, Surface } from "../src/index.ts";
 
 /**
  * Graphics 的线段样式、透明度校验与弧线/圆角矩形绘制。
@@ -119,5 +119,31 @@ describe("Graphics 弧线与圆角矩形", () => {
     const empty = makeGraphics();
     empty.graphics.fillRoundRect(1, 1, 0, 10, 2, 2);
     expect(pixel(empty.surface, 1, 1)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("Graphics 每次 paint 的默认状态（MIDP-CANVAS-011）", () => {
+  it("resetForPaint 恢复裁剪区、平移、颜色、字体、透明度、描边与灰度", () => {
+    const { graphics } = makeGraphics(20, 12);
+    graphics.setColor(0x123456);
+    graphics.translate(5, 6);
+    graphics.setClip(1, 2, 3, 4);
+    graphics.setAlpha(70);
+    graphics.setStrokeStyle(Graphics.DOTTED);
+    graphics.setGrayScale(128);
+    graphics.setFont(Font.getFont(Font.FACE_MONOSPACE, Font.STYLE_BOLD, Font.SIZE_LARGE));
+
+    graphics.resetForPaint();
+    expect(graphics.getColor()).toBe(0x000000);
+    expect(graphics.getClipX()).toBe(0);
+    expect(graphics.getClipY()).toBe(0);
+    expect(graphics.getClipWidth()).toBe(20);
+    expect(graphics.getClipHeight()).toBe(12);
+    expect(graphics.getTranslateX()).toBe(0);
+    expect(graphics.getTranslateY()).toBe(0);
+    expect(graphics.getAlpha()).toBe(255);
+    expect(graphics.getStrokeStyle()).toBe(Graphics.SOLID);
+    expect(graphics.getGrayScale()).toBe(0);
+    expect(graphics.getFont()).toBe(Font.getDefaultFont());
   });
 });
