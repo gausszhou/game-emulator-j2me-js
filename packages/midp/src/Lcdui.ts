@@ -223,6 +223,10 @@ export class DisplayHost {
   private graphicsHandle = 0;
   /** Alert 关闭后要返回的 Displayable。 */
   returnDisplay = 0;
+  /** 当前 Alert 的显示时刻；undefined 表示当前不是 Alert。 */
+  alertShownAt: number | undefined;
+  /** 已经为该 Alert 触发过超时，避免自定义监听器不切界面时每拍重复触发。 */
+  alertTimeoutFiredFor = 0;
   /** Alert.DISMISS_COMMAND 的 Java 句柄，供默认/自定义监听器回调使用。 */
   alertDismissCommand = 0;
   onRepaint: (() => void) | undefined;
@@ -334,6 +338,7 @@ export class DisplayHost {
     count += dispatchWirelessEvents(interpreter);
     count += dispatchBluetoothEvents(interpreter);
     count += dispatchSensorEvents(interpreter);
+    if (this.checkAlertTimeout(interpreter)) count += 1;
     return count;
   }
 
@@ -766,6 +771,26 @@ export class DisplayHost {
     this.current = next;
     this.repaintRequested = true;
     this.onRepaint?.();
+  }
+
+  /**
+   * `Alert.setTimeout` 的自动关闭：事件线程每拍检查一次，到点后走与用户关闭
+   * 相同的 `dismissAlert` 路径（默认监听器切回 `returnDisplay`；自定义监听器只收
+   * `DISMISS_COMMAND`，由应用决定后续界面）。FOREVER (-2) 与已触发的 Alert 不重复触发。
+   */
+  private checkAlertTimeout(interpreter: Interpreter): boolean {
+    const alert = this.current;
+    if (alert === 0 || this.alertShownAt === undefined || this.alertTimeoutFiredFor === alert) {
+      return false;
+    }
+    const runtime = interpreter.runtime;
+    if (!runtime.isAssignable(runtime.classNameOf(alert), ALERT)) return false;
+    const timeout = runtime.getField(alert, "__timeout");
+    if (timeout <= 0) return false;
+    if (Date.now() < this.alertShownAt + timeout) return false;
+    this.alertTimeoutFiredFor = alert;
+    this.dismissAlert(interpreter);
+    return true;
   }
 
   /** 在画面底部画软键栏；Command 多于一个时 F1 展开选择列表。 */
@@ -2759,6 +2784,13 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   const showCurrent = (runtime_: Runtime, target: number): void => {
     if (runtime_.classNameOf(target) === ALERT && host.current !== target) {
       host.returnDisplay = host.current;
+    }
+    if (target !== 0 && runtime_.isAssignable(runtime_.classNameOf(target), ALERT)) {
+      host.alertShownAt = Date.now();
+      host.alertTimeoutFiredFor = 0;
+    } else {
+      host.alertShownAt = undefined;
+      host.alertTimeoutFiredFor = 0;
     }
     if (host.current !== target) {
       diagnostics.info("display", "切换界面", {
