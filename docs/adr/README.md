@@ -23,7 +23,7 @@
 | [ADR-0017](./0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | 接受 |
 | [ADR-0018](./0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC 并做安装前置检查 | 接受 |
 | [ADR-0019](./0019-screen-resolution-profiles.md) | 屏幕分辨率档案：支持 176×208 与 240×320，可切换并持久化（修订 ADR-0015 §4） | 接受 |
-| [ADR-0020](./0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：七套屏幕尺寸、S700/S700i/W900i 等档案、宿主选择与 `?device=` | 接受 |
+| [ADR-0020](./0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：S700/S700i/W900i 等档案、宿主选择与 `?device=`（尺寸集合由 ADR-0025 修订为五套竖屏） | 接受 |
 | [ADR-0021](./0021-virtual-file-storage.md) | JSR-75 虚拟盘宿主持久化适配器：PAL `FileStorage`、按命名空间快照落盘 | 接受 |
 | [ADR-0022](./0022-pim-contact-storage.md) | JSR-75 PIM：联系人有值存储、类别/枚举/监听器与官方 API 描述符对齐 | 接受 |
 | [ADR-0023](./0023-pim-host-persistence.md) | JSR-75 PIM 联系人通过 PAL `PimStorage` 持久化，按命名空间保存快照 | 接受 |

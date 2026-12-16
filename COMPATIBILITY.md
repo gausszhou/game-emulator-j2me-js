@@ -35,7 +35,7 @@
 | `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
 | 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024 |
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
-| M3G（JSR-184）/ OpenGL ES | 3D 游戏无法运行 | **M3G-1 已完成**：`javax.microedition.m3g.*` 30 个公共类/常量已注册，调用抛可读的「当前版本暂不支持 M3G (JSR-184) 3D」并记录诊断；M3G-2/3（静态场景、动画光照）仍规划中，见 ADR-0017 与阶段 10。OpenGL ES 不在范围 |
+| M3G（JSR-184）/ OpenGL ES | M3G 1.1 三档已实现：类形状、静态场景软件光栅器、关键帧动画/蒙皮/光照/拾取（ADR-0017 与阶段 10） | OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
 | JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、`FileSystemRegistry`、PIM 联系人字段/属性/类别/vCard 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
 | JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
@@ -93,7 +93,7 @@
 | `javax/microedition/rms/RecordStore*`、`InvalidRecordIDException` | ✅ 打开/关闭/容量/非法 ID 语义已补齐（阶段 5） |
 | `javax/microedition/media/MediaException` | ✅ 已定义；`Manager.createPlayer` 参数与类型校验按规范抛 `IllegalArgumentException` |
 | `javax/microedition/io/ConnectionNotFoundException` | ✅ `Connector.open` 统一抛该异常；构造器本次补齐 |
-| `javax/bluetooth/BluetoothStateException` | 🟡 仅提供规范异常类型与构造器，让能力探测的 `catch` 通过；JSR-82 的 `javax.bluetooth` API 仍待按路线图实现 |
+| `javax/bluetooth/BluetoothStateException` | ✅ 规范异常类型与构造器齐全；JSR-82 已实现本地设备/发现/服务记录与服务连接（宿主通过 PAL `BluetoothBackend` 注入，未注入时按规范抛 `BluetoothStateException`） |
 | `javax/microedition/io` / `javax/microedition/media` 等可选包的其他异常 | 🟡 尚未实现的 API 能力（如 vCalendar、其他厂商类）仍会在类加载阶段失败，属于能力缺口而非异常语义问题 |
 
 ## 首批验证目标

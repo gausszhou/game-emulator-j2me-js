@@ -144,10 +144,10 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **game**：`GameCanvas` 按键位、`Layer`/`Sprite` 帧与碰撞、`TiledLayer`、`LayerManager`、`drawRegion`/`drawRGB`；
 - **RMS**：记录读写/删除、`RecordEnumeration`（含 `RecordFilter` / `RecordComparator` 回调）、`RecordStore.listRecordStores`、localStorage 持久化；
 - **media**：`Player` 状态机、WAV（PCM 8/16/24/32-bit、float、A-law/μ-law、IMA ADPCM）、MIDI、TTL 音序、`Tempo/Pitch/Rate/MIDIControl`，以及经宿主解码的 MP3/AAC/Ogg 等编码音频；
-- **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils`）、`com.nokia.mid.sound.Sound`（TTL/WAV 播放）等。
+- **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `DeviceControl`）、`com.nokia.mid.sound.Sound`（TTL/WAV 播放）、Sprint `Clip`/`Player`、Samsung `AudioClip`/`Vibration`/`LCDLight`/`SM`/`SMS` 等。
+- **可选包**：JSR-75 FileConnection 虚拟盘与 PIM 联系人（含 vCard）、JSR-82 蓝牙、JSR-120/205 WMA、JSR-256 Sensor；真实硬件/运营商能力经 PAL `HostServices` 由宿主注入。
 
-未实现/受限：`CustomItem`、视频类 `Media` 控制、`javax.wireless.messaging`（WMA）、部分厂商 API。
-`Connector` 一律以 `ConnectionNotFoundException` 失败（不做网络）。
+未实现/受限：真实网络（`Connector` 不做网络）、PIM 的 EVENT_LIST/TODO_LIST 与 vCalendar、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
 详见 [COMPATIBILITY.md](./COMPATIBILITY.md) 与 [ROADMAP.md](./ROADMAP.md)。
 
 ## 规范用例

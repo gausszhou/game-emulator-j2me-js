@@ -460,7 +460,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       `com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `UI`）、
       `com.nokia.mid.sound`、`com.siemens.mp.*` 与 Motorola 的常见类按遇到再补
 - [x] `microedition.platform` 变体：`Nokia...` / `SonyEricsson...` / `Samsung...`，与屏幕尺寸、键码联动
-- [x] 屏幕分辨率档案：七套尺寸可切换并持久化（ADR-0019 / ADR-0020）；Shell、应用区、任务会话、直接运行模式与设置有系统一同步
+- [x] 屏幕分辨率档案：五套竖屏尺寸（最大 240×320，ADR-0019 / ADR-0020 / ADR-0025）可切换并持久化；Shell、应用区、任务会话、直接运行模式与设置有系统一同步
 - [x] 键位映射：数字键盘、方向、左右软键、`*` `#`、`C` / `Back`；键盘 + 触屏虚拟键盘；长按重复
 - [x] 性能与稳定性：调用开销、常量池缓存、对象分配压力、长时间运行（≥30 分钟）内存曲线、崩溃兜底（异常不白屏，显示原因并保留日志）
 - [x] `COMPATIBILITY.md`：支持矩阵 + 已知偏差 + 自测清单
@@ -532,7 +532,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] `Manager.playTone`、`getSupportedContentTypes`、`getSupportedProtocols`；
 - [x] `Manager.createPlayer(String locator)`：`resource://`（JAR 内资源）、`file://`（共享虚拟盘）、`device://tone`；缺失资源抛 `IOException`。
 
-**验收**：TTL / WAV / MIDI / SP-MIDI 与 MP3 已有单测覆盖；定位器取 JAR 内资源待补。
+**验收**：TTL / WAV / MIDI / SP-MIDI 与 MP3 已有单测覆盖；`resource://` 取 JAR 内资源与 `file://` 共享虚拟盘已有单测覆盖，视频/录制支持 PAL `MediaBackend` 注入（ADR-0024）。
 
 ---
 
@@ -671,7 +671,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > JSR-256 无硬件降级与 PAL `SensorProvider`、MMAPI Video/Record 的 PAL `MediaBackend`
 > 窗口均已实现（ADR-0024）。
 
-### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 规划中
+### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 基础实现完成
 
 - **目标**：让依赖短信收发的 MIDlet 能通过 `javax.microedition.io.Connector` 打开
   `sms://` 连接、创建 `MessageConnection`、收发 `TextMessage` / `BinaryMessage`（以及按需 `MultipartMessage`）。
@@ -682,13 +682,13 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
   - 权限/网络边界：不访问真实运营商网络，默认走可注入的 PAL `MessagingGateway`
     （浏览器/Node 均可注入假实现；未配置时发送失败或投递到本地回环收件箱）。
 - **状态**：✅ 基础实现完成（`packages/midp/src/WirelessMessaging.ts`）：`sms://` 连接、文本/二进制/多部分消息、
-  `MessageListener` 事件队列与本地回环队列；单测 `jsr75.test.ts` 覆盖。
+  `MessageListener` 事件队列、本地回环队列与 PAL `MessagingGateway` 注入（ADR-0024）；单测 `jsr75.test.ts` / `host-services.test.ts` 覆盖。
 - **验收**：
   - 单测覆盖 URI 解析、文本/二进制消息往返、分片、`MessageListener` 回调顺序；
   - 至少一个发送/接收短信的 MIDlet 样本能在 Node 与浏览器宿主中跑通本地回环；
   - `microedition.wireless.messaging.sms` 等系统属性与 `Connector` 支持列表一致。
 
-### 12.2 Sprint 1.0（Sprint PCS Media API）· 规模 S · 规划中
+### 12.2 Sprint 1.0（Sprint PCS Media API）· 规模 S · 基础实现完成
 
 - **目标**：补齐 Sprint 老机型常用的 `com.sprintpcs.media` 媒体接口，
   让调用其 `Player` / `Clip` 的 MIDlet 不再因缺类退出。
@@ -701,7 +701,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
   - 类形状与 API 描述符测试齐全；
   - 构造一个最小 Sprint MIDlet 样本，确认 `Clip`/`Player` 播放会触达 PAL 音频调用且不打断宿主声道。
 
-### 12.3 Samsung API 1.0 · 规模 S · 规划中
+### 12.3 Samsung API 1.0 · 规模 S · 基础实现完成
 
 - **目标**：补齐 Samsung 功能机常见的 `com.samsung.util.*` 厂商 API：
   `AudioClip`、`Vibration`、`LCDLight`、`SMS`、`SM`。
@@ -781,11 +781,18 @@ DeviceControl/SoftkeyCodes 均已完成。
 | [0011](docs/adr/0011-vue3-web-host.md) | Web 宿主用 Vue 3，核心保持 DOM-free | ✅ 已接受 |
 | [0012](docs/adr/0012-split-jvm-package.md) | 拆出 `jvm` 包，`Runtime` 接受类库注入 | ✅ 已实施（依赖链由 0018 修订） |
 | [0013](docs/adr/0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件 + 组装根，不是分层栈 | ✅ 已实施（类库依赖由 0018 修订） |
-| [0014](docs/adr/0014-extend-scope-optional-packages.md) | 范围扩展：补全 MMAPI(JSR-135)、Nokia UI、M3G(JSR-184) 三档 | ✅ 已接受（M10 完成，M8/M9 部分落地） |
+| [0014](docs/adr/0014-extend-scope-optional-packages.md) | 范围扩展：补全 MMAPI(JSR-135)、Nokia UI、M3G(JSR-184) 三档 | ✅ 已接受（M8/M9/M10 已完成） |
 | [0015](docs/adr/0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | ✅ 已接受 |
 | [0016](docs/adr/0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；`stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | ✅ 已接受 |
 | [0017](docs/adr/0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | ✅ 已接受 |
 | [0018](docs/adr/0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC | ✅ 已实施 |
+| [0019](docs/adr/0019-screen-resolution-profiles.md) | 屏幕分辨率档案：多尺寸可切换并持久化 | ✅ 已实施（尺寸集合由 0025 修订） |
+| [0020](docs/adr/0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：平台串/键码表/软键码/字体集、宿主选择与 `?device=` | ✅ 已实施（尺寸/档案集合由 0025 修订） |
+| [0021](docs/adr/0021-virtual-file-storage.md) | JSR-75 虚拟盘通过 PAL `FileStorage` 按命名空间持久化 | ✅ 已实施 |
+| [0022](docs/adr/0022-pim-contact-storage.md) | JSR-75 PIM：联系人有值存储、属性/类别/枚举/监听器与 vCard | ✅ 已实施 |
+| [0023](docs/adr/0023-pim-host-persistence.md) | PIM 联系人通过 PAL `PimStorage` 按命名空间持久化 | ✅ 已实施 |
+| [0024](docs/adr/0024-optional-host-services.md) | 蓝牙/传感器/WMA/MMAPI 通过 PAL `HostServices` 注入；M3D 解析 MBAC/MTRA 与命令列表 | ✅ 已实施 |
+| [0025](docs/adr/0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640 | ✅ 已实施 |
 
 ---
 

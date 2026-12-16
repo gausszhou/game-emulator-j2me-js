@@ -402,7 +402,7 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
   runtime.registerNative(MESSAGE_CONNECTION, "newMessage", "(Ljava/lang/String;Ljava/lang/String;)Ljavax/wireless/messaging/Message;", (runtime_, args) => {
     const conn = connOf(runtime_, args[0]);
     const type = args[1] === 0 ? "" : runtime_.stringAt(args[1]);
-    const address = args[2] === 0 || args[2] === 0 ? conn.address : runtime_.stringAt(args[2]);
+    const address = args[2] === 0 ? conn.address : runtime_.stringAt(args[2]);
     return newMessageByType(runtime_, conn, type, address);
   });
   runtime.registerNative(MESSAGE_CONNECTION, "numberOfSegments", "(Ljavax/wireless/messaging/Message;)I", (runtime_, args) => {
@@ -420,7 +420,6 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
     if (!message.address) throwJava(runtime_, "java/lang/IllegalArgumentException", "消息没有目标地址");
     message.timestamp = Date.now();
     const state = stateOf(runtime_);
-    const key = normalizeAddress(message.address);
     if (state.gateway) {
       const gatewayMessage: MessagingGatewayMessage = {
         address: message.address,
@@ -443,7 +442,6 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
       return undefined;
     }
     deliverInboundMessage(state, args[1], message);
-    void key;
     return undefined;
   });
   runtime.registerNative(MESSAGE_CONNECTION, "receive", "()Ljavax/wireless/messaging/Message;", (runtime_, args) => {
