@@ -23,9 +23,12 @@ const CHROME = process.env.CHROME ?? "google-chrome";
 await mkdir(SHOTS, { recursive: true });
 
 // 第二个最小 JAR：与 hello-canvas 同字节码但 MIDlet 名不同，派生不同 uid，
-// 用于在「无预置应用」的干净系统里验证多任务切换。
-const HELLO_JAR = new Uint8Array(readFileSync("apps/web/public/hello-canvas.jar"));
-const HELLO_CLASS = new Jar(HELLO_JAR).read("HelloCanvas.class");
+// 用于在「无预置应用」的干净系统里验证多任务切换。演示包包含内部 Canvas 类，
+// 必须把所有 class 条目一起复制，不能只拿主类。
+const HELLO_JAR = new Jar(new Uint8Array(readFileSync("apps/web/public/hello-canvas.jar")));
+const HELLO_CLASSES = HELLO_JAR.entryNames
+  .filter((name) => name.endsWith(".class"))
+  .map((name) => ({ name, data: HELLO_JAR.read(name) }));
 const SECOND_JAR = buildZip([
   {
     name: "META-INF/MANIFEST.MF",
@@ -34,7 +37,7 @@ const SECOND_JAR = buildZip([
         "MIDlet-Vendor: gausszhou\nMIDlet-1: Hello2, , HelloCanvas\n",
     ),
   },
-  { name: "HelloCanvas.class", data: HELLO_CLASS },
+  ...HELLO_CLASSES,
 ]);
 const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
 

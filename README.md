@@ -79,7 +79,7 @@ pnpm test        # 单元测试（Vitest，含 CLDC/MIDP 规范用例）
 pnpm bench       # 解释器基准（五类负载）
 pnpm inspect     # 检视 .tmp/roms 里的 JAR（不启动 VM）
 pnpm build       # 六个库的类型产物 + web 静态站点
-pnpm build:demo  # 用 TS 字节码生成器产出内置演示 JAR
+pnpm build:demo  # 从 test/java/HelloCanvas.java 编译内置演示 JAR
 pnpm goldens     # 重新生成 hello-canvas 的 golden 图
 pnpm preview     # 预览 web 构建产物（端口同为 1648）
 pnpm build:pages # 构建 GitHub Pages 版本（base = /game-emulator-j2me-js/）
