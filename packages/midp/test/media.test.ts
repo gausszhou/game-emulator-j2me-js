@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import type { AudioSink } from "@gausszhou/j2me-pal";
 import { DisplayHost, decodeTtl, decodeWav, installLcdui, sniffAudioType } from "../src/index.ts";
-import { PLAYER_PREFETCHED } from "../src/Media.ts";
+import { PLAYER_PREFETCHED, PLAYER_STARTED } from "../src/Media.ts";
 import { writeVirtualFile } from "../src/FileSystem.ts";
 
 /**
@@ -495,6 +495,85 @@ describe("PlayerListener 事件队列（MIDP-MEDIA-005）", () => {
       expect(h.runtime.callVirtual(player, "getState", "()I")).toBe(PLAYER_PREFETCHED);
       h.host.dispatchEvents(h.interpreter);
       expect(record.events).toEqual(["started", "endOfMedia"]);
+    } finally {
+      Date.now = now;
+    }
+  });
+
+  it("有限循环按 setLoopCount 次数发事件，最终停回 PREFETCHED 并停声道", () => {
+    const { output, calls } = recordingOutput();
+    const h = harness(output);
+    definePlayerListener(h.runtime);
+    const listener = h.runtime.allocateObject(PLAYER_LISTENER_IMPL);
+    const record = { events: [] as string[], data: [] as number[] };
+    h.runtime.setHost(listener, record);
+    const player = h.createPlayer("audio/x-wav", wav8(80)); // 10ms
+    h.runtime.callVirtual(player, "addPlayerListener", "(Ljavax/microedition/media/PlayerListener;)V", [listener]);
+    h.runtime.callVirtual(player, "setLoopCount", "(I)V", [3]);
+    const now = Date.now;
+    let clock = 1_000;
+    Date.now = () => clock;
+    try {
+      h.runtime.callVirtual(player, "start", "()V");
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual(["started"]);
+
+      clock = 1_011;
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual(["started", "endOfMedia", "started"]);
+      expect(h.runtime.callVirtual(player, "getState", "()I")).toBe(PLAYER_STARTED);
+      expect(calls.filter((call) => call === "stopMusic")).toHaveLength(0);
+
+      clock = 1_021;
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual([
+        "started", "endOfMedia", "started", "endOfMedia", "started",
+      ]);
+      expect(h.runtime.callVirtual(player, "getState", "()I")).toBe(PLAYER_STARTED);
+
+      clock = 1_031;
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual([
+        "started", "endOfMedia", "started", "endOfMedia", "started", "endOfMedia",
+      ]);
+      expect(h.runtime.callVirtual(player, "getState", "()I")).toBe(PLAYER_PREFETCHED);
+      expect(calls.filter((call) => call === "stopMusic")).toHaveLength(1);
+
+      // 结束后不再重复发事件。
+      clock = 1_100;
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toHaveLength(6);
+    } finally {
+      Date.now = now;
+    }
+  });
+
+  it("无限循环每次都发 END_OF_MEDIA 并重新 STARTED，保持 STARTED 状态", () => {
+    const { output, calls } = recordingOutput();
+    const h = harness(output);
+    definePlayerListener(h.runtime);
+    const listener = h.runtime.allocateObject(PLAYER_LISTENER_IMPL);
+    const record = { events: [] as string[], data: [] as number[] };
+    h.runtime.setHost(listener, record);
+    const player = h.createPlayer("audio/x-wav", wav8(80));
+    h.runtime.callVirtual(player, "addPlayerListener", "(Ljavax/microedition/media/PlayerListener;)V", [listener]);
+    h.runtime.callVirtual(player, "setLoopCount", "(I)V", [-1]);
+    const now = Date.now;
+    let clock = 2_000;
+    Date.now = () => clock;
+    try {
+      h.runtime.callVirtual(player, "start", "()V");
+      h.host.dispatchEvents(h.interpreter);
+      clock = 2_011;
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual(["started", "endOfMedia", "started"]);
+      clock = 2_021;
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual([
+        "started", "endOfMedia", "started", "endOfMedia", "started",
+      ]);
+      expect(h.runtime.callVirtual(player, "getState", "()I")).toBe(PLAYER_STARTED);
+      expect(calls.filter((call) => call === "stopMusic")).toHaveLength(0);
     } finally {
       Date.now = now;
     }

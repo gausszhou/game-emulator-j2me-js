@@ -693,6 +693,70 @@ describe("MMAPI 视频/录制宿主后端", () => {
     expect(output).toEqual([...wav]);
   });
 
+  it("MediaBackend.videoDurationMs 提供视频时长，并按 setLoopCount 发循环事件", () => {
+    const framePixels = new Uint8ClampedArray([
+      255, 0, 0, 255, 0, 255, 0, 255,
+      0, 0, 255, 255, 255, 255, 255, 255,
+    ]);
+    const media: MediaBackend = {
+      videoFrame: () => ({ width: 2, height: 2, pixels: framePixels }),
+      videoDurationMs: (locator, type) =>
+        locator.endsWith(".3gp") || type.startsWith("video/") ? 40 : undefined,
+    };
+    const { runtime, host, interpreter } = setup({ media });
+    runtime.loadProgram({
+      classes: { names: () => [], get: () => { throw new Error("no classes"); } },
+      resources: {
+        has: (path) => path === "clips/video.3gp",
+        read: () => new Uint8Array([1, 2, 3]),
+      },
+    });
+    const player = interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "createPlayer",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
+      [runtime.internString("resource://clips/video.3gp")],
+    )!;
+    expect(runtime.callVirtual(player, "getDuration", "()J")).toBe(40);
+    const listener = defineListener(
+      runtime,
+      "VideoLoopListener",
+      [["playerUpdate", "(Ljavax/microedition/media/Player;Ljava/lang/String;Ljava/lang/Object;)V"]],
+      (runtime_, _method, args, record) => {
+        (record.events as string[]).push(runtime_.stringAt(args[2]!));
+      },
+    );
+    runtime.callVirtual(
+      player,
+      "addPlayerListener",
+      "(Ljavax/microedition/media/PlayerListener;)V",
+      [listener],
+    );
+    runtime.callVirtual(player, "setLoopCount", "(I)V", [2]);
+    const now = Date.now;
+    let clock = 3_000;
+    Date.now = () => clock;
+    try {
+      runtime.callVirtual(player, "start", "()V");
+      host.dispatchEvents(interpreter);
+      expect(runtime.hostAt<{ events: string[] }>(listener).events).toEqual(["started"]);
+      clock = 3_041;
+      host.dispatchEvents(interpreter);
+      expect(runtime.hostAt<{ events: string[] }>(listener).events).toEqual([
+        "started", "endOfMedia", "started",
+      ]);
+      expect(runtime.callVirtual(player, "getState", "()I")).toBe(400);
+      clock = 3_081;
+      host.dispatchEvents(interpreter);
+      expect(runtime.hostAt<{ events: string[] }>(listener).events).toEqual([
+        "started", "endOfMedia", "started", "endOfMedia",
+      ]);
+      expect(runtime.callVirtual(player, "getState", "()I")).toBe(300);
+    } finally {
+      Date.now = now;
+    }
+  });
+
   it("VideoControl USE_DIRECT_VIDEO 将宿主帧按位置/尺寸/全屏绘制到显示缓冲并持续重绘", () => {
     const framePixels = new Uint8ClampedArray([
       255, 0, 0, 255, 0, 255, 0, 255,

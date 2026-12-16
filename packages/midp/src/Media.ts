@@ -147,6 +147,10 @@ interface PlayerState {
   volume: number;
   muted: boolean;
   loop: boolean;
+  /** `setLoopCount` 预设次数：1 单次，大于 1 有限循环，-1 无限循环。 */
+  loopCount: number;
+  /** 本轮流媒体还要到达结尾的次数；undefined 表示尚未开始播放。 */
+  playsRemaining?: number;
   /** 监听器句柄；状态变化时排入事件队列，由宿主调用 dispatchMediaEvents 回调。 */
   listeners?: number[];
   /** 媒体时间（毫秒）。我们按「从 start 起算的播放时长」估算。 */
@@ -206,6 +210,7 @@ interface MediaRuntimeState {
   readonly players: Map<number, PlayerState>;
   /** 已创建的 VideoControl，用于在绘制完成后把宿主视频帧覆盖到显示缓冲。 */
   readonly videos: Set<VideoControlState>;
+  output?: AudioOutput;
   backend?: MediaBackend;
   requestRepaint?: () => void;
 }
@@ -242,6 +247,19 @@ function postPlayerEvent(
   });
 }
 
+/** 停止播放器对应的宿主声道（音效/音乐分流）。 */
+function stopPlayerChannelFor(output: AudioOutput | undefined, player: PlayerState): void {
+  if (player.type.toLowerCase().startsWith("video/")) return;
+  if (!output) return;
+  if (player.type.includes("tone")) {
+    if (output.stopTone) output.stopTone();
+    else output.stop();
+    return;
+  }
+  if (output.stopMusic) output.stopMusic();
+  else output.stop();
+}
+
 /**
  * 派发 Media 层的异步事件：先检查播放结束（END_OF_MEDIA），再回调 PlayerListener。
  *
@@ -254,19 +272,52 @@ export function dispatchMediaEvents(interpreter: Interpreter): number {
   if (!state) return 0;
   const now = Date.now();
   for (const [handle, player] of state.players) {
+    if (player.state !== PLAYER_STARTED) continue;
+    const duration = player.playDurationMs;
     if (
-      player.state === PLAYER_STARTED &&
-      !player.loop &&
-      !player.endEmitted &&
-      player.playDurationMs !== undefined &&
-      player.playDurationMs >= 0 &&
-      player.startedAt !== undefined &&
-      now >= player.startedAt + player.playDurationMs
+      duration === undefined ||
+      duration < 0 ||
+      player.startedAt === undefined ||
+      now < player.startedAt + duration
     ) {
-      player.state = PLAYER_PREFETCHED;
-      player.mediaTime = player.playDurationMs;
-      player.endEmitted = true;
+      continue;
+    }
+    if (duration === 0) {
+      // 零时长媒体直接结束，不进入循环，避免无限循环里反复触发同一拍事件。
       postPlayerEvent(runtime, handle, player, "endOfMedia");
+      player.state = PLAYER_PREFETCHED;
+      player.mediaTime = 0;
+      player.playsRemaining = 0;
+      player.endEmitted = true;
+      if (player.loop) stopPlayerChannelFor(state.output, player);
+      continue;
+    }
+    // 按规范：每次到达结尾都发 END_OF_MEDIA；若还有剩余循环次数，
+    // 回到开头继续播放并再次发 STARTED，直到有限次数用完才停到 PREFETCHED。
+    let guard = 0;
+    while (
+      player.state === PLAYER_STARTED &&
+      player.startedAt !== undefined &&
+      now >= player.startedAt + duration &&
+      guard < 64
+    ) {
+      guard += 1;
+      postPlayerEvent(runtime, handle, player, "endOfMedia");
+      const remaining = player.playsRemaining ?? 1;
+      if (remaining === -1 || remaining > 1) {
+        if (remaining !== -1) player.playsRemaining = remaining - 1;
+        player.mediaTime = 0;
+        player.startedAt += duration;
+        if (player.type.toLowerCase().startsWith("video/")) requestMediaRepaint(runtime);
+        postPlayerEvent(runtime, handle, player, "started");
+        continue;
+      }
+      player.playsRemaining = 0;
+      player.state = PLAYER_PREFETCHED;
+      player.mediaTime = duration;
+      player.endEmitted = true;
+      if (player.loop) stopPlayerChannelFor(state.output, player);
+      break;
     }
   }
   let count = 0;
@@ -847,6 +898,7 @@ export function installMedia(
 ): void {
   if (runtime.getClass(PLAYER)) return;
   const runtimeMediaState = mediaStateOf(runtime);
+  runtimeMediaState.output = output;
   runtimeMediaState.backend = mediaBackend;
   runtimeMediaState.requestRepaint = requestRepaint;
 
@@ -1085,6 +1137,7 @@ export function installMedia(
       volume: 50,
       muted: false,
       loop: false,
+      loopCount: 1,
     };
     const handle = runtime_.allocateNative(PLAYER, state);
     state.handle = handle;
@@ -1253,6 +1306,17 @@ export function installMedia(
     }
     return Math.floor(player.mediaTime ?? 0);
   };
+  const videoDurationMs = (player: PlayerState): number | undefined => {
+    if (!player.type.toLowerCase().startsWith("video/")) return undefined;
+    try {
+      const value = mediaBackend?.videoDurationMs?.(player.locator ?? "", player.type);
+      return typeof value === "number" && Number.isFinite(value) && value >= 0
+        ? Math.round(value)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 
   runtime.registerNative(PLAYER, "start", "()V", (runtime_, args) => {
     const handle = args[0];
@@ -1261,6 +1325,11 @@ export function installMedia(
     // 真机/规范允许 start() 隐式完成 realize + prefetch，而且这很常见：
     // 只判断 PREFETCHED 会让「直接 start()」的游戏音效完全静音。
     const wasStarted = player.state === PLAYER_STARTED;
+    const reachedEnd = player.endEmitted === true;
+    if (reachedEnd) player.mediaTime = 0;
+    if (wasStarted || reachedEnd || player.playsRemaining === undefined) {
+      player.playsRemaining = player.loopCount === -1 ? -1 : player.loopCount;
+    }
     if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
     if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
     player.state = PLAYER_STARTED;
@@ -1314,8 +1383,14 @@ export function installMedia(
         });
         postError(runtime_, handle, player, `不支持的视频来源：${player.type}`);
       }
-      player.playDurationMs = -1;
-      player.duration = -1;
+      const durationMs = videoDurationMs(player);
+      if (durationMs !== undefined) {
+        player.playDurationMs = durationMs;
+        player.duration = durationMs;
+      } else {
+        player.playDurationMs = -1;
+        player.duration = -1;
+      }
       requestMediaRepaint(runtime_);
     } else if (output?.playEncoded) {
       output.playEncoded(player.data, kind, player.loop);
@@ -1336,18 +1411,8 @@ export function installMedia(
    * 旧实现一律调 `output.stop()`：停掉一个音效播放器会把正在放的 BGM 一起掐了，
    * 于是每次按键/攻击都让音乐断一下。BGM 与音效在宿主里是两套声道，这里按类型分流。
    */
-  const stopPlayerChannel = (player: PlayerState): void => {
-    if (player.type.toLowerCase().startsWith("video/")) return;
-    if (!output) return;
-    const isTone = player.type.includes("tone");
-    if (isTone) {
-      if (output.stopTone) output.stopTone();
-      else output.stop();
-      return;
-    }
-    if (output.stopMusic) output.stopMusic();
-    else output.stop();
-  };
+  const stopPlayerChannel = (player: PlayerState): void =>
+    stopPlayerChannelFor(output, player);
   runtime.registerNative(PLAYER, "stop", "()V", (runtime_, args) => {
     const handle = args[0];
     const player = playerOf(runtime_, handle);
@@ -1688,6 +1753,13 @@ export function installMedia(
   );
   runtime.registerNative(PLAYER, "getDuration", "()J", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
+    if (player.type.toLowerCase().startsWith("video/")) {
+      if (player.duration === undefined || player.duration < 0) {
+        const durationMs = videoDurationMs(player);
+        if (durationMs !== undefined) player.duration = durationMs;
+      }
+      return player.duration ?? -1;
+    }
     // WAV/MIDI 能离线算时长；编码格式交给宿主解码，未知时回 TIME_UNKNOWN = -1。
     if (player.duration !== undefined) return player.duration;
     const kind = sniffAudioType(player.data, player.type);
@@ -1720,11 +1792,19 @@ export function installMedia(
     player.mediaTime = target;
     if (player.state === PLAYER_STARTED) player.startedAt = Date.now() - target;
     player.endEmitted = false;
+    player.playsRemaining = player.loopCount === -1 ? -1 : player.loopCount;
     return target;
   });
 
   runtime.registerNative(PLAYER, "setLoopCount", "(I)V", (runtime_, args) => {
-    playerOf(runtime_, args[0]).loop = args[1] === -1 || args[1] > 1;
+    const player = playerOf(runtime_, args[0]);
+    const count = args[1] ?? 0;
+    if (count === 0 || count < -1) {
+      throwMediaJava(runtime_, "java/lang/IllegalArgumentException", `非法循环次数：${count}`);
+    }
+    player.loopCount = count;
+    player.loop = count === -1 || count > 1;
+    player.playsRemaining = count;
     return undefined;
   });
 

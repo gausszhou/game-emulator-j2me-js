@@ -350,6 +350,8 @@ export interface MediaVideoFrame {
 export interface MediaBackend {
   /** 返回当前视频帧（用于源尺寸与 PNG 截图）。 */
   videoFrame?(locator: string, contentType: string): MediaVideoFrame | undefined;
+  /** 可选：返回视频总时长（毫秒）；未知或不实现时 Player.getDuration 返回 TIME_UNKNOWN。 */
+  videoDurationMs?(locator: string, contentType: string): number | undefined;
   /** 宿主可直接提供截图编码（PNG/JPEG）；不实现则用 videoFrame 编 PNG。 */
   videoSnapshot?(locator: string, contentType: string, imageType: string): Uint8Array | undefined;
   /** RecordControl.startRecord 时通知宿主开始录制。 */
