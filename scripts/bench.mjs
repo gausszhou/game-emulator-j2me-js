@@ -76,6 +76,7 @@ const counter = load(
       {
         name: "<init>",
         descriptor: "()V",
+        access: 0x0001,
         maxStack: 1,
         maxLocals: 1,
         code: ({ methodRefTo }) => [0x2a, 0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"), 0xb1],
@@ -83,6 +84,7 @@ const counter = load(
       {
         name: "inc",
         descriptor: "()V",
+        access: 0x0001,
         maxStack: 3,
         maxLocals: 1,
         code: ({ fieldRef }) => [
@@ -96,6 +98,7 @@ const counter = load(
       {
         name: "run",
         descriptor: "(I)I",
+        access: 0x0001,
         maxStack: 2,
         maxLocals: 3,
         code: ({ fieldRef, methodRefTo }) => [
