@@ -110,6 +110,21 @@
   touch-action: none;
 }
 
+/* FPS 放在机身顶部留白里，不再占用机身外部的垂直空间。 */
+.device__fps {
+  position: absolute;
+  top: 9px;
+  right: 14px;
+  z-index: 3;
+  margin: 0;
+  color: var(--key-ink);
+  opacity: 0.72;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
 /* 熄灭屏幕：只保留黑色面板，点亮后画面仍在。 */
 .device--screen-off .device__screen canvas {
   visibility: hidden;
@@ -395,6 +410,58 @@
   width: 30px;
   height: 30px;
   margin-bottom: 2px;
+}
+
+/* ---------- 底部导航（Android 经典三按键） ---------- */
+.device__nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  height: 46px;
+  margin-top: 8px;
+  padding: 0 26px;
+}
+
+.device__nav-key {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--key-ink);
+  opacity: 0.82;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: filter 60ms ease, transform 60ms ease, opacity 60ms ease, background 60ms ease;
+}
+
+.device__nav-key:hover {
+  opacity: 1;
+}
+
+.device__nav-key:focus-visible {
+  outline: 1px solid var(--key-ink);
+  outline-offset: 2px;
+}
+
+.device__nav-key:active {
+  opacity: 1;
+  transform: scale(0.92);
+  background: rgb(255 255 255 / 8%);
+}
+
+.device__nav-icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* ---------- 下巴与麦克风 ---------- */

@@ -60,8 +60,7 @@ select {
   grid-template-areas:
     "toolbar"
     "device"
-    "status"
-    "debug";
+    "status";
   align-content: start;
   align-items: center;
   column-gap: 24px;
@@ -71,7 +70,6 @@ select {
 
 .device { justify-self: center; }
 .status { grid-area: status; }
-.debug { grid-area: debug; }
 
 /*
  * 顶部工具栏：设置与其它工具按钮同一行、整体水平居中；

@@ -274,7 +274,7 @@ try {
   }
 
   console.log("6. 多任务：回主菜单保留后台任务，启动第二个应用并切换");
-  await evaluate(`document.querySelector('[aria-label="返回主菜单（后台保留）"]')?.click()`);
+  await evaluate(`document.querySelector('button[aria-label="主页"]')?.click()`);
   await delay(600);
   const homeView = await evaluate("window.__os?.shell.currentView ?? null");
   const afterHome = await evaluate("window.__os?.taskCount ?? -1");
@@ -291,7 +291,7 @@ try {
     console.error(`预期保留 2 个任务，实际 ${multiCount}`);
     process.exitCode = 1;
   }
-  await evaluate("window.__os?.openTasks()");
+  await evaluate(`document.querySelector('button[aria-label="任务列表"]')?.click()`);
   await delay(300);
   const tasksView = await evaluate("window.__os?.shell.currentView ?? null");
   console.log(`   任务列表视图：${tasksView}`);
@@ -559,6 +559,36 @@ try {
   }
   await evaluate(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await delay(150);
+
+  console.log("8b. 任务列表左软键清空全部任务，OK 仍负责切换");
+  await evaluate(`document.querySelector('button[aria-label="任务列表"]')?.click()`);
+  await delay(300);
+  const tasksViewForClear = await evaluate("window.__os?.shell.currentView ?? null");
+  if (tasksViewForClear !== "tasks") {
+    console.error("重新进入任务列表失败");
+    process.exitCode = 1;
+  }
+  await evaluate("window.__os?.shell.handleKey(-6)");
+  await delay(400);
+  const clearedState = await evaluate(`(() => ({
+    view: window.__os?.shell.currentView ?? null,
+    tasks: window.__os?.taskCount ?? -1,
+    rows: window.__os?.shell.currentTasks?.length ?? -1,
+    foreground: window.__os?.foregroundTaskId ?? null,
+  }))()`);
+  console.log(`   清空后视图：${clearedState.view}，任务数：${clearedState.tasks}，行数：${clearedState.rows}`);
+  if (clearedState.view !== "tasks" || clearedState.tasks !== 0 || clearedState.rows !== 0 || clearedState.foreground !== null) {
+    console.error("左软键清空后任务列表或前台引用不正确");
+    process.exitCode = 1;
+  }
+  await evaluate("window.__os?.shell.handleKey(-7)");
+  await delay(300);
+  const afterClearBack = await evaluate("window.__os?.shell.currentView ?? null");
+  console.log(`   清空后返回视图：${afterClearBack}`);
+  if (afterClearBack !== "menu") {
+    console.error("清空全部任务后返回应回到主菜单");
+    process.exitCode = 1;
+  }
 
   const errors = await evaluate("window.__osErrors ? window.__osErrors.length : 0");
   console.log(`9. 控制台错误数：${errors}`);

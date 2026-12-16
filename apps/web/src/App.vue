@@ -158,6 +158,17 @@ function goHome(): void {
   if (osHost?.goHome()) showToast("已转入后台运行");
 }
 
+/** 底部导航「返回」：复用右软键的返回/取消语义；待机页没有上一级。 */
+function goBack(): void {
+  settingsOpen.value = false;
+  keymapOpen.value = false;
+  if (!osMode.value || !osHost) return;
+  if (osHost.shell.currentView === "standby") return;
+  const code = activeProfile.value.softkeys.right;
+  osHost.handleKey(code);
+  osHost.handleKeyUp(code);
+}
+
 function toggleSettings(): void {
   settingsOpen.value = !settingsOpen.value;
   keymapOpen.value = false;
@@ -499,15 +510,6 @@ function onWindowDrop(event: DragEvent): void {
           </button>
           <button
             type="button"
-            aria-label="返回主菜单（后台保留）"
-            title="返回主菜单（后台保留）"
-            :disabled="!osMode"
-            @click="goHome"
-          >
-            <ToolIcon name="home" />
-          </button>
-          <button
-            type="button"
             :aria-label="keymapOpen ? '关闭按键映射' : '按键映射'"
             :aria-expanded="keymapOpen"
             :aria-pressed="keymapOpen"
@@ -515,15 +517,6 @@ function onWindowDrop(event: DragEvent): void {
             @click="toggleKeymap"
           >
             <ToolIcon name="keyboard" />
-          </button>
-          <button
-            type="button"
-            aria-label="任务列表"
-            title="任务列表"
-            :disabled="!osMode"
-            @click="openTasks"
-          >
-            <ToolIcon name="tasks" />
           </button>
           <button
             type="button"
@@ -555,6 +548,7 @@ function onWindowDrop(event: DragEvent): void {
         @pointercancel="onPointerCancel"
         @contextmenu.prevent
       >
+        <p class="debug device__fps" aria-label="帧率">FPS {{ fps }}</p>
         <div class="device__screen">
           <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
           <canvas v-else ref="canvas" width="240" height="320" @click="pickFile" />
@@ -644,15 +638,30 @@ function onWindowDrop(event: DragEvent): void {
         </div>
       </div>
 
-        <div class="device__chin">
+        <nav v-if="osMode" class="device__nav" aria-label="系统导航">
+          <button type="button" class="device__nav-key" aria-label="返回" title="返回" @click="goBack">
+            <svg class="device__nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14.5 5 7 12l7.5 7z" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <button type="button" class="device__nav-key" aria-label="主页" title="主页（返回主菜单）" @click="goHome">
+            <svg class="device__nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="6.5" />
+            </svg>
+          </button>
+          <button type="button" class="device__nav-key" aria-label="任务列表" title="任务列表" @click="openTasks">
+            <svg class="device__nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="13" height="13" rx="1.2" />
+            </svg>
+          </button>
+        </nav>
+        <div v-else class="device__chin">
           <span class="device__mic" aria-hidden="true"></span>
         </div>
       </section>
     </div>
 
     <p v-if="status" class="status" aria-live="polite">{{ status }}</p>
-    <p class="debug">FPS {{ fps }}</p>
-
     <select
       v-if="midlets.length > 1"
       class="picker"

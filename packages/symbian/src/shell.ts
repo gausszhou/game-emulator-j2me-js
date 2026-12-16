@@ -51,8 +51,9 @@ export interface ShellOptions {
   onInstallConfirm?: () => void;
   onInstallCancel?: () => void;
   onInstallDismiss?: () => void;
-  /** 任务列表切换/取消回调。 */
+  /** 任务列表切换/清空/取消回调。 */
   onTaskSelect?: (index: number) => void;
+  onTaskClear?: () => void;
   onTaskCancel?: () => void;
   /** 待机页进入设置、设置项修改回调。 */
   onOpenSettings?: () => void;
@@ -101,6 +102,7 @@ export class Shell {
   private readonly onInstallCancel: (() => void) | undefined;
   private readonly onInstallDismiss: (() => void) | undefined;
   private readonly onTaskSelect: ((index: number) => void) | undefined;
+  private readonly onTaskClear: (() => void) | undefined;
   private readonly onTaskCancel: (() => void) | undefined;
   private readonly onOpenSettings: (() => void) | undefined;
   private readonly onSettingSelect: ((key: string) => void) | undefined;
@@ -135,6 +137,7 @@ export class Shell {
     this.onInstallCancel = options.onInstallCancel;
     this.onInstallDismiss = options.onInstallDismiss;
     this.onTaskSelect = options.onTaskSelect;
+    this.onTaskClear = options.onTaskClear;
     this.onTaskCancel = options.onTaskCancel;
     this.onOpenSettings = options.onOpenSettings;
     this.onSettingSelect = options.onSettingSelect;
@@ -321,6 +324,19 @@ export class Shell {
     if (cells.length === 0) this.taskSelected = 0;
   }
 
+  /**
+   * 清空任务列表（宿主已经销毁全部会话）。
+   *
+   * 同时丢掉已销毁的前台引用，否则从任务列表返回时可能切回一个
+   * 已经销毁的应用。视图保持不变，由列表页自行显示空状态。
+   */
+  clearTasks(): void {
+    this.taskCells = [];
+    this.taskActiveLabel = undefined;
+    this.taskSelected = 0;
+    this.app = undefined;
+  }
+
   get currentTasks(): readonly GridCell[] {
     return this.taskCells;
   }
@@ -452,8 +468,10 @@ export class Shell {
     const count = this.taskCells.length;
     if (action === "up" && count > 0) this.taskSelected = (this.taskSelected + count - 1) % count;
     else if (action === "down" && count > 0) this.taskSelected = (this.taskSelected + 1) % count;
-    else if ((action === "select" || action === "soft-left") && count > 0) {
+    else if (action === "select" && count > 0) {
       this.onTaskSelect?.(this.taskSelected);
+    } else if (action === "soft-left") {
+      this.onTaskClear?.();
     } else if (action === "soft-right") {
       if (this.onTaskCancel) this.onTaskCancel();
       else this.view = this.app ? "app" : "menu";

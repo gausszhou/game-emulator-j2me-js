@@ -192,12 +192,14 @@ describe("Shell 安装 / 任务 / 设置", () => {
     expect(shell.currentInstall).toBeUndefined();
   });
 
-  it("任务列表上下选择、切换与取消回调", () => {
+  it("任务列表上下选择、OK 切换、左软键清空与右软键取消回调", () => {
     const onTaskSelect = vi.fn();
+    const onTaskClear = vi.fn();
     const onTaskCancel = vi.fn();
     const shell = new Shell({
       clock: () => FIXED,
       onTaskSelect,
+      onTaskClear,
       onTaskCancel,
     });
     shell.openTasks(cells(3), "应用 1");
@@ -206,6 +208,12 @@ describe("Shell 安装 / 任务 / 设置", () => {
     expect(shell.selectedTaskIndex).toBe(1);
     shell.handleKey(KEY.select);
     expect(onTaskSelect).toHaveBeenCalledWith(1);
+    shell.handleKey(KEY.softLeft);
+    expect(onTaskClear).toHaveBeenCalledTimes(1);
+    expect(onTaskSelect).toHaveBeenCalledTimes(1);
+    shell.clearTasks();
+    expect(shell.currentTasks).toHaveLength(0);
+    expect(shell.foreground).toBeUndefined();
     shell.handleKey(KEY.softRight);
     expect(onTaskCancel).toHaveBeenCalledTimes(1);
   });

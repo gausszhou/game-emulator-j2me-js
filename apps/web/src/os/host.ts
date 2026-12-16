@@ -161,6 +161,7 @@ export class OsHost {
       onInstallCancel: () => this.resolveInstallConfirm(false),
       onInstallDismiss: () => this.resolveInstallDismiss(),
       onTaskSelect: (index) => void this.switchTask(index),
+      onTaskClear: () => this.clearTaskList(),
       onTaskCancel: () => this.cancelTaskList(),
       onOpenSettings: () => void this.openSettings(),
       onSettingSelect: (key) => void this.selectSetting(key),
@@ -642,6 +643,15 @@ export class OsHost {
     this.activateTask(task);
   }
 
+  /** 任务列表左软键「清空」：结束并移除全部前台/后台任务，留在空列表。 */
+  private clearTaskList(): void {
+    for (const task of [...this.tasks]) this.destroyTask(task);
+    this.tasks = [];
+    this.tasksPausedActive = false;
+    this.shell.clearTasks();
+    if (this.tasksReturnView === "app") this.tasksReturnView = "menu";
+  }
+
   private cancelTaskList(): void {
     const active = this.tasks.find((task) => task.app.id === this.activeTaskId);
     if (this.tasksPausedActive && active && active.session.status === "paused") {
@@ -650,7 +660,9 @@ export class OsHost {
       this.running = true;
       this.shell.launch(active.session);
     } else {
-      this.shell.show(this.tasksReturnView);
+      // 前台任务已被清空/销毁时不能回到已经不存在的应用视图。
+      const view = this.tasksReturnView === "app" && this.tasks.length === 0 ? "menu" : this.tasksReturnView;
+      this.shell.show(view);
     }
     this.tasksPausedActive = false;
   }

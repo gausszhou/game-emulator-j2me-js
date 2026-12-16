@@ -62,5 +62,5 @@ export function renderTasks(screen: Screen, state: TaskListState): void {
       20,
     );
   }
-  drawSoftkeyBar(graphics, "切换", "返回");
+  drawSoftkeyBar(graphics, "清空", "返回");
 }
