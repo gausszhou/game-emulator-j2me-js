@@ -15,6 +15,7 @@ import {
   type DeviceSoftkeys,
 } from "@gausszhou/j2me";
 import { normalizeScreenSizeId, type ScreenSizeId } from "./screenSize.ts";
+import type { FontSize } from "./fontSize.ts";
 
 export {
   DEFAULT_DEVICE_PROFILE,
@@ -66,4 +67,10 @@ export function resolveDeviceProfile(id: unknown): DeviceProfile {
 /** 设备档案的像素尺寸对应的屏幕分辨率档案 id。 */
 export function deviceProfileSizeId(profile: DeviceProfile): ScreenSizeId {
   return normalizeScreenSizeId(`${profile.width}x${profile.height}`);
+}
+
+/** 设备档案字体集的中号档映射到宿主字号设置（非法值回落 14px）。 */
+export function deviceProfileFontSize(profile: DeviceProfile): FontSize {
+  const medium = profile.fontSet.medium;
+  return medium === 12 || medium === 14 || medium === 16 ? medium : 14;
 }

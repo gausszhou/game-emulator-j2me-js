@@ -204,6 +204,7 @@ try {
         pixels,
         stored: localStorage.getItem("j2me:screen-size"),
         storedDevice: localStorage.getItem("j2me:device-profile"),
+        storedFontSize: localStorage.getItem("j2me:font-size"),
         settingsOpen: Boolean(document.querySelector(".settings")),
         diagErrors: diag
           ? diag.snapshot().filter((entry) => entry.level === "error").length
@@ -410,6 +411,35 @@ try {
       `platform=${profileState.j2me.platform}，deviceStored=${profileState.storedDevice}`,
   );
   await shot("04-direct-device-nokia-6600");
+
+  console.log("5.1 选择 Samsung SGH-E700（128×160）：字体集跟随档案切到 12px");
+  await setDeviceProfile("samsung-sgh-e700");
+  const samsungState = await assertActiveSize(
+    { width: 128, height: 160 },
+    "128x160",
+    "128x160",
+    "选择设备档案 Samsung SGH-E700",
+  );
+  expect(
+    samsungState.j2me?.deviceProfile === "samsung-sgh-e700",
+    "三星档案未生效",
+    samsungState.j2me?.deviceProfile,
+  );
+  expect(
+    samsungState.j2me?.platform?.includes("SAMSUNG-SGH-E700") === true,
+    "平台串未切到三星",
+    samsungState.j2me?.platform,
+  );
+  expect(
+    samsungState.storedFontSize === "12",
+    "字体集未随设备档案切换为 12px",
+    samsungState.storedFontSize,
+  );
+  console.log(
+    `   surface=${samsungState.j2me.surfaceSize.width}×${samsungState.j2me.surfaceSize.height}，` +
+      `platform=${samsungState.j2me.platform}，fontSize=${samsungState.storedFontSize}`,
+  );
+  await shot("04b-direct-device-samsung-e700");
 
   console.log("6. 无会话（JAR 加载失败）时占位画面也随分辨率重排");
   await evaluate(`localStorage.removeItem("j2me:screen-size")`);

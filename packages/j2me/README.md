@@ -98,5 +98,5 @@ pnpm bench           # 五类解释器基准（数字见根 README）
 - `long` 用 hi/lo 双槽，超过 2⁵³ 的数值会损失精度（[ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)）；
 - 设备档案已接入 Web 宿主与 Symbian OS 外壳（设置面板 / `?device=` 选择，持久化到 localStorage）；
   `keymap` / `softkeys` / `fontSet` 已建模并随档案写入运行时系统属性；宿主的全局按键映射与
-  字号设置仍可覆盖它们；
+  字号设置在选择档案时会采用其基线（虚拟键位/字号），之后仍可手动覆盖；
 - 预校验 class 只校验结构，不信任 `StackMapTable` 内容（[ADR-0004](../../docs/adr/0004-trust-preverified-structural-check.md)）。

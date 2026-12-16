@@ -178,7 +178,8 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
     设备档案决定 `microedition.platform` 与原生分辨率（S700 240×320、N-Gage 176×208、Nokia 6600 176×220、
     Nokia 6230 208×208、Nokia E71 320×240、Nokia N97 360×640、SGH-E700 128×160），
     之后可单独改分辨率覆盖；设备档案还带 keymap/softkeys/fontSet 并写入运行时属性，
-    但浏览器键盘映射与字号仍由用户全局设置控制，未按档案强制覆盖。
+    选择档案时浏览器虚拟方向键/软键跟随 keymap/softkeys，字号跟随 fontSet.medium
+    （Samsung 128×160 为 12px，其余为 14px）；实体键盘映射与字号之后仍可手动覆盖。
 
 ## 自测方法
 

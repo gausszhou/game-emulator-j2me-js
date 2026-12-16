@@ -84,7 +84,14 @@ const STANDARD_SOFTKEYS: DeviceSoftkeys = {
 };
 
 const STANDARD_FONTSET: DeviceFontSet = {
-  id: "ark-pixel-10-12-16",
+  id: "ark-pixel",
+  small: 12,
+  medium: 14,
+  large: 16,
+};
+
+const COMPACT_FONTSET: DeviceFontSet = {
+  id: "ark-pixel-compact",
   small: 10,
   medium: 12,
   large: 16,
@@ -155,6 +162,7 @@ export const DEVICE_PROFILES: readonly DeviceProfile[] = [
     "SAMSUNG-SGH-E700/1.0 Profile/MIDP-2.0 Configuration/CLDC-1.1",
     128,
     160,
+    COMPACT_FONTSET,
   ),
 ];
 

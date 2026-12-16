@@ -29,9 +29,9 @@ describe("设备档案（M6）", () => {
     });
     expect(DEFAULT_DEVICE_PROFILE.softkeys).toEqual({ left: -6, right: -7 });
     expect(DEFAULT_DEVICE_PROFILE.fontSet).toEqual({
-      id: "ark-pixel-10-12-16",
-      small: 10,
-      medium: 12,
+      id: "ark-pixel",
+      small: 12,
+      medium: 14,
       large: 16,
     });
     expect(deviceKeyCode(DEFAULT_DEVICE_PROFILE, "fire")).toBe(-5);
@@ -72,9 +72,13 @@ describe("设备档案（M6）", () => {
     expect(runtime.systemProperty("j2me.key.key5")).toBe("53");
     expect(runtime.systemProperty("j2me.softkey.left")).toBe("-6");
     expect(runtime.systemProperty("j2me.softkey.right")).toBe("-7");
-    expect(runtime.systemProperty("j2me.font.set")).toBe("ark-pixel-10-12-16");
-    expect(runtime.systemProperty("j2me.font.small")).toBe("10");
-    expect(runtime.systemProperty("j2me.font.medium")).toBe("12");
+    expect(runtime.systemProperty("j2me.font.set")).toBe("ark-pixel");
+    expect(runtime.systemProperty("j2me.font.small")).toBe("12");
+    expect(runtime.systemProperty("j2me.font.medium")).toBe("14");
     expect(runtime.systemProperty("j2me.font.large")).toBe("16");
+    const samsung = findDeviceProfile("samsung-sgh-e700")!;
+    applyDeviceProfile(runtime, samsung);
+    expect(runtime.systemProperty("j2me.font.set")).toBe("ark-pixel-compact");
+    expect(runtime.systemProperty("j2me.font.medium")).toBe("12");
   });
 });

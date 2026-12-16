@@ -14,6 +14,10 @@ import type { FontRenderMode } from "./emulator/fontRender.ts";
 import type { FontSize } from "./emulator/fontSize.ts";
 import type { RenderFilter } from "./emulator/renderFilter.ts";
 import type { ScreenSizeId } from "./emulator/screenSize.ts";
+import {
+  deviceProfileFontSize,
+  resolveDeviceProfile,
+} from "./emulator/deviceProfile.ts";
 import { screenSizeId as toScreenSizeId } from "@gausszhou/j2me-symbian";
 import { publicUrl } from "./publicUrl.ts";
 
@@ -98,6 +102,8 @@ const {
   running,
 } = useEmulator(canvas);
 
+const activeProfile = computed(() => resolveDeviceProfile(deviceProfile.value));
+
 const library = useLibrary({
   onPlay: (name, bytes) => {
     // OS 模式下拖入 JAR 是「安装」，不是「直接运行」。
@@ -141,6 +147,8 @@ function applyScreenSize(size: ScreenSizeId): void {
 function applyDeviceProfile(id: string): void {
   setDeviceProfile(id);
   osHost?.setDeviceProfile(id);
+  const nextFontSize = deviceProfileFontSize(resolveDeviceProfile(id));
+  if (fontSize.value !== nextFontSize) applyFontSize(nextFontSize);
 }
 
 function openTasks(): void {
@@ -274,9 +282,9 @@ function onPointerDown(event: PointerEvent): void {
     if (osKey !== undefined) {
       osHost.handleKey(Number(osKey));
     } else if (target.getAttribute("data-soft") === "left") {
-      osHost.handleKey(-6);
+      osHost.handleKey(activeProfile.value.softkeys.left);
     } else if (target.getAttribute("data-soft") === "right") {
-      osHost.handleKey(-7);
+      osHost.handleKey(activeProfile.value.softkeys.right);
     }
     return;
   }
@@ -296,7 +304,10 @@ function onPointerDown(event: PointerEvent): void {
 }
 
 function releaseSoftKey(which: "left" | "right"): void {
-  const code = which === "left" ? -6 : -7;
+  const code =
+    which === "left"
+      ? activeProfile.value.softkeys.left
+      : activeProfile.value.softkeys.right;
   if (osMode.value && osHost) {
     osHost.handleKeyUp(code);
   } else if (which === "left") {
@@ -585,11 +596,11 @@ function onWindowDrop(event: DragEvent): void {
           </button>
 
           <div class="device__dpad" aria-label="方向键">
-            <button type="button" class="key key--up" data-key="-1" aria-label="上" title="上"></button>
-            <button type="button" class="key key--left" data-key="-3" aria-label="左" title="左"></button>
-            <button type="button" class="key key--fire" data-key="-5" aria-label="确认" title="确认"></button>
-            <button type="button" class="key key--right" data-key="-4" aria-label="右" title="右"></button>
-            <button type="button" class="key key--down" data-key="-2" aria-label="下" title="下"></button>
+            <button type="button" class="key key--up" :data-key="activeProfile.keymap.up" aria-label="上" title="上"></button>
+            <button type="button" class="key key--left" :data-key="activeProfile.keymap.left" aria-label="左" title="左"></button>
+            <button type="button" class="key key--fire" :data-key="activeProfile.keymap.fire" aria-label="确认" title="确认"></button>
+            <button type="button" class="key key--right" :data-key="activeProfile.keymap.right" aria-label="右" title="右"></button>
+            <button type="button" class="key key--down" :data-key="activeProfile.keymap.down" aria-label="下" title="下"></button>
           </div>
 
           <button type="button" class="key key--soft key--soft-right" data-soft="right" aria-label="右软键" title="右软键">
@@ -598,7 +609,7 @@ function onWindowDrop(event: DragEvent): void {
             </svg>
           </button>
 
-          <button type="button" class="key key--call" data-key="-6" aria-label="呼叫" title="呼叫">
+          <button type="button" class="key key--call" :data-key="activeProfile.keymap.softLeft" aria-label="呼叫" title="呼叫">
             <svg class="key__icon" viewBox="0 0 40 20" aria-hidden="true">
               <path d="M5 17.5v-4C5 9 10 6.3 20 6.3s15 2.7 15 7.2v4" />
             </svg>

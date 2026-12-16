@@ -5,6 +5,7 @@ import {
   DEVICE_PROFILE_STORAGE_KEY,
   DEVICE_PROFILES,
   deviceKeyCode,
+  deviceProfileFontSize,
   deviceProfileSizeId,
   loadDeviceProfileId,
   normalizeDeviceProfileId,
@@ -37,7 +38,10 @@ describe("设备档案设置", () => {
     expect(DEFAULT_DEVICE_PROFILE_ID).toBe("sony-ericsson-s700");
     expect(DEFAULT_DEVICE_PROFILE.platform).toBe("SonyEricssonS700");
     expect(DEFAULT_DEVICE_PROFILE.softkeys).toEqual({ left: -6, right: -7 });
-    expect(DEFAULT_DEVICE_PROFILE.fontSet.id).toBe("ark-pixel-10-12-16");
+    expect(DEFAULT_DEVICE_PROFILE.fontSet.id).toBe("ark-pixel");
+    expect(DEFAULT_DEVICE_PROFILE.fontSet.medium).toBe(14);
+    expect(deviceProfileFontSize(DEFAULT_DEVICE_PROFILE)).toBe(14);
+    expect(deviceProfileFontSize(resolveDeviceProfile("samsung-sgh-e700"))).toBe(12);
     expect(deviceKeyCode(DEFAULT_DEVICE_PROFILE, "fire")).toBe(-5);
     const ids = DEVICE_PROFILES.map((profile) => profile.id);
     expect(ids).toContain("sony-ericsson-s700i");
