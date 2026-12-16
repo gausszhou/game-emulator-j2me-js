@@ -15,6 +15,7 @@ J2ME 模拟器的 **平台抽象层（PAL）**：宿主必须实现的最小能�
 | `Clock` | 平台时钟，`now(): number` | 用 `Date.now` |
 | `AudioSink` | `playPcm` / `playTone` / `playMidi?` / `stop`，**都必须非阻塞** | 静音 |
 | `RecordStorage` | RMS 持久化：`load` / `save` / `remove` / `list` | 内存存档，刷新即丢 |
+| `FileStorage` | JSR-75 虚拟盘持久化：`load` / `save` / `remove`（按命名空间保存快照） | 内存虚拟盘，刷新即丢 |
 | `LogSink` | 诊断日志去处 | 打到 console |
 | `Platform` | 上面几项的聚合 | — |
 
@@ -63,6 +64,8 @@ src/
 - **`RgbaSurface.pixels` 的像素顺序是 R、G、B、A**，取值 0–255，行优先；
   坐标原点在左上角。
 - `RecordStorage.save` 之后必须能 `load` 回来同一份数据——这是 RMS 持久化的唯一契约。
+- `FileStorage.save` 之后必须能 `load` 回来同一份 `PersistedFileSystem` 快照——这是
+  JSR-75 FileConnection 持久化的契约（快照只含 JSON 可序列化字段）。
 
 ## 开发
 

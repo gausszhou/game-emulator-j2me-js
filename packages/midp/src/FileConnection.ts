@@ -23,6 +23,7 @@ import {
   virtualPathExists,
   virtualUsedSize,
   writeVirtualFile,
+  persistVirtualFs,
 } from "./FileSystem.ts";
 
 const PUBLIC = 0x0001;
@@ -408,6 +409,7 @@ export function installFileConnection(runtime: Runtime): void {
     const data = virtualFileData(runtime_, state.path);
     if (!data) throwJava(runtime_, "java/io/IOException", `路径不存在：${state.url}`);
     data.hidden = args[1] !== 0;
+    persistVirtualFs(runtime_);
     return undefined;
   });
   runtime.registerNative(FILE_CONNECTION, "setReadOnly", "()V", (runtime_, args) => {
@@ -416,6 +418,7 @@ export function installFileConnection(runtime: Runtime): void {
     const data = virtualFileData(runtime_, state.path);
     if (!data) throwJava(runtime_, "java/io/IOException", `文件不存在：${state.url}`);
     data.readOnly = true;
+    persistVirtualFs(runtime_);
     return undefined;
   });
   runtime.registerNative(FILE_CONNECTION, "setWritable", "()V", (runtime_, args) => {
@@ -424,6 +427,7 @@ export function installFileConnection(runtime: Runtime): void {
     const data = virtualFileData(runtime_, state.path);
     if (!data) throwJava(runtime_, "java/io/IOException", `文件不存在：${state.url}`);
     data.readOnly = false;
+    persistVirtualFs(runtime_);
     return undefined;
   });
   runtime.registerNative(FILE_CONNECTION, "truncate", "(J)V", (runtime_, args) => {

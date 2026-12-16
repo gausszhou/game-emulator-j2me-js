@@ -11,7 +11,7 @@ import {
 import { Font } from "./Font.ts";
 import { Graphics, JavaError } from "./Graphics.ts";
 import { Image, checkImageDimensions } from "./Image.ts";
-import { Surface, type DeviceSink } from "@gausszhou/j2me-pal";
+import { Surface, type DeviceSink, type FileStorage } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
 import { installIo } from "./Io.ts";
 import { installPim } from "./Pim.ts";
@@ -171,6 +171,10 @@ export class DisplayHost {
   readonly audio: AudioOutput | undefined;
   /** 宿主可选设备能力（振动/灯光/电量）。 */
   device: DeviceSink | undefined;
+  /** 宿主提供的 JSR-75 虚拟盘持久化适配器。 */
+  readonly fileStorage: FileStorage | undefined;
+  /** 虚拟盘快照的命名空间（按应用 uid 或直接模式命名）。 */
+  readonly fileStorageName: string | undefined;
   /** FullCanvas 自动请求的全屏状态，切换回普通界面时要恢复。 */
   autoFullScreen = false;
   /** GameCanvas 的按键位图（Canvas.*_PRESSED）。 */
@@ -226,12 +230,16 @@ export class DisplayHost {
     storage?: RmsStorage,
     audio?: AudioOutput,
     device?: DeviceSink,
+    fileStorage?: FileStorage,
+    fileStorageName?: string,
   ) {
     this.width = width;
     this.height = height;
     this.storage = storage;
     this.audio = audio;
     this.device = device;
+    this.fileStorage = fileStorage;
+    this.fileStorageName = fileStorageName;
     this.surface = new Surface(width, height);
     this.graphics = new Graphics(this.surface);
     this.uiGraphics = new Graphics(this.surface);
@@ -1126,7 +1134,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   defineIfMissing(runtime, canvasClass);
   installGame(runtime, canvasClass, host.pressedBits, host);
   installVendor(runtime, host.audio, host.device);
-  installIo(runtime);
+  installIo(runtime, host.fileStorage, host.fileStorageName);
   installPim(runtime);
   installBluetooth(runtime);
   installSensor(runtime);

@@ -42,6 +42,7 @@ import {
 } from "./audio.ts";
 import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import { localStorageRms } from "./rms.ts";
+import { localStorageFileStorage } from "./fileStorage.ts";
 import { paintSkeleton } from "./skeleton.ts";
 import {
   findDeviceProfile,
@@ -319,7 +320,15 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value, "j2mejs", fontSize.value));
       installDiagnostics();
       const size = resolveScreenSize(screenSize.value);
-      const appHost = new DisplayHost(size.width, size.height, localStorageRms, audio);
+      const appHost = new DisplayHost(
+        size.width,
+        size.height,
+        localStorageRms,
+        audio,
+        undefined,
+        localStorageFileStorage,
+        "direct",
+      );
       appHost.enableEventThread();
       installLcdui(runtime, appHost);
       for (const [key, value] of suite.attributes.entries()) {

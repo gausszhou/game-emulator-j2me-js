@@ -663,8 +663,9 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 > 按命中率与实现成本排序；每项都有独立可验证的验收物，不注册空类冒充支持。
 > ADR 见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
-> 状态：JSR-120/205 本地回环 WMA、Sprint/Samsung 最小 API、JSR-75 FileConnection/PIM
-> 空存储探测、JSR-82 无无线电降级、JSR-256 Sensor 无硬件降级均已实现。
+> 状态：JSR-120/205 本地回环 WMA、Sprint/Samsung 最小 API、JSR-75 FileConnection
+> 虚拟盘宿主持久化（ADR-0021）与 PIM 空存储探测、JSR-82 无无线电降级、
+> JSR-256 Sensor 无硬件降级均已实现。
 
 ### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 规划中
 
@@ -721,7 +722,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | 网络 | `HttpConnection`（`Connector.open`）、宿主 `fetch` 注入、域名白名单、超时 | M6 |
 | 存档快照 | JVM 对象图序列化（暂停/恢复），替代 RMS-only | M5 |
 | 性能 | 热路径 AOT 到 Wasm，或字节码 → 闭包编译（不用 eval） | M2 基准不达标时 |
-| 文件 | JSR-75 FileConnection 映射到宿主虚拟盘 | M6 |
+| 文件 | JSR-75 FileConnection 映射到宿主虚拟盘（已实现：PAL `FileStorage` + 浏览器 localStorage 适配器，见 ADR-0021） | M6 |
 | 多机型 | 设备档案切换 UI、按游戏记忆机型 | M4 |
 
 ---

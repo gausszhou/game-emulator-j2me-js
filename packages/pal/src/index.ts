@@ -129,6 +129,34 @@ export interface RecordStorage {
   list(): string[];
 }
 
+/** 一个持久化的虚拟文件（JSR-75 FileConnection / MMAPI file:// 共用）。 */
+export interface PersistedVirtualFile {
+  path: string;
+  bytes: number[];
+  lastModified: number;
+  hidden: boolean;
+  readOnly: boolean;
+}
+
+/** 虚拟文件系统快照；宿主存储适配器只需要处理这个可 JSON 序列化的形状。 */
+export interface PersistedFileSystem {
+  version?: number;
+  dirs: string[];
+  files: PersistedVirtualFile[];
+}
+
+/**
+ * JSR-75 虚拟盘持久化适配器。
+ *
+ * `name` 用于区分不同应用/宿主命名空间（浏览器直接模式为 `direct`，
+ * OS 多任务按应用 uid 隔离）。未注入时 FileConnection 保持纯内存虚拟盘。
+ */
+export interface FileStorage {
+  load(name: string): PersistedFileSystem | undefined;
+  save(name: string, snapshot: PersistedFileSystem): void;
+  remove(name: string): void;
+}
+
 /** 诊断日志的去处。宿主可打到 console、文件或远端。 */
 export interface LogSink {
   write(level: "info" | "warn" | "error", message: string): void;

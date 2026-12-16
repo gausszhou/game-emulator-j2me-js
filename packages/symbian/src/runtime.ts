@@ -8,6 +8,7 @@ import {
   type RecordStorage,
   type AudioSink,
   type PersistedStore,
+  type FileStorage,
   type Surface,
   createRuntime,
   diagnostics,
@@ -57,6 +58,10 @@ export interface RuntimeSessionOptions {
   readonly screenSize?: ScreenSize | ScreenSizeId;
   /** 设备档案的 `microedition.platform` 值（由宿主按所选设备注入）。 */
   readonly platform?: string;
+  /** JSR-75 虚拟盘持久化适配器；缺省为纯内存虚拟盘。 */
+  readonly fileStorage?: FileStorage;
+  /** 虚拟盘快照命名空间，缺省用应用 uid 隔离。 */
+  readonly fileStorageName?: string;
 }
 
 /** 应用的可观测状态，供 Shell 决定画什么。 */
@@ -89,6 +94,9 @@ export class RuntimeSession {
       area.height,
       options.storage.forApp(options.record.uid),
       options.audio,
+      undefined,
+      options.fileStorage,
+      options.fileStorageName ?? options.record.uid,
     );
 
     // 全屏切换：应用调 setFullScreenMode 时改尺寸，并让 Shell 知道要重排。

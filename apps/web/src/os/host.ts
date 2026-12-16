@@ -20,6 +20,7 @@ import { BrowserAudio, loadAudioStyle, loadVolume, type AudioStyle } from "../em
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
+import { localStorageFileStorage } from "../emulator/fileStorage.ts";
 import { Font, type TextPainter } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
@@ -498,6 +499,7 @@ export class OsHost {
         audio: taskAudio,
         screenSize: this.screenSizeValue,
         platform: resolveDeviceProfile(this.deviceProfileValue).platform,
+        fileStorage: localStorageFileStorage,
       });
       session.start();
       const now = Date.now();

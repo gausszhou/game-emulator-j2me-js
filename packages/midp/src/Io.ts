@@ -6,7 +6,9 @@ import {
   type Runtime,
 } from "@gausszhou/j2me-cldc";
 import { installFileConnection, openFileConnection } from "./FileConnection.ts";
+import { attachVirtualFileStorage } from "./FileSystem.ts";
 import { installWirelessMessaging, openMessageConnection } from "./WirelessMessaging.ts";
+import type { FileStorage } from "@gausszhou/j2me-pal";
 
 /**
  * `javax.microedition.io` 的最小实现。
@@ -95,8 +97,13 @@ function interfaceClass(name: string, superName: string, methods: ReadonlyArray<
   });
 }
 
-export function installIo(runtime: Runtime): void {
+export function installIo(
+  runtime: Runtime,
+  fileStorage?: FileStorage,
+  fileStorageName?: string,
+): void {
   installFileConnection(runtime);
+  if (fileStorage) attachVirtualFileStorage(runtime, fileStorage, fileStorageName);
   installWirelessMessaging(runtime);
   for (const [name, superName, methods] of INTERFACES) {
     if (runtime.getClass(name)) continue;

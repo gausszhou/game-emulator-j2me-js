@@ -1,4 +1,5 @@
 import type { Runtime } from "@gausszhou/j2me-cldc";
+import type { FileStorage, PersistedFileSystem } from "@gausszhou/j2me-pal";
 
 /**
  * MIDP 上运行的 JSR-75 FileConnection 与 MMAPI file:// 定位器共用的虚拟文件系统。
@@ -19,8 +20,60 @@ interface FsState {
 }
 
 const statesByRuntime = new WeakMap<Runtime, FsState>();
+const storageByRuntime = new WeakMap<Runtime, { storage: FileStorage; name: string }>();
 /** 虚拟卷容量：8 MB，足够可玩且便于测试 availableSize。 */
 export const VIRTUAL_VOLUME_SIZE = 8 * 1024 * 1024;
+
+/**
+ * 把宿主存储适配器接到该 Runtime 的虚拟盘，并恢复上次保存的快照。
+ *
+ * 之后所有文件/目录/元数据变更都会写入快照；同一 Runtime 重复调用时
+ * 以新的绑定为准。
+ */
+export function attachVirtualFileStorage(
+  runtime: Runtime,
+  storage: FileStorage,
+  name = "default",
+): void {
+  storageByRuntime.set(runtime, { storage, name });
+  const snapshot = storage.load(name);
+  if (!snapshot) return;
+  const state = fsStateOf(runtime);
+  state.files.clear();
+  state.dirs.clear();
+  state.dirs.add("/");
+  for (const dir of snapshot.dirs ?? []) state.dirs.add(normalizeFsPath(dir));
+  for (const file of snapshot.files ?? []) {
+    if (typeof file?.path !== "string") continue;
+    state.files.set(normalizeFsPath(file.path), {
+      bytes: Uint8Array.from(file.bytes ?? [], (value) => value & 0xff),
+      lastModified: file.lastModified ?? Date.now(),
+      hidden: Boolean(file.hidden),
+      readOnly: Boolean(file.readOnly),
+    });
+  }
+}
+
+/** 立即把当前虚拟盘写回宿主存储（未接存储时无操作）。 */
+export function persistVirtualFs(runtime: Runtime): void {
+  const binding = storageByRuntime.get(runtime);
+  if (!binding) return;
+  const state = fsStateOf(runtime);
+  const snapshot: PersistedFileSystem = {
+    version: 1,
+    dirs: [...state.dirs].sort(),
+    files: [...state.files.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([path, file]) => ({
+        path,
+        bytes: [...file.bytes],
+        lastModified: file.lastModified,
+        hidden: file.hidden,
+        readOnly: file.readOnly,
+      })),
+  };
+  binding.storage.save(binding.name, snapshot);
+}
 
 export function normalizeFsPath(path: string): string {
   const withSlash = path.startsWith("/") ? path : `/${path}`;
@@ -88,6 +141,7 @@ export function writeVirtualFile(runtime: Runtime, path: string, bytes: Uint8Arr
     parent = index <= 0 ? "/" : parent.slice(0, index);
     state.dirs.add(parent);
   }
+  persistVirtualFs(runtime);
 }
 
 export function createVirtualFile(runtime: Runtime, path: string): boolean {
@@ -108,20 +162,26 @@ export function mkdirVirtual(runtime: Runtime, path: string): boolean {
     parent = index <= 0 ? "/" : parent.slice(0, index);
     state.dirs.add(parent);
   }
+  persistVirtualFs(runtime);
   return true;
 }
 
 export function deleteVirtualPath(runtime: Runtime, path: string): boolean {
   const normalized = normalizeFsPath(path);
   const state = fsStateOf(runtime);
-  if (state.files.delete(normalized)) return true;
+  if (state.files.delete(normalized)) {
+    persistVirtualFs(runtime);
+    return true;
+  }
   if (normalized === "/") return false;
   const prefix = `${normalized}/`;
   let hasChild = false;
   for (const file of state.files.keys()) if (file.startsWith(prefix)) hasChild = true;
   for (const dir of state.dirs) if (dir.startsWith(prefix)) hasChild = true;
   if (hasChild) return false;
-  return state.dirs.delete(normalized);
+  const deleted = state.dirs.delete(normalized);
+  if (deleted) persistVirtualFs(runtime);
+  return deleted;
 }
 
 export function virtualFileData(runtime: Runtime, path: string): VirtualFileData | undefined {
@@ -138,6 +198,7 @@ export function truncateVirtualFile(runtime: Runtime, path: string, size: number
   if (!file) return;
   file.bytes = file.bytes.slice(0, size);
   file.lastModified = Date.now();
+  persistVirtualFs(runtime);
 }
 
 export function renameVirtualPath(runtime: Runtime, from: string, to: string): boolean {
@@ -150,6 +211,7 @@ export function renameVirtualPath(runtime: Runtime, from: string, to: string): b
   if (file) {
     state.files.set(target, file);
     state.files.delete(source);
+    persistVirtualFs(runtime);
     return true;
   }
   if (!isVirtualDirectory(runtime, source)) return false;
@@ -166,6 +228,7 @@ export function renameVirtualPath(runtime: Runtime, from: string, to: string): b
     }
   }
   state.dirs.add(target);
+  persistVirtualFs(runtime);
   return true;
 }
 
