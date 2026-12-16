@@ -1085,7 +1085,11 @@ export class Interpreter {
         const shift = (stack.pop() ?? 0) & 0x1f;
         const value = stack.pop() ?? 0;
         stack.push(
-          opcode === 0x78 ? value << shift : opcode === 0x7a ? value >> shift : value >>> shift,
+          opcode === 0x78
+            ? value << shift
+            : opcode === 0x7a
+              ? value >> shift
+              : (value >>> shift) | 0,
         );
         frame.pc = pc + 1;
         return;
@@ -1740,11 +1744,19 @@ export class Interpreter {
         const className = frame.classFile.constantPool.className(index);
         const dimensions = code[pc + 3];
         const lengths = new Array<number>(dimensions);
+        let negative: number | undefined;
         for (let i = dimensions - 1; i >= 0; i -= 1) {
-          lengths[i] = stack.pop() ?? 0;
-          if (lengths[i]! < 0) {
-            throw new Error(this.context(frame, `负数数组长度：${lengths[i]}`));
-          }
+          const length = stack.pop() ?? 0;
+          lengths[i] = length;
+          if (length < 0) negative = length;
+        }
+        if (negative !== undefined) {
+          this.raiseJava(
+            "java/lang/NegativeArraySizeException",
+            `负数数组长度：${negative}`,
+            pc,
+          );
+          return;
         }
         // 每一层的元素类型就是描述符去掉当前这一维：
         // `[[B` 的第一层元素是 `[B`，第二层是 `B`；不能统一写成 `L[[B;`，
@@ -1785,7 +1797,18 @@ export class Interpreter {
         const reference = stack.pop() ?? 0;
         const array = this.arrayElement(frame, reference, index);
         if (!array) return;
-        stack.push(array.values[index] ?? 0);
+        const raw = array.values[index] ?? 0;
+        if (opcode === 0x33) {
+          // boolean[] 只保存 0/1；byte[] 读取时按有符号 8 位扩展。
+          stack.push(array.elementType === "Z" ? raw & 1 : (raw << 24) >> 24);
+        } else if (opcode === 0x34) {
+          stack.push(raw & 0xffff);
+        } else if (opcode === 0x35) {
+          stack.push((raw << 16) >> 16);
+        } else {
+          // iaload 与 aaload 都保持 32 位有符号整数 / 引用句柄。
+          stack.push(opcode === 0x2e ? raw | 0 : raw);
+        }
         frame.pc = pc + 1;
         return;
       }
@@ -1822,7 +1845,6 @@ export class Interpreter {
       }
 
       case 0x4f: // iastore
-      case 0x53: // aastore
       case 0x54: // bastore
       case 0x55: // castore
       case 0x56: { // sastore
@@ -1831,7 +1853,42 @@ export class Interpreter {
         const reference = stack.pop() ?? 0;
         const array = this.arrayElement(frame, reference, index);
         if (!array) return;
-        array.values[index] = value | 0;
+        if (opcode === 0x54) {
+          // boolean[] 按规范只留最低位；byte[] 截断到有符号 8 位。
+          array.values[index] = array.elementType === "Z" ? value & 1 : (value << 24) >> 24;
+        } else if (opcode === 0x55) {
+          array.values[index] = value & 0xffff;
+        } else if (opcode === 0x56) {
+          array.values[index] = (value << 16) >> 16;
+        } else {
+          array.values[index] = value | 0;
+        }
+        frame.pc = pc + 1;
+        return;
+      }
+
+      case 0x53: { // aastore
+        const value = stack.pop() ?? 0;
+        const index = stack.pop() ?? 0;
+        const reference = stack.pop() ?? 0;
+        const array = this.arrayElement(frame, reference, index);
+        if (!array) return;
+        if (value !== 0) {
+          const elementType = array.elementType;
+          const target =
+            elementType.startsWith("L") && elementType.endsWith(";")
+              ? elementType.slice(1, -1)
+              : elementType;
+          if (!this.isAssignable(this.runtime.classNameOf(value), target)) {
+            this.raiseJava(
+              "java/lang/ArrayStoreException",
+              `数组元素类型不兼容：${this.runtime.classNameOf(value)} → ${array.elementType}`,
+              pc,
+            );
+            return;
+          }
+        }
+        array.values[index] = value;
         frame.pc = pc + 1;
         return;
       }
@@ -1875,7 +1932,12 @@ export class Interpreter {
         const target = frame.classFile.constantPool.className(index);
         const reference = stack.pop() ?? 0;
         if (reference !== 0 && !this.isAssignable(this.runtime.classNameOf(reference), target)) {
-          throw new Error(this.context(frame, `类型转换失败：${this.runtime.classNameOf(reference)} → ${target}`));
+          this.raiseJava(
+            "java/lang/ClassCastException",
+            `类型转换失败：${this.runtime.classNameOf(reference)} → ${target}`,
+            pc,
+          );
+          return;
         }
         stack.push(reference);
         frame.pc = pc + 3;
