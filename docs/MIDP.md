@@ -56,9 +56,14 @@ MIDP 2.0（JSR 118）中与「跑游戏」直接相关的 API 范围，作为类
 `javax.microedition.media`（M5）
 
 - `Manager.createPlayer(InputStream, String)`、`Player` 状态机（`UNREALIZED` → `REALIZED` → `PREFETCHED` → `STARTED`）；
-- `ToneControl`（TTL 音序）、`VolumeControl`；
-- 支持格式：`audio/x-tone-seq`、`audio/x-wav`（8 kHz / 8 bit / mono PCM，规范要求）、
-  `audio/midi`（SMF，P1）；不支持 AMR / MP3 / RMX。
+- 控制器：`ToneControl`（TTL 音序）、`VolumeControl`、`TempoControl`、`PitchControl`、
+  `RateControl`、`MIDIControl`（音色库查询/通道音量/短消息状态）；
+- 支持格式：`audio/x-tone-seq`、`audio/x-wav` / `audio/wav`（8/16/24/32-bit PCM、
+  32/64-bit float、G.711 A-law/μ-law、IMA ADPCM、WAVE_FORMAT_EXTENSIBLE，多声道下混）、
+  `audio/midi`（SMF format 0/1）、以及交给宿主 `decodeAudioData` 的
+  `audio/mpeg` / `audio/aac` / `audio/mp4` / `audio/ogg` / `audio/flac` / `audio/amr` 等；
+  文件头识别优先于声明 MIME，宿主不支持某个编码格式时记录诊断并静默降级；
+- Nokia `com.nokia.mid.sound.Sound`：`FORMAT_TONE` / `FORMAT_WAV`、循环、增益与状态。
 
 ## 网络
 

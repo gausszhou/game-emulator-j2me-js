@@ -32,6 +32,10 @@ const CONTROLLABLE = "javax/microedition/media/Controllable";
 const CONTROL = "javax/microedition/media/Control";
 const VOLUME = "javax/microedition/media/control/VolumeControl";
 const TONE = "javax/microedition/media/control/ToneControl";
+const TEMPO = "javax/microedition/media/control/TempoControl";
+const PITCH = "javax/microedition/media/control/PitchControl";
+const RATE = "javax/microedition/media/control/RateControl";
+const MIDI = "javax/microedition/media/control/MIDIControl";
 const MEDIA_EXCEPTION = "javax/microedition/media/MediaException";
 const PLAYER_LISTENER = "javax/microedition/media/PlayerListener";
 
@@ -139,6 +143,12 @@ interface PlayerState {
   /** 媒体时间（毫秒）。我们按「从 start 起算的播放时长」估算。 */
   mediaTime?: number;
   duration?: number;
+  /** 控制器状态（MMAPI 扩展）。 */
+  tempo?: number;
+  pitch?: number;
+  rate?: number;
+  programs?: Map<number, { bank: number; program: number }>;
+  channelVolumes?: Map<number, number>;
 }
 
 interface WavData {
@@ -147,44 +157,323 @@ interface WavData {
   channels: number;
 }
 
-/** 解析 8/16-bit PCM WAV；无法识别时返回 undefined。 */
+const IMA_INDEX_TABLE = [
+  -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8,
+];
+const IMA_STEP_TABLE = [
+  7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31,
+  34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+  157, 173, 190, 209, 230, 253, 279, 307, 337, 370, 407, 449, 494, 544, 598, 658,
+  724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024,
+  3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487,
+  12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+];
+
+interface WavFormat {
+  readonly format: number;
+  readonly channels: number;
+  readonly sampleRate: number;
+  readonly blockAlign: number;
+  readonly bits: number;
+  readonly samplesPerBlock?: number;
+}
+
+/** G.711 A-law 8-bit 解码到 [-1, 1]。 */
+function decodeALaw(value: number): number {
+  const a = (value ^ 0x55) & 0xff;
+  const sign = a & 0x80;
+  const exponent = (a >> 4) & 0x07;
+  let sample = (a & 0x0f) << 4;
+  if (exponent === 0) sample += 8;
+  else if (exponent === 1) sample += 0x108;
+  else {
+    sample += 0x108;
+    sample <<= exponent - 1;
+  }
+  return (sign ? sample : -sample) / 32768;
+}
+
+/** G.711 μ-law 8-bit 解码到 [-1, 1]。 */
+function decodeMuLaw(value: number): number {
+  const u = (~value) & 0xff;
+  const sign = u & 0x80;
+  const exponent = (u >> 4) & 0x07;
+  const mantissa = u & 0x0f;
+  let magnitude = ((mantissa << 3) + 0x84) << exponent;
+  magnitude -= 0x84;
+  return (sign ? -magnitude : magnitude) / 32768;
+}
+
+/** 单个 IMA ADPCM nibble 解码，返回样本值并就地更新预测器/步长索引。 */
+function decodeImaNibble(
+  nibble: number,
+  state: { predictor: number; index: number },
+): number {
+  const step = IMA_STEP_TABLE[state.index] ?? 7;
+  let diff = step >> 3;
+  if (nibble & 1) diff += step >> 2;
+  if (nibble & 2) diff += step >> 1;
+  if (nibble & 4) diff += step;
+  if (nibble & 8) diff = -diff;
+  state.predictor = Math.max(-32768, Math.min(32767, state.predictor + diff));
+  state.index = Math.max(
+    0,
+    Math.min(88, state.index + (IMA_INDEX_TABLE[nibble & 0x0f] ?? 0)),
+  );
+  return state.predictor / 32768;
+}
+
+function decodeWavPcm(
+  view: DataView,
+  dataOffset: number,
+  dataLength: number,
+  format: WavFormat,
+  floating: boolean,
+): WavData | undefined {
+  const { channels, bits } = format;
+  if (channels < 1) return undefined;
+  const bytesPerSample = bits / 8;
+  if (!Number.isInteger(bytesPerSample) || bytesPerSample <= 0) return undefined;
+  const frameBytes = bytesPerSample * channels;
+  const frames = Math.floor(dataLength / frameBytes);
+  const samples = new Float32Array(frames);
+  const readSample = (at: number): number => {
+    if (floating) {
+      if (bits === 32) return view.getFloat32(at, true);
+      if (bits === 64) return view.getFloat64(at, true);
+      return 0;
+    }
+    switch (bits) {
+      case 8:
+        return (view.getUint8(at) - 128) / 128;
+      case 16:
+        return view.getInt16(at, true) / 32768;
+      case 24: {
+        const raw =
+          view.getUint8(at) |
+          (view.getUint8(at + 1) << 8) |
+          (view.getUint8(at + 2) << 16);
+        const signed = raw & 0x800000 ? raw - 0x1000000 : raw;
+        return signed / 8388608;
+      }
+      case 32:
+        return view.getInt32(at, true) / 2147483648;
+      default:
+        return 0;
+    }
+  };
+  for (let frame = 0; frame < frames; frame += 1) {
+    let sum = 0;
+    const base = dataOffset + frame * frameBytes;
+    for (let c = 0; c < channels; c += 1) sum += readSample(base + c * bytesPerSample);
+    samples[frame] = sum / channels;
+  }
+  return { samples, sampleRate: format.sampleRate, channels };
+}
+
+function decodeWavG711(
+  bytes: Uint8Array,
+  dataOffset: number,
+  dataLength: number,
+  format: WavFormat,
+  alaw: boolean,
+): WavData | undefined {
+  const channels = format.channels;
+  if (channels < 1) return undefined;
+  const frames = Math.floor(dataLength / channels);
+  const samples = new Float32Array(frames);
+  for (let frame = 0; frame < frames; frame += 1) {
+    let sum = 0;
+    for (let c = 0; c < channels; c += 1) {
+      const byte = bytes[dataOffset + frame * channels + c]!;
+      sum += alaw ? decodeALaw(byte) : decodeMuLaw(byte);
+    }
+    samples[frame] = sum / channels;
+  }
+  return { samples, sampleRate: format.sampleRate, channels };
+}
+
+function decodeWavImaAdpcm(
+  bytes: Uint8Array,
+  view: DataView,
+  dataOffset: number,
+  dataLength: number,
+  format: WavFormat,
+): WavData | undefined {
+  const channels = format.channels;
+  const blockAlign = format.blockAlign;
+  if ((channels !== 1 && channels !== 2) || blockAlign <= channels * 4) return undefined;
+  const blocks = Math.floor(dataLength / blockAlign);
+  if (blocks === 0) return undefined;
+  const samplesPerBlock =
+    format.samplesPerBlock && format.samplesPerBlock > 0
+      ? format.samplesPerBlock
+      : Math.floor(((blockAlign - 4 * channels) * 2) / channels) + 1;
+  const samples = new Float32Array(blocks * samplesPerBlock);
+  let out = 0;
+
+  for (let block = 0; block < blocks; block += 1) {
+    const base = dataOffset + block * blockAlign;
+    if (channels === 1) {
+      const state = {
+        predictor: view.getInt16(base, true),
+        index: Math.max(0, Math.min(88, bytes[base + 2] ?? 0)),
+      };
+      let written = 0;
+      samples[out++] = state.predictor / 32768;
+      written += 1;
+      const end = base + blockAlign;
+      for (let pos = base + 4; pos < end; pos += 1) {
+        const byte = bytes[pos]!;
+        if (written < samplesPerBlock) {
+          samples[out++] = decodeImaNibble(byte & 0x0f, state);
+          written += 1;
+        }
+        if (written < samplesPerBlock) {
+          samples[out++] = decodeImaNibble((byte >> 4) & 0x0f, state);
+          written += 1;
+        }
+      }
+      out += Math.max(0, samplesPerBlock - written);
+    } else {
+      const left = {
+        predictor: view.getInt16(base, true),
+        index: Math.max(0, Math.min(88, bytes[base + 2] ?? 0)),
+      };
+      const right = {
+        predictor: view.getInt16(base + 4, true),
+        index: Math.max(0, Math.min(88, bytes[base + 6] ?? 0)),
+      };
+      let written = 0;
+      samples[out++] = (left.predictor + right.predictor) / 65536;
+      written += 1;
+      const end = base + blockAlign;
+      let pos = base + 8;
+      while (pos + 8 <= end && written + 8 <= samplesPerBlock) {
+        const leftSamples: number[] = [];
+        const rightSamples: number[] = [];
+        for (let i = 0; i < 4; i += 1) {
+          const byte = bytes[pos + i]!;
+          leftSamples.push(decodeImaNibble(byte & 0x0f, left));
+          leftSamples.push(decodeImaNibble((byte >> 4) & 0x0f, left));
+        }
+        for (let i = 0; i < 4; i += 1) {
+          const byte = bytes[pos + 4 + i]!;
+          rightSamples.push(decodeImaNibble(byte & 0x0f, right));
+          rightSamples.push(decodeImaNibble((byte >> 4) & 0x0f, right));
+        }
+        for (let i = 0; i < 8 && written < samplesPerBlock; i += 1) {
+          samples[out++] = (leftSamples[i]! + rightSamples[i]!) / 2;
+          written += 1;
+        }
+        pos += 8;
+      }
+      out += Math.max(0, samplesPerBlock - written);
+    }
+  }
+  return { samples: samples.subarray(0, out), sampleRate: format.sampleRate, channels };
+}
+
+/**
+ * 解析 WAV：PCM 8/16/24/32-bit、32/64-bit float、G.711 A-law/μ-law、
+ * IMA ADPCM，以及 WAVE_FORMAT_EXTENSIBLE；多声道下混为单声道。
+ * 无法识别时返回 undefined。
+ */
 export function decodeWav(bytes: Uint8Array): WavData | undefined {
-  if (bytes.length < 44) return undefined;
+  if (bytes.length < 12) return undefined;
+  const tag = String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!);
+  if (tag !== "RIFF" || String.fromCharCode(bytes[8]!, bytes[9]!, bytes[10]!, bytes[11]!) !== "WAVE") {
+    return undefined;
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const tag = String.fromCharCode(...bytes.subarray(0, 4));
-  if (tag !== "RIFF" || String.fromCharCode(...bytes.subarray(8, 12)) !== "WAVE") return undefined;
   let offset = 12;
-  let channels = 1;
-  let sampleRate = 8000;
-  let bits = 8;
+  let format: WavFormat | undefined;
   let dataOffset = -1;
   let dataLength = 0;
   while (offset + 8 <= bytes.length) {
-    const id = String.fromCharCode(...bytes.subarray(offset, offset + 4));
+    const id = String.fromCharCode(
+      bytes[offset]!,
+      bytes[offset + 1]!,
+      bytes[offset + 2]!,
+      bytes[offset + 3]!,
+    );
     const size = view.getUint32(offset + 4, true);
+    const body = offset + 8;
     if (id === "fmt ") {
-      channels = view.getUint16(offset + 10, true);
-      sampleRate = view.getUint32(offset + 12, true);
-      bits = view.getUint16(offset + 22, true);
+      if (size < 16 || body + 16 > bytes.length) return undefined;
+      let formatTag = view.getUint16(body, true);
+      const channels = view.getUint16(body + 2, true);
+      const sampleRate = view.getUint32(body + 4, true);
+      const blockAlign = view.getUint16(body + 12, true);
+      const bits = view.getUint16(body + 14, true);
+      const extended = formatTag === 0xfffe;
+      if (extended && size >= 40 && body + 26 <= bytes.length) {
+        formatTag = view.getUint16(body + 24, true);
+      }
+      let samplesPerBlock: number | undefined;
+      if (!extended && formatTag === 0x11 && size >= 20 && body + 20 <= bytes.length) {
+        const maybe = view.getUint16(body + 18, true);
+        if (maybe > 0) samplesPerBlock = maybe;
+      }
+      format = { format: formatTag, channels, sampleRate, blockAlign, bits, samplesPerBlock };
     } else if (id === "data") {
-      dataOffset = offset + 8;
-      dataLength = Math.min(size, bytes.length - dataOffset);
-      break;
+      dataOffset = body;
+      dataLength = Math.min(size, bytes.length - body);
     }
-    offset += 8 + size + (size & 1);
+    offset = body + size + (size & 1);
+    if (size === 0xffffffff) break;
   }
-  if (dataOffset < 0 || dataLength === 0 || (bits !== 8 && bits !== 16)) return undefined;
-  const frames = dataLength / (channels * (bits / 8));
-  const samples = new Float32Array(frames);
-  for (let i = 0; i < frames; i += 1) {
-    let sum = 0;
-    for (let c = 0; c < channels; c += 1) {
-      const at = dataOffset + (i * channels + c) * (bits / 8);
-      sum += bits === 8 ? (view.getUint8(at) - 128) / 128 : view.getInt16(at, true) / 32768;
-    }
-    samples[i] = sum / channels;
+  if (!format || dataOffset < 0 || dataLength <= 0) return undefined;
+  if (format.channels < 1 || format.sampleRate <= 0) return undefined;
+
+  switch (format.format) {
+    case 0:
+    case 1:
+      if (format.bits !== 8 && format.bits !== 16 && format.bits !== 24 && format.bits !== 32) {
+        return undefined;
+      }
+      return decodeWavPcm(view, dataOffset, dataLength, format, false);
+    case 3:
+      if (format.bits !== 32 && format.bits !== 64) return undefined;
+      return decodeWavPcm(view, dataOffset, dataLength, format, true);
+    case 6:
+      return decodeWavG711(bytes, dataOffset, dataLength, format, true);
+    case 7:
+      return decodeWavG711(bytes, dataOffset, dataLength, format, false);
+    case 0x11:
+      return decodeWavImaAdpcm(bytes, view, dataOffset, dataLength, format);
+    default:
+      return undefined;
   }
-  return { samples, sampleRate, channels };
+}
+
+/** 按文件头识别常见音频格式；返回规范 MIME，便于宿主解码器选择。 */
+export function sniffAudioType(data: Uint8Array, declared?: string): string {
+  const declaredLower = (declared ?? "").toLowerCase();
+  if (declaredLower.includes("tone")) return "audio/x-tone-seq";
+  const ascii = (start: number, length: number): string =>
+    String.fromCharCode(...data.subarray(start, start + length));
+  if (data.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "WAVE") return "audio/x-wav";
+  if (data.length >= 4 && ascii(0, 4) === "MThd") return "audio/midi";
+  if (data.length >= 4 && ascii(0, 4) === "OggS") return "audio/ogg";
+  if (data.length >= 4 && ascii(0, 4) === "fLaC") return "audio/flac";
+  if (data.length >= 6 && ascii(0, 6).startsWith("#!AMR")) return "audio/amr";
+  if (data.length >= 8 && ascii(4, 4) === "ftyp") return "audio/mp4";
+  if (
+    (data.length >= 3 && data[0] === 0x49 && data[1] === 0x44 && data[2] === 0x33) ||
+    (data.length >= 2 && data[0] === 0xff && (data[1]! & 0xe0) === 0xe0)
+  ) {
+    return declaredLower.includes("aac") ? "audio/aac" : "audio/mpeg";
+  }
+  if (declaredLower.includes("midi") || declaredLower.includes("spmidi")) return "audio/midi";
+  if (declaredLower.includes("wav") || declaredLower.includes("wave")) return "audio/x-wav";
+  if (declaredLower.includes("mpeg") || declaredLower.includes("mp3")) return "audio/mpeg";
+  if (declaredLower.includes("aac")) return "audio/aac";
+  if (declaredLower.includes("mp4") || declaredLower.includes("m4a")) return "audio/mp4";
+  if (declaredLower.includes("ogg") || declaredLower.includes("vorbis")) return "audio/ogg";
+  if (declaredLower.includes("flac")) return "audio/flac";
+  if (declaredLower.includes("amr") || declaredLower.includes("3gpp")) return "audio/amr";
+  return declaredLower || "application/octet-stream";
 }
 
 function nativeMethod(name: string, descriptor: string, isStatic = false): MethodInfo {
@@ -280,6 +569,47 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       nativeMethod("getSequence", "()[B"),
     ], ["VERSION", "BLOCKING", "NON_BLOCKING"]),
   );
+  runtime.defineCoreClass(
+    classDef(TEMPO, CONTROL, [
+      nativeMethod("setTempo", "(I)I"),
+      nativeMethod("getTempo", "()I"),
+      nativeMethod("getMinTempo", "()I"),
+      nativeMethod("getMaxTempo", "()I"),
+    ]),
+  );
+  runtime.defineCoreClass(
+    classDef(PITCH, CONTROL, [
+      nativeMethod("setPitch", "(I)I"),
+      nativeMethod("getPitch", "()I"),
+      nativeMethod("getMinPitch", "()I"),
+      nativeMethod("getMaxPitch", "()I"),
+    ]),
+  );
+  runtime.defineCoreClass(
+    classDef(RATE, CONTROL, [
+      nativeMethod("setRate", "(I)I"),
+      nativeMethod("getRate", "()I"),
+      nativeMethod("getMinRate", "()I"),
+      nativeMethod("getMaxRate", "()I"),
+    ]),
+  );
+  runtime.defineCoreClass(
+    classDef(MIDI, CONTROL, [
+      nativeMethod("isBankQuerySupported", "()Z"),
+      nativeMethod("getProgram", "(I)[I"),
+      nativeMethod("getChannelVolume", "(I)I"),
+      nativeMethod("setProgram", "(III)V"),
+      nativeMethod("setChannelVolume", "(II)V"),
+      nativeMethod("getBankList", "(Z)[I"),
+      nativeMethod("getProgramList", "(I)[I"),
+      nativeMethod("getProgramName", "(II)Ljava/lang/String;"),
+      nativeMethod("getKeyName", "(III)Ljava/lang/String;"),
+      nativeMethod("shortMidiEvent", "(III)V"),
+      nativeMethod("longMidiEvent", "([BII)I"),
+    ], ["NOTE_ON", "CONTROL_CHANGE"]),
+  );
+  runtime.setStatic(runtime.staticKey(MIDI, "NOTE_ON", "I"), 0x90);
+  runtime.setStatic(runtime.staticKey(MIDI, "CONTROL_CHANGE", "I"), 0xb0);
   runtime.defineCoreClass(
     classDef(CONTROLLABLE, "java/lang/Object", [
       abstractMethod("getControl", "(Ljava/lang/String;)Ljavax/microedition/media/Control;"),
@@ -384,8 +714,29 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     MANAGER,
     "getSupportedContentTypes",
     "(Ljava/lang/String;)[Ljava/lang/String;",
-    (runtime_) => {
-      const types = ["audio/x-wav", "audio/midi", "audio/x-tone-seq"];
+    (runtime_, args) => {
+      const protocol = args[0] ? runtime_.stringAt(args[0]) : "";
+      void protocol;
+      const core = ["audio/x-tone-seq", "audio/x-wav", "audio/wav", "audio/midi"];
+      const encoded = [
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/aac",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/ogg",
+        "audio/x-vorbis",
+        "audio/flac",
+        "audio/amr",
+        "audio/3gpp",
+        "audio/spmidi",
+        "audio/basic",
+      ];
+      const supported = [...core];
+      for (const type of encoded) {
+        if (!output?.supportsContentType || output.supportsContentType(type)) supported.push(type);
+      }
+      const types = supported;
       const array = runtime_.allocateArray("Ljava/lang/String;", types.length);
       const values = runtime_.arrayAt(array).values;
       for (let i = 0; i < types.length; i += 1) values[i] = runtime_.internString(types[i]!);
@@ -449,15 +800,17 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
     if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
     player.state = PLAYER_STARTED;
-    if (player.type.includes("tone")) {
+    const kind = sniffAudioType(player.data, player.type);
+    if (kind === "audio/x-tone-seq" || player.type.toLowerCase().includes("tone")) {
       // ToneControl.setSequence 会更新 player.data；旧实现只读构造时的空流。
       // 复用的播放器再次 start 时先停旧音效再重播，避免第二次起播静音。
       if (wasStarted && output?.stopTone) output.stopTone();
       output?.playTone(player.data);
-    } else if (player.type.includes("wav")) {
+    } else if (kind === "audio/x-wav") {
       const wav = decodeWav(player.data);
       if (wav) output?.playPcm(wav.samples, wav.sampleRate, player.loop);
-    } else if (player.type.includes("midi")) {
+      else diagnostics.warn("media", "WAV 解码失败", { bytes: player.data.length });
+    } else if (kind === "audio/midi") {
       // 解析失败要打出来，不要静默无声——很多游戏只在 createPlayer 时判断类型。
       try {
         const song = parseMidi(player.data);
@@ -472,6 +825,14 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         diagnostics.error("media", "MIDI 解析失败", { message, bytes: player.data.length });
         console.error(`[j2me] MIDI 解析失败：${message}`);
       }
+    } else if (output?.playEncoded) {
+      output.playEncoded(player.data, kind, player.loop);
+    } else {
+      diagnostics.warn("media", "宿主未提供编码音频解码能力", {
+        type: player.type,
+        detected: kind,
+        bytes: player.data.length,
+      });
     }
     return undefined;
   });
@@ -514,20 +875,36 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     player.state = PLAYER_CLOSED;
     return undefined;
   });
+  const controlHandle = (
+    runtime_: Runtime,
+    player: PlayerState,
+    name: string,
+  ): number => {
+    const base = name.includes("/") ? name.slice(name.lastIndexOf("/") + 1) : name;
+    switch (base) {
+      case "VolumeControl":
+        return runtime_.allocateNative(VOLUME, { player });
+      case "ToneControl":
+        return runtime_.allocateNative(TONE, { player });
+      case "TempoControl":
+        return runtime_.allocateNative(TEMPO, { player });
+      case "PitchControl":
+        return runtime_.allocateNative(PITCH, { player });
+      case "RateControl":
+        return runtime_.allocateNative(RATE, { player });
+      case "MIDIControl":
+        return runtime_.allocateNative(MIDI, { player });
+      default:
+        return 0;
+    }
+  };
   runtime.registerNative(
     PLAYER,
     "getControl",
     "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
     (runtime_, args) => {
-      const player = playerOf(runtime_, args[0]);
-      const name = runtime_.stringAt(args[1]);
-      if (name === "VolumeControl") {
-        return runtime_.allocateNative(VOLUME, { player });
-      }
-      if (name === "ToneControl") {
-        return runtime_.allocateNative(TONE, { player });
-      }
-      return 0;
+      if (args[1] === 0) return 0;
+      return controlHandle(runtime_, playerOf(runtime_, args[0]), runtime_.stringAt(args[1]));
     },
   );
   runtime.registerNative(
@@ -535,10 +912,11 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     "getControls",
     "()[Ljavax/microedition/media/Control;",
     (runtime_, args) => {
-      const array = runtime_.allocateArray("Ljavax/microedition/media/Control;", 1);
-      runtime_.arrayAt(array).values[0] = runtime_.allocateNative(VOLUME, {
-        player: playerOf(runtime_, args[0]),
-      });
+      const player = playerOf(runtime_, args[0]);
+      const names = ["VolumeControl", "ToneControl", "TempoControl", "PitchControl", "RateControl", "MIDIControl"];
+      const array = runtime_.allocateArray("Ljavax/microedition/media/Control;", names.length);
+      const values = runtime_.arrayAt(array).values;
+      for (let i = 0; i < names.length; i += 1) values[i] = controlHandle(runtime_, player, names[i]!);
       return array;
     },
   );
@@ -568,10 +946,21 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   );
   runtime.registerNative(PLAYER, "getDuration", "()J", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
-    // WAV 能从采样率算时长；其它格式回 TIME_UNKNOWN = -1
+    // WAV/MIDI 能离线算时长；编码格式交给宿主解码，未知时回 TIME_UNKNOWN = -1。
     if (player.duration !== undefined) return player.duration;
-    const wav = player.type.includes("wav") ? decodeWav(player.data) : undefined;
-    player.duration = wav ? Math.round((wav.samples.length / wav.sampleRate) * 1000) : -1;
+    const kind = sniffAudioType(player.data, player.type);
+    let duration = -1;
+    if (kind === "audio/x-wav") {
+      const wav = decodeWav(player.data);
+      if (wav) duration = Math.round((wav.samples.length / wav.sampleRate) * 1000);
+    } else if (kind === "audio/midi") {
+      try {
+        duration = Math.round(parseMidi(player.data).duration);
+      } catch {
+        duration = -1;
+      }
+    }
+    player.duration = duration;
     return player.duration;
   });
   runtime.registerNative(PLAYER, "getMediaTime", "()J", (runtime_, args) =>
@@ -628,5 +1017,106 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   runtime.registerNative(TONE, "getSequence", "()[B", (runtime_, args) => {
     const target = runtime_.hostAt<{ player: PlayerState }>(args[0]);
     return target.player.sequenceHandle ?? 0;
+  });
+
+  const playerControl = (runtime_: Runtime, handle: number): PlayerState =>
+    runtime_.hostAt<{ player: PlayerState }>(handle).player;
+  const intArray = (runtime_: Runtime, values: number[]): number => {
+    const array = runtime_.allocateArray("I", values.length);
+    const target = runtime_.arrayAt(array).values;
+    for (let i = 0; i < values.length; i += 1) target[i] = values[i]!;
+    return array;
+  };
+
+  runtime.registerNative(TEMPO, "getTempo", "()I", (runtime_, args) =>
+    playerControl(runtime_, args[0]).tempo ?? 500_000,
+  );
+  runtime.registerNative(TEMPO, "setTempo", "(I)I", (runtime_, args) => {
+    const player = playerControl(runtime_, args[0]);
+    const previous = player.tempo ?? 500_000;
+    if (args[1] > 0) player.tempo = args[1];
+    return previous;
+  });
+  runtime.registerNative(TEMPO, "getMinTempo", "()I", () => 10_000);
+  runtime.registerNative(TEMPO, "getMaxTempo", "()I", () => 30_000_000);
+
+  runtime.registerNative(PITCH, "getPitch", "()I", (runtime_, args) =>
+    playerControl(runtime_, args[0]).pitch ?? 0,
+  );
+  runtime.registerNative(PITCH, "setPitch", "(I)I", (runtime_, args) => {
+    const player = playerControl(runtime_, args[0]);
+    const previous = player.pitch ?? 0;
+    player.pitch = Math.max(-12_000, Math.min(12_000, args[1]));
+    return previous;
+  });
+  runtime.registerNative(PITCH, "getMinPitch", "()I", () => -12_000);
+  runtime.registerNative(PITCH, "getMaxPitch", "()I", () => 12_000);
+
+  runtime.registerNative(RATE, "getRate", "()I", (runtime_, args) =>
+    playerControl(runtime_, args[0]).rate ?? 100_000,
+  );
+  runtime.registerNative(RATE, "setRate", "(I)I", (runtime_, args) => {
+    const player = playerControl(runtime_, args[0]);
+    const previous = player.rate ?? 100_000;
+    player.rate = Math.max(0, Math.min(400_000, args[1]));
+    return previous;
+  });
+  runtime.registerNative(RATE, "getMinRate", "()I", () => 0);
+  runtime.registerNative(RATE, "getMaxRate", "()I", () => 400_000);
+
+  runtime.registerNative(MIDI, "isBankQuerySupported", "()Z", () => 0);
+  runtime.registerNative(MIDI, "getProgram", "(I)[I", (runtime_, args) => {
+    const player = playerControl(runtime_, args[0]);
+    const channel = args[1] & 0x0f;
+    const current = player.programs?.get(channel) ?? { bank: 0, program: 0 };
+    return intArray(runtime_, [current.bank, current.program]);
+  });
+  runtime.registerNative(MIDI, "getChannelVolume", "(I)I", (runtime_, args) => {
+    const player = playerControl(runtime_, args[0]);
+    return player.channelVolumes?.get(args[1] & 0x0f) ?? 100;
+  });
+  runtime.registerNative(MIDI, "setProgram", "(III)V", (runtime_, args) => {
+    const player = playerControl(runtime_, args[0]);
+    const channel = args[1] & 0x0f;
+    player.programs ??= new Map();
+    player.programs.set(channel, {
+      bank: args[2] < 0 ? 0 : args[2] & 0x3fff,
+      program: args[3] & 0x7f,
+    });
+    return undefined;
+  });
+  runtime.registerNative(MIDI, "setChannelVolume", "(II)V", (runtime_, args) => {
+    const player = playerControl(runtime_, args[0]);
+    const channel = args[1] & 0x0f;
+    player.channelVolumes ??= new Map();
+    player.channelVolumes.set(channel, Math.max(0, Math.min(127, args[2])));
+    return undefined;
+  });
+  runtime.registerNative(MIDI, "getBankList", "(Z)[I", (runtime_) => intArray(runtime_, []));
+  runtime.registerNative(MIDI, "getProgramList", "(I)[I", (runtime_) => intArray(runtime_, []));
+  runtime.registerNative(MIDI, "getProgramName", "(II)Ljava/lang/String;", (runtime_) =>
+    runtime_.internString(""),
+  );
+  runtime.registerNative(MIDI, "getKeyName", "(III)Ljava/lang/String;", () => 0);
+  runtime.registerNative(MIDI, "shortMidiEvent", "(III)V", (runtime_, args) => {
+    const player = playerControl(runtime_, args[0]);
+    const status = args[1] & 0xff;
+    if ((status & 0xf0) === 0xb0 && args[2] === 7) {
+      const channel = status & 0x0f;
+      player.channelVolumes ??= new Map();
+      player.channelVolumes.set(channel, Math.max(0, Math.min(127, args[3])));
+    } else if ((status & 0xf0) === 0xc0) {
+      const channel = status & 0x0f;
+      player.programs ??= new Map();
+      const previous = player.programs.get(channel) ?? { bank: 0, program: 0 };
+      player.programs.set(channel, { bank: previous.bank, program: args[2] & 0x7f });
+    }
+    return undefined;
+  });
+  runtime.registerNative(MIDI, "longMidiEvent", "([BII)I", (_runtime, args) => {
+    const offset = args[2];
+    const length = args[3];
+    if (offset < 0 || length < 0) return -1;
+    return length;
   });
 }

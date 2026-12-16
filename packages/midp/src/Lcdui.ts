@@ -1084,7 +1084,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
   defineIfMissing(runtime, canvasClass);
   installGame(runtime, canvasClass, host.pressedBits, host);
-  installVendor(runtime);
+  installVendor(runtime, host.audio);
   installIo(runtime);
   installM3g(runtime);
   installM3d(runtime);

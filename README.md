@@ -133,8 +133,8 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **LCDUI**：`Display`、`Canvas`（按键、动作码、全屏）、`TextBox`、`Alert`、`List`（隐式/显式/多选）、`Form` 与 `StringItem`/`ImageItem`/`TextField`/`ChoiceGroup`/`Gauge`/`DateField`/`Spacer`、`Command` 菜单、`Ticker`；
 - **game**：`GameCanvas` 按键位、`Layer`/`Sprite` 帧与碰撞、`TiledLayer`、`LayerManager`、`drawRegion`/`drawRGB`；
 - **RMS**：记录读写/删除、`RecordEnumeration`（含 `RecordFilter` / `RecordComparator` 回调）、`RecordStore.listRecordStores`、localStorage 持久化；
-- **media**：`Player` 状态机、WAV PCM、TTL 音序（Web Audio 方波）；
-- **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils`）、`com.nokia.mid.sound` 等。
+- **media**：`Player` 状态机、WAV（PCM 8/16/24/32-bit、float、A-law/μ-law、IMA ADPCM）、MIDI、TTL 音序、`Tempo/Pitch/Rate/MIDIControl`，以及经宿主解码的 MP3/AAC/Ogg 等编码音频；
+- **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils`）、`com.nokia.mid.sound.Sound`（TTL/WAV 播放）等。
 
 未实现/受限：`CustomItem`、视频类 `Media` 控制、`javax.wireless.messaging`（WMA）、部分厂商 API。
 `Connector` 一律以 `ConnectionNotFoundException` 失败（不做网络）。

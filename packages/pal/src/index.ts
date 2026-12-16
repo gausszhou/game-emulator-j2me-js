@@ -62,6 +62,15 @@ export interface AudioSink {
   playBeep?(frequency: number, durationMs: number, volume: number): void;
   /** 解析后的 MIDI；不支持时可以不实现。 */
   playMidi?(song: MidiSong, loop: boolean): void;
+  /**
+   * 播放宿主能解码的编码音频（MP3/AAC/MP4/Ogg/FLAC 等）。
+   *
+   * 核心只负责识别格式与播放器状态，具体解码交给宿主（浏览器用
+   * `decodeAudioData`）。不实现时编码格式保持静音并记录诊断，不阻塞游戏。
+   */
+  playEncoded?(data: Uint8Array, contentType: string, loop: boolean): void;
+  /** 宿主声明是否支持某个音频 MIME；不实现表示由宿主自由决定。 */
+  supportsContentType?(contentType: string): boolean;
   /** 停止一切正在播放的声音。 */
   stop(): void;
   /**

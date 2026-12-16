@@ -11,6 +11,8 @@ export interface AudioContextLike {
   createBufferSource(): AudioBufferSourceLike;
   createOscillator(): OscillatorLike;
   createGain(): GainLike;
+  /** 浏览器原生解码 MP3/AAC/Ogg 等编码音频；旧环境可能没有。 */
+  decodeAudioData?(audioData: ArrayBuffer): Promise<AudioBufferLike>;
 }
 
 export interface AudioBufferLike {
@@ -110,6 +112,12 @@ interface PcmTrack {
 
 interface MidiTrack {
   readonly song: MidiSong;
+  readonly loop: boolean;
+}
+
+interface EncodedTrack {
+  readonly data: Uint8Array;
+  readonly contentType: string;
   readonly loop: boolean;
 }
 
@@ -265,6 +273,9 @@ export class BrowserAudio implements AudioOutput {
   /** 当前正在播放的音频，用于切换风格时按新音色重新起播。 */
   private currentPcm: PcmTrack | undefined;
   private currentMidi: MidiTrack | undefined;
+  private currentEncoded: EncodedTrack | undefined;
+  /** 异步解码的代数：停止/换曲后，旧解码结果不能再播放。 */
+  private musicGeneration = 0;
 
   constructor(
     factory?: () => AudioContextLike,
@@ -312,6 +323,7 @@ export class BrowserAudio implements AudioOutput {
     this.stopTone();
     const pcm = this.currentPcm;
     const midi = this.currentMidi;
+    const encoded = this.currentEncoded;
     this.stopMusic();
     if (pcm) {
       this.currentPcm = pcm;
@@ -319,6 +331,9 @@ export class BrowserAudio implements AudioOutput {
     } else if (midi) {
       this.currentMidi = midi;
       this.startMidi(midi);
+    } else if (encoded) {
+      this.currentEncoded = encoded;
+      this.startEncoded(encoded);
     }
   }
 
@@ -419,6 +434,59 @@ export class BrowserAudio implements AudioOutput {
   }
 
   /**
+   * 播放宿主可解码的编码音频（MP3/AAC/MP4/Ogg/FLAC/AMR 等）。
+   *
+   * 核心只识别格式与声道，真正解码交给 WebAudio `decodeAudioData`。
+   * 解码是异步的：期间如果换了曲目或 stopMusic，旧的 Promise 结果会被代数拦掉。
+   */
+  playEncoded(data: Uint8Array, contentType: string, loop: boolean): void {
+    this.stopMusic();
+    const track: EncodedTrack = {
+      data: new Uint8Array(data),
+      contentType,
+      loop,
+    };
+    this.currentEncoded = track;
+    this.startEncoded(track);
+  }
+
+  private startEncoded(track: EncodedTrack): void {
+    const context = this.ensure();
+    const token = ++this.musicGeneration;
+    const decode = context.decodeAudioData;
+    if (typeof decode !== "function") {
+      console.warn(`[j2me] 当前环境不支持解码 ${track.contentType}`);
+      return;
+    }
+    const copy = new Uint8Array(track.data);
+    const promise = decode.call(context, copy.buffer);
+    void promise
+      .then((buffer) => {
+        if (token !== this.musicGeneration || !this.currentEncoded) return;
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.loop = track.loop;
+        source.connect(this.output(context));
+        source.start();
+        this.music = source;
+      })
+      .catch((error: unknown) => {
+        if (token !== this.musicGeneration) return;
+        console.warn(`[j2me] 编码音频解码失败（${track.contentType}）：`, error);
+      });
+  }
+
+  /** 宿主能力声明：WebAudio 的 decodeAudioData 覆盖常见音频 MIME。 */
+  supportsContentType(contentType: string): boolean {
+    const lower = contentType.toLowerCase();
+    return (
+      lower.startsWith("audio/") ||
+      lower === "application/ogg" ||
+      lower === "application/octet-stream"
+    );
+  }
+
+  /**
    * 音乐：MIDI 按「整轮」排布在一条固定时间轴上。
    *
    * 旧实现每轮只排「未来 2 秒内」的音符，窗口外的音符**永远不会再被排到**，
@@ -499,6 +567,7 @@ export class BrowserAudio implements AudioOutput {
 
   /** 只停音乐。 */
   stopMusic(): void {
+    this.musicGeneration += 1;
     if (this.midiTimer !== undefined) {
       clearInterval(this.midiTimer);
       this.midiTimer = undefined;
@@ -520,6 +589,7 @@ export class BrowserAudio implements AudioOutput {
     this.music = undefined;
     this.currentPcm = undefined;
     this.currentMidi = undefined;
+    this.currentEncoded = undefined;
   }
 
   /** 只停音效。 */

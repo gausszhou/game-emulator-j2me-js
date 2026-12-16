@@ -368,3 +368,57 @@ describe("BrowserAudio 前后台挂起", () => {
     audio.stop();
   });
 });
+
+describe("BrowserAudio 的编码音频解码（MP3/AAC/Ogg 等）", () => {
+  it("playEncoded 走 decodeAudioData，支持循环，并声明常见类型", async () => {
+    const context = new FakeContext();
+    const decodedBuffer = { getChannelData: () => new Float32Array(4) };
+    const decode = vi.fn(async (_data: ArrayBuffer) => decodedBuffer);
+    (context as unknown as { decodeAudioData: typeof decode }).decodeAudioData = decode;
+    const audio = new BrowserAudio(() => context);
+    expect(audio.supportsContentType("audio/mpeg")).toBe(true);
+    expect(audio.supportsContentType("audio/aac")).toBe(true);
+    expect(audio.supportsContentType("text/plain")).toBe(false);
+
+    audio.playEncoded(new Uint8Array([1, 2, 3, 4]), "audio/mpeg", true);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(new Uint8Array(decode.mock.calls[0]![0])).toEqual(new Uint8Array([1, 2, 3, 4]));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(context.sources).toHaveLength(1);
+    expect(context.sources[0]!.loop).toBe(true);
+    expect(context.sources[0]!.started).toBe(true);
+    expect(context.sources[0]!.buffer).toBe(decodedBuffer);
+  });
+
+  it("异步解码完成前换了曲目，旧结果被拦截不播放", async () => {
+    const context = new FakeContext();
+    let resolveDecode: ((buffer: AudioBufferLike) => void) | undefined;
+    const decode = vi.fn(
+      () =>
+        new Promise<AudioBufferLike>((resolve) => {
+          resolveDecode = resolve;
+        }),
+    );
+    (context as unknown as { decodeAudioData: typeof decode }).decodeAudioData = decode;
+    const audio = new BrowserAudio(() => context);
+    audio.playEncoded(new Uint8Array([1, 2]), "audio/mpeg", false);
+    // 未等解码完成就切到 PCM 音乐。
+    audio.playPcm(new Float32Array(10), 8000, true);
+    resolveDecode!({ getChannelData: () => new Float32Array(2) });
+    await Promise.resolve();
+    await Promise.resolve();
+    // 只应该有 PCM 那一个 source，旧 MP3 解码结果不能覆盖。
+    expect(context.sources).toHaveLength(1);
+    expect(audio.audioStyle).toBe("8bit");
+  });
+
+  it("缺少 decodeAudioData 时静默降级并给出警告", () => {
+    const context = new FakeContext();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const audio = new BrowserAudio(() => context);
+    expect(() => audio.playEncoded(new Uint8Array([1]), "audio/mpeg", false)).not.toThrow();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});

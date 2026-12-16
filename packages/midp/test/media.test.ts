@@ -2,7 +2,7 @@ import { Interpreter, Runtime } from "@gausszhou/j2me-jvm";
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import type { AudioSink } from "@gausszhou/j2me-pal";
-import { DisplayHost, decodeTtl, installLcdui } from "../src/index.ts";
+import { DisplayHost, decodeTtl, decodeWav, installLcdui, sniffAudioType } from "../src/index.ts";
 
 /**
  * 播放器停止时只能停自己那条声道。
@@ -142,5 +142,230 @@ describe("TTL 与音效播放（MIDP-MEDIA-002）", () => {
     h.runtime.callVirtual(player, "start", "()V");
     h.runtime.callVirtual(player, "start", "()V");
     expect(calls.filter((call) => call === "playTone")).toHaveLength(2);
+  });
+});
+
+describe("音频格式扩展（MIDP-MEDIA-003）", () => {
+  function wavBytes(options: {
+    format?: number;
+    channels?: number;
+    sampleRate?: number;
+    bits?: number;
+    blockAlign?: number;
+    extra?: number[];
+    data: number[];
+  }): Uint8Array {
+    const format = options.format ?? 1;
+    const channels = options.channels ?? 1;
+    const sampleRate = options.sampleRate ?? 8000;
+    const bits = options.bits ?? 8;
+    const blockAlign = options.blockAlign ?? channels * Math.max(1, Math.ceil(bits / 8));
+    const extra = options.extra ?? [];
+    const fmt = [
+      format & 0xff, (format >> 8) & 0xff,
+      channels & 0xff, (channels >> 8) & 0xff,
+      sampleRate & 0xff, (sampleRate >> 8) & 0xff, (sampleRate >> 16) & 0xff, (sampleRate >> 24) & 0xff,
+      0, 0, 0, 0,
+      blockAlign & 0xff, (blockAlign >> 8) & 0xff,
+      bits & 0xff, (bits >> 8) & 0xff,
+      ...extra,
+    ];
+    const data = options.data;
+    const pad = data.length & 1 ? [0] : [];
+    const total = 12 + 8 + fmt.length + 8 + data.length + pad.length;
+    const bytes = new Uint8Array(total);
+    const view = new DataView(bytes.buffer);
+    const writeTag = (offset: number, tag: string) => {
+      for (let i = 0; i < 4; i += 1) bytes[offset + i] = tag.charCodeAt(i);
+    };
+    writeTag(0, "RIFF");
+    view.setUint32(4, total - 8, true);
+    writeTag(8, "WAVE");
+    writeTag(12, "fmt ");
+    view.setUint32(16, fmt.length, true);
+    bytes.set(fmt, 20);
+    const dataAt = 20 + fmt.length;
+    writeTag(dataAt, "data");
+    view.setUint32(dataAt + 4, data.length, true);
+    bytes.set(data, dataAt + 8);
+    return bytes;
+  }
+
+  it("解码 24-bit PCM", () => {
+    const max = [0xff, 0xff, 0x7f];
+    const min = [0x00, 0x00, 0x80];
+    const decoded = decodeWav(wavBytes({ bits: 24, data: [...max, ...min] }))!;
+    expect(decoded.samples).toHaveLength(2);
+    expect(decoded.samples[0]!).toBeCloseTo(1, 5);
+    expect(decoded.samples[1]!).toBeCloseTo(-1, 5);
+  });
+
+  it("解码 32-bit float PCM", () => {
+    const buf = new ArrayBuffer(8);
+    const view = new DataView(buf);
+    view.setFloat32(0, 0.5, true);
+    view.setFloat32(4, -0.25, true);
+    const decoded = decodeWav(wavBytes({ format: 3, bits: 32, data: [...new Uint8Array(buf)] }))!;
+    expect(Array.from(decoded.samples)).toEqual([0.5, -0.25]);
+  });
+
+  it("解码 G.711 A-law / μ-law", () => {
+    const alaw = decodeWav(wavBytes({ format: 6, bits: 8, data: [0xd5, 0x55] }))!;
+    expect(alaw.samples).toHaveLength(2);
+    expect(Math.abs(alaw.samples[0]!)).toBeGreaterThan(0);
+    const mulaw = decodeWav(wavBytes({ format: 7, bits: 8, data: [0xff, 0x7f] }))!;
+    expect(mulaw.samples).toHaveLength(2);
+    expect(mulaw.samples[0]!).toBe(0);
+    expect(mulaw.samples.every((value) => Math.abs(value) <= 1)).toBe(true);
+  });
+
+  it("解码 IMA ADPCM 单声道块", () => {
+    // blockAlign=12：4 字节头 + 8 数据字节 = 17 个样本。
+    const block = [
+      0x00, 0x00, 0x00, 0x00,
+      0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44,
+    ];
+    const decoded = decodeWav(wavBytes({ format: 0x11, bits: 4, blockAlign: 12, extra: [0x0c, 0x00, 0x00, 0x00], data: block }))!;
+    expect(decoded.samples).toHaveLength(17);
+    expect(decoded.samples.some((value) => value > 0)).toBe(true);
+  });
+
+  it("支持 WAVE_FORMAT_EXTENSIBLE 的 PCM 子格式", () => {
+    const extra = [
+      16, 0, // cbSize
+      16, 0, // valid bits
+      0, 0, 0, 0, // channel mask
+      1, 0, // PCM GUID 前两字节
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    const decoded = decodeWav(
+      wavBytes({
+        format: 0xfffe,
+        bits: 16,
+        extra,
+        data: [0x00, 0x40, 0x00, 0xc0],
+      }),
+    )!;
+    expect(decoded.samples).toHaveLength(2);
+    expect(decoded.samples[0]!).toBeCloseTo(0.5, 3);
+    expect(decoded.samples[1]!).toBeCloseTo(-0.5, 3);
+  });
+
+  it("识别文件头优先于错误的声明类型", () => {
+    const midi = Uint8Array.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6]);
+    expect(sniffAudioType(midi, "audio/x-wav")).toBe("audio/midi");
+    const mp3 = Uint8Array.from([0x49, 0x44, 0x33, 4, 0, 0]);
+    expect(sniffAudioType(mp3, "application/octet-stream")).toBe("audio/mpeg");
+    const wav = wavBytes({ data: [0] });
+    expect(sniffAudioType(wav, "application/octet-stream")).toBe("audio/x-wav");
+  });
+
+  it("编码音频交给宿主的 playEncoded，并列出扩展支持类型", () => {
+    const calls: string[] = [];
+    const encoded: Array<{ data: Uint8Array; type: string; loop: boolean }> = [];
+    const output: AudioSink = {
+      playPcm: () => undefined,
+      playTone: () => undefined,
+      playEncoded: (data, type, loop) => {
+        calls.push("playEncoded");
+        encoded.push({ data, type, loop });
+      },
+      supportsContentType: () => true,
+      stop: () => undefined,
+    };
+    const runtime = createRuntime();
+    const host = new DisplayHost(240, 320, undefined, output);
+    installLcdui(runtime, host);
+    const interpreter = new Interpreter(runtime);
+    const bytes = [0x49, 0x44, 0x33, 4, 0, 0, 0];
+    const arr = runtime.allocateArray("B", bytes.length);
+    runtime.arrayAt(arr).values.splice(0, bytes.length, ...bytes);
+    const input = runtime.allocateObject("java/io/ByteArrayInputStream");
+    runtime.callVirtual(input, "<init>", "([B)V", [arr]);
+    const player = interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "createPlayer",
+      "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/media/Player;",
+      [input, runtime.internString("audio/mpeg")],
+    )!;
+    runtime.callVirtual(player, "setLoopCount", "(I)V", [-1]);
+    runtime.callVirtual(player, "start", "()V");
+    expect(calls).toEqual(["playEncoded"]);
+    expect(encoded[0]!.type).toBe("audio/mpeg");
+    expect(Array.from(encoded[0]!.data)).toEqual(bytes);
+    expect(encoded[0]!.loop).toBe(true);
+
+    const typesHandle = interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "getSupportedContentTypes",
+      "(Ljava/lang/String;)[Ljava/lang/String;",
+      [runtime.internString("")],
+    )!;
+    const types = runtime.arrayAt(typesHandle).values.map((handle) => runtime.stringAt(handle));
+    expect(types).toContain("audio/mpeg");
+    expect(types).toContain("audio/aac");
+    expect(types).toContain("audio/ogg");
+    expect(types).toContain("audio/x-wav");
+  });
+});
+
+describe("MMAPI 控制器（MIDP-MEDIA-004）", () => {
+  it("Tempo/Pitch/Rate/MIDIControl 可获取并记录状态", () => {
+    const { calls, output } = (() => {
+      const calls: string[] = [];
+      const output: AudioSink = {
+        playPcm: () => undefined,
+        playTone: () => undefined,
+        playMidi: () => void calls.push("playMidi"),
+        stop: () => undefined,
+      };
+      return { calls, output };
+    })();
+    const h = harness(output);
+    const player = h.createPlayer("audio/midi");
+    const tempo = h.runtime.callVirtual(
+      player,
+      "getControl",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+      [h.runtime.internString("TempoControl")],
+    )!;
+    expect(tempo).not.toBe(0);
+    expect(h.runtime.callVirtual(tempo, "setTempo", "(I)I", [250000])).toBe(500000);
+    expect(h.runtime.callVirtual(tempo, "getTempo", "()I")).toBe(250000);
+
+    const pitch = h.runtime.callVirtual(
+      player,
+      "getControl",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+      [h.runtime.internString("PitchControl")],
+    )!;
+    expect(h.runtime.callVirtual(pitch, "setPitch", "(I)I", [1200])).toBe(0);
+    expect(h.runtime.callVirtual(pitch, "getPitch", "()I")).toBe(1200);
+
+    const rate = h.runtime.callVirtual(
+      player,
+      "getControl",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+      [h.runtime.internString("RateControl")],
+    )!;
+    expect(h.runtime.callVirtual(rate, "setRate", "(I)I", [150000])).toBe(100000);
+
+    const midi = h.runtime.callVirtual(
+      player,
+      "getControl",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+      [h.runtime.internString("MIDIControl")],
+    )!;
+    expect(midi).not.toBe(0);
+    h.runtime.callVirtual(midi, "setChannelVolume", "(II)V", [0, 64]);
+    expect(h.runtime.callVirtual(midi, "getChannelVolume", "(I)I", [0])).toBe(64);
+    h.runtime.callVirtual(midi, "setProgram", "(III)V", [0, 1, 42]);
+    const program = h.runtime.callVirtual(midi, "getProgram", "(I)[I", [0])!;
+    expect(h.runtime.arrayAt(program).values).toEqual([1, 42]);
+    expect(h.runtime.callVirtual(midi, "isBankQuerySupported", "()Z")).toBe(0);
+    // getControls 返回多个控制器，不再只有音量。
+    const controls = h.runtime.callVirtual(player, "getControls", "()[Ljavax/microedition/media/Control;")!;
+    expect(h.runtime.arrayAt(controls).values.length).toBeGreaterThanOrEqual(6);
+    expect(calls).toEqual([]);
   });
 });
