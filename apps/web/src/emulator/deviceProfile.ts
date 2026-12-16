@@ -5,19 +5,25 @@
 import {
   DEFAULT_DEVICE_PROFILE,
   DEVICE_PROFILES,
+  deviceKeyCode,
   findDeviceProfile,
   findDeviceProfileBySize,
+  type DeviceFontSet,
+  type DeviceKeymap,
+  type DeviceKeyName,
   type DeviceProfile,
+  type DeviceSoftkeys,
 } from "@gausszhou/j2me";
 import { normalizeScreenSizeId, type ScreenSizeId } from "./screenSize.ts";
 
 export {
   DEFAULT_DEVICE_PROFILE,
   DEVICE_PROFILES,
+  deviceKeyCode,
   findDeviceProfile,
   findDeviceProfileBySize,
 };
-export type { DeviceProfile };
+export type { DeviceFontSet, DeviceKeymap, DeviceKeyName, DeviceProfile, DeviceSoftkeys };
 
 export const DEVICE_PROFILE_STORAGE_KEY = "j2me:device-profile";
 export const DEFAULT_DEVICE_PROFILE_ID = DEFAULT_DEVICE_PROFILE.id;

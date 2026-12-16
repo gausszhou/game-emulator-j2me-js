@@ -4,6 +4,7 @@ import {
   DEFAULT_DEVICE_PROFILE,
   DEVICE_PROFILES,
   applyDeviceProfile,
+  deviceKeyCode,
   findDeviceProfile,
   findDeviceProfileBySize,
 } from "../src/index.ts";
@@ -13,6 +14,27 @@ describe("设备档案（M6）", () => {
     expect(DEVICE_PROFILES.length).toBeGreaterThanOrEqual(3);
     expect(DEFAULT_DEVICE_PROFILE.platform).toContain("SonyEricsson");
     expect([DEFAULT_DEVICE_PROFILE.width, DEFAULT_DEVICE_PROFILE.height]).toEqual([240, 320]);
+    expect(DEFAULT_DEVICE_PROFILE.keymap).toMatchObject({
+      up: -1,
+      down: -2,
+      left: -3,
+      right: -4,
+      fire: -5,
+      softLeft: -6,
+      softRight: -7,
+      key0: 48,
+      key9: 57,
+      star: 42,
+      pound: 35,
+    });
+    expect(DEFAULT_DEVICE_PROFILE.softkeys).toEqual({ left: -6, right: -7 });
+    expect(DEFAULT_DEVICE_PROFILE.fontSet).toEqual({
+      id: "ark-pixel-10-12-16",
+      small: 10,
+      medium: 12,
+      large: 16,
+    });
+    expect(deviceKeyCode(DEFAULT_DEVICE_PROFILE, "fire")).toBe(-5);
   });
 
   it("覆盖 S700i / W900i 与 128×160、176×208、176×220、320×240、360×640", () => {
@@ -45,5 +67,14 @@ describe("设备档案（M6）", () => {
     expect(runtime.systemProperty("microedition.platform")).toContain("Nokia6230");
     expect(runtime.systemProperty("j2me.screen.width")).toBe("208");
     expect(runtime.systemProperty("j2me.screen.height")).toBe("208");
+    expect(runtime.systemProperty("j2me.key.up")).toBe("-1");
+    expect(runtime.systemProperty("j2me.key.fire")).toBe("-5");
+    expect(runtime.systemProperty("j2me.key.key5")).toBe("53");
+    expect(runtime.systemProperty("j2me.softkey.left")).toBe("-6");
+    expect(runtime.systemProperty("j2me.softkey.right")).toBe("-7");
+    expect(runtime.systemProperty("j2me.font.set")).toBe("ark-pixel-10-12-16");
+    expect(runtime.systemProperty("j2me.font.small")).toBe("10");
+    expect(runtime.systemProperty("j2me.font.medium")).toBe("12");
+    expect(runtime.systemProperty("j2me.font.large")).toBe("16");
   });
 });

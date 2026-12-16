@@ -397,7 +397,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ### 4.4 设备档案 · P0
 
-- [x] 设备档案（DeviceProfile）：名称、屏幕尺寸、`microedition.platform`；字体集、键码表、软键码按档案分叉待补
+- [x] 设备档案（DeviceProfile）：名称、屏幕尺寸、`microedition.platform`、键码表、软键码、字体集（写入系统属性；宿主键位/字号仍可被用户全局设置覆盖）
 - [x] 首档 **SonyEricsson S700**（240×320，`microedition.platform` = `SonyEricssonS700`），另备 S700i / W900i 档案（ADR-0020）
       首批目标由 KEmulator 以 SE S700 / S700i / W900i 配置运行，默认不要用 S40 档案
 - [x] 屏幕尺寸补齐 128×160、176×208、176×220、208×208、320×240、360×640（240×320 由 S700 覆盖）

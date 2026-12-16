@@ -5,8 +5,10 @@ import {
   Jar,
   Runtime,
   Suite,
+  applyDeviceProfile,
   type RecordStorage,
   type AudioSink,
+  type DeviceProfile,
   type PersistedStore,
   type FileStorage,
   type Surface,
@@ -58,6 +60,8 @@ export interface RuntimeSessionOptions {
   readonly screenSize?: ScreenSize | ScreenSizeId;
   /** 设备档案的 `microedition.platform` 值（由宿主按所选设备注入）。 */
   readonly platform?: string;
+  /** 完整设备档案（平台串/键码表/字体集）；注入后写入系统属性。 */
+  readonly deviceProfile?: DeviceProfile;
   /** JSR-75 虚拟盘持久化适配器；缺省为纯内存虚拟盘。 */
   readonly fileStorage?: FileStorage;
   /** 虚拟盘快照命名空间，缺省用应用 uid 隔离。 */
@@ -116,9 +120,12 @@ export class RuntimeSession {
     };
     // 应用自行退出时回菜单：由 Shell 检测 state 变化后处理。
     this.runtime = createRuntime();
-    if (options.platform) {
+    if (options.deviceProfile) {
+      applyDeviceProfile(this.runtime, options.deviceProfile);
+    } else if (options.platform) {
       this.runtime.setSystemProperty("microedition.platform", options.platform);
     }
+    // 会话可能由宿主按自定义分辨率启动，屏幕属性以实际应用区整屏尺寸为准。
     this.runtime.setSystemProperty("j2me.screen.width", String(this.screenSize.width));
     this.runtime.setSystemProperty("j2me.screen.height", String(this.screenSize.height));
     this.runtime.loadProgram(this.suite);
@@ -180,6 +187,13 @@ export class RuntimeSession {
   /** 切换设备档案时更新 `microedition.platform`，已创建的会话也能读到新值。 */
   setPlatform(platform: string): void {
     this.runtime.setSystemProperty("microedition.platform", platform);
+  }
+
+  /** 切换完整设备档案：更新平台串、键码表与字体集系统属性。 */
+  setDeviceProfile(profile: DeviceProfile): void {
+    applyDeviceProfile(this.runtime, profile);
+    this.runtime.setSystemProperty("j2me.screen.width", String(this.screenSize.width));
+    this.runtime.setSystemProperty("j2me.screen.height", String(this.screenSize.height));
   }
 
   /** 应用画面（RGBA）。Shell 把它合成到应用区。 */

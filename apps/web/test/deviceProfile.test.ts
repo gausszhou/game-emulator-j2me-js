@@ -4,6 +4,7 @@ import {
   DEFAULT_DEVICE_PROFILE_ID,
   DEVICE_PROFILE_STORAGE_KEY,
   DEVICE_PROFILES,
+  deviceKeyCode,
   deviceProfileSizeId,
   loadDeviceProfileId,
   normalizeDeviceProfileId,
@@ -35,6 +36,9 @@ describe("设备档案设置", () => {
   it("默认 Sony Ericsson S700，含 S700i / W900i 与各年代机型", () => {
     expect(DEFAULT_DEVICE_PROFILE_ID).toBe("sony-ericsson-s700");
     expect(DEFAULT_DEVICE_PROFILE.platform).toBe("SonyEricssonS700");
+    expect(DEFAULT_DEVICE_PROFILE.softkeys).toEqual({ left: -6, right: -7 });
+    expect(DEFAULT_DEVICE_PROFILE.fontSet.id).toBe("ark-pixel-10-12-16");
+    expect(deviceKeyCode(DEFAULT_DEVICE_PROFILE, "fire")).toBe(-5);
     const ids = DEVICE_PROFILES.map((profile) => profile.id);
     expect(ids).toContain("sony-ericsson-s700i");
     expect(ids).toContain("sony-ericsson-w900i");

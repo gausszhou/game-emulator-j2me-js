@@ -197,7 +197,7 @@ export class OsHost {
     const profileChanged = profile.id !== this.deviceProfileValue;
     this.deviceProfileValue = profile.id;
     const sizeChanged = this.applyScreenSize(profile);
-    for (const task of this.tasks) task.session.setPlatform(profile.platform);
+    for (const task of this.tasks) task.session.setDeviceProfile(profile);
     if (sizeChanged) {
       this.present();
       void this.persistScreenSize();
@@ -503,7 +503,7 @@ export class OsHost {
         storage,
         audio: taskAudio,
         screenSize: this.screenSizeValue,
-        platform: resolveDeviceProfile(this.deviceProfileValue).platform,
+        deviceProfile: resolveDeviceProfile(this.deviceProfileValue),
         fileStorage: this.fileStorage,
       });
       session.start();

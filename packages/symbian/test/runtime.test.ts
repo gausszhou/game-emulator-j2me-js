@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 // 只从平台入口取符号：symbian 的分层约束是「只许依赖 @gausszhou/j2me」。
 import type { AudioSink, PersistedStore, RecordStorage } from "@gausszhou/j2me";
+import { DEFAULT_DEVICE_PROFILE, findDeviceProfile } from "@gausszhou/j2me";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "../../j2me/test/helpers/zip.ts";
 import { RuntimeSession, type SessionStorage } from "../src/runtime.ts";
@@ -509,6 +510,36 @@ describe("RuntimeSession：资源与清单", () => {
 });
 
 describe("RuntimeSession：设备档案与扩展分辨率", () => {
+  it("deviceProfile 写入平台串、键码表、软键码与字体集，setDeviceProfile 可同步已有会话", () => {
+    const storage = sessionStorage();
+    const session = new RuntimeSession({
+      record: RECORD,
+      app: APP,
+      jar: buildJar(),
+      storage,
+      screenSize: "176x220",
+      deviceProfile: DEFAULT_DEVICE_PROFILE,
+    });
+    const runtime = (session as unknown as { runtime: { systemProperty(name: string): string | undefined } }).runtime;
+    expect(session.platform).toBe("SonyEricssonS700");
+    expect(runtime.systemProperty("j2me.key.up")).toBe("-1");
+    expect(runtime.systemProperty("j2me.key.fire")).toBe("-5");
+    expect(runtime.systemProperty("j2me.softkey.left")).toBe("-6");
+    expect(runtime.systemProperty("j2me.softkey.right")).toBe("-7");
+    expect(runtime.systemProperty("j2me.font.set")).toBe("ark-pixel-10-12-16");
+    expect(runtime.systemProperty("j2me.font.small")).toBe("10");
+    expect(runtime.systemProperty("j2me.font.medium")).toBe("12");
+    expect(runtime.systemProperty("j2me.font.large")).toBe("16");
+    // 实际整屏尺寸覆盖档案原生尺寸
+    expect(runtime.systemProperty("j2me.screen.width")).toBe("176");
+    expect(runtime.systemProperty("j2me.screen.height")).toBe("220");
+    session.setDeviceProfile(findDeviceProfile("nokia-e71")!);
+    expect(session.platform).toContain("NokiaE71");
+    expect(runtime.systemProperty("j2me.key.key5")).toBe("53");
+    expect(runtime.systemProperty("j2me.font.large")).toBe("16");
+    session.destroy();
+  });
+
   it("platform 选项写入 microedition.platform，setPlatform 可更新已创建会话", () => {
     const storage = sessionStorage();
     const session = new RuntimeSession({
