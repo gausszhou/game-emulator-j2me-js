@@ -742,7 +742,7 @@ export class DisplayHost {
     if (command === 0) return;
     const listener = this.listeners.get(this.current);
     if (listener === undefined || listener === 0) return;
-    interpreter.invokeVirtual(
+    interpreter.invokeNested(
       listener,
       "commandAction",
       `(L${COMMAND};L${DISPLAYABLE};)V`,
@@ -758,7 +758,7 @@ export class DisplayHost {
     const alert = this.current;
     const listener = this.listeners.get(alert) ?? 0;
     if (listener !== 0) {
-      interpreter.invokeVirtual(
+      interpreter.invokeNested(
         listener,
         "commandAction",
         `(L${COMMAND};L${DISPLAYABLE};)V`,
@@ -1063,6 +1063,7 @@ export class DisplayHost {
         if (type === 2) stateChoice.flags[stateChoice.selected] = !stateChoice.flags[stateChoice.selected];
         else stateChoice.flags = stateChoice.items.map((_, index) => index === stateChoice.selected);
         this.repaintRequested = true;
+        this.notifyItemStateChanged(interpreter, handle);
       } else if (code === -1 || code === -2) {
         stateChoice.selected = Math.max(
           0,
@@ -1086,6 +1087,17 @@ export class DisplayHost {
     }
     runtime.setField(handle, "__text", runtime.allocateString(next));
     this.repaintRequested = true;
+    this.notifyItemStateChanged(interpreter, handle);
+  }
+
+  /** 通知 Form 的 ItemStateListener：只有交互式编辑真正改变值时调用。 */
+  private notifyItemStateChanged(interpreter: Interpreter, item: number): void {
+    if (this.current === 0) return;
+    const listener = interpreter.runtime.getField(this.current, "__itemListener");
+    if (listener === 0) return;
+    const descriptor = "(Ljavax/microedition/lcdui/Item;)V";
+    if (!interpreter.hasVirtual(listener, "itemStateChanged", descriptor)) return;
+    interpreter.invokeNested(listener, "itemStateChanged", descriptor, [item]);
   }
 
   private editTextBox(interpreter: Interpreter, code: number): void {
@@ -1874,7 +1886,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   // ---- Item 事件 ----------------------------------------------------------
   // 监听器句柄存在 Displayable 的字段槽里，供表单交互时回调。
   runtime.registerNative(FORM, "setItemStateListener", `(L${ITEM_STATE_LISTENER};)V`, (runtime_, args) => {
-    runtime_.setField(args[0], "__itemStateListener", args[1]);
+    runtime_.setField(args[0], "__itemListener", args[1]);
     return undefined;
   });
   runtime.registerNative(ITEM, "setItemCommandListener", `(L${ITEM_COMMAND_LISTENER};)V`, (runtime_, args) => {
@@ -2758,10 +2770,6 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(FORM, "getPreferredWidth", "()I", () => host.width);
   runtime.registerNative(FORM, "getPreferredHeight", "()I", () => host.height);
-  runtime.registerNative(FORM, "setItemStateListener", `(L${ITEM_STATE_LISTENER};)V`, (runtime_, args) => {
-    runtime_.setField(args[0], "__itemListener", args[1]);
-    return undefined;
-  });
   runtime.registerNative(FORM, "size", "()I", (runtime_, args) =>
     runtime_.hostAt<FormState>(args[0]).items.length,
   );
