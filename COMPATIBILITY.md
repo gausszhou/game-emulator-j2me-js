@@ -37,7 +37,7 @@
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | 3D 游戏无法运行 | **M3G-1 已完成**：`javax.microedition.m3g.*` 30 个公共类/常量已注册，调用抛可读的「当前版本暂不支持 M3G (JSR-184) 3D」并记录诊断；M3G-2/3（静态场景、动画光照）仍规划中，见 ADR-0017 与阶段 10。OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
-| JSR-75 / JSR-82 / JSR-256 | 已补 `FileConnection` 虚拟盘读写与宿主存储持久化（ADR-0021，浏览器 localStorage 按命名空间/应用 uid 隔离）、PIM 空列表探测、`BluetoothStateException` 无无线电降级、Sensor 空发现；真实硬件/运营商能力不伪造 | 需要宿主注入硬件/存储适配器时才扩展 |
+| JSR-75 / JSR-82 / JSR-256 | 已补 `FileConnection` 虚拟盘读写与宿主存储持久化（ADR-0021，浏览器 localStorage 按命名空间/应用 uid 隔离）、PIM 联系人字段/属性/类别存储与官方描述符对齐（ADR-0022）、`BluetoothStateException` 无无线电降级、Sensor 空发现；真实硬件/运营商能力不伪造 | 需要宿主注入硬件/存储适配器时才扩展 |
 | JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
 
@@ -94,7 +94,7 @@
 | `javax/microedition/media/MediaException` | ✅ 已定义；`Manager.createPlayer` 参数与类型校验按规范抛 `IllegalArgumentException` |
 | `javax/microedition/io/ConnectionNotFoundException` | ✅ `Connector.open` 统一抛该异常；构造器本次补齐 |
 | `javax/bluetooth/BluetoothStateException` | 🟡 仅提供规范异常类型与构造器，让能力探测的 `catch` 通过；JSR-82 的 `javax.bluetooth` API 仍待按路线图实现 |
-| `javax/microedition/io` / `javax/microedition/media` 等可选包的其他异常 | 🟡 未实现的 API（JSR-75 FileConnection/PIM、JSR-120/205 WMA、JSR-256 等）仍会在类加载阶段失败，属于能力缺口而非异常语义问题 |
+| `javax/microedition/io` / `javax/microedition/media` 等可选包的其他异常 | 🟡 尚未实现的 API 能力（如 PIM 串行格式、其他厂商类）仍会在类加载阶段失败，属于能力缺口而非异常语义问题 |
 
 ## 首批验证目标
 
@@ -140,7 +140,9 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
    持久化到 `j2me:device-profile`。游戏自绘分辨率不做像素级「真机自适应」。
 5. JSR-75/82/120/135/256 与 Sprint/Samsung 提供离线可用的基础实现或安全降级；真实网络/运营商/蓝牙无线电/传感器硬件未接入。
    JSR-75 FileConnection 虚拟盘可通过宿主 `FileStorage` 适配器持久化（浏览器 localStorage
-   `j2me:fs:<name>`，直接模式命名空间 `direct`、OS 模式按应用 uid 隔离）；PIM 仍是空列表探测。
+   `j2me:fs:<name>`，直接模式命名空间 `direct`、OS 模式按应用 uid 隔离）；
+   PIM 提供 CONTACT_LIST 联系人有值存储（字段/属性/类别/枚举/监听器），联系人数据仅在
+   Runtime 生命周期内存在，EVENT_LIST/TODO_LIST 仍抛 PIMException，串行格式未实现。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能不可用。

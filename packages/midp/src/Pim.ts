@@ -7,11 +7,11 @@ import {
 } from "@gausszhou/j2me-cldc";
 
 /**
- * JSR-75 Personal Information Management（PIM）最小实现。
+ * JSR-75 Personal Information Management（PIM）最小可用实现。
  *
- * 默认与空联系人设备一致：只提供 CONTACT_LIST 的默认空列表，EVENT/TODO 列表
- * 无存储时按规范抛 PIMException；同时保留完整类形状与 FieldInfo 常量，
- * 让依赖 PIM 的 MIDlet 能完成能力探测而不缺类。
+ * 设备提供 CONTACT_LIST 联系人存储：联系人字段值（字符串/字符串数组/整数/
+ * 日期/二进制/布尔）、属性、类别与 ContactList 管理均保存在该 Runtime 内；
+ * EVENT_LIST / TODO_LIST 仍按无存储设备返回 PIMException。
  */
 const PUBLIC = 0x0001;
 const STATIC = 0x0008;
@@ -31,12 +31,314 @@ const EVENT_LIST = "javax/microedition/pim/EventList";
 const TODO = "javax/microedition/pim/Todo";
 const TODO_LIST = "javax/microedition/pim/TodoList";
 const FIELD_INFO = "javax/microedition/pim/FieldInfo";
+const UNSUPPORTED_FIELD_EXCEPTION = "javax/microedition/pim/UnsupportedFieldException";
+const FIELD_EMPTY_EXCEPTION = "javax/microedition/pim/FieldEmptyException";
+const FIELD_FULL_EXCEPTION = "javax/microedition/pim/FieldFullException";
 const ENUMERATION = "java/util/Enumeration";
+const PIM_ENUMERATION = "javax/microedition/pim/PimEnumeration";
+
+const ATTR_NONE = 0;
+const BINARY = 0;
+const BOOLEAN = 1;
+const DATE = 2;
+const INT = 3;
+const STRING = 4;
+const STRING_ARRAY = 5;
+const EXTENDED_MIN = 0x01000000;
+
+const CONTACT_ADDED = 1;
+const CONTACT_REMOVED = 2;
+const CONTACT_UPDATED = 3;
+const CONTACT_OVERWRITTEN = 4;
+
+const PIM_CONSTANTS: Record<string, number> = {
+  CONTACT_LIST: 1,
+  EVENT_LIST: 2,
+  TODO_LIST: 3,
+  READ_ONLY: 1,
+  WRITE_ONLY: 2,
+  READ_WRITE: 3,
+};
+
+const PIM_EXCEPTION_CONSTANTS: Record<string, number> = {
+  FEATURE_NOT_SUPPORTED: 0,
+  GENERAL_ERROR: 1,
+  LIST_CLOSED: 2,
+  LIST_NOT_ACCESSIBLE: 3,
+  MAX_CATEGORIES_EXCEEDED: 4,
+  UNSUPPORTED_VERSION: 5,
+  UPDATE_ERROR: 6,
+};
+
+const CONTACT_CONSTANTS: Record<string, number> = {
+  ADDR: 100,
+  ADDR_COUNTRY: 6,
+  ADDR_EXTRA: 1,
+  ADDR_LOCALITY: 3,
+  ADDR_POBOX: 0,
+  ADDR_POSTALCODE: 5,
+  ADDR_REGION: 4,
+  ADDR_STREET: 2,
+  ATTR_ASST: 1,
+  ATTR_AUTO: 2,
+  ATTR_FAX: 4,
+  ATTR_HOME: 8,
+  ATTR_MOBILE: 16,
+  ATTR_OTHER: 32,
+  ATTR_PAGER: 64,
+  ATTR_PREFERRED: 128,
+  ATTR_SMS: 256,
+  ATTR_WORK: 512,
+  BIRTHDAY: 101,
+  CLASS: 102,
+  CLASS_CONFIDENTIAL: 200,
+  CLASS_PRIVATE: 201,
+  CLASS_PUBLIC: 202,
+  EMAIL: 103,
+  FORMATTED_ADDR: 104,
+  FORMATTED_NAME: 105,
+  NAME: 106,
+  NAME_FAMILY: 0,
+  NAME_GIVEN: 1,
+  NAME_OTHER: 2,
+  NAME_PREFIX: 3,
+  NAME_SUFFIX: 4,
+  NICKNAME: 107,
+  NOTE: 108,
+  ORG: 109,
+  PHOTO: 110,
+  PHOTO_URL: 111,
+  PUBLIC_KEY: 112,
+  PUBLIC_KEY_STRING: 113,
+  REVISION: 114,
+  TEL: 115,
+  TITLE: 116,
+  UID: 117,
+  URL: 118,
+};
+
+const CONTACT_LIST_CONSTANTS: Record<string, number> = {
+  CONTACT_ADDED,
+  CONTACT_REMOVED,
+  CONTACT_UPDATED,
+  CONTACT_OVERWRITTEN,
+};
+
+const EVENT_CONSTANTS: Record<string, number> = {
+  ALARM: 100,
+  CLASS: 101,
+  CLASS_CONFIDENTIAL: 200,
+  CLASS_PRIVATE: 201,
+  CLASS_PUBLIC: 202,
+  END: 102,
+  LOCATION: 103,
+  NOTE: 104,
+  REVISION: 105,
+  START: 106,
+  SUMMARY: 107,
+  UID: 108,
+};
+
+const TODO_CONSTANTS: Record<string, number> = {
+  PRIORITY: 100,
+  COMPLETED: 101,
+  DUE: 102,
+  BODY: 103,
+  NOTE: 104,
+  SUMMARY: 105,
+  UID: 106,
+  REVISION: 107,
+  CLASS: 108,
+  CLASS_CONFIDENTIAL: 200,
+  CLASS_PRIVATE: 201,
+  CLASS_PUBLIC: 202,
+};
+
+const PIM_ITEM_CONSTANTS: Record<string, number> = {
+  ATTR_NONE,
+  BINARY,
+  BOOLEAN,
+  DATE,
+  INT,
+  STRING,
+  STRING_ARRAY,
+  EXTENDED_ATTRIBUTE_MIN_VALUE: EXTENDED_MIN,
+  EXTENDED_FIELD_MIN_VALUE: EXTENDED_MIN,
+};
+
+const PIM_ITEM_METHODS = [
+  nativeMethod("addBinary", "(II[BII)V"),
+  nativeMethod("addBoolean", "(IIZ)V"),
+  nativeMethod("addDate", "(IIJ)V"),
+  nativeMethod("addInt", "(III)V"),
+  nativeMethod("addString", "(IILjava/lang/String;)V"),
+  nativeMethod("addStringArray", "(II[Ljava/lang/String;)V"),
+  nativeMethod("addToCategory", "(Ljava/lang/String;)V"),
+  nativeMethod("commit", "()V"),
+  nativeMethod("countValues", "(I)I"),
+  nativeMethod("getAttributes", "(II)I"),
+  nativeMethod("getBinary", "(II)[B"),
+  nativeMethod("getBoolean", "(II)Z"),
+  nativeMethod("getCategories", "()[Ljava/lang/String;"),
+  nativeMethod("getDate", "(II)J"),
+  nativeMethod("getFields", "()[I"),
+  nativeMethod("getInt", "(II)I"),
+  nativeMethod("getPIMList", "()Ljavax/microedition/pim/PIMList;"),
+  nativeMethod("getString", "(II)Ljava/lang/String;"),
+  nativeMethod("getStringArray", "(II)[Ljava/lang/String;"),
+  nativeMethod("isModified", "()Z"),
+  nativeMethod("maxCategories", "()I"),
+  nativeMethod("removeFromCategory", "(Ljava/lang/String;)V"),
+  nativeMethod("removeValue", "(II)V"),
+  nativeMethod("setBinary", "(III[BII)V"),
+  nativeMethod("setBoolean", "(IIIZ)V"),
+  nativeMethod("setDate", "(IIIJ)V"),
+  nativeMethod("setInt", "(IIII)V"),
+  nativeMethod("setString", "(IIILjava/lang/String;)V"),
+  nativeMethod("setStringArray", "(III[Ljava/lang/String;)V"),
+] as const;
+
+const PIM_LIST_METHODS = [
+  nativeMethod("addCategory", "(Ljava/lang/String;)V"),
+  nativeMethod("close", "()V"),
+  nativeMethod("deleteCategory", "(Ljava/lang/String;Z)V"),
+  nativeMethod("getArrayElementLabel", "(II)Ljava/lang/String;"),
+  nativeMethod("getAttributeLabel", "(I)Ljava/lang/String;"),
+  nativeMethod("getCategories", "()[Ljava/lang/String;"),
+  nativeMethod("getCategory", "(I)Ljava/lang/String;"),
+  nativeMethod("getFieldDataType", "(I)I"),
+  nativeMethod("getFieldLabel", "(I)Ljava/lang/String;"),
+  nativeMethod("getName", "()Ljava/lang/String;"),
+  nativeMethod("getSupportedArrayElements", "(I)[I"),
+  nativeMethod("getSupportedAttributes", "(I)[I"),
+  nativeMethod("getSupportedFields", "()[I"),
+  nativeMethod("isCategory", "(Ljava/lang/String;)Z"),
+  nativeMethod("isSupportedArrayElement", "(II)Z"),
+  nativeMethod("isSupportedAttribute", "(II)Z"),
+  nativeMethod("isSupportedField", "(I)Z"),
+  nativeMethod("items", "()Ljava/util/Enumeration;"),
+  nativeMethod("items", "(Ljavax/microedition/pim/PIMItem;)Ljava/util/Enumeration;"),
+  nativeMethod("items", "(Ljava/lang/String;)Ljava/util/Enumeration;"),
+  nativeMethod("itemsByCategory", "(Ljava/lang/String;)Ljava/util/Enumeration;"),
+  nativeMethod("maxCategories", "()I"),
+  nativeMethod("maxValues", "(I)I"),
+  nativeMethod("numItems", "()I"),
+  nativeMethod("removeCategory", "(Ljava/lang/String;)V"),
+  nativeMethod("removeItem", "(Ljavax/microedition/pim/PIMItem;)V"),
+  nativeMethod("renameCategory", "(Ljava/lang/String;Ljava/lang/String;)V"),
+  nativeMethod("stringArraySize", "(I)I"),
+] as const;
+
+const CONTACT_METHODS = [
+  nativeMethod("getPreferredIndex", "(I)I"),
+  // 兼容旧桩已经暴露的便捷方法（官方 Contact 用字段访问）。
+  nativeMethod("getRevision", "()Ljava/lang/String;"),
+  nativeMethod("setRevision", "(Ljava/lang/String;)V"),
+  nativeMethod("getFormattedName", "()Ljava/lang/String;"),
+  nativeMethod("setFormattedName", "(Ljava/lang/String;)V"),
+] as const;
+
+const CONTACT_LIST_METHODS = [
+  nativeMethod("addContactListener", "(Ljavax/microedition/pim/ContactListListener;)V"),
+  nativeMethod("removeContactListener", "(Ljavax/microedition/pim/ContactListListener;)V"),
+  nativeMethod("createContact", "()Ljavax/microedition/pim/Contact;"),
+  nativeMethod("importContact", "(Ljavax/microedition/pim/Contact;)Ljavax/microedition/pim/Contact;"),
+  nativeMethod("removeContact", "(Ljavax/microedition/pim/Contact;)V"),
+  nativeMethod("getSupportedAttributes", "(I)[I"),
+  nativeMethod("getSupportedFields", "()[I"),
+] as const;
+
+const EVENT_LIST_METHODS = [
+  nativeMethod("addEvent", "(Ljavax/microedition/pim/Event;)V"),
+  nativeMethod("removeEvent", "(Ljavax/microedition/pim/Event;)V"),
+  nativeMethod("getSupportedFields", "()[I"),
+  nativeMethod("getSupportedAttributes", "(I)[I"),
+] as const;
+
+const TODO_LIST_METHODS = [
+  nativeMethod("addTodo", "(Ljavax/microedition/pim/Todo;)V"),
+  nativeMethod("removeTodo", "(Ljavax/microedition/pim/Todo;)V"),
+  nativeMethod("getSupportedFields", "()[I"),
+  nativeMethod("getSupportedAttributes", "(I)[I"),
+] as const;
+
+interface FieldDef {
+  readonly type: number;
+  readonly label: string;
+  readonly maxValues: number;
+  readonly arraySize?: number;
+  readonly arrayLabels?: readonly string[];
+}
+
+/** 联系人字段定义（官方 Contact 字段编号）。 */
+const CONTACT_FIELDS: ReadonlyMap<number, FieldDef> = new Map<number, FieldDef>([
+  [CONTACT_CONSTANTS.ADDR!, { type: STRING_ARRAY, label: "Address", maxValues: 3, arraySize: 7, arrayLabels: ["P.O. Box", "Extra", "Street", "Locality", "Region", "Postal Code", "Country"] }],
+  [CONTACT_CONSTANTS.BIRTHDAY!, { type: DATE, label: "Birthday", maxValues: 1 }],
+  [CONTACT_CONSTANTS.CLASS!, { type: INT, label: "Class", maxValues: 1 }],
+  [CONTACT_CONSTANTS.EMAIL!, { type: STRING, label: "Email", maxValues: 5 }],
+  [CONTACT_CONSTANTS.FORMATTED_ADDR!, { type: STRING, label: "Formatted Address", maxValues: 3 }],
+  [CONTACT_CONSTANTS.FORMATTED_NAME!, { type: STRING, label: "Formatted Name", maxValues: 1 }],
+  [CONTACT_CONSTANTS.NAME!, { type: STRING_ARRAY, label: "Name", maxValues: 3, arraySize: 5, arrayLabels: ["Family", "Given", "Other", "Prefix", "Suffix"] }],
+  [CONTACT_CONSTANTS.NICKNAME!, { type: STRING, label: "Nickname", maxValues: 1 }],
+  [CONTACT_CONSTANTS.NOTE!, { type: STRING, label: "Note", maxValues: 1 }],
+  [CONTACT_CONSTANTS.ORG!, { type: STRING, label: "Organization", maxValues: 1 }],
+  [CONTACT_CONSTANTS.PHOTO!, { type: BINARY, label: "Photo", maxValues: 1 }],
+  [CONTACT_CONSTANTS.PHOTO_URL!, { type: STRING, label: "Photo URL", maxValues: 1 }],
+  [CONTACT_CONSTANTS.PUBLIC_KEY!, { type: BINARY, label: "Public Key", maxValues: 1 }],
+  [CONTACT_CONSTANTS.PUBLIC_KEY_STRING!, { type: STRING, label: "Public Key String", maxValues: 1 }],
+  [CONTACT_CONSTANTS.REVISION!, { type: DATE, label: "Revision", maxValues: 1 }],
+  [CONTACT_CONSTANTS.TEL!, { type: STRING, label: "Telephone", maxValues: 5 }],
+  [CONTACT_CONSTANTS.TITLE!, { type: STRING, label: "Title", maxValues: 1 }],
+  [CONTACT_CONSTANTS.UID!, { type: STRING, label: "UID", maxValues: 1 }],
+  [CONTACT_CONSTANTS.URL!, { type: STRING, label: "URL", maxValues: 3 }],
+]);
+
+const ATTRIBUTE_BITS: readonly (readonly [number, string])[] = [
+  [CONTACT_CONSTANTS.ATTR_ASST!, "Assistant"],
+  [CONTACT_CONSTANTS.ATTR_AUTO!, "Auto"],
+  [CONTACT_CONSTANTS.ATTR_FAX!, "Fax"],
+  [CONTACT_CONSTANTS.ATTR_HOME!, "Home"],
+  [CONTACT_CONSTANTS.ATTR_MOBILE!, "Mobile"],
+  [CONTACT_CONSTANTS.ATTR_OTHER!, "Other"],
+  [CONTACT_CONSTANTS.ATTR_PAGER!, "Pager"],
+  [CONTACT_CONSTANTS.ATTR_PREFERRED!, "Preferred"],
+  [CONTACT_CONSTANTS.ATTR_SMS!, "SMS"],
+  [CONTACT_CONSTANTS.ATTR_WORK!, "Work"],
+];
+const ATTR_MASK = ATTRIBUTE_BITS.reduce((mask, [bit]) => mask | bit, 0);
+
+type PimScalar = number | string | Uint8Array | Array<string | null>;
+interface PimValue {
+  value: PimScalar;
+  attributes: number;
+}
+
+interface PimItemState {
+  readonly runtime: Runtime;
+  readonly list: PimListState;
+  handle: number;
+  committed: boolean;
+  modified: boolean;
+  readonly fields: Map<number, PimValue[]>;
+  readonly categories: Set<string>;
+}
+
+interface PimListState {
+  readonly runtime: Runtime;
+  readonly type: number;
+  mode: number;
+  handle: number;
+  closed: boolean;
+  readonly items: PimItemState[];
+  readonly categories: Set<string>;
+  listeners: number[];
+}
 
 interface PimRuntimeState {
   readonly runtime: Runtime;
   pimHandle?: number;
-  contactListHandle?: number;
+  contactList?: PimListState;
+  itemSerial: number;
 }
 
 const states = new WeakMap<Runtime, PimRuntimeState>();
@@ -44,7 +346,7 @@ const states = new WeakMap<Runtime, PimRuntimeState>();
 function stateOf(runtime: Runtime): PimRuntimeState {
   let state = states.get(runtime);
   if (!state) {
-    state = { runtime };
+    state = { runtime, itemSerial: 0 };
     states.set(runtime, state);
   }
   return state;
@@ -58,10 +360,6 @@ function nativeMethod(name: string, descriptor: string, isStatic = false): Metho
     attributes: [],
     code: null,
   };
-}
-
-function abstractMethod(name: string, descriptor: string): MethodInfo {
-  return { access: PUBLIC | ABSTRACT, name, descriptor, attributes: [], code: null };
 }
 
 function classDef(
@@ -100,198 +398,107 @@ function throwJava(runtime: Runtime, className: string, message: string): never 
   throw new JavaException(handle);
 }
 
-const PIM_CONSTANTS: Record<string, number> = {
-  CONTACT_LIST: 1,
-  EVENT_LIST: 2,
-  TODO_LIST: 3,
-  READ_ONLY: 1,
-  WRITE_ONLY: 2,
-  READ_WRITE: 3,
-};
-
-const PIM_ITEM_CONSTANTS: Record<string, number> = {
-  FORMAT_BINARY: 1,
-  FORMAT_BOOLEAN: 2,
-  FORMAT_DATE: 3,
-  FORMAT_INT: 4,
-  FORMAT_STRING: 5,
-  ATTR_NONE: 0,
-  ATTR_AUTO_ADDED: 0x100000,
-  ATTR_EXTENDED: 0x200000,
-};
-
-const CONTACT_CONSTANTS: Record<string, number> = {
-  ADDR: 1,
-  BIRTHDAY: 2,
-  EMAIL: 3,
-  FORMATTED_ADDR: 4,
-  NAME: 5,
-  NICKNAME: 6,
-  NOTE: 7,
-  PHOTO: 8,
-  PUBLIC_KEY: 9,
-  REVISION: 10,
-  TEL: 11,
-  TITLE: 12,
-  UID: 13,
-  URL: 14,
-  ATTR_ASYNC: 0x100000,
-  ATTR_PREF: 0x200000,
-  ATTR_WORK: 0x400000,
-  ATTR_HOME: 0x800000,
-  ATTR_OTHER: 0x1000000,
-  ATTR_FAX: 0x2000000,
-  ATTR_PAGER: 0x4000000,
-  ATTR_MOBILE: 0x8000000,
-};
-
-const CONTACT_LIST_CONSTANTS: Record<string, number> = {
-  CONTACT_ADDED: 1,
-  CONTACT_REMOVED: 2,
-  CONTACT_UPDATED: 3,
-  CONTACT_OVERWRITTEN: 4,
-};
-
-const EVENT_CONSTANTS: Record<string, number> = {
-  ALARM: 1,
-  REPEAT: 2,
-  START: 3,
-  END: 4,
-  CLASS: 5,
-  LOCATION: 6,
-  SUMMARY: 7,
-  NOTE: 8,
-  UID: 9,
-  REVISION: 10,
-  CLASS_CONFIDENTIAL: 1,
-  CLASS_PRIVATE: 2,
-  CLASS_PUBLIC: 3,
-};
-
-const TODO_CONSTANTS: Record<string, number> = {
-  PRIORITY: 1,
-  COMPLETED: 2,
-  DUE: 3,
-  BODY: 4,
-  NOTE: 5,
-  SUMMARY: 6,
-  UID: 7,
-  REVISION: 8,
-  CLASS: 9,
-  CLASS_CONFIDENTIAL: 1,
-  CLASS_PRIVATE: 2,
-  CLASS_PUBLIC: 3,
-};
-
-const PIM_ITEM_METHODS = [
-  nativeMethod("addBinary", "(I[B)V"),
-  nativeMethod("addBoolean", "(IZ)V"),
-  nativeMethod("addDate", "(IJ)V"),
-  nativeMethod("addInt", "(II)V"),
-  nativeMethod("addString", "(ILjava/lang/String;)V"),
-  nativeMethod("commit", "()V"),
-  nativeMethod("countValues", "(I)I"),
-  nativeMethod("getAttributes", "(I)[I"),
-  nativeMethod("getBinary", "(II)[B"),
-  nativeMethod("getBoolean", "(II)Z"),
-  nativeMethod("getDate", "(II)J"),
-  nativeMethod("getEncoding", "(I)Ljava/lang/String;"),
-  nativeMethod("getFields", "()[I"),
-  nativeMethod("getInt", "(II)I"),
-  nativeMethod("getPIMItem", "()Ljavax/microedition/pim/PIMItem;"),
-  nativeMethod("getString", "(II)Ljava/lang/String;"),
-  nativeMethod("getDataType", "(I)I"),
-  nativeMethod("isModified", "()Z"),
-  nativeMethod("removeValue", "(II)V"),
-  nativeMethod("setAttributes", "(II[I)V"),
-  nativeMethod("setBinary", "(II[B)V"),
-  nativeMethod("setBoolean", "(IIZ)V"),
-  nativeMethod("setDate", "(IIJ)V"),
-  nativeMethod("setInt", "(III)V"),
-  nativeMethod("setString", "(IILjava/lang/String;)V"),
-] as const;
-
-const PIM_LIST_METHODS = [
-  nativeMethod("addCategory", "(Ljava/lang/String;)V"),
-  nativeMethod("getCategories", "()[Ljava/lang/String;"),
-  nativeMethod("getCategory", "(I)Ljava/lang/String;"),
-  nativeMethod("getFieldDataType", "(I)I"),
-  nativeMethod("getFieldLabel", "(I)Ljava/lang/String;"),
-  nativeMethod("getFields", "()[I"),
-  nativeMethod("getRequiredFields", "()[I"),
-  nativeMethod("getSupportedAttributes", "(I)[I"),
-  nativeMethod("getSupportedFields", "()[I"),
-  nativeMethod("isSupportedAttribute", "(II)Z"),
-  nativeMethod("isSupportedField", "(I)Z"),
-  nativeMethod("items", "()Ljava/util/Enumeration;"),
-  nativeMethod("items", "(Ljavax/microedition/pim/PIMItem;)Ljava/util/Enumeration;"),
-  nativeMethod("maxCategories", "()I"),
-  nativeMethod("numItems", "()I"),
-  nativeMethod("removeCategory", "(Ljava/lang/String;)V"),
-  nativeMethod("removeItem", "(Ljavax/microedition/pim/PIMItem;)V"),
-  nativeMethod("renameCategory", "(Ljava/lang/String;Ljava/lang/String;)V"),
-] as const;
-
-const CONTACT_METHODS = [
-  nativeMethod("getRevision", "()Ljava/lang/String;"),
-  nativeMethod("setRevision", "(Ljava/lang/String;)V"),
-  nativeMethod("getFormattedName", "()Ljava/lang/String;"),
-  nativeMethod("setFormattedName", "(Ljava/lang/String;)V"),
-] as const;
-
-const CONTACT_LIST_METHODS = [
-  nativeMethod("addContactListener", "(Ljavax/microedition/pim/ContactListListener;)V"),
-  nativeMethod("removeContactListener", "(Ljavax/microedition/pim/ContactListListener;)V"),
-  nativeMethod("createContact", "()Ljavax/microedition/pim/Contact;"),
-  nativeMethod("importContact", "(Ljavax/microedition/pim/Contact;)Ljavax/microedition/pim/Contact;"),
-  nativeMethod("removeContact", "(Ljavax/microedition/pim/Contact;)V"),
-  nativeMethod("getSupportedAttributes", "(I)[I"),
-  nativeMethod("getSupportedFields", "()[I"),
-] as const;
-
-const EVENT_LIST_METHODS = [
-  nativeMethod("addEvent", "(Ljavax/microedition/pim/Event;)V"),
-  nativeMethod("removeEvent", "(Ljavax/microedition/pim/Event;)V"),
-  nativeMethod("getSupportedFields", "()[I"),
-] as const;
-
-const TODO_LIST_METHODS = [
-  nativeMethod("addTodo", "(Ljavax/microedition/pim/Todo;)V"),
-  nativeMethod("removeTodo", "(Ljavax/microedition/pim/Todo;)V"),
-  nativeMethod("getSupportedFields", "()[I"),
-] as const;
-
-function emptyEnumeration(runtime: Runtime): number {
-  // 复用 Vector 的枚举器实现较绕；直接返回一个最小 Enumeration 对象。
-  const handle = runtime.allocateNative(EMPTY_ENUMERATION, { done: true });
-  return handle;
-}
-const EMPTY_ENUMERATION = "javax/microedition/pim/EmptyEnumeration";
-
-function intArray(runtime: Runtime, values: number[] = []): number {
+function intArray(runtime: Runtime, values: readonly number[] = []): number {
   const array = runtime.allocateArray("I", values.length);
   runtime.arrayAt(array).values.splice(0, values.length, ...values);
   return array;
 }
 
-function stringArray(runtime: Runtime, values: string[] = []): number {
+function stringArray(runtime: Runtime, values: readonly (string | null)[] = []): number {
   const array = runtime.allocateArray("Ljava/lang/String;", values.length);
   const target = runtime.arrayAt(array).values;
-  for (let i = 0; i < values.length; i += 1) target[i] = runtime.internString(values[i]!);
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i]!;
+    target[i] = value === null ? 0 : runtime.internString(value);
+  }
   return array;
+}
+
+function longAt(args: readonly number[], index: number): number {
+  return (args[index] ?? 0) * 4294967296 + ((args[index + 1] ?? 0) >>> 0);
+}
+
+function stringArg(runtime: Runtime, handle: number, what: string): string {
+  if (handle === 0) throwJava(runtime, "java/lang/NullPointerException", `${what} 为 null`);
+  return runtime.stringAt(handle);
+}
+
+function bytesArg(
+  runtime: Runtime,
+  arrayHandle: number,
+  offset: number,
+  length: number,
+  what: string,
+): Uint8Array {
+  if (arrayHandle === 0) throwJava(runtime, "java/lang/NullPointerException", `${what} 为 null`);
+  const values = runtime.arrayAt(arrayHandle).values;
+  if (offset < 0 || length < 0 || offset + length > values.length) {
+    throwJava(runtime, "java/lang/ArrayIndexOutOfBoundsException", `${what} 区间非法`);
+  }
+  return Uint8Array.from(values.slice(offset, offset + length), (value) => value & 0xff);
+}
+
+function byteArray(runtime: Runtime, bytes: Uint8Array): number {
+  const array = runtime.allocateArray("B", bytes.length);
+  const target = runtime.arrayAt(array).values;
+  for (let i = 0; i < bytes.length; i += 1) target[i] = bytes[i]!;
+  return array;
+}
+
+function stringArrayArg(runtime: Runtime, arrayHandle: number, what: string): Array<string | null> {
+  if (arrayHandle === 0) throwJava(runtime, "java/lang/NullPointerException", `${what} 为 null`);
+  const values = runtime.arrayAt(arrayHandle).values;
+  let nonNull = 0;
+  const out: Array<string | null> = [];
+  for (const value of values) {
+    if (value === 0) {
+      out.push(null);
+    } else {
+      out.push(runtime.stringAt(value));
+      nonNull += 1;
+    }
+  }
+  if (nonNull === 0) {
+    throwJava(runtime, "java/lang/IllegalArgumentException", `${what} 至少需要一个非 null 元素`);
+  }
+  return out;
+}
+
+function normalizeAttributes(attributes: number): number {
+  return attributes === 0 ? ATTR_NONE : attributes & ATTR_MASK;
 }
 
 export function installPim(runtime: Runtime): void {
   if (runtime.getClass(PIM)) return;
 
+  const exceptionClasses: Array<[string, string, boolean]> = [
+    [UNSUPPORTED_FIELD_EXCEPTION, "java/lang/RuntimeException", false],
+    [FIELD_EMPTY_EXCEPTION, "java/lang/RuntimeException", false],
+    [FIELD_FULL_EXCEPTION, "java/lang/RuntimeException", false],
+  ];
+  for (const [name, superName] of exceptionClasses) {
+    runtime.defineCoreClass(
+      classDef(name, superName, [
+        nativeMethod("<init>", "()V"),
+        nativeMethod("<init>", "(Ljava/lang/String;)V"),
+      ]),
+    );
+    runtime.registerNative(name, "<init>", "()V", () => undefined);
+    runtime.registerNative(name, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+      runtime_.setField(args[0], "__message", args[1]);
+      return undefined;
+    });
+  }
+  // PIMException 额外接受 (int reason, String message) 且带 getReason()。
   runtime.defineCoreClass(
     classDef(PIM_EXCEPTION, "java/lang/Exception", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Ljava/lang/String;)V"),
       nativeMethod("<init>", "(ILjava/lang/String;)V"),
       nativeMethod("getReason", "()I"),
-    ]),
+    ], Object.keys(PIM_EXCEPTION_CONSTANTS).map((name) => ({ name }))),
   );
+  setInts(runtime, PIM_EXCEPTION, PIM_EXCEPTION_CONSTANTS);
   runtime.registerNative(PIM_EXCEPTION, "<init>", "()V", () => undefined);
   runtime.registerNative(PIM_EXCEPTION, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
     runtime_.setField(args[0], "__message", args[1]);
@@ -306,8 +513,8 @@ export function installPim(runtime: Runtime): void {
     runtime_.getField(args[0], "__reason"),
   );
 
-  const fields = (values: Record<string, number>) =>
-    Object.keys(values).map((name) => ({ name, descriptor: "I" }));
+  const fieldsOf = (values: Record<string, number>) =>
+    Object.keys(values).map((name) => ({ name }));
   runtime.defineCoreClass(
     classDef(PIM, "java/lang/Object", [
       nativeMethod("getInstance", "()Ljavax/microedition/pim/PIM;", true),
@@ -317,46 +524,37 @@ export function installPim(runtime: Runtime): void {
       nativeMethod("fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;"),
       nativeMethod("fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;"),
       nativeMethod("toSerialFormat", "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;)V"),
-    ], fields(PIM_CONSTANTS)),
+    ], fieldsOf(PIM_CONSTANTS)),
   );
   setInts(runtime, PIM, PIM_CONSTANTS);
 
   runtime.defineCoreClass(
-    classDef(PIM_ITEM, "java/lang/Object", PIM_ITEM_METHODS.map((m) => ({ ...m })), fields(PIM_ITEM_CONSTANTS)),
+    classDef(PIM_ITEM, "java/lang/Object", PIM_ITEM_METHODS.map((m) => ({ ...m })), fieldsOf(PIM_ITEM_CONSTANTS)),
   );
   setInts(runtime, PIM_ITEM, PIM_ITEM_CONSTANTS);
 
   runtime.defineCoreClass(
-    classDef(CONTACT, PIM_ITEM, CONTACT_METHODS.map((m) => ({ ...m })), fields(CONTACT_CONSTANTS)),
+    classDef(CONTACT, PIM_ITEM, CONTACT_METHODS.map((m) => ({ ...m })), fieldsOf(CONTACT_CONSTANTS)),
   );
   setInts(runtime, CONTACT, CONTACT_CONSTANTS);
 
+  runtime.defineCoreClass(classDef(PIM_LIST, "java/lang/Object", PIM_LIST_METHODS.map((m) => ({ ...m }))));
   runtime.defineCoreClass(
-    classDef(PIM_LIST, "java/lang/Object", PIM_LIST_METHODS.map((m) => ({ ...m }))),
-  );
-  runtime.defineCoreClass(
-    classDef(CONTACT_LIST, PIM_LIST, CONTACT_LIST_METHODS.map((m) => ({ ...m })), fields(CONTACT_LIST_CONSTANTS)),
+    classDef(CONTACT_LIST, PIM_LIST, CONTACT_LIST_METHODS.map((m) => ({ ...m })), fieldsOf(CONTACT_LIST_CONSTANTS)),
   );
   setInts(runtime, CONTACT_LIST, CONTACT_LIST_CONSTANTS);
   runtime.defineCoreClass(
     classDef(CONTACT_LIST_LISTENER, "java/lang/Object", [
-      { ...abstractMethod("contactChanged", "(Ljavax/microedition/pim/ContactList;Ljavax/microedition/pim/Contact;I)V") },
+      { ...nativeMethod("contactChanged", "(Ljavax/microedition/pim/ContactList;Ljavax/microedition/pim/Contact;I)V"), access: PUBLIC | ABSTRACT },
     ]),
   );
-  runtime.defineCoreClass(
-    classDef(EVENT, PIM_ITEM, [], fields(EVENT_CONSTANTS)),
-  );
+  runtime.defineCoreClass(classDef(EVENT, PIM_ITEM, [], fieldsOf(EVENT_CONSTANTS)));
   setInts(runtime, EVENT, EVENT_CONSTANTS);
-  runtime.defineCoreClass(
-    classDef(EVENT_LIST, PIM_LIST, EVENT_LIST_METHODS.map((m) => ({ ...m }))),
-  );
-  runtime.defineCoreClass(
-    classDef(TODO, PIM_ITEM, [], fields(TODO_CONSTANTS)),
-  );
+  runtime.defineCoreClass(classDef(EVENT_LIST, PIM_LIST, EVENT_LIST_METHODS.map((m) => ({ ...m }))));
+  runtime.defineCoreClass(classDef(TODO, PIM_ITEM, [], fieldsOf(TODO_CONSTANTS)));
   setInts(runtime, TODO, TODO_CONSTANTS);
-  runtime.defineCoreClass(
-    classDef(TODO_LIST, PIM_LIST, TODO_LIST_METHODS.map((m) => ({ ...m }))),
-  );
+  runtime.defineCoreClass(classDef(TODO_LIST, PIM_LIST, TODO_LIST_METHODS.map((m) => ({ ...m }))));
+
   runtime.defineCoreClass(
     classDef(FIELD_INFO, "java/lang/Object", [
       nativeMethod("<init>", "(ILjava/lang/String;IZ)V"),
@@ -386,21 +584,200 @@ export function installPim(runtime: Runtime): void {
   runtime.registerNative(FIELD_INFO, "isRequired", "()Z", (runtime_, args) => runtime_.getField(args[0], "__required"));
 
   runtime.defineCoreClass(
-    classDef(EMPTY_ENUMERATION, ENUMERATION, [
+    classDef(PIM_ENUMERATION, ENUMERATION, [
       nativeMethod("hasMoreElements", "()Z"),
       nativeMethod("nextElement", "()Ljava/lang/Object;"),
     ]),
   );
-  runtime.registerNative(EMPTY_ENUMERATION, "hasMoreElements", "()Z", () => 0);
-  runtime.registerNative(EMPTY_ENUMERATION, "nextElement", "()Ljava/lang/Object;", (runtime_) => {
-    throwJava(runtime_, "java/util/NoSuchElementException", "PIM 枚举没有更多元素");
+  runtime.registerNative(PIM_ENUMERATION, "hasMoreElements", "()Z", (runtime_, args) => {
+    const state = runtime_.hostAt<{ handles: number[]; index: number }>(args[0]);
+    return state.index < state.handles.length ? 1 : 0;
+  });
+  runtime.registerNative(PIM_ENUMERATION, "nextElement", "()Ljava/lang/Object;", (runtime_, args) => {
+    const state = runtime_.hostAt<{ handles: number[]; index: number }>(args[0]);
+    if (state.index >= state.handles.length) {
+      throwJava(runtime_, "java/util/NoSuchElementException", "PIM 枚举没有更多元素");
+    }
+    return state.handles[state.index++]!;
   });
 
-  const pimOf = (runtime_: Runtime, handle: number): PimRuntimeState => {
-    void handle;
-    return stateOf(runtime_);
+  const enumerate = (runtime_: Runtime, handles: number[]): number =>
+    runtime_.allocateNative(PIM_ENUMERATION, { handles, index: 0 });
+
+  const listOf = (runtime_: Runtime, handle: number): PimListState => {
+    if (handle === 0) throwJava(runtime_, "java/lang/NullPointerException", "PIMList 为 null");
+    const state = runtime_.hostAt<PimListState>(handle);
+    if (!state || !state.type) throwJava(runtime_, "java/lang/IllegalArgumentException", "不是有效的 PIMList");
+    return state;
+  };
+  const itemOf = (runtime_: Runtime, handle: number): PimItemState => {
+    if (handle === 0) throwJava(runtime_, "java/lang/NullPointerException", "PIMItem 为 null");
+    const state = runtime_.hostAt<PimItemState>(handle);
+    if (!state || !state.list) throwJava(runtime_, "java/lang/IllegalArgumentException", "不是有效的 PIMItem");
+    return state;
+  };
+  const ensureWritable = (runtime_: Runtime, list: PimListState): void => {
+    if (list.closed) throwJava(runtime_, PIM_EXCEPTION, "PIMList 已关闭");
+    if (list.mode === PIM_CONSTANTS.READ_ONLY) {
+      throwJava(runtime_, "java/lang/SecurityException", "PIMList 是只读的");
+    }
+  };
+  const ensureOpen = (runtime_: Runtime, list: PimListState): void => {
+    if (list.closed) throwJava(runtime_, PIM_EXCEPTION, "PIMList 已关闭");
+  };
+  const fieldDef = (runtime_: Runtime, field: number): FieldDef => {
+    const def = CONTACT_FIELDS.get(field);
+    if (!def) throwJava(runtime_, UNSUPPORTED_FIELD_EXCEPTION, `不支持的字段：${field}`);
+    return def;
+  };
+  const fieldValues = (state: PimItemState, field: number): PimValue[] | undefined =>
+    state.fields.get(field);
+  const requireValues = (state: PimItemState, field: number): PimValue[] =>
+    fieldValues(state, field) ?? [];
+  const valueAt = (runtime_: Runtime, state: PimItemState, field: number, index: number): PimValue => {
+    fieldDef(runtime_, field);
+    const values = requireValues(state, field);
+    if (index < 0 || index >= values.length) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `字段 ${field} 下标越界：${index}`);
+    }
+    return values[index]!;
+  };
+  const checkType = (runtime_: Runtime, def: FieldDef, expected: number, field: number): void => {
+    if (def.type !== expected) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${field} 的数据类型不匹配`);
+    }
+  };
+  const addValue = (
+    runtime_: Runtime,
+    state: PimItemState,
+    field: number,
+    expected: number,
+    value: PimScalar,
+    attributes: number,
+  ): void => {
+    ensureWritable(runtime_, state.list);
+    const def = fieldDef(runtime_, field);
+    checkType(runtime_, def, expected, field);
+    let values = state.fields.get(field);
+    if (!values) {
+      values = [];
+      state.fields.set(field, values);
+    }
+    if (values.length >= def.maxValues) {
+      throwJava(runtime_, FIELD_FULL_EXCEPTION, `字段 ${field} 的值数量已达上限`);
+    }
+    values.push({ value, attributes: normalizeAttributes(attributes) });
+    state.modified = true;
+  };
+  const setValue = (
+    runtime_: Runtime,
+    state: PimItemState,
+    field: number,
+    index: number,
+    expected: number,
+    value: PimScalar,
+    attributes: number,
+  ): void => {
+    ensureWritable(runtime_, state.list);
+    const def = fieldDef(runtime_, field);
+    checkType(runtime_, def, expected, field);
+    const current = valueAt(runtime_, state, field, index);
+    current.value = value;
+    current.attributes = normalizeAttributes(attributes);
+    state.modified = true;
   };
 
+  const newItem = (list: PimListState): PimItemState => {
+    const state: PimItemState = {
+      runtime: list.runtime,
+      list,
+      handle: 0,
+      committed: false,
+      modified: false,
+      fields: new Map(),
+      categories: new Set(),
+    };
+    const handle = list.runtime.allocateNative(CONTACT, state);
+    state.handle = handle;
+    return state;
+  };
+
+  const notify = (list: PimListState, item: PimItemState, type: number): void => {
+    for (const listener of [...list.listeners]) {
+      if (listener === 0) continue;
+      try {
+        list.runtime.callVirtual(
+          listener,
+          "contactChanged",
+          "(Ljavax/microedition/pim/ContactList;Ljavax/microedition/pim/Contact;I)V",
+          [list.handle, item.handle, type],
+        );
+      } catch {
+        // 监听器抛异常不能破坏 PIM 存储操作
+      }
+    }
+  };
+
+  const cloneItem = (list: PimListState, source: PimItemState): PimItemState => {
+    const copy = newItem(list);
+    for (const [field, values] of source.fields) {
+      copy.fields.set(
+        field,
+        values.map((entry) => ({
+          value:
+            entry.value instanceof Uint8Array
+              ? entry.value.slice()
+              : Array.isArray(entry.value)
+                ? [...entry.value]
+                : entry.value,
+          attributes: entry.attributes,
+        })),
+      );
+    }
+    for (const category of source.categories) copy.categories.add(category);
+    copy.modified = true;
+    return copy;
+  };
+
+  const matchingItem = (target: PimItemState, pattern: PimItemState): boolean => {
+    for (const [field, patternValues] of pattern.fields) {
+      if (patternValues.length === 0) continue;
+      const targetValues = target.fields.get(field) ?? [];
+      if (targetValues.length === 0) return false;
+      for (const patternValue of patternValues) {
+        if (!targetValues.some((candidate) => scalarEquals(candidate.value, patternValue.value))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const commitItem = (runtime_: Runtime, item: PimItemState): void => {
+    const list = item.list;
+    ensureWritable(runtime_, list);
+    if (!item.committed) {
+      list.items.push(item);
+      item.committed = true;
+      item.modified = false;
+      notify(list, item, CONTACT_ADDED);
+    } else {
+      item.modified = false;
+      notify(list, item, CONTACT_UPDATED);
+    }
+  };
+
+  const removeItem = (runtime_: Runtime, list: PimListState, item: PimItemState): void => {
+    ensureWritable(runtime_, list);
+    const index = list.items.indexOf(item);
+    if (index < 0) throwJava(runtime_, PIM_EXCEPTION, "联系人不属于该列表");
+    list.items.splice(index, 1);
+    item.committed = false;
+    item.modified = true;
+    notify(list, item, CONTACT_REMOVED);
+  };
+
+  // ---- PIM ---------------------------------------------------------------
   runtime.registerNative(PIM, "getInstance", "()Ljavax/microedition/pim/PIM;", (runtime_) => {
     const state = stateOf(runtime_);
     if (state.pimHandle === undefined) state.pimHandle = runtime_.allocateNative(PIM, state);
@@ -418,116 +795,492 @@ export function installPim(runtime: Runtime): void {
     if (listType !== 1) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
     }
-    const state = pimOf(runtime_, args[0]);
-    if (state.contactListHandle === undefined) {
-      state.contactListHandle = runtime_.allocateNative(CONTACT_LIST, { listType, mode, state });
+    const state = stateOf(runtime_);
+    if (!state.contactList) {
+      const list: PimListState = {
+        runtime: runtime_,
+        type: listType,
+        mode,
+        handle: 0,
+        closed: false,
+        items: [],
+        categories: new Set(),
+        listeners: [],
+      };
+      list.handle = runtime_.allocateNative(CONTACT_LIST, list);
+      state.contactList = list;
+    } else {
+      state.contactList.mode = mode;
+      state.contactList.closed = false;
     }
-    return state.contactListHandle;
+    return state.contactList.handle;
   });
   runtime.registerNative(PIM, "listPIMLists", "(I)[Ljava/lang/String;", (runtime_, args) => {
     const listType = args[1];
     if (listType !== 1 && listType !== 2 && listType !== 3) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
     }
+    return stringArray(runtime_, listType === 1 ? ["contacts"] : []);
+  });
+  runtime.registerNative(PIM, "getSupportedSerialFormats", "(I)[Ljava/lang/String;", (runtime_, args) => {
+    const listType = args[1];
+    if (listType !== 1 && listType !== 2 && listType !== 3) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
+    }
     return stringArray(runtime_, []);
   });
-  runtime.registerNative(PIM, "getSupportedSerialFormats", "(I)[Ljava/lang/String;", (runtime_) =>
-    stringArray(runtime_, []),
-  );
-  runtime.registerNative(
-    PIM,
-    "fromSerialFormat",
-    "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;",
-    () => 0,
-  );
-  runtime.registerNative(
-    PIM,
-    "fromSerialFormat",
-    "(Ljava/io/InputStream;Ljava/lang/String;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;",
-    () => 0,
-  );
-  runtime.registerNative(
-    PIM,
-    "toSerialFormat",
-    "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;)V",
-    () => undefined,
-  );
+  runtime.registerNative(PIM, "fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;", () => 0);
+  runtime.registerNative(PIM, "fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;", () => 0);
+  runtime.registerNative(PIM, "toSerialFormat", "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;)V", () => undefined);
 
-  // 空联系人列表查询：所有字段均不支持，items 为空枚举。
-  for (const [listClass, method, descriptor, value] of [
-    [CONTACT_LIST, "isSupportedField", "(I)Z", () => 0],
-    [CONTACT_LIST, "isSupportedAttribute", "(II)Z", () => 0],
-    [CONTACT_LIST, "getFieldDataType", "(I)I", () => -1],
-    [CONTACT_LIST, "getFieldLabel", "(I)Ljava/lang/String;", (r: Runtime) => r.internString("")],
-    [CONTACT_LIST, "numItems", "()I", () => 0],
-    [CONTACT_LIST, "maxCategories", "()I", () => 0],
-    [CONTACT_LIST, "getFields", "()[I", (r: Runtime) => intArray(r)],
-    [CONTACT_LIST, "getSupportedFields", "()[I", (r: Runtime) => intArray(r)],
-    [CONTACT_LIST, "getRequiredFields", "()[I", (r: Runtime) => intArray(r)],
-    [CONTACT_LIST, "getSupportedAttributes", "(I)[I", (r: Runtime) => intArray(r)],
-    [CONTACT_LIST, "getCategories", "()[Ljava/lang/String;", (r: Runtime) => stringArray(r)],
-    [CONTACT_LIST, "getCategory", "(I)Ljava/lang/String;", (r: Runtime) => r.internString("")],
-    [CONTACT_LIST, "items", "()Ljava/util/Enumeration;", (r: Runtime) => emptyEnumeration(r)],
-    [CONTACT_LIST, "items", "(Ljavax/microedition/pim/PIMItem;)Ljava/util/Enumeration;", (r: Runtime) => emptyEnumeration(r)],
-    [PIM_LIST, "isSupportedField", "(I)Z", () => 0],
-    [PIM_LIST, "isSupportedAttribute", "(II)Z", () => 0],
-    [PIM_LIST, "getFieldDataType", "(I)I", () => -1],
-    [PIM_LIST, "getFieldLabel", "(I)Ljava/lang/String;", (r: Runtime) => r.internString("")],
-    [PIM_LIST, "numItems", "()I", () => 0],
-    [PIM_LIST, "maxCategories", "()I", () => 0],
-    [PIM_LIST, "getFields", "()[I", (r: Runtime) => intArray(r)],
-    [PIM_LIST, "getSupportedFields", "()[I", (r: Runtime) => intArray(r)],
-    [PIM_LIST, "getRequiredFields", "()[I", (r: Runtime) => intArray(r)],
-    [PIM_LIST, "getSupportedAttributes", "(I)[I", (r: Runtime) => intArray(r)],
-    [PIM_LIST, "getCategories", "()[Ljava/lang/String;", (r: Runtime) => stringArray(r)],
-    [PIM_LIST, "getCategory", "(I)Ljava/lang/String;", (r: Runtime) => r.internString("")],
-    [PIM_LIST, "items", "()Ljava/util/Enumeration;", (r: Runtime) => emptyEnumeration(r)],
-    [PIM_LIST, "items", "(Ljavax/microedition/pim/PIMItem;)Ljava/util/Enumeration;", (r: Runtime) => emptyEnumeration(r)],
-    [EVENT_LIST, "getSupportedFields", "()[I", (r: Runtime) => intArray(r)],
-    [TODO_LIST, "getSupportedFields", "()[I", (r: Runtime) => intArray(r)],
-  ] as const) {
-    runtime.registerNative(listClass, method, descriptor, value as never);
-  }
-  const pimExceptionNative = (runtime_: Runtime): never =>
-    throwJava(runtime_, PIM_EXCEPTION, "PIM 操作不支持");
+  // ---- PIMList / ContactList 查询与类别 -----------------------------------
+  const registerListNative = (name: string, descriptor: string, fn: (runtime_: Runtime, args: readonly number[]) => number | undefined | void): void => {
+    for (const className of [PIM_LIST, CONTACT_LIST]) {
+      runtime.registerNative(className, name, descriptor, fn as never);
+    }
+  };
+  const supportedFields = (): number[] => [...CONTACT_FIELDS.keys()].sort((a, b) => a - b);
+
+  registerListNative("getSupportedFields", "()[I", (runtime_) => intArray(runtime_, supportedFields()));
+  registerListNative("isSupportedField", "(I)Z", (_runtime, args) => (CONTACT_FIELDS.has(args[1]) ? 1 : 0));
+  registerListNative("getFieldDataType", "(I)I", (_runtime, args) => CONTACT_FIELDS.get(args[1])?.type ?? -1);
+  registerListNative("getFieldLabel", "(I)Ljava/lang/String;", (runtime_, args) => runtime_.internString(CONTACT_FIELDS.get(args[1])?.label ?? ""));
+  registerListNative("getAttributeLabel", "(I)Ljava/lang/String;", (runtime_, args) => {
+    const attribute = args[1];
+    const match = ATTRIBUTE_BITS.find(([bit]) => bit === attribute);
+    return runtime_.internString(match?.[1] ?? "");
+  });
+  registerListNative("getSupportedAttributes", "(I)[I", (runtime_, args) =>
+    intArray(runtime_, CONTACT_FIELDS.has(args[1]) ? ATTRIBUTE_BITS.map(([bit]) => bit) : []),
+  );
+  registerListNative("isSupportedAttribute", "(II)Z", (_runtime, args) => {
+    const [field, attribute] = [args[1], args[2]];
+    if (!CONTACT_FIELDS.has(field)) return 0;
+    if (attribute === ATTR_NONE) return 1;
+    return (attribute & ~ATTR_MASK) === 0 && (ATTR_MASK & attribute) !== 0 ? 1 : 0;
+  });
+  registerListNative("getSupportedArrayElements", "(I)[I", (runtime_, args) => {
+    const def = CONTACT_FIELDS.get(args[1]);
+    return intArray(runtime_, def?.arraySize ? Array.from({ length: def.arraySize }, (_, index) => index) : []);
+  });
+  registerListNative("isSupportedArrayElement", "(II)Z", (_runtime, args) => {
+    const [field, element] = [args[1], args[2]];
+    const def = CONTACT_FIELDS.get(field);
+    return def?.arraySize !== undefined && element >= 0 && element < def.arraySize ? 1 : 0;
+  });
+  registerListNative("getArrayElementLabel", "(II)Ljava/lang/String;", (runtime_, args) => {
+    const def = CONTACT_FIELDS.get(args[1]);
+    return runtime_.internString(def?.arrayLabels?.[args[2]] ?? "");
+  });
+  registerListNative("stringArraySize", "(I)I", (_runtime, args) => CONTACT_FIELDS.get(args[1])?.arraySize ?? 0);
+  registerListNative("maxValues", "(I)I", (_runtime, args) => CONTACT_FIELDS.get(args[1])?.maxValues ?? 0);
+  registerListNative("numItems", "()I", (runtime_, args) => listOf(runtime_, args[0]).items.length);
+  registerListNative("maxCategories", "()I", () => -1);
+  registerListNative("getName", "()Ljava/lang/String;", (runtime_) => runtime_.internString("contacts"));
+
+  registerListNative("addCategory", "(Ljava/lang/String;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureWritable(runtime_, list);
+    const category = stringArg(runtime_, args[1], "category");
+    if (category.length === 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "类别不能为空");
+    list.categories.add(category);
+    return undefined;
+  });
+  registerListNative("removeCategory", "(Ljava/lang/String;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureWritable(runtime_, list);
+    const category = stringArg(runtime_, args[1], "category");
+    list.categories.delete(category);
+    for (const item of list.items) item.categories.delete(category);
+    return undefined;
+  });
+  registerListNative("deleteCategory", "(Ljava/lang/String;Z)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureWritable(runtime_, list);
+    const category = stringArg(runtime_, args[1], "category");
+    list.categories.delete(category);
+    const unassign = args[2] !== 0;
+    for (let index = list.items.length - 1; index >= 0; index -= 1) {
+      const item = list.items[index]!;
+      if (item.categories.delete(category) && unassign && item.categories.size === 0) {
+        list.items.splice(index, 1);
+        item.committed = false;
+        notify(list, item, CONTACT_REMOVED);
+      }
+    }
+    return undefined;
+  });
+  registerListNative("renameCategory", "(Ljava/lang/String;Ljava/lang/String;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureWritable(runtime_, list);
+    const current = stringArg(runtime_, args[1], "currentCategory");
+    const next = stringArg(runtime_, args[2], "newCategory");
+    if (next.length === 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "新类别不能为空");
+    if (list.categories.delete(current)) list.categories.add(next);
+    for (const item of list.items) {
+      if (item.categories.delete(current)) item.categories.add(next);
+    }
+    return undefined;
+  });
+  registerListNative("getCategories", "()[Ljava/lang/String;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureOpen(runtime_, list);
+    return stringArray(runtime_, [...list.categories].sort());
+  });
+  registerListNative("getCategory", "(I)Ljava/lang/String;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureOpen(runtime_, list);
+    const categories = [...list.categories].sort();
+    const category = categories[args[1]];
+    if (category === undefined) throwJava(runtime_, "java/lang/IndexOutOfBoundsException", "类别下标越界");
+    return runtime_.internString(category);
+  });
+  registerListNative("isCategory", "(Ljava/lang/String;)Z", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureOpen(runtime_, list);
+    const category = stringArg(runtime_, args[1], "category");
+    return list.categories.has(category) ? 1 : 0;
+  });
+  registerListNative("close", "()V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    list.closed = true;
+    return undefined;
+  });
+
+  const makeItemsEnum = (runtime_: Runtime, items: PimItemState[]): number =>
+    enumerate(runtime_, items.map((item) => item.handle));
+  registerListNative("items", "()Ljava/util/Enumeration;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureOpen(runtime_, list);
+    return makeItemsEnum(runtime_, list.items);
+  });
+  registerListNative("items", "(Ljavax/microedition/pim/PIMItem;)Ljava/util/Enumeration;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureOpen(runtime_, list);
+    const pattern = itemOf(runtime_, args[1]);
+    return makeItemsEnum(runtime_, list.items.filter((item) => matchingItem(item, pattern)));
+  });
+  registerListNative("items", "(Ljava/lang/String;)Ljava/util/Enumeration;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureOpen(runtime_, list);
+    const needle = stringArg(runtime_, args[1], "matchingValue").toLowerCase();
+    return makeItemsEnum(
+      runtime_,
+      list.items.filter((item) => itemContainsString(item, needle)),
+    );
+  });
+  registerListNative("itemsByCategory", "(Ljava/lang/String;)Ljava/util/Enumeration;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureOpen(runtime_, list);
+    if (args[1] === 0) return makeItemsEnum(runtime_, list.items.filter((item) => item.categories.size === 0));
+    const category = runtime_.stringAt(args[1]);
+    return makeItemsEnum(runtime_, list.items.filter((item) => item.categories.has(category)));
+  });
+  registerListNative("removeItem", "(Ljavax/microedition/pim/PIMItem;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    const item = itemOf(runtime_, args[1]);
+    if (item.list !== list) throwJava(runtime_, PIM_EXCEPTION, "项目不属于该列表");
+    removeItem(runtime_, list, item);
+    return undefined;
+  });
+
+  // ---- ContactList 管理 ---------------------------------------------------
+  runtime.registerNative(CONTACT_LIST, "createContact", "()Ljavax/microedition/pim/Contact;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureWritable(runtime_, list);
+    return newItem(list).handle;
+  });
+  runtime.registerNative(CONTACT_LIST, "importContact", "(Ljavax/microedition/pim/Contact;)Ljavax/microedition/pim/Contact;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    ensureWritable(runtime_, list);
+    const source = itemOf(runtime_, args[1]);
+    return cloneItem(list, source).handle;
+  });
+  runtime.registerNative(CONTACT_LIST, "removeContact", "(Ljavax/microedition/pim/Contact;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    const item = itemOf(runtime_, args[1]);
+    if (item.list !== list) throwJava(runtime_, PIM_EXCEPTION, "联系人不属于该列表");
+    removeItem(runtime_, list, item);
+    return undefined;
+  });
+  runtime.registerNative(CONTACT_LIST, "addContactListener", "(Ljavax/microedition/pim/ContactListListener;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    const listener = args[1];
+    if (listener === 0) throwJava(runtime_, "java/lang/NullPointerException", "listener 为 null");
+    if (!list.listeners.includes(listener)) list.listeners.push(listener);
+    return undefined;
+  });
+  runtime.registerNative(CONTACT_LIST, "removeContactListener", "(Ljavax/microedition/pim/ContactListListener;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    const listener = args[1];
+    if (listener === 0) throwJava(runtime_, "java/lang/NullPointerException", "listener 为 null");
+    list.listeners = list.listeners.filter((candidate) => candidate !== listener);
+    return undefined;
+  });
+
+  // ---- PIMItem / Contact 值存储（注册到 PIM_ITEM，CONTACT 继承） -------------
+  const registerItemNative = (name: string, descriptor: string, fn: (runtime_: Runtime, args: readonly number[]) => number | undefined | void): void => {
+    for (const className of [PIM_ITEM, CONTACT]) {
+      runtime.registerNative(className, name, descriptor, fn as never);
+    }
+  };
+  registerItemNative("getPIMList", "()Ljavax/microedition/pim/PIMList;", (runtime_, args) => itemOf(runtime_, args[0]).list.handle);
+  registerItemNative("isModified", "()Z", (runtime_, args) => (itemOf(runtime_, args[0]).modified ? 1 : 0));
+  registerItemNative("commit", "()V", (runtime_, args) => {
+    commitItem(runtime_, itemOf(runtime_, args[0]));
+    return undefined;
+  });
+  registerItemNative("getFields", "()[I", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    const fields = [...item.fields.entries()]
+      .filter(([, values]) => values.length > 0)
+      .map(([field]) => field)
+      .sort((a, b) => a - b);
+    return intArray(runtime_, fields);
+  });
+  registerItemNative("countValues", "(I)I", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    fieldDef(runtime_, args[1]);
+    return item.fields.get(args[1])?.length ?? 0;
+  });
+  registerItemNative("getAttributes", "(II)I", (runtime_, args) => valueAt(runtime_, itemOf(runtime_, args[0]), args[1], args[2]).attributes);
+
+  // add*
+  registerItemNative("addString", "(IILjava/lang/String;)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    addValue(runtime_, item, args[1], STRING, stringArg(runtime_, args[3], "value"), args[2]);
+    return undefined;
+  });
+  registerItemNative("addStringArray", "(II[Ljava/lang/String;)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    addValue(runtime_, item, args[1], STRING_ARRAY, stringArrayArg(runtime_, args[3], "value"), args[2]);
+    return undefined;
+  });
+  registerItemNative("addInt", "(III)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    addValue(runtime_, item, args[1], INT, args[3] | 0, args[2]);
+    return undefined;
+  });
+  registerItemNative("addBoolean", "(IIZ)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    addValue(runtime_, item, args[1], BOOLEAN, args[3] !== 0 ? 1 : 0, args[2]);
+    return undefined;
+  });
+  registerItemNative("addDate", "(IIJ)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    addValue(runtime_, item, args[1], DATE, longAt(args, 3), args[2]);
+    return undefined;
+  });
+  registerItemNative("addBinary", "(II[BII)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    addValue(runtime_, item, args[1], BINARY, bytesArg(runtime_, args[3], args[4], args[5], "value"), args[2]);
+    return undefined;
+  });
+
+  // set*
+  registerItemNative("setString", "(IIILjava/lang/String;)V", (runtime_, args) => {
+    setValue(runtime_, itemOf(runtime_, args[0]), args[1], args[2], STRING, stringArg(runtime_, args[4], "value"), args[3]);
+    return undefined;
+  });
+  registerItemNative("setStringArray", "(III[Ljava/lang/String;)V", (runtime_, args) => {
+    setValue(runtime_, itemOf(runtime_, args[0]), args[1], args[2], STRING_ARRAY, stringArrayArg(runtime_, args[4], "value"), args[3]);
+    return undefined;
+  });
+  registerItemNative("setInt", "(IIII)V", (runtime_, args) => {
+    setValue(runtime_, itemOf(runtime_, args[0]), args[1], args[2], INT, args[4] | 0, args[3]);
+    return undefined;
+  });
+  registerItemNative("setBoolean", "(IIIZ)V", (runtime_, args) => {
+    setValue(runtime_, itemOf(runtime_, args[0]), args[1], args[2], BOOLEAN, args[4] !== 0 ? 1 : 0, args[3]);
+    return undefined;
+  });
+  registerItemNative("setDate", "(IIIJ)V", (runtime_, args) => {
+    setValue(runtime_, itemOf(runtime_, args[0]), args[1], args[2], DATE, longAt(args, 4), args[3]);
+    return undefined;
+  });
+  registerItemNative("setBinary", "(III[BII)V", (runtime_, args) => {
+    setValue(
+      runtime_,
+      itemOf(runtime_, args[0]),
+      args[1],
+      args[2],
+      BINARY,
+      bytesArg(runtime_, args[4], args[5], args[6], "value"),
+      args[3],
+    );
+    return undefined;
+  });
+
+  // get*
+  registerItemNative("getString", "(II)Ljava/lang/String;", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    fieldDef(runtime_, args[1]);
+    const value = valueAt(runtime_, item, args[1], args[2]);
+    if (typeof value.value !== "string") throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是字符串类型`);
+    return runtime_.internString(value.value);
+  });
+  registerItemNative("getStringArray", "(II)[Ljava/lang/String;", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    fieldDef(runtime_, args[1]);
+    const value = valueAt(runtime_, item, args[1], args[2]);
+    if (!Array.isArray(value.value)) throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是字符串数组类型`);
+    return stringArray(runtime_, value.value as Array<string | null>);
+  });
+  registerItemNative("getInt", "(II)I", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    fieldDef(runtime_, args[1]);
+    const value = valueAt(runtime_, item, args[1], args[2]);
+    if (typeof value.value !== "number") throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是整数类型`);
+    return value.value | 0;
+  });
+  registerItemNative("getBoolean", "(II)Z", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    fieldDef(runtime_, args[1]);
+    const value = valueAt(runtime_, item, args[1], args[2]);
+    if (typeof value.value !== "number") throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是布尔类型`);
+    return value.value !== 0 ? 1 : 0;
+  });
+  registerItemNative("getDate", "(II)J", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    fieldDef(runtime_, args[1]);
+    const value = valueAt(runtime_, item, args[1], args[2]);
+    if (typeof value.value !== "number") throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是日期类型`);
+    return value.value;
+  });
+  registerItemNative("getBinary", "(II)[B", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    fieldDef(runtime_, args[1]);
+    const value = valueAt(runtime_, item, args[1], args[2]);
+    if (!(value.value instanceof Uint8Array)) throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是二进制类型`);
+    return byteArray(runtime_, value.value);
+  });
+  registerItemNative("removeValue", "(II)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    ensureWritable(runtime_, item.list);
+    fieldDef(runtime_, args[1]);
+    const values = requireValues(item, args[1]);
+    if (args[2] < 0 || args[2] >= values.length) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `字段 ${args[1]} 下标越界：${args[2]}`);
+    }
+    values.splice(args[2], 1);
+    if (values.length === 0) item.fields.delete(args[1]);
+    item.modified = true;
+    return undefined;
+  });
+
+  // categories on item
+  registerItemNative("addToCategory", "(Ljava/lang/String;)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    ensureWritable(runtime_, item.list);
+    const category = stringArg(runtime_, args[1], "category");
+    if (category.length === 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "类别不能为空");
+    item.categories.add(category);
+    item.list.categories.add(category);
+    item.modified = true;
+    return undefined;
+  });
+  registerItemNative("removeFromCategory", "(Ljava/lang/String;)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    ensureWritable(runtime_, item.list);
+    const category = stringArg(runtime_, args[1], "category");
+    item.categories.delete(category);
+    item.modified = true;
+    return undefined;
+  });
+  registerItemNative("getCategories", "()[Ljava/lang/String;", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    return stringArray(runtime_, [...item.categories].sort());
+  });
+  registerItemNative("maxCategories", "()I", () => -1);
+
+  // Contact 便捷方法
+  runtime.registerNative(CONTACT, "getPreferredIndex", "(I)I", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    fieldDef(runtime_, args[1]);
+    const values = requireValues(item, args[1]);
+    return values.findIndex((entry) => (entry.attributes & CONTACT_CONSTANTS.ATTR_PREFERRED!) !== 0);
+  });
+  runtime.registerNative(CONTACT, "getFormattedName", "()Ljava/lang/String;", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    const value = item.fields.get(CONTACT_CONSTANTS.FORMATTED_NAME!)?.[0]?.value;
+    return runtime_.internString(typeof value === "string" ? value : "");
+  });
+  runtime.registerNative(CONTACT, "setFormattedName", "(Ljava/lang/String;)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    ensureWritable(runtime_, item.list);
+    const text = stringArg(runtime_, args[1], "formattedName");
+    const field = CONTACT_CONSTANTS.FORMATTED_NAME!;
+    const values = item.fields.get(field);
+    if (values && values.length > 0) values[0]!.value = text;
+    else item.fields.set(field, [{ value: text, attributes: ATTR_NONE }]);
+    item.modified = true;
+    return undefined;
+  });
+  runtime.registerNative(CONTACT, "getRevision", "()Ljava/lang/String;", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    const value = item.fields.get(CONTACT_CONSTANTS.REVISION!)?.[0]?.value;
+    return runtime_.internString(typeof value === "number" ? String(value) : "");
+  });
+  runtime.registerNative(CONTACT, "setRevision", "(Ljava/lang/String;)V", (runtime_, args) => {
+    const item = itemOf(runtime_, args[0]);
+    ensureWritable(runtime_, item.list);
+    const text = runtime_.stringAt(args[1]);
+    const field = CONTACT_CONSTANTS.REVISION!;
+    const values = item.fields.get(field);
+    const numeric = Number(text);
+    const value = text.length > 0 && Number.isFinite(numeric) ? numeric : Date.now();
+    if (values && values.length > 0) values[0]!.value = value;
+    else item.fields.set(field, [{ value, attributes: ATTR_NONE }]);
+    item.modified = true;
+    return undefined;
+  });
+
+  // 无存储的 EVENT/TODO 列表：保留形状，操作抛 PIMException。
+  const unsupportedList = (runtime_: Runtime): never =>
+    throwJava(runtime_, PIM_EXCEPTION, "该列表类型没有可用存储");
   for (const [listClass, method, descriptor] of [
-    [CONTACT_LIST, "addCategory", "(Ljava/lang/String;)V"],
-    [CONTACT_LIST, "removeCategory", "(Ljava/lang/String;)V"],
-    [CONTACT_LIST, "renameCategory", "(Ljava/lang/String;Ljava/lang/String;)V"],
-    [CONTACT_LIST, "removeItem", "(Ljavax/microedition/pim/PIMItem;)V"],
-    [CONTACT_LIST, "removeContact", "(Ljavax/microedition/pim/Contact;)V"],
-    [CONTACT_LIST, "createContact", "()Ljavax/microedition/pim/Contact;"],
-    [CONTACT_LIST, "importContact", "(Ljavax/microedition/pim/Contact;)Ljavax/microedition/pim/Contact;"],
-    [CONTACT_LIST, "addContactListener", "(Ljavax/microedition/pim/ContactListListener;)V"],
-    [CONTACT_LIST, "removeContactListener", "(Ljavax/microedition/pim/ContactListListener;)V"],
     [EVENT_LIST, "addEvent", "(Ljavax/microedition/pim/Event;)V"],
     [EVENT_LIST, "removeEvent", "(Ljavax/microedition/pim/Event;)V"],
     [TODO_LIST, "addTodo", "(Ljavax/microedition/pim/Todo;)V"],
     [TODO_LIST, "removeTodo", "(Ljavax/microedition/pim/Todo;)V"],
+    [EVENT_LIST, "getSupportedFields", "()[I"],
+    [TODO_LIST, "getSupportedFields", "()[I"],
+    [EVENT_LIST, "getSupportedAttributes", "(I)[I"],
+    [TODO_LIST, "getSupportedAttributes", "(I)[I"],
   ] as const) {
-    runtime.registerNative(listClass, method, descriptor, (runtime_) => pimExceptionNative(runtime_));
+    runtime.registerNative(listClass, method, descriptor, (runtime_) => {
+      if (method === "getSupportedFields") return intArray(runtime_, []);
+      if (method === "getSupportedAttributes") return intArray(runtime_, []);
+      return unsupportedList(runtime_);
+    });
   }
-  for (const m of PIM_ITEM_METHODS) {
-    const returnType = m.descriptor.slice(m.descriptor.indexOf(")") + 1);
-    const handler =
-      returnType === "V"
-        ? () => undefined
-        : returnType === "[I" || returnType === "[B"
-          ? (runtime_: Runtime) => runtime_.allocateArray(returnType.slice(1, 2), 0)
-          : returnType === "Ljava/lang/String;"
-            ? (runtime_: Runtime) => runtime_.internString("")
-            : returnType === "Ljavax/microedition/pim/PIMItem;"
-              ? (_runtime_: Runtime, args: readonly number[]) => args[0]
-              : () => 0;
-    runtime.registerNative(PIM_ITEM, m.name, m.descriptor, handler as never);
+}
+
+function scalarEquals(left: PimScalar, right: PimScalar): boolean {
+  if (left instanceof Uint8Array && right instanceof Uint8Array) {
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i += 1) if (left[i] !== right[i]) return false;
+    return true;
   }
-  for (const m of CONTACT_METHODS) {
-    const handler =
-      m.name === "getRevision" || m.name === "getFormattedName"
-        ? (runtime_: Runtime) => runtime_.internString("")
-        : m.name === "setRevision" || m.name === "setFormattedName"
-          ? () => undefined
-          : () => undefined;
-    runtime.registerNative(CONTACT, m.name, m.descriptor, handler as never);
+  if (Array.isArray(left) && Array.isArray(right)) {
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i += 1) if (left[i] !== right[i]) return false;
+    return true;
   }
+  return left === right;
+}
+
+function itemContainsString(item: PimItemState, needle: string): boolean {
+  for (const values of item.fields.values()) {
+    for (const entry of values) {
+      if (typeof entry.value === "string") {
+        if (entry.value.toLowerCase().includes(needle)) return true;
+      } else if (Array.isArray(entry.value)) {
+        for (const part of entry.value) {
+          if (typeof part === "string" && part.toLowerCase().includes(needle)) return true;
+        }
+      }
+    }
+  }
+  return false;
 }
