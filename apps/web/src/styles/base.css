@@ -478,11 +478,23 @@ select {
 
 .settings__group {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 2px;
   border: 1px solid #dfe5e1;
   border-radius: 8px;
   background: #f4f7f5;
   gap: 2px;
+}
+
+.settings__select {
+  height: 28px;
+  max-width: 260px;
+  padding: 0 8px;
+  border: 1px solid #dfe5e1;
+  border-radius: 8px;
+  background: #f4f7f5;
+  color: var(--ink);
+  font-size: 11px;
 }
 
 .settings__group-button {

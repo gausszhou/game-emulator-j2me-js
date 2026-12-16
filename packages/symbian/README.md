@@ -4,7 +4,8 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 
 它模拟的是一台「诺基亚 S60 手机的开机后状态」——用户看到的是待机屏，
 点开菜单能看到装过的游戏，启动游戏后前台切到 MIDP 画面。
-**不依赖 DOM**：只往一块 RGBA 缓冲（默认 240×320，支持切换到 176×208）上画，像素由宿主搬到页面。
+**不依赖 DOM**：只往一块 RGBA 缓冲（默认 240×320，支持 128×160、176×208、176×220、208×208、
+320×240、360×640 切换）上画，像素由宿主搬到页面。
 
 ## 能力
 
@@ -20,7 +21,7 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 | 应用商店 | `renderStore`：条目图标 + 安装状态；清单图标与已安装图标自动回退 |
 | 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换、`pauseApp`/`startApp` 生命周期 |
 | 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停；宿主默认保留 4 个 Runtime（`maxTasks` 可配置，超出按 LRU 销毁并提示） |
-| 设置 | `renderSettings`：屏幕尺寸（176×208 / 240×320）、应用列表布局等可持久化设置项 |
+| 设置 | `renderSettings`：屏幕尺寸（七套档案）、应用列表布局等可持久化设置项 |
 | 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储 |
 | 主题 | `S60` / `METRICS`：配色与度量常量 |
 
@@ -40,7 +41,13 @@ shell.openTasks(cells, "Demo");     // 打开任务列表
 shell.openSettings([{ key: "menuLayout", label: "应用列表布局", value: "列表" }]);
 
 // 应用会话：创建 MIDP 环境并推进
-const session = new RuntimeSession({ record, app, jar, storage });
+const session = new RuntimeSession({
+  record,
+  app,
+  jar,
+  storage,
+  platform: "SonyEricssonS700", // 写入 microedition.platform
+});
 session.start();
 session.keyPressed(-5);             // FIRE
 session.keyReleased(-5);
@@ -113,7 +120,7 @@ pnpm vitest run packages/symbian
 
 ## 已知限制
 
-- 支持 176×208 与 240×320 两套分辨率档案（ADR-0019），其余尺寸与主题切换尚未支持；
+- 支持七套分辨率档案（ADR-0019 / ADR-0020），主题切换尚未支持；设备档案（平台串）由宿主传入；
 - 菜单没有文件夹与长按菜单；
 - 输入映射覆盖 S60 的常用键，缺少拨号盘长按、音量键等次要按键；
 - 同一时刻只有一个应用在前台；后台默认最多保留 3 个暂停的 Runtime（总数
@@ -124,4 +131,5 @@ pnpm vitest run packages/symbian
 
 - [ADR-0015](../../docs/adr/0015-symbian-shell-and-ams.md)：OS 外壳与 AMS 的设计
 - [ADR-0019](../../docs/adr/0019-screen-resolution-profiles.md)：176×208 / 240×320 分辨率档案
+- [ADR-0020](../../docs/adr/0020-device-profiles-and-extended-screens.md)：设备档案与扩展屏幕尺寸
 - [ADR-0014](../../docs/adr/0014-extend-scope-optional-packages.md)：可选包的范围

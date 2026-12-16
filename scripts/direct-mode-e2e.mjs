@@ -194,6 +194,8 @@ try {
           ? {
               screenSize: j2me.screenSize ?? null,
               surfaceSize: j2me.surfaceSize ?? null,
+              deviceProfile: j2me.deviceProfile ?? null,
+              platform: j2me.platform ?? null,
               running: j2me.running ?? false,
               status: j2me.status ?? null,
             }
@@ -201,6 +203,7 @@ try {
         canvas,
         pixels,
         stored: localStorage.getItem("j2me:screen-size"),
+        storedDevice: localStorage.getItem("j2me:device-profile"),
         settingsOpen: Boolean(document.querySelector(".settings")),
         diagErrors: diag
           ? diag.snapshot().filter((entry) => entry.level === "error").length
@@ -234,6 +237,37 @@ try {
     await delay(150);
   }
 
+  async function openSettings() {
+    const opened = await evaluate(`(() => {
+      if (document.querySelector(".settings")) return true;
+      const button = document.querySelector('button[aria-label="设置"]');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    expect(opened, "找不到设置按钮");
+    await waitFor("Boolean(document.querySelector('.settings'))", "设置面板打开");
+  }
+
+  async function closeSettings() {
+    await evaluate(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+    await delay(150);
+  }
+
+  async function setDeviceProfile(profileId) {
+    await openSettings();
+    const picked = await evaluate(`(() => {
+      const select = document.querySelector('select[aria-label="设备档案"]');
+      if (!select) return false;
+      select.value = ${JSON.stringify(profileId)};
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      return select.value === ${JSON.stringify(profileId)};
+    })()`);
+    expect(picked, `设置面板缺少设备档案 ${profileId}`);
+    await delay(350);
+    await closeSettings();
+  }
+
   async function assertActiveSize(size, sizeId, stored, label) {
     const state = await readState();
     expect(!state.osMode, `${label}：不应挂载 OS 外壳`, state);
@@ -250,7 +284,9 @@ try {
       `${label}：canvas 内在尺寸不对`,
       state.canvas,
     );
-    expect(state.stored === stored, `${label}：localStorage 未持久化`, state.stored);
+    if (stored !== undefined) {
+      expect(state.stored === stored, `${label}：localStorage 未持久化`, state.stored);
+    }
     expect(state.pixels?.white > 0, `${label}：画面没有绘制，缺少白色 HI`, state.pixels);
     for (const corner of ["topLeft", "topRight", "bottomLeft", "bottomRight"]) {
       expect(
@@ -312,6 +348,20 @@ try {
       `canvas=${large.canvas.width}×${large.canvas.height}`,
   );
 
+  console.log("3.1 切到 128×160（最矮屏）");
+  await setScreenSize("128×160");
+  const tiny = await assertActiveSize(
+    { width: 128, height: 160 },
+    "128x160",
+    "128x160",
+    "切到 128×160",
+  );
+  console.log(
+    `   surface=${tiny.j2me.surfaceSize.width}×${tiny.j2me.surfaceSize.height}，` +
+      `canvas=${tiny.canvas.width}×${tiny.canvas.height}`,
+  );
+  await shot("02b-direct-128x160");
+
   console.log("4. 刷新后从 localStorage 恢复 176×208");
   await setScreenSize("176×208");
   await send("Page.navigate", { url: URL_BASE });
@@ -332,7 +382,36 @@ try {
   );
   await shot("03-restored-176x208");
 
-  console.log("5. 无会话（JAR 加载失败）时占位画面也随分辨率重排");
+  console.log("5. 选择设备档案 Nokia 6600（176×220）：更新平台串与分辨率");
+  await setDeviceProfile("nokia-6600");
+  const profileState = await assertActiveSize(
+    { width: 176, height: 220 },
+    "176x220",
+    "176x220",
+    "选择设备档案 Nokia 6600",
+  );
+  expect(
+    profileState.j2me?.deviceProfile === "nokia-6600",
+    "调试钩子设备档案未同步",
+    profileState.j2me?.deviceProfile,
+  );
+  expect(
+    profileState.j2me?.platform?.includes("Nokia6600") === true,
+    "平台串未切到 Nokia6600",
+    profileState.j2me?.platform,
+  );
+  expect(
+    profileState.storedDevice === "nokia-6600",
+    "设备档案未持久化",
+    profileState.storedDevice,
+  );
+  console.log(
+    `   surface=${profileState.j2me.surfaceSize.width}×${profileState.j2me.surfaceSize.height}，` +
+      `platform=${profileState.j2me.platform}，deviceStored=${profileState.storedDevice}`,
+  );
+  await shot("04-direct-device-nokia-6600");
+
+  console.log("6. 无会话（JAR 加载失败）时占位画面也随分辨率重排");
   await evaluate(`localStorage.removeItem("j2me:screen-size")`);
   const missing = new URL(URL_BASE);
   missing.searchParams.set("os", "0");
@@ -374,7 +453,38 @@ try {
     `   占位 canvas=${placeholder.canvas.width}×${placeholder.canvas.height}，` +
       `stored=${placeholder.stored}`,
   );
-  await shot("04-placeholder-176x208");
+  await shot("05-placeholder-176x208");
+
+  console.log("7. ?device= 参数启动时覆盖档案与原生分辨率（360×640）");
+  const deviceUrl = new URL(URL_BASE);
+  deviceUrl.searchParams.set("device", "nokia-n97");
+  await send("Page.navigate", { url: deviceUrl.toString() });
+  await waitFor(
+    "Boolean(window.__j2me?.running && window.__j2me?.surfaceSize)",
+    "?device= 启动 hello-canvas",
+  );
+  await delay(300);
+  const n97 = await assertActiveSize(
+    { width: 360, height: 640 },
+    "360x640",
+    undefined,
+    "?device=nokia-n97",
+  );
+  expect(
+    n97.j2me?.deviceProfile === "nokia-n97",
+    "?device= 未切换设备档案",
+    n97.j2me?.deviceProfile,
+  );
+  expect(
+    n97.j2me?.platform?.includes("NokiaN97") === true,
+    "?device= 平台串未切换",
+    n97.j2me?.platform,
+  );
+  console.log(
+    `   surface=${n97.j2me.surfaceSize.width}×${n97.j2me.surfaceSize.height}，` +
+      `platform=${n97.j2me.platform}`,
+  );
+  await shot("06-device-url-nokia-n97");
 
   expect(runtimeErrors.length === 0, "浏览器运行期出现错误", runtimeErrors);
   ws.close();

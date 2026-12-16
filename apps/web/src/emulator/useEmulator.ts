@@ -1,5 +1,13 @@
 import { computed, ref, type Ref } from "vue";
-import { createRuntime, Interpreter, Jar, Suite, diagnostics } from "@gausszhou/j2me";
+import {
+  applyDeviceProfile,
+  createRuntime,
+  Interpreter,
+  Jar,
+  Suite,
+  diagnostics,
+  type DeviceProfile,
+} from "@gausszhou/j2me";
 import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "./textPainter.ts";
 import {
@@ -35,6 +43,14 @@ import {
 import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import { localStorageRms } from "./rms.ts";
 import { paintSkeleton } from "./skeleton.ts";
+import {
+  findDeviceProfile,
+  loadDeviceProfileId,
+  normalizeDeviceProfileId,
+  resolveDeviceProfile,
+  saveDeviceProfileId,
+  deviceProfileSizeId,
+} from "./deviceProfile.ts";
 
 /** 缩放档位，升序；`cycleZoom` 按这个顺序循环。 */
 const ZOOM_LEVELS = [0.5, 1, 1.25, 1.5, 2] as const;
@@ -64,12 +80,21 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const renderFilter = ref<RenderFilter>(loadRenderFilter());
   const fontRenderMode = ref<FontRenderMode>(loadFontRenderMode());
   const fontSize = ref<FontSize>(loadFontSize());
-  const screenSize = ref<ScreenSizeId>(loadScreenSize());
+  const startupParams = new URLSearchParams(window.location.search);
+  const startupDevice = startupParams.get("device");
+  const startupProfile = startupDevice ? findDeviceProfile(startupDevice) : undefined;
+  const deviceProfile = ref<string>(
+    startupProfile ? startupProfile.id : loadDeviceProfileId(),
+  );
+  const screenSize = ref<ScreenSizeId>(
+    startupProfile ? deviceProfileSizeId(startupProfile) : loadScreenSize(),
+  );
 
   /** 所有 MIDlet 会话共用一套音频输出；切换/重置时由旧会话的 shutdown 停干净。 */
   const audio = new BrowserAudio(undefined, audioStyle.value, volume.value);
   let host: DisplayHost | null = null;
   let interpreter: Interpreter | null = null;
+  let currentRuntime: ReturnType<typeof createRuntime> | null = null;
   let lastBoot: LastBoot | null = null;
   let loopStarted = false;
   let frameId = 0;
@@ -129,6 +154,12 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       get surfaceSize() {
         if (!host || host.destroyed) return null;
         return { width: host.surface.width, height: host.surface.height };
+      },
+      get deviceProfile() {
+        return deviceProfile.value;
+      },
+      get platform() {
+        return currentRuntime?.systemProperty("microedition.platform") ?? null;
       },
       get threads() {
         return interpreter?.describeThreads() ?? [];
@@ -249,8 +280,20 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     const oldInterpreter = interpreter;
     host = null;
     interpreter = null;
+    currentRuntime = null;
     running.value = false;
     oldHost?.shutdown(oldInterpreter ?? undefined);
+  }
+
+  /** 把设备档案（平台串）与实际屏幕尺寸写入运行时系统属性。 */
+  function applyProfileToRuntime(
+    runtime: ReturnType<typeof createRuntime>,
+    profile: DeviceProfile,
+    size: { width: number; height: number },
+  ): void {
+    applyDeviceProfile(runtime, profile);
+    runtime.setSystemProperty("j2me.screen.width", String(size.width));
+    runtime.setSystemProperty("j2me.screen.height", String(size.height));
   }
 
   function bootSuite(suite: Suite, name: string, index: number): void {
@@ -267,6 +310,12 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     try {
       teardown();
       const runtime = createRuntime();
+      currentRuntime = runtime;
+      applyProfileToRuntime(
+        runtime,
+        resolveDeviceProfile(deviceProfile.value),
+        resolveScreenSize(screenSize.value),
+      );
       Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value, "j2mejs", fontSize.value));
       installDiagnostics();
       const size = resolveScreenSize(screenSize.value);
@@ -407,6 +456,10 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     screenSize.value = normalized;
     saveScreenSize(normalized);
     const size = resolveScreenSize(normalized);
+    if (currentRuntime) {
+      currentRuntime.setSystemProperty("j2me.screen.width", String(size.width));
+      currentRuntime.setSystemProperty("j2me.screen.height", String(size.height));
+    }
     if (host) {
       try {
         const changed = host.setSize(
@@ -437,6 +490,19 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       0,
       0,
     );
+  }
+
+  /** 切换设备档案：更新平台串并同步到该档案的原生屏幕尺寸。 */
+  function setDeviceProfile(next: string): void {
+    const id = normalizeDeviceProfileId(next);
+    const profile = resolveDeviceProfile(id);
+    deviceProfile.value = id;
+    saveDeviceProfileId(id);
+    const sizeId = deviceProfileSizeId(profile);
+    if (screenSize.value !== sizeId) setScreenSize(sizeId);
+    if (currentRuntime) {
+      applyProfileToRuntime(currentRuntime, profile, resolveScreenSize(screenSize.value));
+    }
   }
 
   function cycleZoom(): void {
@@ -769,6 +835,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     fontRenderMode,
     fontSize,
     screenSize,
+    deviceProfile,
     canvasStyle,
     start,
     dispose,
@@ -781,6 +848,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     setFontRenderMode,
     setFontSize,
     setScreenSize,
+    setDeviceProfile,
     cycleZoom,
     resetZoom,
     keyDown,

@@ -27,7 +27,7 @@ apps/web / 脚本
 | 套件 | `Suite`：读 `META-INF/MANIFEST.MF`，**JAD 覆盖 manifest**，解析 `MIDlet-N` 列表与图标 |
 | 属性 | `Attributes`：大小写不敏感，支持 `Key: Value` 与 `Key: Value` 续行 |
 | 类路径 | `ClassPath`：JVM 内部名 → `ClassFile`，带缓存，缺类抛 `ClassNotFoundException` |
-| 设备档案 | `DEVICE_PROFILES`（Sony Ericsson S700 / Nokia 6230 / SGH-E700），`applyDeviceProfile` 写 `microedition.platform` 与屏幕属性 |
+| 设备档案 | `DEVICE_PROFILES`（Sony Ericsson S700 / S700i / W900i、Nokia N-Gage / 6230 / 6600 / E71 / N97、Samsung SGH-E700），`applyDeviceProfile` 写 `microedition.platform` 与屏幕属性 |
 | 透传 | `export *` 自 `midp`；`midp` 再导出 `cldc` / PAL，`cldc` 再导出 `jvm` 公共接口，因此 `j2me` 单一入口仍能看到全部下层符号 |
 
 解释器、`Runtime`、线程调度、`float` / `long` 语义都在 [`@gausszhou/j2me-jvm`](../jvm/README.md)；
@@ -96,5 +96,6 @@ pnpm bench           # 五类解释器基准（数字见根 README）
 - `jsr` / `ret` / `invokedynamic` 不支持，遇到时抛错并指出方法（解释器在 `jvm`）；
 - 线程是协作式单线程调度，没有真正的抢占；
 - `long` 用 hi/lo 双槽，超过 2⁵³ 的数值会损失精度（[ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)）；
-- 设备档案已实现并有用例，但**尚未接入 Web 宿主**——宿主目前固定 240×320；
+- 设备档案已接入 Web 宿主与 Symbian OS 外壳（设置面板 / `?device=` 选择，持久化到 localStorage）；
+  字体集、键码表与软键码尚未按设备档案分叉；
 - 预校验 class 只校验结构，不信任 `StackMapTable` 内容（[ADR-0004](../../docs/adr/0004-trust-preverified-structural-check.md)）。

@@ -82,6 +82,8 @@ const {
   setFontSize,
   screenSize,
   setScreenSize,
+  deviceProfile,
+  setDeviceProfile,
   keyDown,
   keyUp,
   softKeyLeft,
@@ -134,6 +136,11 @@ function applyFontSize(size: FontSize): void {
 function applyScreenSize(size: ScreenSizeId): void {
   setScreenSize(size);
   osHost?.setScreenSize(size);
+}
+
+function applyDeviceProfile(id: string): void {
+  setDeviceProfile(id);
+  osHost?.setDeviceProfile(id);
 }
 
 function openTasks(): void {
@@ -410,6 +417,7 @@ onMounted(() => {
       fontRenderMode: fontRenderMode.value,
       fontSize: fontSize.value,
       screenSize: screenSize.value,
+      deviceProfile: deviceProfile.value,
       onFps: (value) => {
         fps.value = value;
       },
@@ -678,6 +686,7 @@ function onWindowDrop(event: DragEvent): void {
       :font-render-mode="fontRenderMode"
       :font-size="fontSize"
       :screen-size="screenSize"
+      :device-profile="deviceProfile"
       :open="settingsOpen"
       @close="settingsOpen = false"
       @update:audio-style="applyAudioStyle"
@@ -685,6 +694,7 @@ function onWindowDrop(event: DragEvent): void {
       @update:font-render-mode="applyFontRenderMode"
       @update:font-size="applyFontSize"
       @update:screen-size="applyScreenSize"
+      @update:device-profile="applyDeviceProfile"
     />
 
     <KeymapPanel :open="keymapOpen" @close="keymapOpen = false" />

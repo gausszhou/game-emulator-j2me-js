@@ -38,7 +38,7 @@ export function renderOptions(screen: Screen, state: OptionsState): void {
   const bottom = screen.height - SOFTKEY_BAR_HEIGHT;
   const rowHeight = Math.min(
     42,
-    Math.max(24, Math.floor((bottom - top) / OPTION_ITEMS.length)),
+    Math.max(20, Math.floor((bottom - top) / OPTION_ITEMS.length)),
   );
   for (let index = 0; index < OPTION_ITEMS.length; index += 1) {
     const y = top + index * rowHeight;

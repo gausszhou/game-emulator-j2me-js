@@ -35,7 +35,12 @@ export function renderStandby(screen: Screen, state: StandbyState): void {
   const large = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_LARGE);
   graphics.setFont(large);
   graphics.setColor(S60.headerText);
-  graphics.drawString(state.clock, screen.width >> 1, centerY - 40 - large.getHeight(), 17);
+  // 矮屏（如 128×160）如果仍按固定 40px 上移，大号时钟会压到运营商文字上。
+  const clockY = Math.max(
+    STATUS_BAR_HEIGHT + 24,
+    centerY - 40 - large.getHeight(),
+  );
+  graphics.drawString(state.clock, screen.width >> 1, clockY, 17);
   graphics.setFont(normal);
 
   graphics.setColor(S60.statusText);

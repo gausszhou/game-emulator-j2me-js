@@ -24,6 +24,7 @@ import { Font, type TextPainter } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
 import { formatBytes, readResponseBytes } from "./download.ts";
+import { normalizeDeviceProfileId, resolveDeviceProfile } from "../emulator/deviceProfile.ts";
 
 /**
  * Symbian 外壳在浏览器里的驱动器（S3）。
@@ -63,6 +64,8 @@ export interface OsHostOptions {
   readonly onTaskEvicted?: (name: string) => void;
   /** 初始屏幕分辨率，缺省 240×320；安装/设置加载后以 `custom:screenSize` 为准。 */
   readonly screenSize?: ScreenSize | ScreenSizeId;
+  /** 设备档案 id（platform 字符串来源），缺省 Sony Ericsson S700。 */
+  readonly deviceProfile?: string;
 }
 
 export class OsHost {
@@ -85,6 +88,7 @@ export class OsHost {
   private settingsLayout: "list" | "grid" = "list";
   private settingsLoaded = false;
   private screenSizeValue: ScreenSize;
+  private deviceProfileValue: string;
   private frame: number | undefined;
   private lastPaint = 0;
   private lastTick = 0;
@@ -125,6 +129,7 @@ export class OsHost {
     this.onTaskEvicted = options.onTaskEvicted;
     this.maxTasks = Math.max(2, Math.floor(options.maxTasks ?? DEFAULT_MAX_TASKS));
     this.screenSizeValue = resolveScreenSize(options.screenSize);
+    this.deviceProfileValue = normalizeDeviceProfileId(options.deviceProfile);
     this.audioStyle = loadAudioStyle();
     this.audioVolume = loadVolume();
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
@@ -163,9 +168,36 @@ export class OsHost {
     return this.session;
   }
 
+  /** 前台会话当前读到的 `microedition.platform`（无会话时为 undefined）。 */
+  get currentPlatform(): string | undefined {
+    return this.session?.platform;
+  }
+
   /** 当前 OS 整屏尺寸。 */
   get screenSize(): ScreenSize {
     return { ...this.screenSizeValue };
+  }
+
+  /** 当前设备档案 id。 */
+  get deviceProfile(): string {
+    return this.deviceProfileValue;
+  }
+
+  /**
+   * 切换设备档案：更新平台串（含已存在任务的运行时系统属性），
+   * 并把整屏切到该档案的原生分辨率。
+   */
+  setDeviceProfile(id: string): boolean {
+    const profile = resolveDeviceProfile(id);
+    const profileChanged = profile.id !== this.deviceProfileValue;
+    this.deviceProfileValue = profile.id;
+    const sizeChanged = this.applyScreenSize(profile);
+    for (const task of this.tasks) task.session.setPlatform(profile.platform);
+    if (sizeChanged) {
+      this.present();
+      void this.persistScreenSize();
+    }
+    return profileChanged || sizeChanged;
   }
 
   /**
@@ -465,6 +497,7 @@ export class OsHost {
         storage,
         audio: taskAudio,
         screenSize: this.screenSizeValue,
+        platform: resolveDeviceProfile(this.deviceProfileValue).platform,
       });
       session.start();
       const now = Date.now();

@@ -23,6 +23,7 @@
 | [ADR-0017](./0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | 接受 |
 | [ADR-0018](./0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC 并做安装前置检查 | 接受 |
 | [ADR-0019](./0019-screen-resolution-profiles.md) | 屏幕分辨率档案：支持 176×208 与 240×320，可切换并持久化（修订 ADR-0015 §4） | 接受 |
+| [ADR-0020](./0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：七套屏幕尺寸、S700/S700i/W900i 等档案、宿主选择与 `?device=` | 接受 |
 
 ## 写作约定
 

@@ -397,11 +397,11 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ### 4.4 设备档案 · P0
 
-- [ ] 设备档案（DeviceProfile）：名称、屏幕尺寸、字体集、`microedition.platform`、键码表、软键码
-- [ ] 首档 **SonyEricsson S700**（240×320，`microedition.platform` = `SonyEricssonS700`），另备 S700i / W900i 档案；
+- [x] 设备档案（DeviceProfile）：名称、屏幕尺寸、`microedition.platform`；字体集、键码表、软键码按档案分叉待补
+- [x] 首档 **SonyEricsson S700**（240×320，`microedition.platform` = `SonyEricssonS700`），另备 S700i / W900i 档案（ADR-0020）
       首批目标由 KEmulator 以 SE S700 / S700i / W900i 配置运行，默认不要用 S40 档案
-- [ ] 屏幕尺寸补齐 128×160、176×220、320×240、360×640（240×320 已由 S700 档案覆盖）
-- [ ] 宿主 UI：设备选择、整数倍缩放（最近邻）与等比铺满
+- [x] 屏幕尺寸补齐 128×160、176×208、176×220、208×208、320×240、360×640（240×320 由 S700 覆盖）
+- [x] 宿主 UI：设备档案选择（浏览器设置面板 + `?device=`，持久化）、缩放档位与等比铺满
 
 **验收**：自写 `mini-game`（Sprite 动画 + TiledLayer 地图 + 碰撞 + 按键移动）稳定 30 FPS；
 `game-acid` 通过（帧序列、变换、碰撞、viewWindow 截图比对）；资源加载用例覆盖 `getResourceAsStream`；
@@ -460,7 +460,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       `com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `UI`）、
       `com.nokia.mid.sound`、`com.siemens.mp.*` 与 Motorola 的常见类按遇到再补
 - [x] `microedition.platform` 变体：`Nokia...` / `SonyEricsson...` / `Samsung...`，与屏幕尺寸、键码联动
-- [x] 屏幕分辨率档案：176×208 与 240×320 可切换并持久化（ADR-0019）；Shell、应用区、任务会话、直接运行模式与设置有系统一同步
+- [x] 屏幕分辨率档案：七套尺寸可切换并持久化（ADR-0019 / ADR-0020）；Shell、应用区、任务会话、直接运行模式与设置有系统一同步
 - [x] 键位映射：数字键盘、方向、左右软键、`*` `#`、`C` / `Back`；键盘 + 触屏虚拟键盘；长按重复
 - [x] 性能与稳定性：调用开销、常量池缓存、对象分配压力、长时间运行（≥30 分钟）内存曲线、崩溃兜底（异常不白屏，显示原因并保留日志）
 - [x] `COMPATIBILITY.md`：支持矩阵 + 已知偏差 + 自测清单

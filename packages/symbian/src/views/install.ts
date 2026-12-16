@@ -77,7 +77,7 @@ export function renderInstall(screen: Screen, state: InstallState): void {
   const boxTop = compact ? STATUS_BAR_HEIGHT + METRICS.header + 6 : 70;
   const boxWidth = screen.width - boxLeft * 2;
   const boxHeight = compact
-    ? Math.max(96, screen.height - SOFTKEY_BAR_HEIGHT - 8 - boxTop)
+    ? Math.max(56, screen.height - SOFTKEY_BAR_HEIGHT - 8 - boxTop)
     : 150;
   graphics.setColor(0x1b344d);
   graphics.fillRoundRect(boxLeft, boxTop, boxWidth, boxHeight, 10, 10);

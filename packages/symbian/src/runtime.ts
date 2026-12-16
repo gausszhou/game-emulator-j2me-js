@@ -55,6 +55,8 @@ export interface RuntimeSessionOptions {
   readonly clock?: () => number;
   /** 整屏尺寸档案，缺省 240×320；应用区高度随尺寸与全屏状态计算。 */
   readonly screenSize?: ScreenSize | ScreenSizeId;
+  /** 设备档案的 `microedition.platform` 值（由宿主按所选设备注入）。 */
+  readonly platform?: string;
 }
 
 /** 应用的可观测状态，供 Shell 决定画什么。 */
@@ -106,6 +108,11 @@ export class RuntimeSession {
     };
     // 应用自行退出时回菜单：由 Shell 检测 state 变化后处理。
     this.runtime = createRuntime();
+    if (options.platform) {
+      this.runtime.setSystemProperty("microedition.platform", options.platform);
+    }
+    this.runtime.setSystemProperty("j2me.screen.width", String(this.screenSize.width));
+    this.runtime.setSystemProperty("j2me.screen.height", String(this.screenSize.height));
     this.runtime.loadProgram(this.suite);
     for (const [key, value] of this.suite.attributes.entries()) {
       this.display.properties.set(key, value);
@@ -117,6 +124,11 @@ export class RuntimeSession {
 
   get status(): SessionState {
     return this.state;
+  }
+
+  /** 当前运行时的 `microedition.platform` 值，供宿主/验收断言设备档案生效。 */
+  get platform(): string | undefined {
+    return this.runtime.systemProperty("microedition.platform");
   }
 
   get isFullscreen(): boolean {
@@ -140,6 +152,8 @@ export class RuntimeSession {
       return false;
     }
     this.screenSize = next;
+    this.runtime.setSystemProperty("j2me.screen.width", String(next.width));
+    this.runtime.setSystemProperty("j2me.screen.height", String(next.height));
     const area = appArea(this.fullscreen, this.screenSize);
     this.display.setSize(
       this.screenSize.width,
@@ -153,6 +167,11 @@ export class RuntimeSession {
       fullscreen: this.fullscreen,
     });
     return true;
+  }
+
+  /** 切换设备档案时更新 `microedition.platform`，已创建的会话也能读到新值。 */
+  setPlatform(platform: string): void {
+    this.runtime.setSystemProperty("microedition.platform", platform);
   }
 
   /** 应用画面（RGBA）。Shell 把它合成到应用区。 */

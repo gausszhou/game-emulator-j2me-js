@@ -5,6 +5,7 @@ import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.t
 import { FONT_SIZES, type FontSize } from "../emulator/fontSize.ts";
 import { SCREEN_SIZES, type ScreenSizeId } from "../emulator/screenSize.ts";
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
+import { DEVICE_PROFILES } from "../emulator/deviceProfile.ts";
 
 const props = defineProps<{
   open: boolean;
@@ -13,6 +14,7 @@ const props = defineProps<{
   fontRenderMode: FontRenderMode;
   fontSize: FontSize;
   screenSize: ScreenSizeId;
+  deviceProfile: string;
   showHits: boolean;
 }>();
 const emit = defineEmits<{
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   "update:fontRenderMode": [value: FontRenderMode];
   "update:fontSize": [value: FontSize];
   "update:screenSize": [value: ScreenSizeId];
+  "update:deviceProfile": [value: string];
   "update:showHits": [value: boolean];
 }>();
 
@@ -59,6 +62,10 @@ function selectFontSize(size: FontSize): void {
 
 function selectScreenSize(size: ScreenSizeId): void {
   emit("update:screenSize", size);
+}
+
+function selectDeviceProfile(event: Event): void {
+  emit("update:deviceProfile", (event.target as HTMLSelectElement).value);
 }
 
 function toggleShowHits(): void {
@@ -100,6 +107,23 @@ function toggleShowHits(): void {
 
       <section class="settings__section">
         <h3>画面设置</h3>
+        <div class="settings__row">
+          <span>设备档案</span>
+          <select
+            class="settings__select"
+            aria-label="设备档案"
+            :value="deviceProfile"
+            @change="selectDeviceProfile"
+          >
+            <option
+              v-for="profile in DEVICE_PROFILES"
+              :key="profile.id"
+              :value="profile.id"
+            >
+              {{ profile.name }}（{{ profile.width }}×{{ profile.height }}）
+            </option>
+          </select>
+        </div>
         <div class="settings__row">
           <span>屏幕滤镜</span>
           <div class="settings__group" role="group" aria-label="屏幕滤镜">

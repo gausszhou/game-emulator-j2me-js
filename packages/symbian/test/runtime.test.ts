@@ -507,3 +507,47 @@ describe("RuntimeSession：资源与清单", () => {
     expect(() => makeSession(jar)).toThrow();
   });
 });
+
+describe("RuntimeSession：设备档案与扩展分辨率", () => {
+  it("platform 选项写入 microedition.platform，setPlatform 可更新已创建会话", () => {
+    const storage = sessionStorage();
+    const session = new RuntimeSession({
+      record: RECORD,
+      app: APP,
+      jar: buildJar(),
+      storage,
+      screenSize: "176x220",
+      platform: "Nokia6600/2.0 (4.03.38) Profile/MIDP-2.0 Configuration/CLDC-1.1",
+    });
+    const runtime = (session as unknown as { runtime: { systemProperty(name: string): string | undefined } }).runtime;
+    expect(runtime.systemProperty("microedition.platform")).toContain("Nokia6600");
+    expect(session.platform).toContain("Nokia6600");
+    expect(runtime.systemProperty("j2me.screen.width")).toBe("176");
+    expect(runtime.systemProperty("j2me.screen.height")).toBe("220");
+    session.setPlatform("SonyEricssonW900i");
+    expect(session.platform).toBe("SonyEricssonW900i");
+    expect(session.surface.width).toBe(176);
+    expect(session.surface.height).toBe(220 - 48);
+    session.setScreenSize("360x640");
+    expect(runtime.systemProperty("j2me.screen.width")).toBe("360");
+    expect(runtime.systemProperty("j2me.screen.height")).toBe("640");
+    expect(session.surface.width).toBe(360);
+    expect(session.surface.height).toBe(640 - 48);
+    session.destroy();
+  });
+
+  it("128×160 应用区为 128×112，320×240 应用区为 320×192", () => {
+    const storage = sessionStorage();
+    const small = new RuntimeSession({
+      record: RECORD,
+      app: APP,
+      jar: buildJar(),
+      storage,
+      screenSize: "128x160",
+    });
+    expect([small.surface.width, small.surface.height]).toEqual([128, 112]);
+    small.setScreenSize("320x240");
+    expect([small.surface.width, small.surface.height]).toEqual([320, 192]);
+    small.destroy();
+  });
+});

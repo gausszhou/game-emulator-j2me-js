@@ -422,3 +422,78 @@ describe("应用商店图标与安装阶段", () => {
     shell.render();
   });
 });
+
+describe("全部分辨率档案渲染", () => {
+  it("七套屏幕尺寸都能渲染各系统页面，且画布尺寸与档案一致", () => {
+    const sizes = [
+      ["128x160", 128, 160],
+      ["176x208", 176, 208],
+      ["176x220", 176, 220],
+      ["208x208", 208, 208],
+      ["240x320", 240, 320],
+      ["320x240", 320, 240],
+      ["360x640", 360, 640],
+    ] as const;
+    for (const [id, width, height] of sizes) {
+      const shell = new Shell({
+        clock: () => FIXED,
+        screenSize: id,
+        storeEnabled: true,
+      });
+      shell.setApps(cells(8));
+      expect([shell.screen.width, shell.screen.height]).toEqual([width, height]);
+      for (const view of ["standby", "menu", "settings", "tasks", "store"] as const) {
+        if (view === "store") {
+          shell.openStore([{ name: "测试应用" }]);
+        } else if (view === "settings") {
+          shell.setSettings([
+            { key: "screenSize", label: "屏幕尺寸", value: "240×320" },
+            { key: "menuLayout", label: "应用列表布局", value: "列表" },
+            { key: "appCount", label: "已安装应用", value: "8" },
+          ]);
+          shell.openSettings();
+        } else if (view === "tasks") {
+          shell.openTasks(cells(3), "应用 1");
+        } else {
+          shell.show(view);
+        }
+        expect(() => shell.render()).not.toThrow();
+        // 状态栏与软键栏的固定像素仍在画布内。
+        expect(shell.screen.surface.pixels.length).toBe(width * height * 4);
+      }
+      // 128 宽宫格两列 64px；宽屏三列。
+      expect(gridColumns(width)).toBe(width < 240 ? 2 : 3);
+      expect(gridCellWidth(width)).toBe(Math.floor(width / gridColumns(width)));
+    }
+  });
+
+  it("128×160 宫格两列导航与列表滚动可切换选中项", () => {
+    const shell = new Shell({ clock: () => FIXED, screenSize: "128x160", menuLayout: "grid" });
+    shell.setApps(cells(5));
+    shell.show("menu");
+    expect(gridColumns(shell.screen.width)).toBe(2);
+    expect(gridCellWidth(shell.screen.width)).toBe(64);
+    shell.handleKey(KEY.right);
+    expect(shell.selectedIndex).toBe(1);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(3);
+    // 2 列布局下第 2 列没有第 3 行，先左移到第 1 列再下移。
+    shell.handleKey(KEY.left);
+    expect(shell.selectedIndex).toBe(2);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(4);
+    expect(() => shell.render()).not.toThrow();
+  });
+
+  it("128×160 安装对话框不越过软键栏", () => {
+    const shell = new Shell({ clock: () => FIXED, screenSize: "128x160" });
+    shell.startInstall("Demo App", "一段较长的安装提示信息用于验证换行与高度限制");
+    shell.render();
+    const softTop = 160 - SOFTKEY_BAR_HEIGHT;
+    // 软键栏顶部的分隔线颜色必须仍处于软键栏位置（没有被对话框覆盖）。
+    const pixels = shell.screen.surface.pixels;
+    const at = (softTop * 128 + 64) * 4;
+    // 对话框背景 0x1b344d 不应占据软键栏中心像素。
+    expect([pixels[at], pixels[at + 1], pixels[at + 2]]).not.toEqual([0x1b, 0x34, 0x4d]);
+  });
+});

@@ -37,14 +37,21 @@ describe("分辨率档案", () => {
   it("提供 176×208 与 240×320 两套尺寸，默认 240×320", () => {
     expect(SCREEN).toEqual({ width: 240, height: 320 });
     expect(SCREEN_SIZES.map((size) => [size.id, size.label, size.width, size.height])).toEqual([
+      ["128x160", "128×160", 128, 160],
       ["176x208", "176×208", 176, 208],
+      ["176x220", "176×220", 176, 220],
+      ["208x208", "208×208", 208, 208],
       ["240x320", "240×320", 240, 320],
+      ["320x240", "320×240", 320, 240],
+      ["360x640", "360×640", 360, 640],
     ]);
     expect(DEFAULT_SCREEN_SIZE.id).toBe("240x320");
     expect(screenSizeId({ width: 176, height: 208 })).toBe("176x208");
     expect(screenSizeLabel({ width: 176, height: 208 })).toBe("176×208");
-    expect(nextScreenSizeId("240x320")).toBe("176x208");
-    expect(nextScreenSizeId("176x208")).toBe("240x320");
+    expect(screenSizeId({ width: 128, height: 160 })).toBe("128x160");
+    expect(screenSizeId({ width: 360, height: 640 })).toBe("360x640");
+    expect(nextScreenSizeId("360x640")).toBe("128x160");
+    expect(nextScreenSizeId("176x208")).toBe("176x220");
     expect(resolveScreenSize("176x208")).toEqual({ width: 176, height: 208 });
     expect(resolveScreenSize("bogus")).toEqual(SCREEN);
   });

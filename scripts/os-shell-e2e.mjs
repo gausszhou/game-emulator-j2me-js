@@ -532,6 +532,82 @@ try {
     console.error("设置页切回 240×320 未同步到 Shell / 会话 / canvas");
     process.exitCode = 1;
   }
+
+  console.log("8.1 设备档案切换：Nokia 6600（176×220）→ Sony Ericsson S700（240×320）");
+  const pickProfile = async (profileId) => {
+    const changed = await evaluate(`(() => {
+      const select = document.querySelector('select[aria-label="设备档案"]');
+      if (!select) return false;
+      select.value = ${JSON.stringify(profileId)};
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      return select.value === ${JSON.stringify(profileId)};
+    })()`);
+    await delay(350);
+    return changed;
+  };
+  const readProfileState = async () =>
+    evaluate(`(() => {
+      const os = window.__os;
+      const canvas = document.querySelector("canvas");
+      const session = os?.currentSession;
+      return {
+        size: os?.screenSize ?? null,
+        shellSize: os?.shell.screenSize ?? null,
+        canvas: canvas ? [canvas.width, canvas.height] : null,
+        sessionWidth: session?.surface.width ?? null,
+        sessionHeight: session?.surface.height ?? null,
+        fullscreen: session?.isFullscreen ?? null,
+        platform: os?.currentPlatform ?? null,
+        deviceProfile: os?.deviceProfile ?? null,
+        storedDevice: localStorage.getItem("j2me:device-profile"),
+        storedSize: localStorage.getItem("j2me:screen-size"),
+      };
+    })()`);
+  const pickedNokia = await pickProfile("nokia-6600");
+  const nokiaState = await readProfileState();
+  console.log(`   Nokia 6600 切换结果：${JSON.stringify(nokiaState)}`);
+  const nokiaExpectedHeight = nokiaState.fullscreen ? 220 : 172;
+  if (
+    !pickedNokia ||
+    nokiaState.size?.width !== 176 ||
+    nokiaState.size?.height !== 220 ||
+    nokiaState.shellSize?.width !== 176 ||
+    nokiaState.shellSize?.height !== 220 ||
+    nokiaState.canvas?.[0] !== 176 ||
+    nokiaState.canvas?.[1] !== 220 ||
+    nokiaState.sessionWidth !== 176 ||
+    nokiaState.sessionHeight !== nokiaExpectedHeight ||
+    !String(nokiaState.platform ?? "").includes("Nokia6600") ||
+    nokiaState.deviceProfile !== "nokia-6600" ||
+    nokiaState.storedDevice !== "nokia-6600" ||
+    nokiaState.storedSize !== "176x220"
+  ) {
+    console.error("设备档案切换未同步到平台串 / 分辨率 / 会话 / canvas");
+    process.exitCode = 1;
+  }
+  await shot("08-device-nokia-6600");
+  const pickedS700 = await pickProfile("sony-ericsson-s700");
+  const s700State = await readProfileState();
+  console.log(`   S700 切换结果：${JSON.stringify(s700State)}`);
+  const s700ExpectedHeight = s700State.fullscreen ? 320 : 272;
+  if (
+    !pickedS700 ||
+    s700State.size?.width !== 240 ||
+    s700State.size?.height !== 320 ||
+    s700State.shellSize?.width !== 240 ||
+    s700State.shellSize?.height !== 320 ||
+    s700State.canvas?.[0] !== 240 ||
+    s700State.canvas?.[1] !== 320 ||
+    s700State.sessionWidth !== 240 ||
+    s700State.sessionHeight !== s700ExpectedHeight ||
+    !String(s700State.platform ?? "").includes("SonyEricsson") ||
+    s700State.deviceProfile !== "sony-ericsson-s700" ||
+    s700State.storedDevice !== "sony-ericsson-s700" ||
+    s700State.storedSize !== "240x320"
+  ) {
+    console.error("设备档案切回 S700 未同步到平台串 / 分辨率 / 会话 / canvas");
+    process.exitCode = 1;
+  }
   await evaluate(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await delay(150);
 
