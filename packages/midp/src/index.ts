@@ -18,6 +18,7 @@ export { Font, type TextClip, type TextPainter } from "./Font.ts";
 export { Image } from "./Image.ts";
 export { decodePng, encodePng, PngError } from "./png.ts";
 export { decodeGif, isGif, GifError } from "./gif.ts";
+export { decodeJpeg, isJpeg, JpegError } from "./jpeg.ts";
 export { DisplayHost, installLcdui } from "./Lcdui.ts";
 export { type RmsStorage } from "./Rms.ts";
 export { installIo } from "./Io.ts";
