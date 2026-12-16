@@ -1,6 +1,6 @@
 # ADR-0022：JSR-75 PIM 联系人有值存储与 API 对齐
 
-- 状态：接受
+- 状态：接受（事件/待办与 vCalendar 由 [ADR-0027](./0027-pim-calendar-events-todos.md) 扩展修订）
 - 日期：2026-12-16
 - 关联：延续 [ADR-0021](./0021-virtual-file-storage.md) 的 JSR-75 基础能力
 

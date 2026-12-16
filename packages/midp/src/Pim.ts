@@ -6,6 +6,7 @@ import {
   type Runtime,
 } from "@gausszhou/j2me-cldc";
 import type {
+  PersistedPimList,
   PersistedPimItem,
   PersistedPimStore,
   PersistedPimValue,
@@ -15,9 +16,9 @@ import type {
 /**
  * JSR-75 Personal Information Management（PIM）最小可用实现。
  *
- * 设备提供 CONTACT_LIST 联系人存储：联系人字段值（字符串/字符串数组/整数/
- * 日期/二进制/布尔）、属性、类别与 ContactList 管理均保存在该 Runtime 内；
- * EVENT_LIST / TODO_LIST 仍按无存储设备返回 PIMException。
+ * 提供 CONTACT_LIST / EVENT_LIST / TODO_LIST 的有值存储、类别与枚举。
+ * 联系人支持属性与 vCard，事件/待办支持 vCalendar（VEVENT / VTODO）往返；
+ * 三类列表均可通过 `PimStorage` 按命名空间保存与恢复快照。
  */
 const PUBLIC = 0x0001;
 const STATIC = 0x0008;
@@ -313,6 +314,54 @@ const ATTRIBUTE_BITS: readonly (readonly [number, string])[] = [
 ];
 const ATTR_MASK = ATTRIBUTE_BITS.reduce((mask, [bit]) => mask | bit, 0);
 
+const EVENT_FIELDS: ReadonlyMap<number, FieldDef> = new Map<number, FieldDef>([
+  [EVENT_CONSTANTS.ALARM!, { type: INT, label: "Alarm", maxValues: 1 }],
+  [EVENT_CONSTANTS.CLASS!, { type: INT, label: "Class", maxValues: 1 }],
+  [EVENT_CONSTANTS.END!, { type: DATE, label: "End", maxValues: 1 }],
+  [EVENT_CONSTANTS.LOCATION!, { type: STRING, label: "Location", maxValues: 1 }],
+  [EVENT_CONSTANTS.NOTE!, { type: STRING, label: "Note", maxValues: 1 }],
+  [EVENT_CONSTANTS.REVISION!, { type: DATE, label: "Revision", maxValues: 1 }],
+  [EVENT_CONSTANTS.START!, { type: DATE, label: "Start", maxValues: 1 }],
+  [EVENT_CONSTANTS.SUMMARY!, { type: STRING, label: "Summary", maxValues: 1 }],
+  [EVENT_CONSTANTS.UID!, { type: STRING, label: "UID", maxValues: 1 }],
+]);
+
+const TODO_FIELDS: ReadonlyMap<number, FieldDef> = new Map<number, FieldDef>([
+  [TODO_CONSTANTS.PRIORITY!, { type: INT, label: "Priority", maxValues: 1 }],
+  [TODO_CONSTANTS.COMPLETED!, { type: BOOLEAN, label: "Completed", maxValues: 1 }],
+  [TODO_CONSTANTS.DUE!, { type: DATE, label: "Due", maxValues: 1 }],
+  [TODO_CONSTANTS.BODY!, { type: STRING, label: "Body", maxValues: 1 }],
+  [TODO_CONSTANTS.NOTE!, { type: STRING, label: "Note", maxValues: 1 }],
+  [TODO_CONSTANTS.SUMMARY!, { type: STRING, label: "Summary", maxValues: 1 }],
+  [TODO_CONSTANTS.UID!, { type: STRING, label: "UID", maxValues: 1 }],
+  [TODO_CONSTANTS.REVISION!, { type: DATE, label: "Revision", maxValues: 1 }],
+  [TODO_CONSTANTS.CLASS!, { type: INT, label: "Class", maxValues: 1 }],
+]);
+
+function fieldsForListType(type: number): ReadonlyMap<number, FieldDef> {
+  if (type === PIM_CONSTANTS.EVENT_LIST) return EVENT_FIELDS;
+  if (type === PIM_CONSTANTS.TODO_LIST) return TODO_FIELDS;
+  return CONTACT_FIELDS;
+}
+
+function listNameForType(type: number): string {
+  if (type === PIM_CONSTANTS.EVENT_LIST) return "events";
+  if (type === PIM_CONSTANTS.TODO_LIST) return "todos";
+  return "contacts";
+}
+
+function listClassForType(type: number): string {
+  if (type === PIM_CONSTANTS.EVENT_LIST) return EVENT_LIST;
+  if (type === PIM_CONSTANTS.TODO_LIST) return TODO_LIST;
+  return CONTACT_LIST;
+}
+
+function itemClassForListType(type: number): string {
+  if (type === PIM_CONSTANTS.EVENT_LIST) return EVENT;
+  if (type === PIM_CONSTANTS.TODO_LIST) return TODO;
+  return CONTACT;
+}
+
 type PimScalar = number | string | Uint8Array | Array<string | null>;
 interface PimValue {
   value: PimScalar;
@@ -321,7 +370,7 @@ interface PimValue {
 
 interface PimItemState {
   readonly runtime: Runtime;
-  readonly list: PimListState;
+  list: PimListState;
   handle: number;
   committed: boolean;
   modified: boolean;
@@ -344,6 +393,8 @@ interface PimRuntimeState {
   readonly runtime: Runtime;
   pimHandle?: number;
   contactList?: PimListState;
+  eventList?: PimListState;
+  todoList?: PimListState;
   itemSerial: number;
   storageLoaded: boolean;
 }
@@ -650,8 +701,8 @@ export function installPim(runtime: Runtime): void {
   const ensureOpen = (runtime_: Runtime, list: PimListState): void => {
     if (list.closed) throwJava(runtime_, PIM_EXCEPTION, "PIMList 已关闭");
   };
-  const fieldDef = (runtime_: Runtime, field: number): FieldDef => {
-    const def = CONTACT_FIELDS.get(field);
+  const fieldDef = (runtime_: Runtime, list: PimListState, field: number): FieldDef => {
+    const def = fieldsForListType(list.type).get(field);
     if (!def) throwJava(runtime_, UNSUPPORTED_FIELD_EXCEPTION, `不支持的字段：${field}`);
     return def;
   };
@@ -660,7 +711,7 @@ export function installPim(runtime: Runtime): void {
   const requireValues = (state: PimItemState, field: number): PimValue[] =>
     fieldValues(state, field) ?? [];
   const valueAt = (runtime_: Runtime, state: PimItemState, field: number, index: number): PimValue => {
-    fieldDef(runtime_, field);
+    fieldDef(runtime_, state.list, field);
     const values = requireValues(state, field);
     if (index < 0 || index >= values.length) {
       throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `字段 ${field} 下标越界：${index}`);
@@ -681,7 +732,7 @@ export function installPim(runtime: Runtime): void {
     attributes: number,
   ): void => {
     ensureWritable(runtime_, state.list);
-    const def = fieldDef(runtime_, field);
+    const def = fieldDef(runtime_, state.list, field);
     checkType(runtime_, def, expected, field);
     let values = state.fields.get(field);
     if (!values) {
@@ -704,7 +755,7 @@ export function installPim(runtime: Runtime): void {
     attributes: number,
   ): void => {
     ensureWritable(runtime_, state.list);
-    const def = fieldDef(runtime_, field);
+    const def = fieldDef(runtime_, state.list, field);
     checkType(runtime_, def, expected, field);
     const current = valueAt(runtime_, state, field, index);
     current.value = value;
@@ -722,7 +773,7 @@ export function installPim(runtime: Runtime): void {
       fields: new Map(),
       categories: new Set(),
     };
-    const handle = list.runtime.allocateNative(CONTACT, state);
+    const handle = list.runtime.allocateNative(itemClassForListType(list.type), state);
     state.handle = handle;
     return state;
   };
@@ -733,31 +784,63 @@ export function installPim(runtime: Runtime): void {
     return value;
   };
 
+  const listFromState = (state: PimRuntimeState, type: number): PimListState | undefined => {
+    if (type === PIM_CONSTANTS.EVENT_LIST) return state.eventList;
+    if (type === PIM_CONSTANTS.TODO_LIST) return state.todoList;
+    return state.contactList;
+  };
+
+  const createListState = (runtime_: Runtime, type: number, mode: number): PimListState => {
+    const state = stateOf(runtime_);
+    const list: PimListState = {
+      runtime: runtime_,
+      type,
+      mode,
+      handle: 0,
+      closed: false,
+      items: [],
+      categories: new Set(),
+      listeners: [],
+    };
+    list.handle = runtime_.allocateNative(listClassForType(type), list);
+    if (type === PIM_CONSTANTS.EVENT_LIST) state.eventList = list;
+    else if (type === PIM_CONSTANTS.TODO_LIST) state.todoList = list;
+    else state.contactList = list;
+    return list;
+  };
+
+  const snapshotList = (list: PimListState): PersistedPimList => ({
+    categories: [...list.categories].sort(),
+    items: list.items
+      .filter((item) => item.committed)
+      .map((item): PersistedPimItem => ({
+        fields: [...item.fields.entries()]
+          .filter(([, values]) => values.length > 0)
+          .sort(([left], [right]) => left - right)
+          .map(([field, values]) => ({
+            field,
+            values: values.map((entry) => ({
+              value: snapshotValue(entry.value),
+              attributes: entry.attributes,
+            })),
+          })),
+        categories: [...item.categories].sort(),
+        committed: true,
+      })),
+  });
+
   const persistPimSnapshot = (runtime_: Runtime): void => {
     const binding = pimStorageBindings.get(runtime_);
     const state = stateOf(runtime_);
-    if (!binding || !state.contactList || !state.storageLoaded) return;
-    const list = state.contactList;
+    if (!binding || !state.storageLoaded) return;
+    const contactList = state.contactList;
     const snapshot: PersistedPimStore = {
       version: 1,
-      categories: [...list.categories].sort(),
-      items: list.items
-        .filter((item) => item.committed)
-        .map((item): PersistedPimItem => ({
-          fields: [...item.fields.entries()]
-            .filter(([, values]) => values.length > 0)
-            .sort(([left], [right]) => left - right)
-            .map(([field, values]) => ({
-              field,
-              values: values.map((entry) => ({
-                value: snapshotValue(entry.value),
-                attributes: entry.attributes,
-              })),
-            })),
-          categories: [...item.categories].sort(),
-          committed: true,
-        })),
+      categories: contactList ? [...contactList.categories].sort() : [],
+      items: contactList ? snapshotList(contactList).items : [],
     };
+    if (state.eventList) snapshot.events = snapshotList(state.eventList);
+    if (state.todoList) snapshot.todos = snapshotList(state.todoList);
     try {
       binding.storage.save(binding.name, snapshot);
     } catch {
@@ -778,27 +861,19 @@ export function installPim(runtime: Runtime): void {
     return undefined;
   };
 
-  const loadPimSnapshot = (runtime_: Runtime, list: PimListState): void => {
-    const binding = pimStorageBindings.get(runtime_);
-    const runtimeState = stateOf(runtime_);
-    if (!binding || runtimeState.storageLoaded) return;
-    runtimeState.storageLoaded = true;
-    let snapshot: PersistedPimStore | undefined;
-    try {
-      snapshot = binding.storage.load(binding.name);
-    } catch {
-      snapshot = undefined;
-    }
-    if (!snapshot) return;
-    for (const category of snapshot.categories ?? []) {
+  const loadListSnapshot = (list: PimListState, persistedList: PersistedPimList): void => {
+    const fields = fieldsForListType(list.type);
+    list.items.length = 0;
+    list.categories.clear();
+    for (const category of persistedList.categories ?? []) {
       if (typeof category === "string" && category.length > 0) list.categories.add(category);
     }
-    for (const persisted of snapshot.items ?? []) {
+    for (const persisted of persistedList.items ?? []) {
       if (!persisted || !Array.isArray(persisted.fields)) continue;
       const item = newItem(list);
       for (const persistedField of persisted.fields) {
         if (!persistedField || typeof persistedField.field !== "number") continue;
-        const def = CONTACT_FIELDS.get(persistedField.field);
+        const def = fields.get(persistedField.field);
         if (!def) continue;
         const values: PimValue[] = [];
         for (const persistedValue of persistedField.values ?? []) {
@@ -808,9 +883,9 @@ export function installPim(runtime: Runtime): void {
           if (value === undefined) continue;
           const matchesType =
             def.type === STRING ? typeof value === "string"
-              : def.type === INT || def.type === BOOLEAN || def.type === DATE ? typeof value === "number"
+              : def.type === STRING_ARRAY ? Array.isArray(value)
                 : def.type === BINARY ? value instanceof Uint8Array
-                  : Array.isArray(value);
+                  : typeof value === "number";
           if (!matchesType) continue;
           values.push({
             value,
@@ -828,7 +903,41 @@ export function installPim(runtime: Runtime): void {
     }
   };
 
+  const loadPimSnapshot = (runtime_: Runtime): void => {
+    const binding = pimStorageBindings.get(runtime_);
+    const runtimeState = stateOf(runtime_);
+    if (!binding || runtimeState.storageLoaded) return;
+    runtimeState.storageLoaded = true;
+    let snapshot: PersistedPimStore | undefined;
+    try {
+      snapshot = binding.storage.load(binding.name);
+    } catch {
+      snapshot = undefined;
+    }
+    if (!snapshot) return;
+    const contactList =
+      listFromState(runtimeState, PIM_CONSTANTS.CONTACT_LIST!) ??
+      createListState(runtime_, PIM_CONSTANTS.CONTACT_LIST!, PIM_CONSTANTS.READ_WRITE!);
+    loadListSnapshot(contactList, {
+      categories: snapshot.categories ?? [],
+      items: snapshot.items ?? [],
+    });
+    if (snapshot.events) {
+      const eventList =
+        listFromState(runtimeState, PIM_CONSTANTS.EVENT_LIST!) ??
+        createListState(runtime_, PIM_CONSTANTS.EVENT_LIST!, PIM_CONSTANTS.READ_WRITE!);
+      loadListSnapshot(eventList, snapshot.events);
+    }
+    if (snapshot.todos) {
+      const todoList =
+        listFromState(runtimeState, PIM_CONSTANTS.TODO_LIST!) ??
+        createListState(runtime_, PIM_CONSTANTS.TODO_LIST!, PIM_CONSTANTS.READ_WRITE!);
+      loadListSnapshot(todoList, snapshot.todos);
+    }
+  };
+
   const notify = (list: PimListState, item: PimItemState, type: number): void => {
+    if (list.type !== PIM_CONSTANTS.CONTACT_LIST) return;
     for (const listener of [...list.listeners]) {
       if (listener === 0) continue;
       try {
@@ -894,10 +1003,32 @@ export function installPim(runtime: Runtime): void {
     persistPimSnapshot(runtime_);
   };
 
+  const addItemToList = (
+    runtime_: Runtime,
+    list: PimListState,
+    item: PimItemState,
+    what: string,
+  ): void => {
+    ensureWritable(runtime_, list);
+    if (item.committed && list.items.includes(item)) {
+      throwJava(runtime_, PIM_EXCEPTION, `${what}已在列表中`);
+    }
+    if (item.list !== list) {
+      const oldIndex = item.list.items.indexOf(item);
+      if (oldIndex >= 0) item.list.items.splice(oldIndex, 1);
+      item.list = list;
+    }
+    if (!list.items.includes(item)) list.items.push(item);
+    item.committed = true;
+    item.modified = false;
+    notify(list, item, CONTACT_ADDED);
+    persistPimSnapshot(runtime_);
+  };
+
   const removeItem = (runtime_: Runtime, list: PimListState, item: PimItemState): void => {
     ensureWritable(runtime_, list);
     const index = list.items.indexOf(item);
-    if (index < 0) throwJava(runtime_, PIM_EXCEPTION, "联系人不属于该列表");
+    if (index < 0) throwJava(runtime_, PIM_EXCEPTION, "项目不属于该列表");
     list.items.splice(index, 1);
     item.committed = false;
     item.modified = true;
@@ -905,27 +1036,16 @@ export function installPim(runtime: Runtime): void {
     persistPimSnapshot(runtime_);
   };
 
-  const ensureContactList = (runtime_: Runtime, mode: number): PimListState => {
+  const ensureList = (runtime_: Runtime, type: number, mode: number): PimListState => {
     const state = stateOf(runtime_);
-    if (!state.contactList) {
-      const list: PimListState = {
-        runtime: runtime_,
-        type: PIM_CONSTANTS.CONTACT_LIST!,
-        mode,
-        handle: 0,
-        closed: false,
-        items: [],
-        categories: new Set(),
-        listeners: [],
-      };
-      list.handle = runtime_.allocateNative(CONTACT_LIST, list);
-      state.contactList = list;
-    } else {
-      state.contactList.mode = mode;
-      state.contactList.closed = false;
+    let list = listFromState(state, type);
+    if (!list) list = createListState(runtime_, type, mode);
+    else {
+      list.mode = mode;
+      list.closed = false;
     }
-    loadPimSnapshot(runtime_, state.contactList);
-    return state.contactList;
+    loadPimSnapshot(runtime_);
+    return list;
   };
 
   // ---- PIM ---------------------------------------------------------------
@@ -940,13 +1060,10 @@ export function installPim(runtime: Runtime): void {
     if (mode !== 1 && mode !== 2 && mode !== 3) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 模式：${mode}`);
     }
-    if (listType === 2 || listType === 3) {
-      throwJava(runtime_, PIM_EXCEPTION, "该列表类型没有可用存储");
-    }
-    if (listType !== 1) {
+    if (listType !== 1 && listType !== 2 && listType !== 3) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
     }
-    return ensureContactList(runtime_, mode).handle;
+    return ensureList(runtime_, listType, mode).handle;
   });
   runtime.registerNative(PIM, "openPIMList", "(IILjava/lang/String;)Ljavax/microedition/pim/PIMList;", (runtime_, args) => {
     const listType = args[1];
@@ -954,30 +1071,27 @@ export function installPim(runtime: Runtime): void {
     if (mode !== 1 && mode !== 2 && mode !== 3) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 模式：${mode}`);
     }
-    if (listType === 2 || listType === 3) {
-      throwJava(runtime_, PIM_EXCEPTION, "该列表类型没有可用存储");
-    }
-    if (listType !== 1) {
+    if (listType !== 1 && listType !== 2 && listType !== 3) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
     }
-    if (args[3] !== 0 && runtime_.stringAt(args[3]).toLowerCase() !== "contacts") {
+    if (args[3] !== 0 && runtime_.stringAt(args[3]).toLowerCase() !== listNameForType(listType)) {
       throwJava(runtime_, PIM_EXCEPTION, `PIM 列表不存在：${runtime_.stringAt(args[3])}`);
     }
-    return ensureContactList(runtime_, mode).handle;
+    return ensureList(runtime_, listType, mode).handle;
   });
   runtime.registerNative(PIM, "listPIMLists", "(I)[Ljava/lang/String;", (runtime_, args) => {
     const listType = args[1];
     if (listType !== 1 && listType !== 2 && listType !== 3) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
     }
-    return stringArray(runtime_, listType === 1 ? ["contacts"] : []);
+    return stringArray(runtime_, [listNameForType(listType)]);
   });
   runtime.registerNative(PIM, "supportedSerialFormats", "(I)[Ljava/lang/String;", (runtime_, args) => {
     const listType = args[1];
     if (listType !== 1 && listType !== 2 && listType !== 3) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
     }
-    return stringArray(runtime_, listType === 1 ? ["VCARD"] : []);
+    return stringArray(runtime_, [listType === 1 ? "VCARD" : "VCALENDAR"]);
   });
   runtime.registerNative(
     PIM,
@@ -992,18 +1106,37 @@ export function installPim(runtime: Runtime): void {
       }
       const bytes = readPimStream(runtime_, args[1]);
       const text = new TextDecoder().decode(bytes);
-      const parsed = parseVCardText(text);
-      const list = ensureContactList(runtime_, PIM_CONSTANTS.READ_WRITE!);
-      const items = parsed.map((entry) => {
-        const item = newItem(list);
-        for (const [field, values] of entry.fields) item.fields.set(field, values);
-        for (const category of entry.categories) {
-          item.categories.add(category);
-          list.categories.add(category);
+      const items: PimItemState[] = [];
+      if (/BEGIN:VCALENDAR/i.test(text)) {
+        for (const entry of parseVCalendarText(text)) {
+          const listType =
+            entry.kind === "VEVENT"
+              ? PIM_CONSTANTS.EVENT_LIST!
+              : PIM_CONSTANTS.TODO_LIST!;
+          const list = ensureList(runtime_, listType, PIM_CONSTANTS.READ_WRITE!);
+          const item = newItem(list);
+          for (const [field, values] of entry.fields) item.fields.set(field, values);
+          for (const category of entry.categories) {
+            item.categories.add(category);
+            list.categories.add(category);
+          }
+          item.modified = true;
+          items.push(item);
         }
-        item.modified = true;
-        return item;
-      });
+      } else {
+        const parsed = parseVCardText(text);
+        const list = ensureList(runtime_, PIM_CONSTANTS.CONTACT_LIST!, PIM_CONSTANTS.READ_WRITE!);
+        for (const entry of parsed) {
+          const item = newItem(list);
+          for (const [field, values] of entry.fields) item.fields.set(field, values);
+          for (const category of entry.categories) {
+            item.categories.add(category);
+            list.categories.add(category);
+          }
+          item.modified = true;
+          items.push(item);
+        }
+      }
       const array = runtime_.allocateArray("Ljavax/microedition/pim/PIMItem;", items.length);
       const values = runtime_.arrayAt(array).values;
       for (let index = 0; index < items.length; index += 1) values[index] = items[index]!.handle;
@@ -1026,10 +1159,24 @@ export function installPim(runtime: Runtime): void {
         throwJava(runtime_, "java/lang/IllegalArgumentException", "PIM 串行格式为空");
       }
       const format = runtime_.stringAt(args[4]).toUpperCase();
-      if (format !== "VCARD" && format !== "VCF") {
+      let text: string;
+      if (format === "VCARD" || format === "VCF") {
+        if (item.list.type !== PIM_CONSTANTS.CONTACT_LIST) {
+          throwJava(runtime_, "java/lang/IllegalArgumentException", `该 PIMItem 不支持串行格式：${format}`);
+        }
+        text = formatVCardText(item);
+      } else if (format === "VCALENDAR" || format === "VCS") {
+        if (item.list.type === PIM_CONSTANTS.EVENT_LIST) {
+          text = formatVCalendarEventText(item);
+        } else if (item.list.type === PIM_CONSTANTS.TODO_LIST) {
+          text = formatVCalendarTodoText(item);
+        } else {
+          throwJava(runtime_, "java/lang/IllegalArgumentException", `该 PIMItem 不支持串行格式：${format}`);
+        }
+      } else {
         throwJava(runtime_, "java/lang/IllegalArgumentException", `不支持的 PIM 串行格式：${format}`);
       }
-      const bytes = new TextEncoder().encode(formatVCardText(item));
+      const bytes = new TextEncoder().encode(text);
       writePimStream(runtime_, args[2], bytes);
       return undefined;
     },
@@ -1037,48 +1184,77 @@ export function installPim(runtime: Runtime): void {
 
   // ---- PIMList / ContactList 查询与类别 -----------------------------------
   const registerListNative = (name: string, descriptor: string, fn: (runtime_: Runtime, args: readonly number[]) => number | undefined | void): void => {
-    for (const className of [PIM_LIST, CONTACT_LIST]) {
+    for (const className of [PIM_LIST, CONTACT_LIST, EVENT_LIST, TODO_LIST]) {
       runtime.registerNative(className, name, descriptor, fn as never);
     }
   };
-  const supportedFields = (): number[] => [...CONTACT_FIELDS.keys()].sort((a, b) => a - b);
 
-  registerListNative("getSupportedFields", "()[I", (runtime_) => intArray(runtime_, supportedFields()));
-  registerListNative("isSupportedField", "(I)Z", (_runtime, args) => (CONTACT_FIELDS.has(args[1]) ? 1 : 0));
-  registerListNative("getFieldDataType", "(I)I", (_runtime, args) => CONTACT_FIELDS.get(args[1])?.type ?? -1);
-  registerListNative("getFieldLabel", "(I)Ljava/lang/String;", (runtime_, args) => runtime_.internString(CONTACT_FIELDS.get(args[1])?.label ?? ""));
+  registerListNative("getSupportedFields", "()[I", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    return intArray(runtime_, [...fieldsForListType(list.type).keys()].sort((a, b) => a - b));
+  });
+  registerListNative("isSupportedField", "(I)Z", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    return fieldsForListType(list.type).has(args[1]) ? 1 : 0;
+  });
+  registerListNative("getFieldDataType", "(I)I", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    return fieldsForListType(list.type).get(args[1])?.type ?? -1;
+  });
+  registerListNative("getFieldLabel", "(I)Ljava/lang/String;", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    return runtime_.internString(fieldsForListType(list.type).get(args[1])?.label ?? "");
+  });
   registerListNative("getAttributeLabel", "(I)Ljava/lang/String;", (runtime_, args) => {
     const attribute = args[1];
     const match = ATTRIBUTE_BITS.find(([bit]) => bit === attribute);
     return runtime_.internString(match?.[1] ?? "");
   });
-  registerListNative("getSupportedAttributes", "(I)[I", (runtime_, args) =>
-    intArray(runtime_, CONTACT_FIELDS.has(args[1]) ? ATTRIBUTE_BITS.map(([bit]) => bit) : []),
-  );
-  registerListNative("isSupportedAttribute", "(II)Z", (_runtime, args) => {
+  registerListNative("getSupportedAttributes", "(I)[I", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    if (!fieldsForListType(list.type).has(args[1])) return intArray(runtime_, []);
+    return intArray(
+      runtime_,
+      list.type === PIM_CONSTANTS.CONTACT_LIST ? ATTRIBUTE_BITS.map(([bit]) => bit) : [],
+    );
+  });
+  registerListNative("isSupportedAttribute", "(II)Z", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
     const [field, attribute] = [args[1], args[2]];
-    if (!CONTACT_FIELDS.has(field)) return 0;
+    if (!fieldsForListType(list.type).has(field)) return 0;
     if (attribute === ATTR_NONE) return 1;
+    if (list.type !== PIM_CONSTANTS.CONTACT_LIST) return 0;
     return (attribute & ~ATTR_MASK) === 0 && (ATTR_MASK & attribute) !== 0 ? 1 : 0;
   });
   registerListNative("getSupportedArrayElements", "(I)[I", (runtime_, args) => {
-    const def = CONTACT_FIELDS.get(args[1]);
+    const list = listOf(runtime_, args[0]);
+    const def = fieldsForListType(list.type).get(args[1]);
     return intArray(runtime_, def?.arraySize ? Array.from({ length: def.arraySize }, (_, index) => index) : []);
   });
-  registerListNative("isSupportedArrayElement", "(II)Z", (_runtime, args) => {
+  registerListNative("isSupportedArrayElement", "(II)Z", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
     const [field, element] = [args[1], args[2]];
-    const def = CONTACT_FIELDS.get(field);
+    const def = fieldsForListType(list.type).get(field);
     return def?.arraySize !== undefined && element >= 0 && element < def.arraySize ? 1 : 0;
   });
   registerListNative("getArrayElementLabel", "(II)Ljava/lang/String;", (runtime_, args) => {
-    const def = CONTACT_FIELDS.get(args[1]);
+    const list = listOf(runtime_, args[0]);
+    const def = fieldsForListType(list.type).get(args[1]);
     return runtime_.internString(def?.arrayLabels?.[args[2]] ?? "");
   });
-  registerListNative("stringArraySize", "(I)I", (_runtime, args) => CONTACT_FIELDS.get(args[1])?.arraySize ?? 0);
-  registerListNative("maxValues", "(I)I", (_runtime, args) => CONTACT_FIELDS.get(args[1])?.maxValues ?? 0);
+  registerListNative("stringArraySize", "(I)I", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    return fieldsForListType(list.type).get(args[1])?.arraySize ?? 0;
+  });
+  registerListNative("maxValues", "(I)I", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    return fieldsForListType(list.type).get(args[1])?.maxValues ?? 0;
+  });
   registerListNative("numItems", "()I", (runtime_, args) => listOf(runtime_, args[0]).items.length);
   registerListNative("maxCategories", "()I", () => -1);
-  registerListNative("getName", "()Ljava/lang/String;", (runtime_) => runtime_.internString("contacts"));
+  registerListNative("getName", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(listNameForType(listOf(runtime_, args[0]).type)),
+  );
 
   registerListNative("addCategory", "(Ljava/lang/String;)V", (runtime_, args) => {
     const list = listOf(runtime_, args[0]);
@@ -1226,7 +1402,7 @@ export function installPim(runtime: Runtime): void {
 
   // ---- PIMItem / Contact 值存储（注册到 PIM_ITEM，CONTACT 继承） -------------
   const registerItemNative = (name: string, descriptor: string, fn: (runtime_: Runtime, args: readonly number[]) => number | undefined | void): void => {
-    for (const className of [PIM_ITEM, CONTACT]) {
+    for (const className of [PIM_ITEM, CONTACT, EVENT, TODO]) {
       runtime.registerNative(className, name, descriptor, fn as never);
     }
   };
@@ -1246,7 +1422,7 @@ export function installPim(runtime: Runtime): void {
   });
   registerItemNative("countValues", "(I)I", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     return item.fields.get(args[1])?.length ?? 0;
   });
   registerItemNative("getAttributes", "(II)I", (runtime_, args) => valueAt(runtime_, itemOf(runtime_, args[0]), args[1], args[2]).attributes);
@@ -1320,42 +1496,42 @@ export function installPim(runtime: Runtime): void {
   // get*
   registerItemNative("getString", "(II)Ljava/lang/String;", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     const value = valueAt(runtime_, item, args[1], args[2]);
     if (typeof value.value !== "string") throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是字符串类型`);
     return runtime_.internString(value.value);
   });
   registerItemNative("getStringArray", "(II)[Ljava/lang/String;", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     const value = valueAt(runtime_, item, args[1], args[2]);
     if (!Array.isArray(value.value)) throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是字符串数组类型`);
     return stringArray(runtime_, value.value as Array<string | null>);
   });
   registerItemNative("getInt", "(II)I", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     const value = valueAt(runtime_, item, args[1], args[2]);
     if (typeof value.value !== "number") throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是整数类型`);
     return value.value | 0;
   });
   registerItemNative("getBoolean", "(II)Z", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     const value = valueAt(runtime_, item, args[1], args[2]);
     if (typeof value.value !== "number") throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是布尔类型`);
     return value.value !== 0 ? 1 : 0;
   });
   registerItemNative("getDate", "(II)J", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     const value = valueAt(runtime_, item, args[1], args[2]);
     if (typeof value.value !== "number") throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是日期类型`);
     return value.value;
   });
   registerItemNative("getBinary", "(II)[B", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     const value = valueAt(runtime_, item, args[1], args[2]);
     if (!(value.value instanceof Uint8Array)) throwJava(runtime_, "java/lang/IllegalArgumentException", `字段 ${args[1]} 不是二进制类型`);
     return byteArray(runtime_, value.value);
@@ -1363,7 +1539,7 @@ export function installPim(runtime: Runtime): void {
   registerItemNative("removeValue", "(II)V", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
     ensureWritable(runtime_, item.list);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     const values = requireValues(item, args[1]);
     if (args[2] < 0 || args[2] >= values.length) {
       throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `字段 ${args[1]} 下标越界：${args[2]}`);
@@ -1402,7 +1578,7 @@ export function installPim(runtime: Runtime): void {
   // Contact 便捷方法
   runtime.registerNative(CONTACT, "getPreferredIndex", "(I)I", (runtime_, args) => {
     const item = itemOf(runtime_, args[0]);
-    fieldDef(runtime_, args[1]);
+    fieldDef(runtime_, item.list, args[1]);
     const values = requireValues(item, args[1]);
     return values.findIndex((entry) => (entry.attributes & CONTACT_CONSTANTS.ATTR_PREFERRED!) !== 0);
   });
@@ -1445,32 +1621,63 @@ export function installPim(runtime: Runtime): void {
   pimAttachHooks.set(runtime, () => {
     const state = stateOf(runtime);
     state.storageLoaded = false;
-    if (state.contactList) {
-      state.contactList.items.length = 0;
-      state.contactList.categories.clear();
-      loadPimSnapshot(runtime, state.contactList);
+    for (const list of [state.contactList, state.eventList, state.todoList]) {
+      if (!list) continue;
+      list.items.length = 0;
+      list.categories.clear();
     }
+    loadPimSnapshot(runtime);
   });
 
-  // 无存储的 EVENT/TODO 列表：保留形状，操作抛 PIMException。
-  const unsupportedList = (runtime_: Runtime): never =>
-    throwJava(runtime_, PIM_EXCEPTION, "该列表类型没有可用存储");
-  for (const [listClass, method, descriptor] of [
-    [EVENT_LIST, "addEvent", "(Ljavax/microedition/pim/Event;)V"],
-    [EVENT_LIST, "removeEvent", "(Ljavax/microedition/pim/Event;)V"],
-    [TODO_LIST, "addTodo", "(Ljavax/microedition/pim/Todo;)V"],
-    [TODO_LIST, "removeTodo", "(Ljavax/microedition/pim/Todo;)V"],
-    [EVENT_LIST, "getSupportedFields", "()[I"],
-    [TODO_LIST, "getSupportedFields", "()[I"],
-    [EVENT_LIST, "getSupportedAttributes", "(I)[I"],
-    [TODO_LIST, "getSupportedAttributes", "(I)[I"],
-  ] as const) {
-    runtime.registerNative(listClass, method, descriptor, (runtime_) => {
-      if (method === "getSupportedFields") return intArray(runtime_, []);
-      if (method === "getSupportedAttributes") return intArray(runtime_, []);
-      return unsupportedList(runtime_);
-    });
-  }
+  const requireTypedItem = (
+    runtime_: Runtime,
+    handle: number,
+    expectedClass: string,
+    what: string,
+  ): PimItemState => {
+    const item = itemOf(runtime_, handle);
+    if (!runtime_.isAssignable(runtime_.classNameOf(handle), expectedClass)) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `${what} 类型不匹配`);
+    }
+    return item;
+  };
+
+  runtime.registerNative(EVENT_LIST, "addEvent", "(Ljavax/microedition/pim/Event;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    if (list.type !== PIM_CONSTANTS.EVENT_LIST) {
+      throwJava(runtime_, PIM_EXCEPTION, "不是事件列表");
+    }
+    const item = requireTypedItem(runtime_, args[1], EVENT, "Event");
+    addItemToList(runtime_, list, item, "事件");
+    return undefined;
+  });
+  runtime.registerNative(EVENT_LIST, "removeEvent", "(Ljavax/microedition/pim/Event;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    if (list.type !== PIM_CONSTANTS.EVENT_LIST) {
+      throwJava(runtime_, PIM_EXCEPTION, "不是事件列表");
+    }
+    const item = requireTypedItem(runtime_, args[1], EVENT, "Event");
+    removeItem(runtime_, list, item);
+    return undefined;
+  });
+  runtime.registerNative(TODO_LIST, "addTodo", "(Ljavax/microedition/pim/Todo;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    if (list.type !== PIM_CONSTANTS.TODO_LIST) {
+      throwJava(runtime_, PIM_EXCEPTION, "不是待办列表");
+    }
+    const item = requireTypedItem(runtime_, args[1], TODO, "Todo");
+    addItemToList(runtime_, list, item, "待办");
+    return undefined;
+  });
+  runtime.registerNative(TODO_LIST, "removeTodo", "(Ljavax/microedition/pim/Todo;)V", (runtime_, args) => {
+    const list = listOf(runtime_, args[0]);
+    if (list.type !== PIM_CONSTANTS.TODO_LIST) {
+      throwJava(runtime_, PIM_EXCEPTION, "不是待办列表");
+    }
+    const item = requireTypedItem(runtime_, args[1], TODO, "Todo");
+    removeItem(runtime_, list, item);
+    return undefined;
+  });
 }
 
 function scalarEquals(left: PimScalar, right: PimScalar): boolean {
@@ -1851,6 +2058,298 @@ function formatVCardText(item: PimItemState): string {
     lines.push(`CATEGORIES:${[...item.categories].map(escapeVCard).join(",")}`);
   }
   lines.push("END:VCARD");
+  return lines.join("\r\n") + "\r\n";
+}
+
+// ---- vCalendar 串行格式（Event / Todo） ---------------------------------
+
+interface ParsedVCalendarEntry {
+  kind: "VEVENT" | "VTODO";
+  fields: Map<number, PimValue[]>;
+  categories: Set<string>;
+}
+
+function parseVCalendarDate(text: string): number | undefined {
+  const value = text.trim();
+  let match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z?$/i.exec(value);
+  if (match) {
+    return Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      Number(match[4]),
+      Number(match[5]),
+      Number(match[6]),
+    );
+  }
+  match = /^(\d{4})(\d{2})(\d{2})$/.exec(value);
+  if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function parseVCalendarClass(text: string): number | undefined {
+  const value = text.trim().toUpperCase();
+  if (value === "PUBLIC") return EVENT_CONSTANTS.CLASS_PUBLIC!;
+  if (value === "PRIVATE") return EVENT_CONSTANTS.CLASS_PRIVATE!;
+  if (value === "CONFIDENTIAL") return EVENT_CONSTANTS.CLASS_CONFIDENTIAL!;
+  if (/^[+-]?\d+$/.test(value)) return Number(value) | 0;
+  return undefined;
+}
+
+function formatVCalendarClass(value: number): string {
+  if (value === EVENT_CONSTANTS.CLASS_PUBLIC) return "PUBLIC";
+  if (value === EVENT_CONSTANTS.CLASS_PRIVATE) return "PRIVATE";
+  if (value === EVENT_CONSTANTS.CLASS_CONFIDENTIAL) return "CONFIDENTIAL";
+  return String(value);
+}
+
+/** 解析 VALARM TRIGGER 的 ISO 持续时间（如 `-PT15M`）为提前分钟数。 */
+function parseAlarmMinutes(text: string): number | undefined {
+  const value = text.trim().toUpperCase();
+  const match = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(value);
+  if (!match) return undefined;
+  const weeks = Number(match[2] ?? 0);
+  const days = Number(match[3] ?? 0);
+  const hours = Number(match[4] ?? 0);
+  const minutes = Number(match[5] ?? 0);
+  const seconds = Number(match[6] ?? 0);
+  const total = weeks * 7 * 1440 + days * 1440 + hours * 60 + minutes + Math.ceil(seconds / 60);
+  return total;
+}
+
+function parseVCalendarText(text: string): ParsedVCalendarEntry[] {
+  const unfolded: string[] = [];
+  for (const raw of text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n")) {
+    if ((raw.startsWith(" ") || raw.startsWith("\t")) && unfolded.length > 0) {
+      unfolded[unfolded.length - 1] += raw.slice(1);
+    } else {
+      unfolded.push(raw);
+    }
+  }
+  const results: ParsedVCalendarEntry[] = [];
+  let current: ParsedVCalendarEntry | null = null;
+  let inAlarm = false;
+  const setField = (field: number, value: PimScalar): void => {
+    if (!current) return;
+    current.fields.set(field, [{ value, attributes: ATTR_NONE }]);
+  };
+  for (const line of unfolded) {
+    if (!line.trim()) continue;
+    const { name, value, params } = splitVCardLine(line);
+    if (!name) continue;
+    const upperName = name.toUpperCase();
+    if (upperName === "BEGIN") {
+      const component = value.trim().toUpperCase();
+      if (component === "VEVENT" || component === "VTODO") {
+        current = { kind: component, fields: new Map(), categories: new Set() };
+        inAlarm = false;
+      } else if (component === "VALARM" && current) {
+        inAlarm = true;
+      }
+      continue;
+    }
+    if (upperName === "END") {
+      const component = value.trim().toUpperCase();
+      if (component === "VALARM") {
+        inAlarm = false;
+      } else if (current && component === current.kind) {
+        results.push(current);
+        current = null;
+        inAlarm = false;
+      }
+      continue;
+    }
+    if (!current) continue;
+    if (inAlarm) {
+      if (upperName === "TRIGGER") {
+        const minutes = parseAlarmMinutes(value);
+        if (minutes !== undefined) setField(EVENT_CONSTANTS.ALARM!, minutes);
+      }
+      continue;
+    }
+    if (upperName === "CATEGORIES") {
+      for (const category of splitVCardCategories(value)) current.categories.add(category);
+      continue;
+    }
+    if (current.kind === "VEVENT") {
+      switch (upperName) {
+        case "DTSTART": {
+          const parsed = parseVCalendarDate(value);
+          if (parsed !== undefined) setField(EVENT_CONSTANTS.START!, parsed);
+          break;
+        }
+        case "DTEND": {
+          const parsed = parseVCalendarDate(value);
+          if (parsed !== undefined) setField(EVENT_CONSTANTS.END!, parsed);
+          break;
+        }
+        case "SUMMARY":
+          setField(EVENT_CONSTANTS.SUMMARY!, unescapeVCard(value));
+          break;
+        case "LOCATION":
+          setField(EVENT_CONSTANTS.LOCATION!, unescapeVCard(value));
+          break;
+        case "DESCRIPTION":
+          setField(EVENT_CONSTANTS.NOTE!, unescapeVCard(value));
+          break;
+        case "UID":
+          setField(EVENT_CONSTANTS.UID!, unescapeVCard(value));
+          break;
+        case "LAST-MODIFIED":
+        case "REVISION": {
+          const parsed = parseVCalendarDate(value);
+          if (parsed !== undefined) setField(EVENT_CONSTANTS.REVISION!, parsed);
+          break;
+        }
+        case "CLASS": {
+          const parsed = parseVCalendarClass(value);
+          if (parsed !== undefined) setField(EVENT_CONSTANTS.CLASS!, parsed);
+          break;
+        }
+        default:
+          break;
+      }
+    } else {
+      switch (upperName) {
+        case "SUMMARY":
+          setField(TODO_CONSTANTS.SUMMARY!, unescapeVCard(value));
+          break;
+        case "DESCRIPTION":
+          setField(TODO_CONSTANTS.BODY!, unescapeVCard(value));
+          break;
+        case "NOTE":
+          setField(TODO_CONSTANTS.NOTE!, unescapeVCard(value));
+          break;
+        case "DUE": {
+          const parsed = parseVCalendarDate(value);
+          if (parsed !== undefined) setField(TODO_CONSTANTS.DUE!, parsed);
+          break;
+        }
+        case "PRIORITY": {
+          const parsed = Number(value.trim());
+          if (Number.isFinite(parsed)) setField(TODO_CONSTANTS.PRIORITY!, parsed | 0);
+          break;
+        }
+        case "STATUS":
+          setField(
+            TODO_CONSTANTS.COMPLETED!,
+            value.trim().toUpperCase() === "COMPLETED" ? 1 : 0,
+          );
+          break;
+        case "COMPLETED": {
+          const parsed = parseVCalendarDate(value);
+          if (parsed !== undefined) setField(TODO_CONSTANTS.COMPLETED!, 1);
+          break;
+        }
+        case "UID":
+          setField(TODO_CONSTANTS.UID!, unescapeVCard(value));
+          break;
+        case "LAST-MODIFIED":
+        case "REVISION": {
+          const parsed = parseVCalendarDate(value);
+          if (parsed !== undefined) setField(TODO_CONSTANTS.REVISION!, parsed);
+          break;
+        }
+        case "CLASS": {
+          const parsed = parseVCalendarClass(value);
+          if (parsed !== undefined) setField(TODO_CONSTANTS.CLASS!, parsed);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    void params;
+  }
+  return results;
+}
+
+function formatVCalendarStringField(item: PimItemState, field: number, name: string, lines: string[]): void {
+  for (const entry of item.fields.get(field) ?? []) {
+    if (typeof entry.value === "string") lines.push(`${name}:${escapeVCard(entry.value)}`);
+  }
+}
+
+function formatVCalendarDateField(
+  item: PimItemState,
+  field: number,
+  name: string,
+  lines: string[],
+): void {
+  for (const entry of item.fields.get(field) ?? []) {
+    if (typeof entry.value === "number") lines.push(`${name}:${formatVCardDate(entry.value, false)}`);
+  }
+}
+
+function formatVCalendarIntField(
+  item: PimItemState,
+  field: number,
+  name: string,
+  lines: string[],
+  format: (value: number) => string = String,
+): void {
+  for (const entry of item.fields.get(field) ?? []) {
+    if (typeof entry.value === "number") lines.push(`${name}:${format(entry.value)}`);
+  }
+}
+
+function formatVCalendarCategories(item: PimItemState, lines: string[]): void {
+  if (item.categories.size > 0) {
+    lines.push(`CATEGORIES:${[...item.categories].sort().map(escapeVCard).join(",")}`);
+  }
+}
+
+function formatVCalendarEventText(item: PimItemState): string {
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//J2ME Emulator//PIM 1.0//EN",
+    "BEGIN:VEVENT",
+  ];
+  formatVCalendarStringField(item, EVENT_CONSTANTS.UID!, "UID", lines);
+  formatVCalendarDateField(item, EVENT_CONSTANTS.REVISION!, "LAST-MODIFIED", lines);
+  formatVCalendarDateField(item, EVENT_CONSTANTS.START!, "DTSTART", lines);
+  formatVCalendarDateField(item, EVENT_CONSTANTS.END!, "DTEND", lines);
+  formatVCalendarStringField(item, EVENT_CONSTANTS.SUMMARY!, "SUMMARY", lines);
+  formatVCalendarStringField(item, EVENT_CONSTANTS.LOCATION!, "LOCATION", lines);
+  formatVCalendarStringField(item, EVENT_CONSTANTS.NOTE!, "DESCRIPTION", lines);
+  formatVCalendarIntField(item, EVENT_CONSTANTS.CLASS!, "CLASS", lines, formatVCalendarClass);
+  formatVCalendarCategories(item, lines);
+  for (const entry of item.fields.get(EVENT_CONSTANTS.ALARM!) ?? []) {
+    if (typeof entry.value !== "number") continue;
+    lines.push(
+      "BEGIN:VALARM",
+      "ACTION:DISPLAY",
+      `TRIGGER:-PT${Math.abs(Math.trunc(entry.value))}M`,
+      "END:VALARM",
+    );
+  }
+  lines.push("END:VEVENT", "END:VCALENDAR");
+  return lines.join("\r\n") + "\r\n";
+}
+
+function formatVCalendarTodoText(item: PimItemState): string {
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//J2ME Emulator//PIM 1.0//EN",
+    "BEGIN:VTODO",
+  ];
+  formatVCalendarStringField(item, TODO_CONSTANTS.UID!, "UID", lines);
+  formatVCalendarDateField(item, TODO_CONSTANTS.REVISION!, "LAST-MODIFIED", lines);
+  formatVCalendarStringField(item, TODO_CONSTANTS.SUMMARY!, "SUMMARY", lines);
+  formatVCalendarStringField(item, TODO_CONSTANTS.BODY!, "DESCRIPTION", lines);
+  formatVCalendarStringField(item, TODO_CONSTANTS.NOTE!, "NOTE", lines);
+  formatVCalendarDateField(item, TODO_CONSTANTS.DUE!, "DUE", lines);
+  formatVCalendarIntField(item, TODO_CONSTANTS.PRIORITY!, "PRIORITY", lines);
+  for (const entry of item.fields.get(TODO_CONSTANTS.COMPLETED!) ?? []) {
+    if (typeof entry.value !== "number") continue;
+    lines.push(entry.value !== 0 ? "STATUS:COMPLETED" : "STATUS:NEEDS-ACTION");
+  }
+  formatVCalendarIntField(item, TODO_CONSTANTS.CLASS!, "CLASS", lines, formatVCalendarClass);
+  formatVCalendarCategories(item, lines);
+  lines.push("END:VTODO", "END:VCALENDAR");
   return lines.join("\r\n") + "\r\n";
 }
 

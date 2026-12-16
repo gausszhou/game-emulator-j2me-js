@@ -260,7 +260,11 @@ describe("JSR-75 PIM 联系人字段值存储", () => {
     const { runtime, interpreter, pim, caught, bytes } = setup();
     const formats = runtime.callVirtual(pim, "supportedSerialFormats", "(I)[Ljava/lang/String;", [1])!;
     expect(runtime.arrayAt(formats).values.map((handle) => runtime.stringAt(handle))).toEqual(["VCARD"]);
-    expect(runtime.arrayAt(runtime.callVirtual(pim, "supportedSerialFormats", "(I)[Ljava/lang/String;", [2])!).values).toEqual([]);
+    expect(
+      runtime
+        .arrayAt(runtime.callVirtual(pim, "supportedSerialFormats", "(I)[Ljava/lang/String;", [2])!)
+        .values.map((handle) => runtime.stringAt(handle)),
+    ).toEqual(["VCALENDAR"]);
     expect(runtime.arrayAt(runtime.callVirtual(pim, "listPIMLists", "(I)[Ljava/lang/String;", [1])!).values.map((h) => runtime.stringAt(h))).toEqual(["contacts"]);
     expect(caught(() => runtime.callVirtual(pim, "openPIMList", "(IILjava/lang/String;)Ljavax/microedition/pim/PIMList;", [1, 3, runtime.internString("other")]))).toBe("javax/microedition/pim/PIMException");
     const list = runtime.callVirtual(pim, "openPIMList", "(IILjava/lang/String;)Ljavax/microedition/pim/PIMList;", [1, 3, runtime.internString("contacts")])!;

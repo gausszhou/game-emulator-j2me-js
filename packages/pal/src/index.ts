@@ -179,11 +179,23 @@ export interface PersistedPimItem {
   committed: boolean;
 }
 
-/** 一个命名空间的 PIM 联系人库快照（JSR-75 CONTACT_LIST）。 */
+/** 一类持久化 PIM 列表（联系人 / 事件 / 待办共用联系人字段形状）。 */
+export interface PersistedPimList {
+  categories: string[];
+  items: PersistedPimItem[];
+}
+
+/**
+ * 一个命名空间的 PIM 快照（JSR-75 CONTACT_LIST / EVENT_LIST / TODO_LIST）。
+ *
+ * `categories` / `items` 保持为联系人列表字段以兼容既有快照；events / todos 可选。
+ */
 export interface PersistedPimStore {
   version?: number;
   categories: string[];
   items: PersistedPimItem[];
+  events?: PersistedPimList;
+  todos?: PersistedPimList;
 }
 
 /**

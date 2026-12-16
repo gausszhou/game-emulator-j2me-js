@@ -184,4 +184,106 @@ describe("JSR-75 PIM 联系人宿主存储适配器", () => {
     expect(() => runtime.callVirtual(contact, "commit", "()V")).not.toThrow();
     expect(runtime.callVirtual(list, "numItems", "()I")).toBe(1);
   });
+
+  it("事件/待办与联系人一起持久化，跨 Runtime 恢复且命名空间隔离", () => {
+    const storage = memoryPimStorage();
+    const calendar = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:evt-persist",
+      "DTSTART:20261216T090000Z",
+      "SUMMARY:Persist event",
+      "CATEGORIES:Work",
+      "END:VEVENT",
+      "BEGIN:VTODO",
+      "UID:todo-persist",
+      "SUMMARY:Persist todo",
+      "DUE:20261217T090000Z",
+      "STATUS:COMPLETED",
+      "CATEGORIES:Home",
+      "END:VTODO",
+      "END:VCALENDAR",
+      "",
+    ].join("\r\n");
+    const parseCalendar = (runtime: Runtime, interpreter: Awaited<ReturnType<typeof setup>>["interpreter"], encode: (values: number[]) => number) => {
+      const stream = runtime.allocateObject("java/io/ByteArrayInputStream");
+      interpreter.invokeVirtual(stream, "<init>", "([B)V", [
+        encode([...new TextEncoder().encode(calendar)]),
+      ]);
+      const pim = interpreter.invokeStatic(PIM, "getInstance", "()Ljavax/microedition/pim/PIM;", [])!;
+      return runtime.arrayAt(
+        runtime.callVirtual(
+          pim,
+          "fromSerialFormat",
+          "(Ljava/io/InputStream;Ljava/lang/String;)[Ljavax/microedition/pim/PIMItem;",
+          [stream, runtime.internString("UTF-8")],
+        )!,
+      ).values;
+    };
+    const pimOpen = (runtime: Runtime, interpreter: Awaited<ReturnType<typeof setup>>["interpreter"], type: number, mode = 3) => {
+      const pim = interpreter.invokeStatic(PIM, "getInstance", "()Ljavax/microedition/pim/PIM;", [])!;
+      return runtime.callVirtual(pim, "openPIMList", "(II)Ljavax/microedition/pim/PIMList;", [type, mode])!;
+    };
+    {
+      const { runtime, interpreter, open, byteArray } = setup(storage, "app-cal");
+      const contacts = open();
+      const contact = runtime.callVirtual(contacts, "createContact", "()Ljavax/microedition/pim/Contact;")!;
+      runtime.callVirtual(contact, "setFormattedName", "(Ljava/lang/String;)V", [runtime.internString("Alice")]);
+      runtime.callVirtual(contact, "commit", "()V");
+      const [event, todo] = parseCalendar(runtime, interpreter, byteArray);
+      const events = pimOpen(runtime, interpreter, 2);
+      runtime.callVirtual(events, "addEvent", "(Ljavax/microedition/pim/Event;)V", [event!]);
+      const todos = pimOpen(runtime, interpreter, 3);
+      runtime.callVirtual(todos, "addTodo", "(Ljavax/microedition/pim/Todo;)V", [todo!]);
+    }
+    expect(storage.data.get("app-cal")?.items).toHaveLength(1);
+    expect(storage.data.get("app-cal")?.events?.items).toHaveLength(1);
+    expect(storage.data.get("app-cal")?.todos?.items).toHaveLength(1);
+    expect(storage.data.get("app-cal")?.events?.categories).toEqual(["Work"]);
+    expect(storage.data.get("app-cal")?.todos?.categories).toEqual(["Home"]);
+
+    {
+      const { runtime, interpreter } = setup(storage, "app-cal");
+      const events = pimOpen(runtime, interpreter, 2);
+      expect(runtime.callVirtual(events, "numItems", "()I")).toBe(1);
+      const event = runtime.callVirtual(
+        runtime.callVirtual(events, "items", "()Ljava/util/Enumeration;")!,
+        "nextElement",
+        "()Ljava/lang/Object;",
+      )!;
+      expect(runtime.classNameOf(event)).toBe("javax/microedition/pim/Event");
+      expect(
+        runtime.stringAt(runtime.callVirtual(event, "getString", "(II)Ljava/lang/String;", [107, 0])!),
+      ).toBe("Persist event");
+      expect(runtime.callVirtual(event, "getDate", "(II)J", [106, 0])).toBe(
+        Date.UTC(2026, 11, 16, 9),
+      );
+      expect(runtime.callVirtual(events, "isCategory", "(Ljava/lang/String;)Z", [runtime.internString("Work")])).toBe(1);
+
+      const todos = pimOpen(runtime, interpreter, 3);
+      expect(runtime.callVirtual(todos, "numItems", "()I")).toBe(1);
+      const todo = runtime.callVirtual(
+        runtime.callVirtual(todos, "items", "()Ljava/util/Enumeration;")!,
+        "nextElement",
+        "()Ljava/lang/Object;",
+      )!;
+      expect(runtime.classNameOf(todo)).toBe("javax/microedition/pim/Todo");
+      expect(
+        runtime.stringAt(runtime.callVirtual(todo, "getString", "(II)Ljava/lang/String;", [105, 0])!),
+      ).toBe("Persist todo");
+      expect(runtime.callVirtual(todo, "getBoolean", "(II)Z", [101, 0])).toBe(1);
+      expect(runtime.callVirtual(todo, "getDate", "(II)J", [102, 0])).toBe(
+        Date.UTC(2026, 12 - 1, 17, 9),
+      );
+
+      const contacts = pimOpen(runtime, interpreter, 1);
+      expect(runtime.callVirtual(contacts, "numItems", "()I")).toBe(1);
+    }
+    {
+      const { runtime, interpreter } = setup(storage, "app-cal-other");
+      expect(runtime.callVirtual(pimOpen(runtime, interpreter, 2), "numItems", "()I")).toBe(0);
+      expect(runtime.callVirtual(pimOpen(runtime, interpreter, 3), "numItems", "()I")).toBe(0);
+    }
+  });
 });

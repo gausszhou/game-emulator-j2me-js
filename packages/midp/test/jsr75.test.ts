@@ -202,7 +202,7 @@ describe("JSR-75 FileConnection 与 PIM", () => {
     );
   });
 
-  it("PIM 空联系人列表与无存储列表异常", () => {
+  it("PIM 空联系人/事件/待办列表与非法参数异常", () => {
     const { runtime, interpreter, caught } = setup();
     const pim = interpreter.invokeStatic(PIM, "getInstance", "()Ljavax/microedition/pim/PIM;", [])!;
     expect(pim).not.toBe(0);
@@ -221,13 +221,23 @@ describe("JSR-75 FileConnection 与 PIM", () => {
     expect(caught(() => runtime.callVirtual(items, "nextElement", "()Ljava/lang/Object;"))).toBe(
       "java/util/NoSuchElementException",
     );
+    const eventList = runtime.callVirtual(
+      pim,
+      "openPIMList",
+      "(II)Ljavax/microedition/pim/PIMList;",
+      [2, 3],
+    )!;
+    expect(runtime.classNameOf(eventList)).toBe("javax/microedition/pim/EventList");
+    expect(runtime.stringAt(runtime.callVirtual(eventList, "getName", "()Ljava/lang/String;")!)).toBe("events");
+    expect(runtime.callVirtual(eventList, "isSupportedField", "(I)Z", [106])).toBe(1);
+    expect(runtime.callVirtual(eventList, "numItems", "()I")).toBe(0);
     expect(
       caught(() =>
         runtime.callVirtual(
           pim,
           "openPIMList",
-          "(II)Ljavax/microedition/pim/PIMList;",
-          [2, 3],
+          "(IILjava/lang/String;)Ljavax/microedition/pim/PIMList;",
+          [2, 3, runtime.internString("todos")],
         ),
       ),
     ).toBe("javax/microedition/pim/PIMException");
