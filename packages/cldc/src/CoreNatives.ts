@@ -774,20 +774,52 @@ export function registerStringNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/String", "toCharArray", "()[C", (runtime_, args) =>
     allocateChars(runtime_, stringAt(args[0])),
   );
-  runtime.registerNative("java/lang/String", "getChars", "(II[CI)V", (runtime_, args) => {
-    const text = stringAt(args[0]);
-    const destination = runtime_.arrayAt(args[3]);
-    for (let i = args[1]; i < args[2]; i += 1) {
-      destination.values[args[4] + i - args[1]] = text.charCodeAt(i);
+  const copyChars = (
+    runtime_: Runtime,
+    text: string,
+    srcBegin: number,
+    srcEnd: number,
+    destinationHandle: number,
+    dstBegin: number,
+    what: string,
+  ): void => {
+    if (srcBegin < 0 || srcEnd > text.length || srcBegin > srcEnd || dstBegin < 0) {
+      throwJava(
+        runtime_,
+        "java/lang/StringIndexOutOfBoundsException",
+        `${what}：源区间或目标下标越界 [${srcBegin}, ${srcEnd}) / ${text.length}，dstBegin=${dstBegin}`,
+      );
     }
+    if (destinationHandle === 0) {
+      throwJava(runtime_, "java/lang/NullPointerException", `${what} 的目标数组为 null`);
+    }
+    const destination = runtime_.arrayAt(destinationHandle);
+    const count = srcEnd - srcBegin;
+    if (dstBegin + count > destination.values.length) {
+      throwJava(
+        runtime_,
+        "java/lang/StringIndexOutOfBoundsException",
+        `${what}：目标数组容量不足 ${dstBegin}+${count} / ${destination.values.length}`,
+      );
+    }
+    for (let i = 0; i < count; i += 1) {
+      destination.values[dstBegin + i] = text.charCodeAt(srcBegin + i);
+    }
+  };
+  runtime.registerNative("java/lang/String", "getChars", "(II[CI)V", (runtime_, args) => {
+    copyChars(runtime_, stringAt(args[0]), args[1], args[2], args[3], args[4], "String.getChars");
     return undefined;
   });
   runtime.registerNative("java/lang/StringBuffer", "getChars", "(II[CI)V", (runtime_, args) => {
-    const text = bufferText(runtime_, args[0]);
-    const destination = runtime_.arrayAt(args[3]);
-    for (let i = args[1]; i < args[2]; i += 1) {
-      destination.values[args[4] + i - args[1]] = text.charCodeAt(i);
-    }
+    copyChars(
+      runtime_,
+      bufferText(runtime_, args[0]),
+      args[1],
+      args[2],
+      args[3],
+      args[4],
+      "StringBuffer.getChars",
+    );
     return undefined;
   });
   runtime.registerNative(
@@ -1008,10 +1040,12 @@ export function registerStringNatives(runtime: Runtime): void {
       const text = bufferText(runtime_, args[0]);
       // 规范：offset 必须在 [0, length] 之间
       requireBufferIndex(runtime_, text, args[1], text.length, "StringBuffer.insert");
+      // 规范：insert(int, String) 的 null 按 "null" 插入（与 append(String) 一致）。
+      const inserted = args[2] === 0 ? "null" : stringAt(args[2]);
       setBufferText(
         runtime_,
         args[0],
-        text.slice(0, args[1]) + stringAt(args[2]) + text.slice(args[1]),
+        text.slice(0, args[1]) + inserted + text.slice(args[1]),
       );
       return args[0];
     },
