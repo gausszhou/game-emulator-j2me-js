@@ -123,6 +123,13 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       get running() {
         return running.value;
       },
+      get screenSize() {
+        return screenSize.value;
+      },
+      get surfaceSize() {
+        if (!host || host.destroyed) return null;
+        return { width: host.surface.width, height: host.surface.height };
+      },
       get threads() {
         return interpreter?.describeThreads() ?? [];
       },
