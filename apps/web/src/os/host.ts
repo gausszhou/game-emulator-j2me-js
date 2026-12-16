@@ -102,8 +102,6 @@ export class OsHost {
   private storeCatalogGeneration = 0;
   /** 字体模式切换序号：丢弃过期的异步点阵字体重绘。 */
   private fontGeneration = 0;
-  /** 预装 JAR 只尝试一次；写入 custom:preinstalled 标记后不再重复安装。 */
-  private preinstallPromise: Promise<void> | undefined;
   /** 应用运行中：每帧都要推进字节码。 */
   private running = false;
 
@@ -232,56 +230,8 @@ export class OsHost {
     this.present();
   }
 
-  /**
-   * 首次启动时把随站点分发的测试 JAR 预装进系统。
-   *
-   * 清单走 `publicUrl`，部署在子路径下也能找到；记录应用版本标记，
-   * 用户之后卸载预装应用不会被再次强行装回。
-   */
-  private async ensurePreinstalled(): Promise<void> {
-    if (this.preinstallPromise) return this.preinstallPromise;
-    this.preinstallPromise = this.applyPreinstalled().catch((error) => {
-      console.warn("[symbian] 预装 JAR 失败：", error);
-    });
-    return this.preinstallPromise;
-  }
-
-  private async applyPreinstalled(): Promise<void> {
-    const response = await fetch(publicUrl("preinstalled.json"));
-    if (!response.ok) return;
-    const manifest = (await response.json()) as {
-      version?: unknown;
-      jars?: Array<{ url?: unknown } | string>;
-    };
-    const jars = Array.isArray(manifest.jars) ? manifest.jars : [];
-    if (jars.length === 0) return;
-    const version =
-      typeof manifest.version === "string" ? manifest.version : JSON.stringify(jars);
-    const applied = await this.storage.getSetting<string>("custom:preinstalled");
-    if (applied === version) return;
-
-    const { install } = await import("@gausszhou/j2me-symbian");
-    let failed = false;
-    for (const entry of jars) {
-      const url = typeof entry === "string" ? entry : entry?.url;
-      if (typeof url !== "string" || url.length === 0) continue;
-      try {
-        const jarResponse = await fetch(publicUrl(url));
-        if (!jarResponse.ok) throw new Error(`HTTP ${jarResponse.status}`);
-        const bytes = new Uint8Array(await jarResponse.arrayBuffer());
-        if (bytes.length === 0) throw new Error("空文件");
-        await install(this.storage, bytes);
-      } catch (error) {
-        failed = true;
-        console.warn(`[symbian] 预装 ${url} 失败：`, error);
-      }
-    }
-    if (!failed) await this.storage.setSetting("custom:preinstalled", version);
-  }
-
   /** 从系统存储载入已安装应用，填进菜单。 */
   async load(): Promise<void> {
-    await this.ensurePreinstalled();
     const apps = await this.storage.listApps();
     this.apps = apps;
     if (!this.settingsLoaded) {

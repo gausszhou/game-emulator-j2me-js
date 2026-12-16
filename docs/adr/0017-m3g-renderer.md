@@ -88,10 +88,10 @@ packages/midp/src/m3g/
 - 场景图工具：`Group.pick` / `RayIntersection` 射线拾取、`Node.align`
   对齐朝向烘焙、`Object3D.duplicate` 子树复制已实现；M3G 1.1 公共方法
   不再落入 `UnsupportedOperationException` 桩（兜底保留以防未来缺口）。
-- 预装 JAR：`apps/web/public/preinstalled.json` 首次启动时自动安装经典
-  `JBenchmark`/`JBenchmark2`/`JBenchmark3D`/`JBenchmarkHD`；自编排的
-  `text-acid`/`key-test`/`benchmark_2d`/`benchmark_3d` 不再预置。清单走
-  `publicUrl`，卸载后不会因刷新被强制装回。
+- 商店 JAR：经典 `JBenchmark`/`JBenchmark2`/`JBenchmark3D`/`JBenchmarkHD`
+  与其余样本一并列入 `apps/web/public/samples.json`，统一从
+  `https://www.gausszhou.top/static/data/roms/j2me/` 按需安装；不再预置到
+  浏览器存储，卸载后不会因刷新被强制装回。
 
 
 ### 四、错误语义与宿主可见性

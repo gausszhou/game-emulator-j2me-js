@@ -9,8 +9,11 @@
  * 具体游戏是否跑得起来由 `scripts/e2e-games.mjs` 负责。
  */
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { Jar } from "../packages/j2me/src/index.ts";
+import { buildZip, textBytes } from "../packages/j2me/test/helpers/zip.ts";
 
 const PORT = process.env.CDP_PORT ?? "9333";
 const URL_BASE = process.env.OS_URL ?? "http://127.0.0.1:4177/?os=1";
@@ -18,6 +21,22 @@ const SHOTS = ".tmp/accept/os";
 const CHROME = process.env.CHROME ?? "google-chrome";
 
 await mkdir(SHOTS, { recursive: true });
+
+// 第二个最小 JAR：与 hello-canvas 同字节码但 MIDlet 名不同，派生不同 uid，
+// 用于在「无预置应用」的干净系统里验证多任务切换。
+const HELLO_JAR = new Uint8Array(readFileSync("apps/web/public/hello-canvas.jar"));
+const HELLO_CLASS = new Jar(HELLO_JAR).read("HelloCanvas.class");
+const SECOND_JAR = buildZip([
+  {
+    name: "META-INF/MANIFEST.MF",
+    data: textBytes(
+      "Manifest-Version: 1.0\nMIDlet-Name: Hello Canvas 2\nMIDlet-Version: 1.0\n" +
+        "MIDlet-Vendor: gausszhou\nMIDlet-1: Hello2, , HelloCanvas\n",
+    ),
+  },
+  { name: "HelloCanvas.class", data: HELLO_CLASS },
+]);
+const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
 
 const chrome = spawn(
   CHROME,
@@ -157,6 +176,29 @@ try {
   await delay(400);
   console.log(`   安装结果：${await evaluate("window.__os?.shell.apps.length ?? 0")} 个应用`);
   await shot("03-installed");
+
+  console.log("3.1 安装第二个最小 JAR（用于多任务验收）");
+  const secondInstall = await evaluate(`(async () => {
+    const binary = atob(${JSON.stringify(SECOND_JAR_BASE64)});
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    window.__osPendingInstall = window.__os.install(bytes);
+    return "confirming";
+  })()`);
+  console.log(`   第二个安装对话框：${secondInstall}`);
+  for (let i = 0; i < 50; i += 1) {
+    await delay(100);
+    const phase = await evaluate("window.__os?.shell.currentInstall?.phase ?? null");
+    if (phase === "confirm") break;
+  }
+  await evaluate("window.__os.shell.handleKey(-5)");
+  for (let i = 0; i < 50; i += 1) {
+    await delay(100);
+    const phase = await evaluate("window.__os?.shell.currentInstall?.phase ?? null");
+    if (phase === "done" || phase === "error") break;
+  }
+  await evaluate("window.__os.shell.handleKey(-5)");
+  await delay(400);
+  console.log(`   两个应用安装完成：${await evaluate("window.__os?.shell.apps.length ?? 0")} 个应用`);
 
   console.log("4. 从菜单启动应用");
   const launched = await evaluate(`(async () => {

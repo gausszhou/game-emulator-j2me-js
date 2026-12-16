@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 /**
- * 应用商店样本与预装经典 JBenchmark 的通用端到端冒烟。
+ * 应用商店样本的通用端到端冒烟。
  *
  *   node scripts/e2e-samples.mjs [--seconds 6] [--only 关键字] [--json]
  *
  * 设计目标是「谁坏了都能说清楚」，不针对任何一款游戏：
  * 1. 从 samples.json 读取完整商店目录（与浏览器商店同一份清单）；
- * 2. 从预装清单读取随站点分发的 JBenchmark 系列，同样纳入验收；
- * 3. 缺商店样本时按 URL 下载到 .tmp/roms（商业 ROM 不进仓库）；
- * 4. 每个样本在 Node 里跑固定时长，推进线程、分发输入、渲染；
- * 5. 只要出现未捕获异常、缺类/缺原生方法、启动失败或完全没出帧，就判失败。
+ * 2. 缺商店样本时按 URL 下载到 .tmp/roms（商业 ROM 不进仓库）；
+ * 3. 每个样本在 Node 里跑固定时长，推进线程、分发输入、渲染；
+ * 4. 只要出现未捕获异常、缺类/缺原生方法、启动失败或完全没出帧，就判失败。
  *
  * Node 没有 CJK TextPainter，截图只用于判断「有没有画出东西」，不比较像素。
  */
@@ -31,20 +30,7 @@ const OUT_DIR = join(ROOT, ".tmp", "e2e-samples");
 const STORE_SAMPLES = JSON.parse(
   readFileSync(join(ROOT, "apps/web/public/samples.json"), "utf8"),
 ).games;
-const PREINSTALLED_MANIFEST = JSON.parse(
-  readFileSync(join(ROOT, "apps/web/public/preinstalled.json"), "utf8"),
-);
-const PREINSTALLED_SAMPLES = Array.isArray(PREINSTALLED_MANIFEST.jars)
-  ? PREINSTALLED_MANIFEST.jars
-      .filter((entry) => entry && typeof entry.name === "string" && typeof entry.url === "string")
-      .map((entry) => ({
-        name: entry.name,
-        url: entry.url,
-        uid: `preinstalled:${entry.name}`,
-        jarPath: join(ROOT, "apps/web/public", entry.url),
-      }))
-  : [];
-const SAMPLES = [...STORE_SAMPLES, ...PREINSTALLED_SAMPLES];
+const SAMPLES = STORE_SAMPLES;
 
 const args = process.argv.slice(2);
 const seconds = Number(args[args.indexOf("--seconds") + 1]) || 6;

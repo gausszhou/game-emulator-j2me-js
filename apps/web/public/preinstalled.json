@@ -1,9 +1,0 @@
-{
-  "version": "4",
-  "jars": [
-    { "name": "JBenchmark", "url": "preinstalled/JBenchmark.jar" },
-    { "name": "JBenchmark2", "url": "preinstalled/JBenchmark2.jar" },
-    { "name": "JBenchmark3D", "url": "preinstalled/JBenchmark3D.jar" },
-    { "name": "JBenchmarkHD", "url": "preinstalled/JBenchmarkHD.jar" }
-  ]
-}
