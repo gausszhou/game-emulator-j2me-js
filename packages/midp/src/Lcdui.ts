@@ -161,6 +161,16 @@ function constantField(name: string): FieldInfo {
 }
 
 /** 宿主侧的显示状态：屏幕、当前 Displayable、属性与重绘标记。 */
+type HostInputEvent =
+  | { readonly kind: "key"; readonly code: number; readonly pressed: boolean }
+  | { readonly kind: "repeat"; readonly code: number }
+  | {
+      readonly kind: "pointer";
+      readonly name: "pointerPressed" | "pointerReleased" | "pointerDragged";
+      readonly x: number;
+      readonly y: number;
+    };
+
 export class DisplayHost {
   /* 尺寸与绘制目标可变：应用调用 `Canvas.setFullScreenMode` 时应用区高度会变
      （240×272 ↔ 240×320），宿主据此重新分配 surface。 */
@@ -291,7 +301,7 @@ export class DisplayHost {
 
   private readonly serialQueue: number[] = [];
 
-  private readonly eventQueue: Array<{ code: number; pressed: boolean }> = [];
+  private readonly eventQueue: HostInputEvent[] = [];
 
   private eventThread = false;
 
@@ -309,8 +319,14 @@ export class DisplayHost {
     while (this.eventQueue.length > 0 && count < 64) {
       const event = this.eventQueue.shift();
       if (!event) break;
-      if (event.pressed) this.dispatchKeyPressed(interpreter, event.code);
-      else this.dispatchKeyReleased(interpreter, event.code);
+      if (event.kind === "key") {
+        if (event.pressed) this.dispatchKeyPressed(interpreter, event.code);
+        else this.dispatchKeyReleased(interpreter, event.code);
+      } else if (event.kind === "repeat") {
+        this.dispatchKeyRepeated(interpreter, event.code);
+      } else {
+        this.dispatchPointer(interpreter, event.name, event.x, event.y);
+      }
       count += 1;
     }
     count += this.dispatchSerial(interpreter);
@@ -397,7 +413,7 @@ export class DisplayHost {
 
   keyPressed(interpreter: Interpreter, code: number): void {
     if (this.eventThread) {
-      this.eventQueue.push({ code, pressed: true });
+      this.eventQueue.push({ kind: "key", code, pressed: true });
       return;
     }
     this.dispatchKeyPressed(interpreter, code);
@@ -500,10 +516,70 @@ export class DisplayHost {
 
   keyReleased(interpreter: Interpreter, code: number): void {
     if (this.eventThread) {
-      this.eventQueue.push({ code, pressed: false });
+      this.eventQueue.push({ kind: "key", code, pressed: false });
       return;
     }
     this.dispatchKeyReleased(interpreter, code);
+  }
+
+  /** `Canvas.keyRepeated`：只在当前 Canvas 声明支持重复按键时派发。 */
+  keyRepeated(interpreter: Interpreter, code: number): void {
+    if (this.eventThread) {
+      this.eventQueue.push({ kind: "repeat", code });
+      return;
+    }
+    this.dispatchKeyRepeated(interpreter, code);
+  }
+
+  private dispatchKeyRepeated(interpreter: Interpreter, code: number): void {
+    if (this.current === 0) return;
+    if (!interpreter.hasVirtual(this.current, "hasRepeatEvents", "()Z")) return;
+    if (!interpreter.invokeNested(this.current, "hasRepeatEvents", "()Z")) return;
+    if (!interpreter.hasVirtual(this.current, "keyRepeated", "(I)V")) return;
+    interpreter.invokeNested(this.current, "keyRepeated", "(I)V", [code]);
+  }
+
+  /** 指针事件：只有声明支持指针的 Canvas 才会收到；拖动事件还要求支持拖动。 */
+  pointerPressed(interpreter: Interpreter, x: number, y: number): void {
+    this.queueOrDispatchPointer(interpreter, "pointerPressed", x, y);
+  }
+
+  pointerReleased(interpreter: Interpreter, x: number, y: number): void {
+    this.queueOrDispatchPointer(interpreter, "pointerReleased", x, y);
+  }
+
+  pointerDragged(interpreter: Interpreter, x: number, y: number): void {
+    this.queueOrDispatchPointer(interpreter, "pointerDragged", x, y);
+  }
+
+  private queueOrDispatchPointer(
+    interpreter: Interpreter,
+    name: "pointerPressed" | "pointerReleased" | "pointerDragged",
+    x: number,
+    y: number,
+  ): void {
+    if (this.eventThread) {
+      this.eventQueue.push({ kind: "pointer", name, x, y });
+      return;
+    }
+    this.dispatchPointer(interpreter, name, x, y);
+  }
+
+  private dispatchPointer(
+    interpreter: Interpreter,
+    name: "pointerPressed" | "pointerReleased" | "pointerDragged",
+    x: number,
+    y: number,
+  ): void {
+    if (this.current === 0) return;
+    if (!interpreter.hasVirtual(this.current, "hasPointerEvents", "()Z")) return;
+    if (!interpreter.invokeNested(this.current, "hasPointerEvents", "()Z")) return;
+    if (name === "pointerDragged") {
+      if (!interpreter.hasVirtual(this.current, "hasPointerMotionEvents", "()Z")) return;
+      if (!interpreter.invokeNested(this.current, "hasPointerMotionEvents", "()Z")) return;
+    }
+    if (!interpreter.hasVirtual(this.current, name, "(II)V")) return;
+    interpreter.invokeNested(this.current, name, "(II)V", [x, y]);
   }
 
   private dispatchKeyReleased(interpreter: Interpreter, code: number): void {
