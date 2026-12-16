@@ -3,13 +3,12 @@
 本路线图描述 J2ME（CLDC/MIDP）模拟器从工程骨架到「能玩老手机游戏」的分阶段目标。
 每个阶段都以「能跑通某类 MIDlet、且有可自动验证的验收物」为标准，避免只堆代码而没有可验证成果。
 
-> 当前进度：**M0–M7 全部完成**，包边界重构（阶段 0.5）与 Symbian OS 外壳（S0–S3）已落地。
-> 四款真实游戏（仙剑 + 彩虹城堡 1/2/3）稳定 60 FPS、零异常；
+> 当前进度：**M0–M7 与阶段 5 全部完成**，包边界重构（阶段 0.5）与 Symbian OS 外壳（S0–S6）已落地。
+> 四款真实游戏（仙剑 + 彩虹城堡 1/2/3）与 15/15 商店/预装样本（含 JBenchmark 系列）通过端到端验收；
 > 同一套 MIDP 实现可跑在浏览器与 Node 两种宿主上。
-> 下一步：v1.1 扩展项 M8（MMAPI）/M9（Nokia UI）/M10（M3G），见
-> [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
-> 其中 M10-1（M3G 优雅失败）已完成，M10-2（静态场景软件光栅器）已实现，
-> 正在补齐基准、golden 与真实样本验收；已完成项的未实现方法仍会给出明确提示。
+> v1.1 扩展项中，**M10（M3G 三档）与 M3D 独立模块已落地**，M8（MMAPI）与 M9（Nokia UI）大部分完成，
+> 剩余项见阶段 8/9；阶段 12（WMA/Sprint/Samsung）尚未开工。
+> 决策见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md) 与 [ADR-0017](docs/adr/0017-m3g-renderer.md)。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
 
@@ -43,7 +42,7 @@ CLDC 1.1 相对 1.0 增补了浮点与弱引用（JSR 139），实现按 1.1 的
 - 数字版权、DRM、运营商计费；
 - 联机与多设备；
 - JVM 堆快照式「即时存档」（存档走 RMS，见阶段 5）；
-- 厂商原生 API 的**完整**覆盖：只做命中率最高的 Nokia UI 子集（见阶段 8）；
+- 厂商原生 API 的**完整**覆盖：只做命中率最高的 Nokia UI 子集（见阶段 9）；
 - 设备真机级字体差异（用内置位图字体，差异记录在 COMPATIBILITY）。
 
 ### 首批测试目标（`.tmp/roms`，不进仓库）
@@ -485,80 +484,90 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
 
-## 阶段 8：MMAPI 补全（JSR-135）· 规模 L · 规划中
+## 阶段 8：MMAPI 补全（JSR-135）· 规模 L · 进行中（核心能力已落地）
 
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。MMAPI 不是可选包——
-> MIDP 2.0 要求一个子集，现在只有骨架。目标是「95% 的 2D 游戏声音完整可控」。
+> MIDP 2.0 要求一个子集。目标是「95% 的 2D 游戏声音完整可控」。
+> 当前状态：播放器状态机、事件队列、主要控制器与多格式音频已实现；
+> 剩余 `resource://`/`file://` 定位器与 `VideoControl`/`RecordControl` 形状。
 
 ### 8.1 Player 状态机严格化 · P0
 
-- 状态迁移 `UNREALIZED → REALIZED → PREFETCHED → STARTED → CLOSED`，
-  非法状态（如未 `realize` 就 `start`）抛 `IllegalStateException`；
-- `getState()` 返回 `Player` 常量值，与规范一致；
-- `setLoopCount`、`getMediaTime`/`setMediaTime`、`getDuration`。
+- [x] 状态迁移 `UNREALIZED → REALIZED → PREFETCHED → STARTED → CLOSED`；
+      `start()` 按规范允许隐式 `realize + prefetch`，`CLOSED` 后的
+      `realize` / `prefetch` / `start` / `stop` / `deallocate` 抛 `IllegalStateException`；
+- [x] `getState()` 返回 `Player` 常量值，与规范一致；
+- [x] `setLoopCount`、`getMediaTime`/`setMediaTime`、`getDuration`
+      （PCM / MIDI / SP-MIDI / TTL 可离线算时长，编码格式未知时回 `TIME_UNKNOWN = -1`）。
 
-**验收**：状态机转移矩阵逐格断言（合法通过、非法抛异常）。
+**验收**：关闭态非法操作与隐式起播已有单测覆盖（`packages/midp/test/media.test.ts`）。
 
 ### 8.2 PlayerListener 事件 · P0
 
-- `STARTED` / `STOPPED` / `END_OF_MEDIA` / `VOLUME_CHANGED` / `ERROR` / `DEVICE_AVAILABLE`；
-- 回调必须走 Java 层（`invokeNested`），**不允许原生层静默丢弃**——
-  很多游戏靠 `END_OF_MEDIA` 触发下一首 BGM。
+- [x] `STARTED` / `STOPPED` / `END_OF_MEDIA` / `VOLUME_CHANGED` / `ERROR` / `CLOSED`；
+      `DEVICE_AVAILABLE` / `DEVICE_UNAVAILABLE` / `DURATION_UPDATED` 常量已定义，设备/时长事件尚未触发；
+- [x] 标准签名 `playerUpdate(Player, String, Object)`；回调走 `DisplayHost.dispatchEvents`
+      事件队列并通过 `invokeNested` 进入 Java 层，不在原生方法中同步重入；
+- [x] `VOLUME_CHANGED` 的 `eventData` 传递新音量 `Integer`；
+      `END_OF_MEDIA` 按实际播放时长触发一次并回到 `PREFETCHED`。
 
-**验收**：播放到结尾触发一次 `END_OF_MEDIA`；`stop()` 触发 `STOPPED`。
+**验收**：播放到结尾触发一次 `END_OF_MEDIA`；`stop()` 触发 `STOPPED`；单测已覆盖。
 
 ### 8.3 控制器 · P1
 
-`MIDIControl`（`setProgram`/`setChannelVolume`/`shortMidiEvent`）、`PitchControl`、
-`TempoControl`、`RateControl`、`VideoControl`（形状）、`RecordControl`（形状）。
+- [x] `MIDIControl`（`setProgram` / `setChannelVolume` / `shortMidiEvent` 等）、
+      `PitchControl`、`TempoControl`、`RateControl`；
+- [ ] `VideoControl`（形状）、`RecordControl`（形状）。
 
-**验收**：`getControl("MIDIControl")` 返回非 null 且方法可调用。
+**验收**：`getControl("MIDIControl")` 返回非 null 且方法可调用（已通过）。
 
 ### 8.4 格式与数据源 · P1
 
-- 已有：`audio/midi`、`audio/x-wav`、`audio/x-tone-seq`；
-- 新增：`audio/mpeg`（宿主 `decodeAudioData` 解码）、`audio/amr`（不支持时抛 `MediaException`）；
-- `Manager.createPlayer(String locator)`：`resource://`（JAR 内资源）、`file://`（宿主虚拟盘）；
-- `Manager.playTone`、`getSupportedContentTypes`、`getSupportedProtocols`。
+- [x] `audio/x-tone-seq`、`audio/midi`、`audio/sp-midi`、`audio/x-wav` / `audio/wav`
+      （8/16/24/32-bit PCM、32/64-bit float、G.711 A-law/μ-law、IMA ADPCM、WAVE_FORMAT_EXTENSIBLE）；
+- [x] `audio/mpeg` / `audio/aac` / `audio/mp4` / `audio/ogg` / `audio/flac` / `audio/amr` 等
+      交给宿主 `decodeAudioData` 解码；宿主不支持时记录诊断并静默降级；
+- [x] `Manager.playTone`、`getSupportedContentTypes`、`getSupportedProtocols`；
+- [ ] `Manager.createPlayer(String locator)`：`resource://`（JAR 内资源）、`file://`（宿主虚拟盘）——
+      当前仅返回空播放器占位。
 
-**验收**：三种现有格式 + MP3 各一份样本能播；定位器能取到 JAR 内资源。
+**验收**：TTL / WAV / MIDI / SP-MIDI 与 MP3 已有单测覆盖；定位器取 JAR 内资源待补。
 
 ---
 
-## 阶段 9：Nokia UI 补全 · 规模 M · 规划中
+## 阶段 9：Nokia UI 补全 · 规模 M · 进行中（Sound / DirectUtils 已落地）
 
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。国产游戏命中率最高的垫片，
 > 纯 JS 实现，无新子系统。
 
 ### 9.1 `DirectGraphics` 像素运算 · P0
 
-`drawPixels`（含 `TYPE_*` 格式）、`drawImage`（`rotation`/`manipulation`）、
-`drawPolygon`/`fillPolygon`、`drawTriangle`/`fillTriangle`、
-`setARGBColor`/`getAlphaComponent`、`setPixel`/`getPixel`、
-`blend`（`BLEND_SRC_OVER` / `BLEND_SRC`）——直接在 RGBA surface 上做。
+- [x] `drawImage`（基础与旋转 transform）、`setARGBColor` / `getAlphaComponent`；
+- [ ] `drawPixels`（含 `TYPE_*` 格式）、`drawPolygon` / `fillPolygon`、
+      `drawTriangle` / `fillTriangle`（当前 `fillTriangle` 仍是空实现）、
+      `setPixel` / `getPixel`、`blend`（`BLEND_SRC_OVER` / `BLEND_SRC`）。
 
-**验收**：逐像素断言 `setARGBColor` + `drawPixels` 的 alpha 混合结果；
-`getPixels` 读回与写入一致。
+**验收**：逐像素断言 `setARGBColor` + `drawPixels` 的 alpha 混合结果与 `getPixels` 回读待补。
 
 ### 9.2 `FullCanvas` 与 `DirectUtils` · P0
 
-- `FullCanvas`：全屏模式（复用现有 `setFullScreenMode`），不画软键栏；
-- `DirectUtils.createImage(byte[], int, int)`、`getDirectGraphics(Graphics)`。
+- [x] `DirectUtils.createImage(byte[], int, int)`、`getDirectGraphics(Graphics)`；
+- [~] `FullCanvas`：已注册并继承 `Canvas`，但尚未自动触发全屏布局（240×320），当前验收未达成。
 
-**验收**：`FullCanvas` 子类能收到按键且画面铺满 240×320。
+**验收**：`FullCanvas` 子类能收到按键且画面铺满 240×320（全屏联动待补）。
 
 ### 9.3 `DeviceControl` 与 `Sound` · P1
 
-- `DeviceControl`：`setLights`/`flashLights`/`startVibra`/`stopVibra`/`getBatteryLevel`
-  → 映射到 PAL 可选能力，宿主不支持时降级为 no-op；
-- `com.nokia.mid.sound.Sound`：`FORMAT_TONE` / `FORMAT_WAV` 复用现有解码，`play`/`stop`/`release`；
-- `SoftkeyCodes` 常量。
+- [x] `com.nokia.mid.sound.Sound`：`FORMAT_TONE` / `FORMAT_WAV`、`play`/`stop`/`release`/循环/增益/状态；
+- [ ] `DeviceControl`：`setLights` / `flashLights` / `startVibra` / `stopVibra` / `getBatteryLevel`
+      → 映射到 PAL 可选能力，宿主不支持时降级为 no-op；
+- [ ] `SoftkeyCodes` 常量。
 
-**验收**：`Sound` 播放触发 PAL 的音频调用；`DeviceControl` 缺失能力时静默降级不抛错。
+**验收**：`Sound` 播放触发 PAL 音频调用已通过单测；`DeviceControl` 缺失能力静默降级待补。
 
 ---
 
-## 阶段 10：M3G（JSR-184）· 规模 XL · M3G-1 已完成，三档独立放行
+## 阶段 10：M3G（JSR-184）· 规模 XL · 三档已完成，M3D 独立模块已接入
 
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)、
 > [ADR-0017](docs/adr/0017-m3g-renderer.md)。唯一需要新渲染子系统的项。
@@ -567,44 +576,55 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 >
 > API 目标为 JSR-184（M3G 1.1，`javax.microedition.m3g.*` 的 30 个类）。
 > M3G 2.0（JSR-297）的增补类不在本阶段范围内。M3D（`com.mascotcapsule.micro3d.v3.*`）
-> 是另一条厂商 API 路线，将来复用共享 3D 核心，不计入 M3G 验收。
+> 是另一条厂商 API 路线，复用 LCDUI/共享 3D 基础接入独立模块，不计入 M3G 验收。
 
 ### 10.1 M3G-1 优雅失败 · P1（优先做，成本低）
 
-- 类形状齐全：`Graphics3D`/`World`/`Camera`/`Light`/`Mesh`/`Group`/`Transform`/
-  `VertexBuffer`/`IndexBuffer`/`Appearance`/`Texture2D`/`Image2D`/`Loader`；
-- 方法调用抛可读的 `UnsupportedOperationException`，并记录诊断。
+- [x] 类形状齐全：`Graphics3D`/`World`/`Camera`/`Light`/`Mesh`/`Group`/`Transform`/
+      `VertexBuffer`/`IndexBuffer`/`Appearance`/`Texture2D`/`Image2D`/`Loader`；
+- [x] 方法调用抛可读的 `UnsupportedOperationException`，并记录诊断（兜底保留，已实现方法不再落入桩）。
 
 **验收**：依赖 M3G 的样本给出明确「不支持 M3G」提示，不是白屏或崩溃。
 
 > 状态：✅ 已完成（2026-12-15）。`packages/midp/src/m3g/` 注册 JSR-184 M3G 1.1 全部
-> 30 个类、构造器、方法描述符与静态常量；任意调用抛 `UnsupportedOperationException`
-> （消息含「当前版本暂不支持 M3G (JSR-184) 3D」）并写 `m3g` 诊断。
-> `packages/midp/test/m3g.test.ts` 覆盖类形状、常量、未捕获异常提示与 Java 字节码 catch 降级。
+> 30 个类、构造器、方法描述符与静态常量；`packages/midp/test/m3g.test.ts` 覆盖类形状、
+> 常量、未捕获异常提示与 Java 字节码 catch 降级。
 
 ### 10.2 M3G-2 软件光栅器子集 · P2
 
-- 变换管线（模型 → 视 → 投影）、透视相机、z-buffer；
-- 静态 `Mesh`（无蒙皮）、`Appearance` 的单纹理 + 基本材质；
-- `Graphics3D.render(World)` / `render(Node, Transform)` / `bindTarget`。
+- [x] 变换管线（模型 → 视 → 投影）、透视相机、z-buffer、近平面裁剪；
+- [x] 静态 `Mesh`（无蒙皮）、`Appearance` 单纹理 + 基本材质、`Loader` 解析 `.m3g` 静态场景；
+- [x] `Graphics3D.render(World)` / `render(Node, Transform)` / `bindTarget` / `releaseTarget` / `clear`。
 
-**验收**：能加载 `.m3g` 并渲染静态场景；240×320 下不低于 **20 FPS**（`pnpm bench` 记录）。
+**验收**：能加载 `.m3g` 并渲染静态场景；240×320 下不低于 **20 FPS**（`pnpm bench:m3g` 记录）。
+
+> 状态：✅ 已完成（2026-12-16）。静态场景 golden 由 `scripts/m3g-golden.mjs` 生成并由
+> `packages/midp/test/m3g-golden.test.ts` 逐像素比对；`pnpm bench:m3g` 门禁（1152 三角形、
+> 240×320）本机实测 **66.0 FPS**（Node v24.24.0，≥ 20 FPS）。
 
 ### 10.3 M3G-3 动画与光照 · P3
 
-- `KeyframeSequence` 关键帧插值、`skinned mesh` 骨骼变换；
-- 平行光 / 环境光 / 雾 / alpha 混合。
+- [x] `KeyframeSequence` 关键帧插值、`SkinnedMesh` 骨骼蒙皮、`MorphingMesh`、`Sprite3D`；
+- [x] 平行光 / 环境光 / 点光 / 聚光、材质光照、雾、alpha 混合与纹理参数；
+- [x] `Object3D.animate` / `find` / `getReferences`、`Group.pick` / `RayIntersection`、
+      `Node.align`、`Object3D.duplicate`。
 
 **验收**：使用 **《狂野飙车3-街头规则》** 与 **《狂野飙车4-亡命都市》** 两款真实 M3G 样本作为端到端测试用例，
 均可加载、渲染并从菜单进入游戏画面（不只是能渲染一帧）。
 
+> 状态：✅ 已完成（2026-12-16）。动画/光照/蒙皮/精灵/拾取有确定性单测
+> （`m3g-animation` / `m3g-lighting` / `m3g-mesh` / `m3g-sprite` / `m3g-picking` 等）；
+> 两款真实样本纳入 `scripts/e2e-samples.mjs`，当前 15/15 通过。
+> 已知近似：SPLINE 用 Catmull-Rom，SQUAD 暂以 SLERP 近似（见 ADR-0017）。
+
 > **M3D（Mascot Capsule Micro3D v3）独立验收线**：不与 M3G 混用。
-> 计划使用 **`浴火银河.jar`**（`com.mascotcapsule.micro3d.v3.*`）作为 M3D 端到端验收用例；
-> 在 M3D 实现前，缺类启动失败必须由宿主接住并给出可读提示，不得产生未处理的 Promise 拒绝。
+> 已以独立模块 `packages/midp/src/m3d/` 接入（定点数数学、布局、纹理与绘制入口）；
+> **《浴火银河.jar》**（`com.mascotcapsule.micro3d.v3.*`）已纳入 `scripts/e2e-samples.mjs` 并通过；
+> 动画骨骼与部分命令列表细节仍抛可读 `UnsupportedOperationException`。
 
 ---
 
-## 阶段 11：Symbian OS 外壳 · 规模 L · S0–S3 已完成
+## 阶段 11：Symbian OS 外壳 · 规模 L · S0–S6 已完成
 
 > [ADR-0015](docs/adr/0015-symbian-shell-and-ams.md)；详细方案见 [symbian-os-plan.md](docs/symbian-os-plan.md)。
 > 目标：把「拖入 JAR 就直接全屏跑一个 MIDlet」改成「拖入 JAR 会**安装**进一个 S60 系统，
@@ -618,19 +638,22 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | S1 | 安装链路：解析清单、uid 去重、图标、版本升降级判定 | ✅ |
 | S2 | 屏幕合成与 S60 界面：待机、九宫格主菜单、状态栏、软键栏、主题 | ✅ |
 | S3 | 接入运行时：`RuntimeSession`、240×272 应用区、应用帧合成、全屏切换 | ✅ |
-| S4 | 安装 UI：拖放 → 确认 → 进度 → 完成/失败 | 待做 |
-| S5 | 多应用与生命周期：切后台 `pauseApp`、任务列表、内存上限 | 待做 |
-| S6 | 卸载 / 升级 / 每应用存档隔离 + 设置页 | 待做 |
+| S4 | 安装 UI：确认 → 开始 → 流式下载进度 → 安装中 → 完成/失败；商店条目图标 | ✅ |
+| S5 | 多应用与生命周期：切后台 `pauseApp`、任务列表、LRU 内存上限（默认 4，可配置） | ✅ |
+| S6 | 卸载 / 升级 / 每应用存档隔离 + 设置页（列表/宫格布局持久化） | ✅ |
 
-**S3 的关键实现约束**（后续阶段要遵守）：
+**关键实现约束**（后续阶段要遵守）：
 
 - `DisplayHost.setSize` 换缓冲后必须重置 `graphicsHandle`，否则 Java 侧 `Graphics`
   仍指向旧 surface，表现为「尺寸变了但画面不更新」；
 - 全屏尺寸策略（320 vs 272）留在平台层，`DisplayHost` 只转发 `onFullScreenChange` 意图；
-- 按键归属按真机约定：右软键（挂断）退出、左软键交给应用、方向/确认/数字透传。
+- 按键归属：应用视图下左右软键（-6/-7）透传给 MIDlet（有 Command 时走 Command 语义）；
+  挂断键是独立 OS 动作，调用 `pauseApp()` 并回菜单、任务保留后台，真正退出走
+  `closeApp()` 或 `notifyDestroyed()`；
+- 后台任务保留内存状态与独立音频，不执行 `runSlice`；切回前台 `startApp` 并恢复音频。
 
-**验收**：浏览器实测「待机 → 菜单 → 安装 → 启动 → 应用区合成 → 挂断退出」全链路，
-控制台零错误（`scripts/os-shell-e2e.mjs`）。
+**验收**：浏览器实测「待机 → 菜单 → 安装（含图标/下载进度）→ 启动 → 应用区合成 →
+挂断切后台 → 多任务切换」全链路，控制台零错误（`scripts/os-shell-e2e.mjs`）。
 
 ---
 
@@ -706,12 +729,13 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | M5 | 音频与 RMS | M | `rms-acid` / `tone-acid` / 刷新恢复 | ✅ |
 | M6 | 真实游戏兼容 | L | 3 个免费 JAR 可玩 + 彩虹城堡卡点登记 | ✅ |
 | M7 | 工程化与发布 | M | Pages 演示 + 文档完备 | ✅ |
-| M-OS | Symbian OS 外壳 | L | 待机/菜单/合成 + 应用启动与退出（S0–S3 完成） | ✅ S3 完成 |
-| M8 | MMAPI 补全（JSR-135） | L | 状态机矩阵 + 监听器事件 + MP3 可播 | 规划中 |
-| M9 | Nokia UI 补全 | M | DirectGraphics 逐像素断言 + Sound/DeviceControl 降级 | 规划中 |
+| M-OS | Symbian OS 外壳 | L | 安装 UI/图标、多任务、卸载/设置、挂断切后台（S0–S6 完成） | ✅ 完成 |
+| M8 | MMAPI 补全（JSR-135） | L | 事件队列 + 主要控制器 + 多格式音频；定位器与 Video/Record 形状待补 | 🚧 进行中 |
+| M9 | Nokia UI 补全 | M | Sound / DirectUtils 已落地；DirectGraphics 像素运算、FullCanvas 全屏、DeviceControl 待补 | 🚧 进行中 |
 | M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | ✅ 完成 |
-| M10-2 | M3G 静态场景 | XL | 渲染 `.m3g` 静态场景 ≥ 20 FPS | 规划中 |
-| M10-3 | M3G 动画与光照 | XL | 2 个真实 3D 样本可玩 | 规划中 |
+| M10-2 | M3G 静态场景 | XL | 静态场景 golden + `pnpm bench:m3g` ≥ 20 FPS（实测 66.0 FPS） | ✅ 完成 |
+| M10-3 | M3G 动画与光照 | XL | 动画/光照/蒙皮单测 + 《狂野飙车3/4》真实样本 e2e | ✅ 完成 |
+| M-3D | Mascot Capsule Micro3D v3 | L | 《浴火银河》e2e；部分命令保留可读降级 | 🚧 部分完成 |
 
 **关键路径**：M1 → M2 → M3 串行（M3 依赖 M2 的类库与线程）；M4 与 M5 可在 M3 后半段并行；
 M6 依赖真实 JAR 反馈，最后做；M7 收尾。
@@ -719,9 +743,9 @@ M6 依赖真实 JAR 反馈，最后做；M7 收尾。
 **OS 外壳（M-OS）**：独立于 M1–M7，S0–S6 分步实施，不阻塞主线；
 它复用 `j2me` 的平台装配能力，因此必须排在阶段 0.5（包拆分）之后。
 
-**v1.1 扩展（M8–M10，不阻塞 v1）**：M9（Nokia UI）与 M8（MMAPI）互相独立，可并行；
-M10-1（M3G 优雅失败）成本极低，可随时插入；M10-2/M10-3 依赖新的软件光栅器，
-开工前先做性能基准（见「阶段 10」与 ADR-0014）。
+**v1.1 扩展（M8–M10，不阻塞 v1）**：M10 三档与 M3D 已完成；M8 剩余
+`Manager.createPlayer(String)` 的 `resource://`/`file://` 定位器与 `VideoControl`/`RecordControl` 形状；
+M9 剩余 `DirectGraphics` 像素运算、`FullCanvas` 自动全屏与 `DeviceControl`/`SoftkeyCodes`。
 
 ---
 
@@ -742,8 +766,10 @@ M10-1（M3G 优雅失败）成本极低，可随时插入；M10-2/M10-3 依赖�
 | [0011](docs/adr/0011-vue3-web-host.md) | Web 宿主用 Vue 3，核心保持 DOM-free | ✅ 已接受 |
 | [0012](docs/adr/0012-split-jvm-package.md) | 拆出 `jvm` 包，`Runtime` 接受类库注入 | ✅ 已实施 |
 | [0013](docs/adr/0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件 + 组装根，不是分层栈 | ✅ 已实施 |
-| [0014](docs/adr/0014-extend-scope-optional-packages.md) | 范围扩展：补全 MMAPI(JSR-135)、Nokia UI、M3G(JSR-184) 三档 | 提议 |
+| [0014](docs/adr/0014-extend-scope-optional-packages.md) | 范围扩展：补全 MMAPI(JSR-135)、Nokia UI、M3G(JSR-184) 三档 | ✅ 已接受（M10 完成，M8/M9 部分落地） |
 | [0015](docs/adr/0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | ✅ 已接受 |
+| [0016](docs/adr/0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；`stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | ✅ 已接受 |
+| [0017](docs/adr/0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | ✅ 已接受 |
 
 ---
 
@@ -836,7 +862,8 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 3. 音频合成与设备声音芯片不同，MIDI 音色为近似。
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
 5. 无 JSR-75/82/120 能力，`Connector` 只保留 HTTP 占位（v2）。
-   JSR-135 已纳入 v1.1 计划（阶段 8），当前只有 `Manager`/`Player` 等骨架。
+   JSR-135 已实现 Player 状态机/事件队列/主要控制器与多格式音频（阶段 8），
+   仍缺 `resource://`/`file://` 定位器与 `VideoControl`/`RecordControl` 控制形状。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用，会延长对象寿命）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`）；`Connector` 实现为立即抛 `IOException`，
