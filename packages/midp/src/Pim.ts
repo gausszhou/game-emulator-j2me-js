@@ -519,11 +519,11 @@ export function installPim(runtime: Runtime): void {
     classDef(PIM, "java/lang/Object", [
       nativeMethod("getInstance", "()Ljavax/microedition/pim/PIM;", true),
       nativeMethod("openPIMList", "(II)Ljavax/microedition/pim/PIMList;"),
+      nativeMethod("openPIMList", "(IILjava/lang/String;)Ljavax/microedition/pim/PIMList;"),
       nativeMethod("listPIMLists", "(I)[Ljava/lang/String;"),
-      nativeMethod("getSupportedSerialFormats", "(I)[Ljava/lang/String;"),
-      nativeMethod("fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;"),
-      nativeMethod("fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;"),
-      nativeMethod("toSerialFormat", "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;)V"),
+      nativeMethod("supportedSerialFormats", "(I)[Ljava/lang/String;"),
+      nativeMethod("fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;)[Ljavax/microedition/pim/PIMItem;"),
+      nativeMethod("toSerialFormat", "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;Ljava/lang/String;)V"),
     ], fieldsOf(PIM_CONSTANTS)),
   );
   setInts(runtime, PIM, PIM_CONSTANTS);
@@ -777,6 +777,28 @@ export function installPim(runtime: Runtime): void {
     notify(list, item, CONTACT_REMOVED);
   };
 
+  const ensureContactList = (runtime_: Runtime, mode: number): PimListState => {
+    const state = stateOf(runtime_);
+    if (!state.contactList) {
+      const list: PimListState = {
+        runtime: runtime_,
+        type: PIM_CONSTANTS.CONTACT_LIST!,
+        mode,
+        handle: 0,
+        closed: false,
+        items: [],
+        categories: new Set(),
+        listeners: [],
+      };
+      list.handle = runtime_.allocateNative(CONTACT_LIST, list);
+      state.contactList = list;
+    } else {
+      state.contactList.mode = mode;
+      state.contactList.closed = false;
+    }
+    return state.contactList;
+  };
+
   // ---- PIM ---------------------------------------------------------------
   runtime.registerNative(PIM, "getInstance", "()Ljavax/microedition/pim/PIM;", (runtime_) => {
     const state = stateOf(runtime_);
@@ -795,25 +817,24 @@ export function installPim(runtime: Runtime): void {
     if (listType !== 1) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
     }
-    const state = stateOf(runtime_);
-    if (!state.contactList) {
-      const list: PimListState = {
-        runtime: runtime_,
-        type: listType,
-        mode,
-        handle: 0,
-        closed: false,
-        items: [],
-        categories: new Set(),
-        listeners: [],
-      };
-      list.handle = runtime_.allocateNative(CONTACT_LIST, list);
-      state.contactList = list;
-    } else {
-      state.contactList.mode = mode;
-      state.contactList.closed = false;
+    return ensureContactList(runtime_, mode).handle;
+  });
+  runtime.registerNative(PIM, "openPIMList", "(IILjava/lang/String;)Ljavax/microedition/pim/PIMList;", (runtime_, args) => {
+    const listType = args[1];
+    const mode = args[2];
+    if (mode !== 1 && mode !== 2 && mode !== 3) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 模式：${mode}`);
     }
-    return state.contactList.handle;
+    if (listType === 2 || listType === 3) {
+      throwJava(runtime_, PIM_EXCEPTION, "该列表类型没有可用存储");
+    }
+    if (listType !== 1) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
+    }
+    if (args[3] !== 0 && runtime_.stringAt(args[3]).toLowerCase() !== "contacts") {
+      throwJava(runtime_, PIM_EXCEPTION, `PIM 列表不存在：${runtime_.stringAt(args[3])}`);
+    }
+    return ensureContactList(runtime_, mode).handle;
   });
   runtime.registerNative(PIM, "listPIMLists", "(I)[Ljava/lang/String;", (runtime_, args) => {
     const listType = args[1];
@@ -822,16 +843,68 @@ export function installPim(runtime: Runtime): void {
     }
     return stringArray(runtime_, listType === 1 ? ["contacts"] : []);
   });
-  runtime.registerNative(PIM, "getSupportedSerialFormats", "(I)[Ljava/lang/String;", (runtime_, args) => {
+  runtime.registerNative(PIM, "supportedSerialFormats", "(I)[Ljava/lang/String;", (runtime_, args) => {
     const listType = args[1];
     if (listType !== 1 && listType !== 2 && listType !== 3) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", `非法的 PIMList 类型：${listType}`);
     }
-    return stringArray(runtime_, []);
+    return stringArray(runtime_, listType === 1 ? ["VCARD"] : []);
   });
-  runtime.registerNative(PIM, "fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;", () => 0);
-  runtime.registerNative(PIM, "fromSerialFormat", "(Ljava/io/InputStream;Ljava/lang/String;Ljava/lang/String;)Ljavax/microedition/pim/PIMItem;", () => 0);
-  runtime.registerNative(PIM, "toSerialFormat", "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;)V", () => undefined);
+  runtime.registerNative(
+    PIM,
+    "fromSerialFormat",
+    "(Ljava/io/InputStream;Ljava/lang/String;)[Ljavax/microedition/pim/PIMItem;",
+    (runtime_, args) => {
+      if (args[1] === 0) {
+        throwJava(runtime_, "java/lang/NullPointerException", "InputStream 为 null");
+      }
+      if (args[2] === 0) {
+        throwJava(runtime_, "java/lang/NullPointerException", "字符编码为 null");
+      }
+      const bytes = readPimStream(runtime_, args[1]);
+      const text = new TextDecoder().decode(bytes);
+      const parsed = parseVCardText(text);
+      const list = ensureContactList(runtime_, PIM_CONSTANTS.READ_WRITE!);
+      const items = parsed.map((entry) => {
+        const item = newItem(list);
+        for (const [field, values] of entry.fields) item.fields.set(field, values);
+        for (const category of entry.categories) {
+          item.categories.add(category);
+          list.categories.add(category);
+        }
+        item.modified = true;
+        return item;
+      });
+      const array = runtime_.allocateArray("Ljavax/microedition/pim/PIMItem;", items.length);
+      const values = runtime_.arrayAt(array).values;
+      for (let index = 0; index < items.length; index += 1) values[index] = items[index]!.handle;
+      return array;
+    },
+  );
+  runtime.registerNative(
+    PIM,
+    "toSerialFormat",
+    "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;Ljava/lang/String;)V",
+    (runtime_, args) => {
+      const item = itemOf(runtime_, args[1]);
+      if (args[2] === 0) {
+        throwJava(runtime_, "java/lang/NullPointerException", "OutputStream 为 null");
+      }
+      if (args[3] === 0) {
+        throwJava(runtime_, "java/lang/NullPointerException", "字符编码为 null");
+      }
+      if (args[4] === 0) {
+        throwJava(runtime_, "java/lang/IllegalArgumentException", "PIM 串行格式为空");
+      }
+      const format = runtime_.stringAt(args[4]).toUpperCase();
+      if (format !== "VCARD" && format !== "VCF") {
+        throwJava(runtime_, "java/lang/IllegalArgumentException", `不支持的 PIM 串行格式：${format}`);
+      }
+      const bytes = new TextEncoder().encode(formatVCardText(item));
+      writePimStream(runtime_, args[2], bytes);
+      return undefined;
+    },
+  );
 
   // ---- PIMList / ContactList 查询与类别 -----------------------------------
   const registerListNative = (name: string, descriptor: string, fn: (runtime_: Runtime, args: readonly number[]) => number | undefined | void): void => {
@@ -1283,4 +1356,379 @@ function itemContainsString(item: PimItemState, needle: string): boolean {
     }
   }
   return false;
+}
+
+// ---- vCard 串行格式（fromSerialFormat / toSerialFormat） ------------------
+
+interface ParsedVCard {
+  fields: Map<number, PimValue[]>;
+  categories: Set<string>;
+}
+
+function base64Encode(bytes: Uint8Array): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]!;
+    const b1 = bytes[i + 1];
+    const b2 = bytes[i + 2];
+    out += alphabet[b0 >> 2];
+    out += alphabet[((b0 & 3) << 4) | ((b1 ?? 0) >> 4)];
+    out += b1 === undefined ? "=" : alphabet[((b1 & 15) << 2) | ((b2 ?? 0) >> 6)];
+    out += b2 === undefined ? "=" : alphabet[b2 & 63];
+  }
+  return out;
+}
+
+function base64Decode(text: string): Uint8Array {
+  const cleaned = text.replace(/\s+/g, "");
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const bytes: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const char of cleaned) {
+    if (char === "=") break;
+    const value = alphabet.indexOf(char);
+    if (value < 0) continue;
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+    }
+  }
+  return Uint8Array.from(bytes);
+}
+
+function unescapeVCard(text: string): string {
+  return text.replace(/\\([\\,;nN])/g, (_match, code: string) =>
+    code === "n" || code === "N" ? "\n" : code,
+  );
+}
+
+function escapeVCard(text: string): string {
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\n/g, "\\n")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;");
+}
+
+function parseVCardDate(text: string): number | undefined {
+  const value = text.trim();
+  if (/^\d{8}$/.test(value)) {
+    const year = Number(value.slice(0, 4));
+    const month = Number(value.slice(4, 6));
+    const day = Number(value.slice(6, 8));
+    return Date.UTC(year, month - 1, day);
+  }
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function formatVCardDate(ms: number, compact: boolean): string {
+  if (!Number.isFinite(ms)) return "";
+  const date = new Date(ms);
+  const iso = date.toISOString();
+  if (compact) return iso.slice(0, 10).replace(/-/g, "");
+  return iso.replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function vCardAttributes(params: Map<string, string>): number {
+  let attributes = 0;
+  const type = params.get("TYPE");
+  if (!type) return attributes;
+  for (const token of type.toUpperCase().split(",")) {
+    switch (token.trim()) {
+      case "WORK":
+        attributes |= CONTACT_CONSTANTS.ATTR_WORK!;
+        break;
+      case "HOME":
+        attributes |= CONTACT_CONSTANTS.ATTR_HOME!;
+        break;
+      case "CELL":
+      case "MOBILE":
+        attributes |= CONTACT_CONSTANTS.ATTR_MOBILE!;
+        break;
+      case "FAX":
+        attributes |= CONTACT_CONSTANTS.ATTR_FAX!;
+        break;
+      case "PAGER":
+        attributes |= CONTACT_CONSTANTS.ATTR_PAGER!;
+        break;
+      case "AUTO":
+        attributes |= CONTACT_CONSTANTS.ATTR_AUTO!;
+        break;
+      case "PREF":
+      case "PREFERRED":
+        attributes |= CONTACT_CONSTANTS.ATTR_PREFERRED!;
+        break;
+      case "MSG":
+      case "SMS":
+        attributes |= CONTACT_CONSTANTS.ATTR_SMS!;
+        break;
+      case "VOICE":
+      case "INTERNET":
+      case "POSTAL":
+      case "PARCEL":
+      case "DOM":
+      case "INTL":
+        break;
+      default:
+        attributes |= CONTACT_CONSTANTS.ATTR_OTHER!;
+        break;
+    }
+  }
+  return attributes & ATTR_MASK;
+}
+
+function vCardTypeParam(attributes: number): string {
+  const tokens: string[] = [];
+  if (attributes & CONTACT_CONSTANTS.ATTR_WORK!) tokens.push("WORK");
+  if (attributes & CONTACT_CONSTANTS.ATTR_HOME!) tokens.push("HOME");
+  if (attributes & CONTACT_CONSTANTS.ATTR_MOBILE!) tokens.push("CELL");
+  if (attributes & CONTACT_CONSTANTS.ATTR_FAX!) tokens.push("FAX");
+  if (attributes & CONTACT_CONSTANTS.ATTR_PAGER!) tokens.push("PAGER");
+  if (attributes & CONTACT_CONSTANTS.ATTR_AUTO!) tokens.push("AUTO");
+  if (attributes & CONTACT_CONSTANTS.ATTR_PREFERRED!) tokens.push("PREF");
+  if (attributes & CONTACT_CONSTANTS.ATTR_SMS!) tokens.push("SMS");
+  return tokens.length > 0 ? `;TYPE=${tokens.join(",")}` : "";
+}
+
+function splitVCardLine(line: string): { name: string; value: string; params: Map<string, string> } {
+  const colon = line.indexOf(":");
+  if (colon < 0) return { name: "", value: "", params: new Map() };
+  const head = line.slice(0, colon);
+  const value = line.slice(colon + 1);
+  const parts = head.split(";");
+  const name = (parts[0] ?? "").trim().toUpperCase();
+  const params = new Map<string, string>();
+  for (const part of parts.slice(1)) {
+    const eq = part.indexOf("=");
+    if (eq < 0) params.set(part.trim().toUpperCase(), "");
+    else params.set(part.slice(0, eq).trim().toUpperCase(), part.slice(eq + 1).trim());
+  }
+  return { name, value, params };
+}
+
+function parseVCardText(text: string): ParsedVCard[] {
+  const unfolded: string[] = [];
+  for (const raw of text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n")) {
+    if ((raw.startsWith(" ") || raw.startsWith("\t")) && unfolded.length > 0) {
+      unfolded[unfolded.length - 1] += raw.slice(1);
+    } else {
+      unfolded.push(raw);
+    }
+  }
+  const results: ParsedVCard[] = [];
+  let current: ParsedVCard | null = null;
+  const add = (field: number, value: PimScalar, attributes = ATTR_NONE): void => {
+    if (!current) return;
+    let values = current.fields.get(field);
+    if (!values) {
+      values = [];
+      current.fields.set(field, values);
+    }
+    values.push({ value, attributes: normalizeAttributes(attributes) });
+  };
+  for (const line of unfolded) {
+    if (!line.trim()) continue;
+    const { name, value, params } = splitVCardLine(line);
+    if (!name) continue;
+    if (name === "BEGIN" && value.trim().toUpperCase() === "VCARD") {
+      current = { fields: new Map(), categories: new Set() };
+      continue;
+    }
+    if (!current) continue;
+    if (name === "END" && value.trim().toUpperCase() === "VCARD") {
+      results.push(current);
+      current = null;
+      continue;
+    }
+    const attributes = vCardAttributes(params);
+    switch (name) {
+      case "N":
+      case "ADR": {
+        const parts = value.split(";");
+        const size = name === "N" ? 5 : 7;
+        const array: Array<string | null> = Array.from({ length: size }, (_, index) =>
+          index < parts.length ? unescapeVCard(parts[index]!) : null,
+        );
+        add(name === "N" ? CONTACT_CONSTANTS.NAME! : CONTACT_CONSTANTS.ADDR!, array, attributes);
+        break;
+      }
+      case "FN":
+        add(CONTACT_CONSTANTS.FORMATTED_NAME!, unescapeVCard(value), attributes);
+        break;
+      case "TEL":
+        add(CONTACT_CONSTANTS.TEL!, unescapeVCard(value), attributes);
+        break;
+      case "EMAIL":
+        add(CONTACT_CONSTANTS.EMAIL!, unescapeVCard(value), attributes);
+        break;
+      case "NOTE":
+        add(CONTACT_CONSTANTS.NOTE!, unescapeVCard(value), attributes);
+        break;
+      case "ORG":
+        add(CONTACT_CONSTANTS.ORG!, unescapeVCard(value), attributes);
+        break;
+      case "TITLE":
+        add(CONTACT_CONSTANTS.TITLE!, unescapeVCard(value), attributes);
+        break;
+      case "URL":
+        add(CONTACT_CONSTANTS.URL!, unescapeVCard(value), attributes);
+        break;
+      case "NICKNAME":
+        add(CONTACT_CONSTANTS.NICKNAME!, unescapeVCard(value), attributes);
+        break;
+      case "UID":
+        add(CONTACT_CONSTANTS.UID!, unescapeVCard(value), attributes);
+        break;
+      case "PHOTO_URL":
+        add(CONTACT_CONSTANTS.PHOTO_URL!, unescapeVCard(value), attributes);
+        break;
+      case "PUBLIC_KEY_STRING":
+        add(CONTACT_CONSTANTS.PUBLIC_KEY_STRING!, unescapeVCard(value), attributes);
+        break;
+      case "BDAY": {
+        const parsed = parseVCardDate(value);
+        if (parsed !== undefined) add(CONTACT_CONSTANTS.BIRTHDAY!, parsed, attributes);
+        break;
+      }
+      case "REV": {
+        const parsed = parseVCardDate(value);
+        if (parsed !== undefined) add(CONTACT_CONSTANTS.REVISION!, parsed, attributes);
+        break;
+      }
+      case "PHOTO":
+      case "PUBLIC_KEY": {
+        const field =
+          name === "PHOTO" ? CONTACT_CONSTANTS.PHOTO! : CONTACT_CONSTANTS.PUBLIC_KEY!;
+        const encoding = (params.get("ENCODING") ?? "").toUpperCase();
+        const trimmed = value.trim();
+        if (encoding.includes("BASE64") || /^[A-Za-z0-9+/=\s]+$/.test(trimmed)) {
+          add(field, base64Decode(trimmed), attributes);
+        }
+        break;
+      }
+      case "CLASS":
+        if (/^-?\d+$/.test(value.trim())) {
+          add(CONTACT_CONSTANTS.CLASS!, Number(value.trim()) | 0, attributes);
+        }
+        break;
+      case "CATEGORIES":
+        for (const category of splitVCardCategories(value)) current.categories.add(category);
+        break;
+      default:
+        break;
+    }
+  }
+  return results;
+}
+
+function splitVCardCategories(value: string): string[] {
+  const result: string[] = [];
+  let current = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const char = value[i]!;
+    if (char === "\\" && i + 1 < value.length) {
+      current += char + value[i + 1]!;
+      i += 1;
+    } else if (char === ",") {
+      result.push(unescapeVCard(current).trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  if (current.length > 0) result.push(unescapeVCard(current).trim());
+  return result.filter((item) => item.length > 0);
+}
+
+function formatVCardText(item: PimItemState): string {
+  const lines = ["BEGIN:VCARD", "VERSION:3.0"];
+  const simpleNames: ReadonlyArray<readonly [number, string]> = [
+    [CONTACT_CONSTANTS.FORMATTED_NAME!, "FN"],
+    [CONTACT_CONSTANTS.TEL!, "TEL"],
+    [CONTACT_CONSTANTS.EMAIL!, "EMAIL"],
+    [CONTACT_CONSTANTS.NOTE!, "NOTE"],
+    [CONTACT_CONSTANTS.ORG!, "ORG"],
+    [CONTACT_CONSTANTS.TITLE!, "TITLE"],
+    [CONTACT_CONSTANTS.URL!, "URL"],
+    [CONTACT_CONSTANTS.NICKNAME!, "NICKNAME"],
+    [CONTACT_CONSTANTS.UID!, "UID"],
+    [CONTACT_CONSTANTS.PHOTO_URL!, "PHOTO_URL"],
+    [CONTACT_CONSTANTS.PUBLIC_KEY_STRING!, "PUBLIC_KEY_STRING"],
+  ];
+  for (const [field, name] of simpleNames) {
+    for (const entry of item.fields.get(field) ?? []) {
+      if (typeof entry.value !== "string") continue;
+      lines.push(`${name}${vCardTypeParam(entry.attributes)}:${escapeVCard(entry.value)}`);
+    }
+  }
+  for (const entry of item.fields.get(CONTACT_CONSTANTS.NAME!) ?? []) {
+    const value = entry.value;
+    if (!Array.isArray(value)) continue;
+    const parts = Array.from({ length: 5 }, (_, index) =>
+      escapeVCard(value[index] ?? ""),
+    );
+    lines.push(`N${vCardTypeParam(entry.attributes)}:${parts.join(";")}`);
+  }
+  for (const entry of item.fields.get(CONTACT_CONSTANTS.ADDR!) ?? []) {
+    const value = entry.value;
+    if (!Array.isArray(value)) continue;
+    const parts = Array.from({ length: 7 }, (_, index) =>
+      escapeVCard(value[index] ?? ""),
+    );
+    lines.push(`ADR${vCardTypeParam(entry.attributes)}:${parts.join(";")}`);
+  }
+  for (const entry of item.fields.get(CONTACT_CONSTANTS.BIRTHDAY!) ?? []) {
+    if (typeof entry.value !== "number") continue;
+    lines.push(`BDAY:${formatVCardDate(entry.value, true)}`);
+  }
+  for (const entry of item.fields.get(CONTACT_CONSTANTS.REVISION!) ?? []) {
+    if (typeof entry.value !== "number") continue;
+    lines.push(`REV:${formatVCardDate(entry.value, false)}`);
+  }
+  for (const [field, name] of [
+    [CONTACT_CONSTANTS.PHOTO!, "PHOTO"],
+    [CONTACT_CONSTANTS.PUBLIC_KEY!, "PUBLIC_KEY"],
+  ] as const) {
+    for (const entry of item.fields.get(field) ?? []) {
+      if (!(entry.value instanceof Uint8Array)) continue;
+      lines.push(`${name};ENCODING=BASE64:${base64Encode(entry.value)}`);
+    }
+  }
+  for (const entry of item.fields.get(CONTACT_CONSTANTS.CLASS!) ?? []) {
+    if (typeof entry.value !== "number") continue;
+    lines.push(`CLASS:${entry.value}`);
+  }
+  if (item.categories.size > 0) {
+    lines.push(`CATEGORIES:${[...item.categories].map(escapeVCard).join(",")}`);
+  }
+  lines.push("END:VCARD");
+  return lines.join("\r\n") + "\r\n";
+}
+
+function readPimStream(runtime: Runtime, stream: number): Uint8Array {
+  let current = stream;
+  if (runtime.classNameOf(current) === "java/io/DataInputStream") {
+    current = runtime.getField(current, "__in");
+  }
+  if (current === 0 || runtime.classNameOf(current) !== "java/io/ByteArrayInputStream") {
+    return new Uint8Array(0);
+  }
+  const bytesHandle = runtime.getField(current, "__bytes");
+  if (bytesHandle === 0) return new Uint8Array(0);
+  const values = runtime.arrayAt(bytesHandle).values;
+  const offset = runtime.getField(current, "__offset");
+  const count = runtime.getField(current, "__count");
+  const position = runtime.getField(current, "__position");
+  return Uint8Array.from(values.slice(offset + position, offset + count), (value) => value & 0xff);
+}
+
+function writePimStream(runtime: Runtime, stream: number, bytes: Uint8Array): void {
+  if (stream === 0) throwJava(runtime, "java/lang/NullPointerException", "OutputStream 为 null");
+  const array = byteArray(runtime, bytes);
+  runtime.callVirtual(stream, "write", "([BII)V", [array, 0, bytes.length]);
 }

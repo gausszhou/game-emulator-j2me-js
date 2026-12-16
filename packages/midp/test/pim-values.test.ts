@@ -255,4 +255,97 @@ describe("JSR-75 PIM 联系人字段值存储", () => {
     expect(runtime.callVirtual(list, "maxCategories", "()I")).toBe(-1);
     expect(runtime.callVirtual(list, "isCategory", "(Ljava/lang/String;)Z", [runtime.internString("Office")])).toBe(0);
   });
+
+  it("vCard 串行格式：fromSerialFormat 解析字段/属性/类别，toSerialFormat 输出可再次往返", () => {
+    const { runtime, interpreter, pim, caught, bytes } = setup();
+    const formats = runtime.callVirtual(pim, "supportedSerialFormats", "(I)[Ljava/lang/String;", [1])!;
+    expect(runtime.arrayAt(formats).values.map((handle) => runtime.stringAt(handle))).toEqual(["VCARD"]);
+    expect(runtime.arrayAt(runtime.callVirtual(pim, "supportedSerialFormats", "(I)[Ljava/lang/String;", [2])!).values).toEqual([]);
+    expect(runtime.arrayAt(runtime.callVirtual(pim, "listPIMLists", "(I)[Ljava/lang/String;", [1])!).values.map((h) => runtime.stringAt(h))).toEqual(["contacts"]);
+    expect(caught(() => runtime.callVirtual(pim, "openPIMList", "(IILjava/lang/String;)Ljavax/microedition/pim/PIMList;", [1, 3, runtime.internString("other")]))).toBe("javax/microedition/pim/PIMException");
+    const list = runtime.callVirtual(pim, "openPIMList", "(IILjava/lang/String;)Ljavax/microedition/pim/PIMList;", [1, 3, runtime.internString("contacts")])!;
+
+    const input = [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      "N:张;三;;;",
+      "FN:张三",
+      "TEL;TYPE=CELL,PREF:13800138000",
+      "EMAIL;TYPE=WORK:zhang@example.com",
+      "BDAY:19900101",
+      "PHOTO;ENCODING=BASE64:AQID",
+      "NOTE:line1\\nline2",
+      "CATEGORIES:Friends,Work",
+      "END:VCARD",
+      "",
+    ].join("\r\n");
+    const makeInput = (text: string) => {
+      const stream = runtime.allocateObject("java/io/ByteArrayInputStream");
+      interpreter.invokeVirtual(stream, "<init>", "([B)V", [bytes([...new TextEncoder().encode(text)])]);
+      return stream;
+    };
+    const items = runtime.callVirtual(
+      pim,
+      "fromSerialFormat",
+      "(Ljava/io/InputStream;Ljava/lang/String;)[Ljavax/microedition/pim/PIMItem;",
+      [makeInput(input), runtime.internString("UTF-8")],
+    )!;
+    const handles = runtime.arrayAt(items).values;
+    expect(handles.length).toBe(1);
+    const contact = handles[0]!;
+    expect(runtime.stringAt(runtime.callVirtual(contact, "getString", "(II)Ljava/lang/String;", [105, 0])!)).toBe("张三");
+    const nameParts = runtime.arrayAt(runtime.callVirtual(contact, "getStringArray", "(II)[Ljava/lang/String;", [106, 0])!).values;
+    expect(nameParts.slice(0, 2).map((h) => runtime.stringAt(h))).toEqual(["张", "三"]);
+    expect(runtime.stringAt(runtime.callVirtual(contact, "getString", "(II)Ljava/lang/String;", [115, 0])!)).toBe("13800138000");
+    expect(runtime.callVirtual(contact, "getAttributes", "(II)I", [115, 0])).toBe(16 | 128);
+    expect(runtime.callVirtual(contact, "getAttributes", "(II)I", [103, 0])).toBe(512);
+    expect(runtime.callVirtual(contact, "getDate", "(II)J", [101, 0])).toBe(Date.UTC(1990, 0, 1));
+    expect(runtime.arrayAt(runtime.callVirtual(contact, "getBinary", "(II)[B", [110, 0])!).values).toEqual([1, 2, 3]);
+    expect(runtime.stringAt(runtime.callVirtual(contact, "getString", "(II)Ljava/lang/String;", [108, 0])!)).toBe("line1\nline2");
+    expect(runtime.arrayAt(runtime.callVirtual(contact, "getCategories", "()[Ljava/lang/String;")!).values.map((h) => runtime.stringAt(h))).toEqual(["Friends", "Work"]);
+    runtime.callVirtual(contact, "commit", "()V");
+    expect(runtime.callVirtual(list, "numItems", "()I")).toBe(1);
+
+    const out = runtime.allocateObject("java/io/ByteArrayOutputStream");
+    interpreter.invokeVirtual(out, "<init>", "()V", []);
+    runtime.callVirtual(
+      pim,
+      "toSerialFormat",
+      "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;Ljava/lang/String;)V",
+      [contact, out, runtime.internString("UTF-8"), runtime.internString("VCARD")],
+    );
+    const output = new TextDecoder().decode(
+      Uint8Array.from(runtime.arrayAt(runtime.callVirtual(out, "toByteArray", "()[B")!).values, (v) => v & 0xff),
+    );
+    expect(output).toContain("BEGIN:VCARD");
+    expect(output).toContain("N:张;三;;;");
+    expect(output).toContain("TEL;TYPE=CELL,PREF:13800138000");
+    expect(output).toContain("EMAIL;TYPE=WORK:zhang@example.com");
+    expect(output).toContain("BDAY:19900101");
+    expect(output).toContain("PHOTO;ENCODING=BASE64:AQID");
+    expect(output).toContain("CATEGORIES:Friends,Work");
+    expect(output).toContain("END:VCARD");
+
+    // 输出可再次解析（round-trip）
+    const again = runtime.callVirtual(
+      pim,
+      "fromSerialFormat",
+      "(Ljava/io/InputStream;Ljava/lang/String;)[Ljavax/microedition/pim/PIMItem;",
+      [makeInput(output), runtime.internString("UTF-8")],
+    )!;
+    const againContact = runtime.arrayAt(again).values[0]!;
+    expect(runtime.stringAt(runtime.callVirtual(againContact, "getString", "(II)Ljava/lang/String;", [115, 0])!)).toBe("13800138000");
+    expect(runtime.arrayAt(runtime.callVirtual(againContact, "getBinary", "(II)[B", [110, 0])!).values).toEqual([1, 2, 3]);
+
+    expect(
+      caught(() =>
+        runtime.callVirtual(
+          pim,
+          "toSerialFormat",
+          "(Ljavax/microedition/pim/PIMItem;Ljava/io/OutputStream;Ljava/lang/String;Ljava/lang/String;)V",
+          [contact, out, runtime.internString("UTF-8"), runtime.internString("VCALENDAR")],
+        ),
+      ),
+    ).toBe("java/lang/IllegalArgumentException");
+  });
 });

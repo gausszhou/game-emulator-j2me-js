@@ -35,7 +35,17 @@ JSR-75 官方值（例如 Contact.NAME 被写成 5 而不是 106，PIMItem 数�
    - 只读列表写入抛 `SecurityException`；未支持字段抛 `UnsupportedFieldException`；
      字段值数量上限抛 `FieldFullException`；下标越界抛 `IndexOutOfBoundsException`。
 3. **未支持的列表保持明确失败**：`EVENT_LIST` / `TODO_LIST` 打开抛 `PIMException`，
-   可序列化格式 `getSupportedSerialFormats` 返回空数组。
+   可序列化格式 `supportedSerialFormats` 返回空数组。
+4. **VCARD 串行格式**：
+   - PIM 方法对齐官方签名：`supportedSerialFormats(int)`、`fromSerialFormat(InputStream,String)`
+     返回 `PIMItem[]`、`toSerialFormat(PIMItem,OutputStream,String,String)`、带名称参数的
+     `openPIMList(int,int,String)`；
+   - CONTACT_LIST 的 `supportedSerialFormats` 返回 `["VCARD"]`；
+   - `fromSerialFormat` 解析 vCard（N/ADR/FN/TEL/EMAIL/NOTE/ORG/TITLE/URL/NICKNAME/UID/
+     BDAY/REV/PHOTO/PUBLIC_KEY/CLASS/CATEGORIES、TYPE 属性映射与折行展开），
+     返回关联到联系人列表但未提交的 `Contact`；
+   - `toSerialFormat` 输出标准 VCARD 文本（CRLF、属性 TYPE、BINARY 用 BASE64、日期与类别），
+     写入 OutputStream；不支持格式抛 `IllegalArgumentException`。
 
 ## 后果
 
@@ -48,7 +58,7 @@ JSR-75 官方值（例如 Contact.NAME 被写成 5 而不是 106，PIMItem 数�
 ### 负面 / 代价
 
 - 联系人存储目前只在 Runtime 生命周期内存在（与事件/待办列表一样未接宿主持久化）；
-- PIM 串行格式（vCard/vCalendar）未实现，`fromSerialFormat` / `toSerialFormat` 仍为占位；
+- PIM 串行格式只支持 VCARD（联系人）；vCalendar/事件/待办列表仍未实现，编码统一按 UTF-8 处理；
 - 类别/属性支持采用宽松的统一属性集合与上限，未按机型数据库差异裁剪。
 
 ### 被否决的备选

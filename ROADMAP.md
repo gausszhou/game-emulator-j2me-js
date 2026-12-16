@@ -664,7 +664,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > 按命中率与实现成本排序；每项都有独立可验证的验收物，不注册空类冒充支持。
 > ADR 见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
 > 状态：JSR-120/205 本地回环 WMA、Sprint/Samsung 最小 API、JSR-75 FileConnection
-> 虚拟盘宿主持久化（ADR-0021）、PIM 联系人字段/属性/类别存储（ADR-0022）、JSR-82 无无线电降级、
+> 虚拟盘宿主持久化（ADR-0021）、PIM 联系人字段/属性/类别存储与 VCARD 串行格式（ADR-0022）、JSR-82 无无线电降级、
 > JSR-256 Sensor 无硬件降级均已实现。
 
 ### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 规划中

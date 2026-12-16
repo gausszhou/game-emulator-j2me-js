@@ -94,7 +94,7 @@
 | `javax/microedition/media/MediaException` | ✅ 已定义；`Manager.createPlayer` 参数与类型校验按规范抛 `IllegalArgumentException` |
 | `javax/microedition/io/ConnectionNotFoundException` | ✅ `Connector.open` 统一抛该异常；构造器本次补齐 |
 | `javax/bluetooth/BluetoothStateException` | 🟡 仅提供规范异常类型与构造器，让能力探测的 `catch` 通过；JSR-82 的 `javax.bluetooth` API 仍待按路线图实现 |
-| `javax/microedition/io` / `javax/microedition/media` 等可选包的其他异常 | 🟡 尚未实现的 API 能力（如 PIM 串行格式、其他厂商类）仍会在类加载阶段失败，属于能力缺口而非异常语义问题 |
+| `javax/microedition/io` / `javax/microedition/media` 等可选包的其他异常 | 🟡 尚未实现的 API 能力（如 vCalendar、其他厂商类）仍会在类加载阶段失败，属于能力缺口而非异常语义问题 |
 
 ## 首批验证目标
 
@@ -142,8 +142,9 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
    JSR-75 FileConnection 虚拟盘可通过宿主 `FileStorage` 适配器持久化（浏览器 localStorage
    `j2me:fs:<name>`，直接模式命名空间 `direct`、OS 模式按应用 uid 隔离）；
    OS 外壳卸载应用（未选择保留数据）时同步清理该应用 `j2me:fs:<uid>` 快照；
-   PIM 提供 CONTACT_LIST 联系人有值存储（字段/属性/类别/枚举/监听器），联系人数据仅在
-   Runtime 生命周期内存在，EVENT_LIST/TODO_LIST 仍抛 PIMException，串行格式未实现。
+   PIM 提供 CONTACT_LIST 联系人有值存储（字段/属性/类别/枚举/监听器）与 VCARD 串行格式
+   （`supportedSerialFormats` / `fromSerialFormat` / `toSerialFormat`），联系人数据仅在
+   Runtime 生命周期内存在，EVENT_LIST/TODO_LIST 仍抛 PIMException，其他串行格式未实现。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能不可用。
