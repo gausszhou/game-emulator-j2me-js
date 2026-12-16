@@ -123,10 +123,14 @@ describe("long 语义（M2 起步）", () => {
           name: "run",
           descriptor: "()I",
           maxStack: 2,
-          maxLocals: 0,
+          maxLocals: 2,
           code: ({ methodRefTo }) => [
             0xb8, 0x00, methodRefTo("java/lang/System", "currentTimeMillis", "()J"),
-            0x88,
+            // long 在本地变量里占两个槽：0 是 high，1 是 low。
+            // 只返回低 32 位 int 时符号位每 2^31 ms 翻转一次，不能断言 > 0；
+            // 这里取 high 字验证返回的是当前纪元的毫秒值。
+            0x3f, // lstore_0
+            0x1a, // iload_0
             0xac,
           ],
         },
@@ -134,6 +138,7 @@ describe("long 语义（M2 起步）", () => {
     });
     const value = run(built)!;
     expect(value).toBeGreaterThan(0);
+    expect(value * 4294967296).toBeLessThanOrEqual(Date.now());
   });
 });
 
