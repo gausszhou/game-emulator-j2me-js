@@ -197,6 +197,7 @@ export class DisplayHost {
   shown = 0;
   midlet = 0;
   private readonly commands = new Map<number, number[]>();
+  private readonly commandPriorities = new Map<number, number>();
   private readonly listeners = new Map<number, number>();
   displayHandle = 0;
   fontHandle = 0;
@@ -1016,9 +1017,20 @@ export class DisplayHost {
     this.repaintRequested = true;
   }
 
-  addCommand(displayable: number, command: number): void {
+  /**
+   * 按 MIDP Command 优先级排序：priority 数值越小越靠前；相同优先级保持加入顺序。
+   * 菜单、首尾软键与 `List` 的选择都依赖这个顺序，不能只按 addCommand 调用顺序。
+   */
+  addCommand(displayable: number, command: number, priority = 0): void {
     const list = this.commands.get(displayable) ?? [];
-    list.push(command);
+    this.commandPriorities.set(command, priority);
+    let index = list.length;
+    while (index > 0) {
+      const previous = this.commandPriorities.get(list[index - 1]!) ?? 0;
+      if (previous <= priority) break;
+      index -= 1;
+    }
+    list.splice(index, 0, command);
     this.commands.set(displayable, list);
   }
 
@@ -1741,7 +1753,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.current === args[0] ? 1 : 0,
   );
   runtime.registerNative(DISPLAYABLE, "addCommand", `(L${COMMAND};)V`, (_runtime, args) => {
-    host.addCommand(args[0], args[1]);
+    host.addCommand(args[0], args[1], _runtime.getField(args[1], "__priority"));
     return undefined;
   });
   runtime.registerNative(DISPLAYABLE, "removeCommand", `(L${COMMAND};)V`, (_runtime, args) => {

@@ -422,6 +422,37 @@ describe("Command / 软键", () => {
     expect(interpreter.invokeVirtual(host.current, "hit", "()I")).toBe(1);
   });
 
+  it("addCommand 按 Command 优先级插入，菜单与软键取排序后的首尾项", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    const canvas = host.current;
+    const runtime = interpreter.runtime;
+    const add = (label: string, priority: number): number => {
+      const command = runtime.allocateObject(COMMAND);
+      interpreter.invokeVirtual(command, "<init>", "(Ljava/lang/String;II)V", [
+        runtime.internString(label),
+        1,
+        priority,
+      ]);
+      interpreter.invokeVirtual(canvas, "addCommand", `(L${COMMAND};)V`, [command]);
+      return command;
+    };
+    add("Low", 7);
+    add("High", 1);
+    const middle = add("Mid", 4);
+
+    const labels = () => {
+      const list = (
+        host as unknown as { commands: Map<number, number[]> }
+      ).commands.get(canvas)!;
+      return list.map((command) => runtime.stringAt(runtime.getField(command, "__label")));
+    };
+    expect(labels()).toEqual(["High", "Mid", "Low"]);
+
+    interpreter.invokeVirtual(canvas, "removeCommand", `(L${COMMAND};)V`, [middle]);
+    expect(labels()).toEqual(["High", "Low"]);
+  });
+
   it("多个 Command 时 F1 展开菜单，方向键选择并触发", () => {
     const { host, interpreter, midlet } = setup();
     interpreter.invokeVirtual(midlet, "startApp", "()V");
