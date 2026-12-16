@@ -13,7 +13,7 @@ J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canv
 | PNG | 8 位非隔行颜色类型 0/2/3/4/6，zlib + Adler-32，滤波 0–4；编码用于 golden |
 | RMS | `RecordStore` 全 API、持久化适配器、RecordEnumeration / 过滤器 / 排序器 / RecordListener |
 | Media | `Manager` / `Player` 状态机、PlayerListener 事件队列、WAV/MIDI/SP-MIDI/TTL、音频控制器、编码音频经宿主解码；Video/Record 支持 PAL `MediaBackend` 截图/录制与输出流/虚拟盘写入 |
-| JSR-75 / 82 / 120 / 256 | FileConnection 虚拟盘 + `FileStorage`、PIM 联系人与 vCard + `PimStorage`、蓝牙/传感器/WMA 本地回环或 PAL `HostServices` 注入 |
+| JSR-75 / 82 / 120 / 256 | FileConnection 虚拟盘 + `FileStorage`、PIM 联系人/事件/待办字段、vCard/vCalendar 与 `PimStorage`、蓝牙/传感器/WMA 本地回环或 PAL `HostServices` 注入 |
 | M3G / M3D | JSR-184 M3G 软件光栅器三档；M3D 独立模块（MBAC/MTRA 解析、骨骼动画、命令列表图元与软件光栅化） |
 | 事件 | `Display.callSerially` 与媒体事件队列；`keyPressed` / `keyReleased` 由宿主注入 |
 
@@ -96,7 +96,7 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 - `Connector`（网络）仅保留接口形状并立即失败；
 - 视频编解码与真实摄像头/麦克风由宿主 `MediaBackend` 注入，核心不内置编解码器；
 - 蓝牙/传感器/WMA 真实硬件能力由宿主 `HostServices` 注入，默认走无硬件/本地回环降级；
-- PIM 仅持久化 CONTACT_LIST，EVENT_LIST/TODO_LIST 与其他串行格式未实现；
+- PIM 支持联系人/事件/待办（vCard/vCalendar 与 `PimStorage` 持久化）；完整时区/重复规则、扩展字段与其他串行格式未实现；
 - M3D 光照/材质/点精灵与未公开资源字段仍为近似或可读降级。
 
 ## 相关文档

@@ -37,7 +37,7 @@
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | M3G 1.1 三档已实现：类形状、静态场景软件光栅器、关键帧动画/蒙皮/光照/拾取（ADR-0017 与阶段 10） | OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
-| JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、目录隐藏/只读/修改时间元数据、`FileSystemRegistry`（含 `FileSystemListener.rootChanged(int,String)` 签名）、PIM 联系人字段/属性/类别/vCard 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
+| JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、目录隐藏/只读/修改时间元数据、`FileSystemRegistry`（含 `FileSystemListener.rootChanged(int,String)` 签名）、PIM 联系人/事件/待办字段、属性/类别/vCard/vCalendar 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
 | JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关（MultipartMessage 的 subject/contentType/parts 与头部完整透传）、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
 
@@ -94,7 +94,7 @@
 | `javax/microedition/media/MediaException` | ✅ 已定义；`Manager.createPlayer` 参数与类型校验按规范抛 `IllegalArgumentException` |
 | `javax/microedition/io/ConnectionNotFoundException` | ✅ `Connector.open` 统一抛该异常；构造器本次补齐 |
 | `javax/bluetooth/BluetoothStateException` | ✅ 规范异常类型与构造器齐全；JSR-82 已实现本地设备/发现/服务记录与服务连接（宿主通过 PAL `BluetoothBackend` 注入，未注入时按规范抛 `BluetoothStateException`） |
-| `javax/microedition/io` / `javax/microedition/media` 等可选包的其他异常 | 🟡 尚未实现的 API 能力（如 vCalendar、其他厂商类）仍会在类加载阶段失败，属于能力缺口而非异常语义问题 |
+| `javax/microedition/io` / `javax/microedition/media` 等可选包的其他异常 | 🟡 尚未实现的 API 能力（如 PIM 完整时区/重复规则、其他厂商类）仍会在类加载阶段失败，属于能力缺口而非异常语义问题 |
 
 ## 首批验证目标
 
@@ -132,12 +132,13 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 1. 字体用内置位图字体，字形与真机不同（度量对齐，字形可能不一致）。
 2. `long` 用 hi/lo 双槽与 `DataView` 组合运算，语义对齐 JVM 栈，极端密集的 long 运算比真机慢。
 3. TTL/MIDI 用 Web Audio 振荡器近似合成，与设备声音芯片音色不同；MIDI 按 GM program 族选择近似波形。
-4. 屏幕尺寸提供 128×160、176×208、176×220、208×208、240×320 五套竖屏档案（最大 240×320，
-   不提供更高或横屏尺寸，见 ADR-0025），可在设置页切换并持久化（浏览器 `j2me:screen-size`、
-   OS 存储 `custom:screenSize`），Symbian 外壳/应用区/多任务会话与直接运行模式同步重排；
-   设备档案（SonyEricsson S700 / S700i / W900i、Nokia N-Gage / 6230 / 6600、
-   Samsung SGH-E700）可在设置面板或 `?device=` 选择，平台串经 `microedition.platform` 注入，
-   持久化到 `j2me:device-profile`。游戏自绘分辨率不做像素级「真机自适应」。
+4. 设备档案仅保留 Sony Ericsson S700（240×320，默认）、Nokia N-Gage（176×208）、Nokia 6600（176×220）
+   三档（ADR-0026）；平台串与分辨率由档案决定并写入系统属性，设置面板或 `?device=` 选择档案时
+   同步重排 Symbian 外壳/应用区/多任务会话/直接运行模式与占位画面（低层 `SCREEN_SIZES` 仍保留
+   128×160、176×208、176×220、208×208、240×320 五套竖屏尺寸供 Shell/测试使用）。
+   不再单独提供分辨率切换与 `j2me:screen-size` / `custom:screenSize` 持久化（旧键忽略）；
+   设置面板字体渲染与字号独立为「字体设置」分组，缩放为「画面设置」内按钮组。
+   游戏自绘分辨率不做像素级「真机自适应」。
 5. JSR-75/82/120/135/256 与 Sprint/Samsung 提供离线可用的基础实现或安全降级；真实网络/运营商/
    蓝牙无线电/传感器硬件未内置，宿主可通过 PAL `HostServices`（`BluetoothBackend` /
    `SensorProvider` / `MessagingGateway` / `MediaBackend`，ADR-0024）注入。
@@ -146,9 +147,10 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
    OS 模式按应用 uid 隔离）；OS 外壳卸载应用（未选择保留数据）时同步清理对应快照；
    虚拟盘目录的 hidden/readOnly/lastModified 元数据随快照保存（旧快照缺省时按默认元数据补齐），
    `FileSystemRegistry` 监听器登记与移除可用（虚拟盘根集合固定为 `file:///`，尚无动态挂载事件）；
-   PIM 提供 CONTACT_LIST 联系人有值存储（字段/属性/类别/枚举/监听器）与 VCARD 串行格式
-   （`supportedSerialFormats` / `fromSerialFormat` / `toSerialFormat`），
-   EVENT_LIST/TODO_LIST 仍抛 PIMException，其他串行格式未实现。
+   PIM 提供 CONTACT_LIST / EVENT_LIST / TODO_LIST 有值存储（字段/属性/类别/枚举/监听器；
+   事件与待办字段按 JSR-75 常量），支持 VCARD 与 VCALENDAR（VEVENT / VTODO，含 VALARM 提醒）
+   串行格式（`supportedSerialFormats` / `fromSerialFormat` / `toSerialFormat`），三类列表
+   均随 `PimStorage` 快照持久化；完整时区/重复规则、扩展属性与其他串行格式未实现。
    MMAPI `VideoControl` 在 `USE_DIRECT_VIDEO`、可见且播放器 `STARTED` 时把宿主
    `MediaBackend.videoFrame` 按显示位置/尺寸/全屏绘制到显示缓冲并持续请求重绘；
    WMA `MessagingGateway` 透传 MultipartMessage 的 parts/subject/contentType/header；
@@ -178,16 +180,17 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 12. 软键与退出：Symbian OS 外壳在应用视图下把左右软键（-6/-7）透传给 MIDlet，
     右软键不再强制退出游戏；挂断键走独立的 OS 动作 `Shell.hangup()`，调用
     `destroyApp` 并回到菜单，符合真机上软键与结束键的分工。
-13. 多分辨率（ADR-0019 / ADR-0020 / ADR-0025）：支持 128×160（普通模式应用区 128×112）、176×208（176×160）、
-    176×220（176×172）、208×208（208×160）、240×320（240×272）五套竖屏整屏档案（最大 240×320，
-    不支持更高或横屏尺寸）；小于 240 宽时宫格为 2 列，选项/设置/任务/安装页按可用高度自适应，
-    128×160 下选项行高压缩、安装对话框夹在软键栏之上、待机时钟与运营商文字不重叠。
-    切换分辨率会同步调整 Shell、所有前台/后台任务会话与直接运行 canvas；后台暂停会话只换缓冲，
-    不回放 `sizeChanged`，恢复后按新尺寸绘制。
-    设备档案决定 `microedition.platform` 与原生分辨率（S700 240×320、N-Gage 176×208、Nokia 6600 176×220、
-    Nokia 6230 208×208、SGH-E700 128×160），之后可单独改分辨率覆盖；设备档案还带
-    keymap/softkeys/fontSet 并写入运行时属性，选择档案时浏览器虚拟方向键/软键跟随 keymap/softkeys，
-    字号跟随 fontSet.medium（Samsung 128×160 为 12px，其余为 14px）；实体键盘映射与字号之后仍可手动覆盖。
+13. 分辨率与外壳布局（ADR-0019 / ADR-0020 / ADR-0025 / ADR-0026）：低层 `SCREEN_SIZES` 与
+    Shell/RuntimeSession 支持 128×160（128×112）、176×208（176×160）、176×220（176×172）、
+    208×208（208×160）、240×320（240×272）五套竖屏整屏尺寸（最大 240×320，不支持更高或横屏）；
+    面向用户的设备档案仅保留 Sony Ericsson S700（240×320，默认）、Nokia N-Gage（176×208）、
+    Nokia 6600（176×220），分辨率由档案决定，不再单独提供分辨率切换或 `j2me:screen-size` /
+    `custom:screenSize` 持久化。切换设备档案会同步调整 Shell、所有前台/后台任务会话、
+    直接运行 canvas 与占位画面；后台暂停会话只换缓冲，不回放 `sizeChanged`，恢复后按新尺寸绘制。
+    小于 240 宽时宫格为 2 列，选项/设置/任务/安装页按可用高度自适应；128×160 下选项行高压缩、
+    安装对话框夹在软键栏之上、待机时钟与运营商文字不重叠（低层尺寸能力仍由单测覆盖）。
+    设备档案同时决定 `microedition.platform`、keymap/softkeys 与 fontSet（ark-pixel 12/14/16）；
+    选择档案时浏览器虚拟方向键/软键与字号跟随档案，实体键盘映射与字号仍可手动覆盖。
 
 ## 自测方法
 

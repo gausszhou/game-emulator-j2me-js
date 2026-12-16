@@ -21,7 +21,7 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 | 应用商店 | `renderStore`：条目图标 + 安装状态；清单图标与已安装图标自动回退 |
 | 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换、`pauseApp`/`startApp` 生命周期 |
 | 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停；宿主默认保留 4 个 Runtime（`maxTasks` 可配置，超出按 LRU 销毁并提示） |
-| 设置 | `renderSettings`：屏幕尺寸（五套竖屏档案）、应用列表布局等可持久化设置项 |
+| 设置 | `renderSettings`：应用列表布局等可持久化设置项（分辨率由设备档案决定，不再提供独立切换） |
 | 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储 |
 | 主题 | `S60` / `METRICS`：配色与度量常量 |
 
@@ -120,16 +120,20 @@ pnpm vitest run packages/symbian
 
 ## 已知限制
 
-- 支持五套竖屏分辨率档案（ADR-0019 / ADR-0020 / ADR-0025，最大 240×320），主题切换尚未支持；设备档案（平台串、keymap、软键码、字体集）由宿主传入；
+- 低层支持五套竖屏分辨率档案（ADR-0019 / ADR-0020 / ADR-0025，最大 240×320，主题切换尚未支持）；
+  设备档案（Sony Ericsson S700 / Nokia N-Gage / Nokia 6600，平台串、keymap、软键码、字体集与分辨率）
+  由宿主传入，分辨率不再作为用户独立设置（ADR-0026）；
 - 菜单没有文件夹与长按菜单；
 - 输入映射覆盖 S60 的常用键，缺少拨号盘长按、音量键等次要按键；
 - 同一时刻只有一个应用在前台；后台默认最多保留 3 个暂停的 Runtime（总数
   `maxTasks` 默认 4，可配置），超出按 LRU 销毁最久未用的后台任务并提示；
-- 设置页目前提供屏幕尺寸（`custom:screenSize`）与应用列表布局（`custom:menuLayout`）等少量可持久化项。
+- 设置页目前提供应用列表布局（`custom:menuLayout`）等少量可持久化项；分辨率由设备档案决定
+  （旧 `custom:screenSize` 忽略）。
 
 ## 相关文档
 
 - [ADR-0015](../../docs/adr/0015-symbian-shell-and-ams.md)：OS 外壳与 AMS 的设计
-- [ADR-0019](../../docs/adr/0019-screen-resolution-profiles.md)：176×208 / 240×320 分辨率档案
+- [ADR-0019](../../docs/adr/0019-screen-resolution-profiles.md)：分辨率档案
 - [ADR-0020](../../docs/adr/0020-device-profiles-and-extended-screens.md)：设备档案与扩展屏幕尺寸
+- [ADR-0026](../../docs/adr/0026-profile-resolution-settings-panel.md)：分辨率由设备档案决定，设置面板与档案收敛
 - [ADR-0014](../../docs/adr/0014-extend-scope-optional-packages.md)：可选包的范围

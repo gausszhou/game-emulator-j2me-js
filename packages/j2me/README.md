@@ -27,7 +27,7 @@ apps/web / 脚本
 | 套件 | `Suite`：读 `META-INF/MANIFEST.MF`，**JAD 覆盖 manifest**，解析 `MIDlet-N` 列表与图标 |
 | 属性 | `Attributes`：大小写不敏感，支持 `Key: Value` 与 `Key: Value` 续行 |
 | 类路径 | `ClassPath`：JVM 内部名 → `ClassFile`，带缓存，缺类抛 `ClassNotFoundException` |
-| 设备档案 | `DEVICE_PROFILES`（Sony Ericsson S700 / S700i / W900i、Nokia N-Gage / 6230 / 6600、Samsung SGH-E700），每档含 keymap / softkeys / fontSet；`applyDeviceProfile` 写平台串、屏幕、键码与字体属性 |
+| 设备档案 | `DEVICE_PROFILES`（Sony Ericsson S700 / Nokia N-Gage / Nokia 6600，ADR-0026），每档含 keymap / softkeys / fontSet；`applyDeviceProfile` 写平台串、屏幕、键码与字体属性，分辨率由档案决定 |
 | 透传 | `export *` 自 `midp`；`midp` 再导出 `cldc` / PAL，`cldc` 再导出 `jvm` 公共接口，因此 `j2me` 单一入口仍能看到全部下层符号 |
 
 解释器、`Runtime`、线程调度、`float` / `long` 语义都在 [`@gausszhou/j2me-jvm`](../jvm/README.md)；
@@ -96,7 +96,9 @@ pnpm bench           # 五类解释器基准（数字见根 README）
 - `jsr` / `ret` / `invokedynamic` 不支持，遇到时抛错并指出方法（解释器在 `jvm`）；
 - 线程是协作式单线程调度，没有真正的抢占；
 - `long` 用 hi/lo 双槽，超过 2⁵³ 的数值会损失精度（[ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)）；
-- 设备档案已接入 Web 宿主与 Symbian OS 外壳（设置面板 / `?device=` 选择，持久化到 localStorage）；
+- 设备档案（Sony Ericsson S700 / Nokia N-Gage / Nokia 6600，ADR-0026）已接入 Web 宿主与 Symbian OS 外壳
+  （设置面板 / `?device=` 选择，持久化到 localStorage）；分辨率由档案决定，不再单独提供分辨率切换或
+  `j2me:screen-size` / `custom:screenSize` 持久化；
   `keymap` / `softkeys` / `fontSet` 已建模并随档案写入运行时系统属性；宿主的全局按键映射与
   字号设置在选择档案时会采用其基线（虚拟键位/字号），之后仍可手动覆盖；
 - 预校验 class 只校验结构，不信任 `StackMapTable` 内容（[ADR-0004](../../docs/adr/0004-trust-preverified-structural-check.md)）。

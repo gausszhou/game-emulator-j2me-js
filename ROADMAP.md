@@ -398,9 +398,10 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 ### 4.4 设备档案 · P0
 
 - [x] 设备档案（DeviceProfile）：名称、屏幕尺寸、`microedition.platform`、键码表、软键码、字体集（写入系统属性；宿主虚拟键位与字号选择跟随档案，实体键盘/字号仍可手动覆盖）
-- [x] 首档 **SonyEricsson S700**（240×320，`microedition.platform` = `SonyEricssonS700`），另备 S700i / W900i 档案（ADR-0020）
-      首批目标由 KEmulator 以 SE S700 / S700i / W900i 配置运行，默认不要用 S40 档案
-- [x] 屏幕尺寸补齐 128×160、176×208、176×220、208×208、240×320（最大 240×320，仅竖屏；ADR-0025）
+- [x] 首档 **SonyEricsson S700**（240×320，`microedition.platform` = `SonyEricssonS700`），
+      当前设备档案收敛为 S700 / Nokia N-Gage / Nokia 6600 三档（ADR-0026）
+- [x] 低层屏幕尺寸保留 128×160、176×208、176×220、208×208、240×320（最大 240×320，仅竖屏；ADR-0025），
+      面向用户的分辨率由设备档案决定，不再单独切换/持久化（ADR-0026）
 - [x] 宿主 UI：设备档案选择（浏览器设置面板 + `?device=`，持久化）、缩放档位与等比铺满
 
 **验收**：自写 `mini-game`（Sprite 动画 + TiledLayer 地图 + 碰撞 + 按键移动）稳定 30 FPS；
@@ -460,7 +461,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       `com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `UI`）、
       `com.nokia.mid.sound`、`com.siemens.mp.*` 与 Motorola 的常见类按遇到再补
 - [x] `microedition.platform` 变体：`Nokia...` / `SonyEricsson...` / `Samsung...`，与屏幕尺寸、键码联动
-- [x] 屏幕分辨率档案：五套竖屏尺寸（最大 240×320，ADR-0019 / ADR-0020 / ADR-0025）可切换并持久化；Shell、应用区、任务会话、直接运行模式与设置有系统一同步
+- [x] 设备档案与分辨率：低层支持五套竖屏尺寸（最大 240×320，ADR-0019 / ADR-0020 / ADR-0025）；当前档案收敛为三档且分辨率由档案决定（ADR-0026），Shell、应用区、任务会话、直接运行模式与设置统一同步
 - [x] 键位映射：数字键盘、方向、左右软键、`*` `#`、`C` / `Back`；键盘 + 触屏虚拟键盘；长按重复
 - [x] 性能与稳定性：调用开销、常量池缓存、对象分配压力、长时间运行（≥30 分钟）内存曲线、崩溃兜底（异常不白屏，显示原因并保留日志）
 - [x] `COMPATIBILITY.md`：支持矩阵 + 已知偏差 + 自测清单
@@ -666,8 +667,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > 按命中率与实现成本排序；每项都有独立可验证的验收物，不注册空类冒充支持。
 > ADR 见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
 > 状态：JSR-120/205 本地回环 WMA 与 PAL `MessagingGateway`、Sprint/Samsung 最小 API、
-> JSR-75 FileConnection 虚拟盘宿主持久化（ADR-0021）、PIM 联系人字段/属性/类别/vCard 与
-> `PimStorage` 宿主持久化（ADR-0022/0023）、JSR-82 无无线电降级与 PAL `BluetoothBackend`、
+> JSR-75 FileConnection 虚拟盘宿主持久化（ADR-0021）、PIM 联系人/事件/待办字段、vCard/vCalendar 与
+> `PimStorage` 宿主持久化（ADR-0022/0023/0027）、JSR-82 无无线电降级与 PAL `BluetoothBackend`、
 > JSR-256 无硬件降级与 PAL `SensorProvider`、MMAPI Video/Record 的 PAL `MediaBackend`
 > 窗口、WMA MultipartMessage parts 透传与虚拟盘目录元数据均已实现（ADR-0024）。
 
@@ -786,13 +787,15 @@ DeviceControl/SoftkeyCodes 均已完成。
 | [0016](docs/adr/0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；`stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | ✅ 已接受 |
 | [0017](docs/adr/0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | ✅ 已接受 |
 | [0018](docs/adr/0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC | ✅ 已实施 |
-| [0019](docs/adr/0019-screen-resolution-profiles.md) | 屏幕分辨率档案：多尺寸可切换并持久化 | ✅ 已实施（尺寸集合由 0025 修订） |
-| [0020](docs/adr/0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：平台串/键码表/软键码/字体集、宿主选择与 `?device=` | ✅ 已实施（尺寸/档案集合由 0025 修订） |
+| [0019](docs/adr/0019-screen-resolution-profiles.md) | 屏幕分辨率档案：多尺寸可切换并持久化 | ✅ 已实施（尺寸集合由 0025 修订，独立切换/持久化由 0026 修订） |
+| [0020](docs/adr/0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：平台串/键码表/软键码/字体集、宿主选择与 `?device=` | ✅ 已实施（尺寸/档案集合由 0025/0026 修订） |
 | [0021](docs/adr/0021-virtual-file-storage.md) | JSR-75 虚拟盘通过 PAL `FileStorage` 按命名空间持久化 | ✅ 已实施 |
-| [0022](docs/adr/0022-pim-contact-storage.md) | JSR-75 PIM：联系人有值存储、属性/类别/枚举/监听器与 vCard | ✅ 已实施 |
-| [0023](docs/adr/0023-pim-host-persistence.md) | PIM 联系人通过 PAL `PimStorage` 按命名空间持久化 | ✅ 已实施 |
+| [0022](docs/adr/0022-pim-contact-storage.md) | JSR-75 PIM：联系人有值存储、属性/类别/枚举/监听器与 vCard | ✅ 已实施（事件/待办由 0027 扩展） |
+| [0023](docs/adr/0023-pim-host-persistence.md) | PIM 联系人通过 PAL `PimStorage` 按命名空间持久化 | ✅ 已实施（事件/待办由 0027 扩展） |
 | [0024](docs/adr/0024-optional-host-services.md) | 蓝牙/传感器/WMA/MMAPI 通过 PAL `HostServices` 注入；M3D 解析 MBAC/MTRA 与命令列表 | ✅ 已实施 |
-| [0025](docs/adr/0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640 | ✅ 已实施 |
+| [0025](docs/adr/0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640 | ✅ 已实施（档案集合由 0026 收敛为三档） |
+| [0026](docs/adr/0026-profile-resolution-settings-panel.md) | 分辨率由设备档案决定，设备档案收敛为三档，设置面板分组/缩放迁移与截图目标修正 | ✅ 已实施 |
+| [0027](docs/adr/0027-pim-calendar-events-todos.md) | JSR-75 PIM 增加 EVENT_LIST / TODO_LIST、vCalendar 串行格式与事件/待办持久化 | ✅ 已实施 |
 
 ---
 
@@ -887,7 +890,7 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
 5. JSR-75/82/120/135/256 的离线基础能力已实现（阶段 8 与 12，ADR-0021～0024）；
    `Connector` 网络协议仍只保留占位并抛 `ConnectionNotFoundException`；
-   PIM 的 EVENT_LIST/TODO_LIST/vCalendar、Web 默认硬件映射与 M3D 部分光照/材质细节仍未实现。
+   PIM 的完整时区/重复规则与扩展字段、Web 默认硬件映射与 M3D 部分光照/材质细节仍未实现。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用，会延长对象寿命）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`）；`Connector` 实现为立即抛 `IOException`，

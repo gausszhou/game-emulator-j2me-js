@@ -22,13 +22,15 @@
 | [ADR-0016](./0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；新增 `stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | 接受 |
 | [ADR-0017](./0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | 接受 |
 | [ADR-0018](./0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC 并做安装前置检查 | 接受 |
-| [ADR-0019](./0019-screen-resolution-profiles.md) | 屏幕分辨率档案：支持 176×208 与 240×320，可切换并持久化（修订 ADR-0015 §4） | 接受 |
-| [ADR-0020](./0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：S700/S700i/W900i 等档案、宿主选择与 `?device=`（尺寸集合由 ADR-0025 修订为五套竖屏） | 接受 |
+| [ADR-0019](./0019-screen-resolution-profiles.md) | 屏幕分辨率档案：支持 176×208 与 240×320，可切换并持久化（修订 ADR-0015 §4，部分被 ADR-0026 修订） | 接受 |
+| [ADR-0020](./0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：S700/S700i/W900i 等档案、宿主选择与 `?device=`（尺寸集合由 ADR-0025 修订为五套竖屏，档案集合由 ADR-0026 收敛为三档） | 接受 |
 | [ADR-0021](./0021-virtual-file-storage.md) | JSR-75 虚拟盘宿主持久化适配器：PAL `FileStorage`、按命名空间快照落盘 | 接受 |
-| [ADR-0022](./0022-pim-contact-storage.md) | JSR-75 PIM：联系人有值存储、类别/枚举/监听器与官方 API 描述符对齐 | 接受 |
-| [ADR-0023](./0023-pim-host-persistence.md) | JSR-75 PIM 联系人通过 PAL `PimStorage` 持久化，按命名空间保存快照 | 接受 |
+| [ADR-0022](./0022-pim-contact-storage.md) | JSR-75 PIM：联系人有值存储、类别/枚举/监听器与官方 API 描述符对齐（事件/待办由 ADR-0027 扩展） | 接受 |
+| [ADR-0023](./0023-pim-host-persistence.md) | JSR-75 PIM 联系人通过 PAL `PimStorage` 持久化，按命名空间保存快照（事件/待办由 ADR-0027 扩展） | 接受 |
 | [ADR-0024](./0024-optional-host-services.md) | 可选包蓝牙/传感器/WMA/MMAPI 通过 PAL `HostServices` 注入，M3D 解析 MBAC/MTRA 与命令列表 | 接受 |
-| [ADR-0025](./0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640 | 接受 |
+| [ADR-0025](./0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640（档案集合由 ADR-0026 进一步收敛） | 接受 |
+| [ADR-0026](./0026-profile-resolution-settings-panel.md) | 分辨率由设备档案决定，设备档案收敛为三档，设置面板分组与缩放迁移，截图目标修正 | 接受 |
+| [ADR-0027](./0027-pim-calendar-events-todos.md) | JSR-75 PIM 增加 EVENT_LIST / TODO_LIST、vCalendar 串行格式与事件/待办持久化 | 接受 |
 
 ## 写作约定
 

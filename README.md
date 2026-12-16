@@ -117,9 +117,11 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - 键盘映射：方向键、回车（FIRE）、数字键、`Q`/`W` 软键；
 - 触屏：方向键 / FIRE / 左右软键，横屏自动并排；
 - 地址栏 `?jar=https://…/game.jar` 可直接加载远程套件（需允许 CORS）。
-- 设置面板可切换屏幕分辨率（128×160 / 176×208 / 176×220 / 208×208 / 240×320；最大 240×320，仅竖屏）
-  与设备档案；地址栏 `?device=nokia-6600` 等可直接以指定机型档案启动；
-  详见 [ADR-0020](./docs/adr/0020-device-profiles-and-extended-screens.md) 与 [ADR-0025](./docs/adr/0025-screen-scope-portrait-240x320.md)。
+- 设置面板可切换设备档案（Sony Ericsson S700 240×320、Nokia N-Gage 176×208、Nokia 6600 176×220），
+  分辨率由档案决定，不再单独提供分辨率切换；地址栏 `?device=nokia-6600` 可直接以指定机型启动。
+  缩放、字体设置（字体渲染 / 字号）、屏幕滤镜与截图都在设置面板/工具栏中；
+  详见 [ADR-0020](./docs/adr/0020-device-profiles-and-extended-screens.md)、[ADR-0025](./docs/adr/0025-screen-scope-portrait-240x320.md)
+  与 [ADR-0026](./docs/adr/0026-profile-resolution-settings-panel.md)。
 
 ## 设计要点
 
@@ -129,8 +131,8 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **信任 preverified**：不做字节码类型校验，只做结构校验；不支持 `jsr` / `ret`。见 [ADR-0004](./docs/adr/0004-trust-preverified-structural-check.md)。
 - **RGBA surface + 内置位图字体**：绘制结果逐像素确定，goldens 才能复现。见 [ADR-0005](./docs/adr/0005-rgba-surface-bitmap-fonts.md)。
 - **数值语义**：`int` 32 位回绕；`long` 用 JVM 的 hi/lo 双槽（[ADR-0007](./docs/adr/0007-long-representation-hi-lo.md)）；`float` 单槽 `Math.fround`、`double` 双槽 `DataView` 位模式（[ADR-0008](./docs/adr/0008-float-double-representation.md)）。
-- **设备档案**：默认 SonyEricsson S700（240×320），另含 S700i / W900i、Nokia N-Gage / 6230 / 6600、
-  Samsung SGH-E700；档案平台串通过 `microedition.platform` 注入，设置面板与 `?device=` 可切换。
+- **设备档案**：默认 SonyEricsson S700（240×320），另含 Nokia N-Gage（176×208）、Nokia 6600（176×220）；
+  平台串与分辨率都由档案决定并写入系统属性，设置面板与 `?device=` 可切换（ADR-0026）。
 
 ## 兼容性摘要
 
@@ -145,9 +147,9 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **RMS**：记录读写/删除、`RecordEnumeration`（含 `RecordFilter` / `RecordComparator` 回调）、`RecordStore.listRecordStores`、localStorage 持久化；
 - **media**：`Player` 状态机、WAV（PCM 8/16/24/32-bit、float、A-law/μ-law、IMA ADPCM）、MIDI、TTL 音序、`Tempo/Pitch/Rate/MIDIControl`，以及经宿主解码的 MP3/AAC/Ogg 等编码音频；`VideoControl` 支持宿主帧实时覆盖显示与截图、`RecordControl` 支持录制写入；
 - **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `DeviceControl`）、`com.nokia.mid.sound.Sound`（TTL/WAV 播放）、Sprint `Clip`/`Player`、Samsung `AudioClip`/`Vibration`/`LCDLight`/`SM`/`SMS` 等。
-- **可选包**：JSR-75 FileConnection 虚拟盘（含目录元数据）与 PIM 联系人（含 vCard）、JSR-82 蓝牙、JSR-120/205 WMA（含 MultipartMessage parts 透传）、JSR-256 Sensor；真实硬件/运营商能力经 PAL `HostServices` 由宿主注入。
+- **可选包**：JSR-75 FileConnection 虚拟盘（含目录元数据）与 PIM 联系人/事件/待办（vCard/vCalendar）、JSR-82 蓝牙、JSR-120/205 WMA（含 MultipartMessage parts 透传）、JSR-256 Sensor；真实硬件/运营商能力经 PAL `HostServices` 由宿主注入。
 
-未实现/受限：真实网络（`Connector` 不做网络）、PIM 的 EVENT_LIST/TODO_LIST 与 vCalendar、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
+未实现/受限：真实网络（`Connector` 不做网络）、PIM 完整时区/重复规则与扩展字段、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
 详见 [COMPATIBILITY.md](./COMPATIBILITY.md) 与 [ROADMAP.md](./ROADMAP.md)。
 
 ## 规范用例
