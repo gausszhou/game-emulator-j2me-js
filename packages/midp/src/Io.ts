@@ -111,9 +111,9 @@ export function installIo(runtime: Runtime): void {
         interfaces: [],
         fields: [],
         methods: [
-          { access: 0x0001, name: "<init>", descriptor: "()V", attributes: [], code: null },
+          { access: 0x0101, name: "<init>", descriptor: "()V", attributes: [], code: null },
           {
-            access: 0x0001,
+            access: 0x0101,
             name: "<init>",
             descriptor: "(Ljava/lang/String;)V",
             attributes: [],
@@ -124,6 +124,44 @@ export function installIo(runtime: Runtime): void {
         constantPool: new ConstantPool([]),
       }),
     );
+    runtime.registerNative(notFound, "<init>", "()V", () => undefined);
+    runtime.registerNative(notFound, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+      runtime_.setField(args[0], "__message", args[1]);
+      return undefined;
+    });
+  }
+
+  // JSR-82 尚未完整接入；先提供规范的 BluetoothStateException 类型，
+  // 让游戏在能力探测里的 catch 能接住，而不是在类加载阶段直接失败。
+  const bluetoothState = "javax/bluetooth/BluetoothStateException";
+  if (!runtime.getClass(bluetoothState)) {
+    runtime.defineCoreClass(
+      new ClassFile(bluetoothState, new Uint8Array(0), {
+        minor: 0,
+        major: 48,
+        accessFlags: 0x0001,
+        superName: "java/io/IOException",
+        interfaces: [],
+        fields: [],
+        methods: [
+          { access: 0x0101, name: "<init>", descriptor: "()V", attributes: [], code: null },
+          {
+            access: 0x0101,
+            name: "<init>",
+            descriptor: "(Ljava/lang/String;)V",
+            attributes: [],
+            code: null,
+          },
+        ],
+        attributes: [],
+        constantPool: new ConstantPool([]),
+      }),
+    );
+    runtime.registerNative(bluetoothState, "<init>", "()V", () => undefined);
+    runtime.registerNative(bluetoothState, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+      runtime_.setField(args[0], "__message", args[1]);
+      return undefined;
+    });
   }
 
   const connectorClass = new ClassFile(CONNECTOR, new Uint8Array(0), {

@@ -73,8 +73,11 @@ describe("异常类存在性", () => {
       "java/lang/Error": "java/lang/Throwable",
       "java/lang/LinkageError": "java/lang/Error",
       "java/lang/NoClassDefFoundError": "java/lang/LinkageError",
+      "java/lang/IncompatibleClassChangeError": "java/lang/LinkageError",
+      "java/lang/NoSuchMethodError": "java/lang/IncompatibleClassChangeError",
       "java/lang/VirtualMachineError": "java/lang/Error",
       "java/lang/OutOfMemoryError": "java/lang/VirtualMachineError",
+      "java/lang/StackOverflowError": "java/lang/VirtualMachineError",
       "java/lang/UnsupportedOperationException": "java/lang/RuntimeException",
     };
     for (const [name, parent] of Object.entries(expectedParents)) {
@@ -87,5 +90,21 @@ describe("异常类存在性", () => {
       runtime.internString("当前版本暂不支持 M3G (JSR-184) 3D"),
     ]);
     expect(runtime.messageOf(exception)).toBe("当前版本暂不支持 M3G (JSR-184) 3D");
+  });
+
+  it("所有 CLDC 异常类都能通过 (String) 构造器携带消息", () => {
+    const runtime = createRuntime();
+    const interpreter = new Interpreter(runtime);
+    const throwables = runtime
+      .coreClassNames()
+      .filter((name) => runtime.isAssignable(name, "java/lang/Throwable"));
+    expect(throwables.length).toBeGreaterThan(20);
+    for (const name of throwables) {
+      const handle = runtime.allocateObject(name);
+      interpreter.invokeVirtual(handle, "<init>", "(Ljava/lang/String;)V", [
+        runtime.internString("boom"),
+      ]);
+      expect(runtime.messageOf(handle), name).toBe("boom");
+    }
   });
 });

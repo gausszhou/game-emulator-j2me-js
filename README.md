@@ -182,7 +182,8 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - [CLDC 1.1 API 文档](https://docs.oracle.com/javame/config/cldc/ref-impl/cldc1.1/jsr139/index.html)
 - [CLDC Byte Code Typechecker（preverify / StackMap）](https://docs.oracle.com/javame/8.0/api/cldc/api/doc-files/CLDCtypechecker.html)
 - 参考实现（行为对照，不抄代码）：[freej2me](https://github.com/hex007/freej2me)、[KEmulator](https://github.com/shinovon/KEmulator)、
-  [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader)、[js2me](https://github.com/szatkus/js2me)、[j2me-web](https://github.com/MyHoldFast/j2me-web)
+  [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader)、[js2me](https://github.com/szatkus/js2me)、[j2me-web](https://github.com/MyHoldFast/j2me-web)、
+  [nano_j2me](https://github.com/lucinhu/nano_j2me)（C99 可移植运行时；其 `docs/COMPATIBILITY_MATRIX.md` 作为异常与兼容性对照）
 
 ## License
 

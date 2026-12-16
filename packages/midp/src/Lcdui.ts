@@ -10,7 +10,7 @@ import {
 } from "@gausszhou/j2me-jvm";
 import { Font } from "./Font.ts";
 import { Graphics, JavaError } from "./Graphics.ts";
-import { Image } from "./Image.ts";
+import { Image, checkImageDimensions } from "./Image.ts";
 import { Surface } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
 import { installIo } from "./Io.ts";
@@ -1079,9 +1079,11 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     nativeMethod("isDoubleBuffered", "()Z", false, PROTECTED),
     nativeMethod("getWidth", "()I"),
     nativeMethod("getHeight", "()I"),
-    nativeMethod("getGameAction", "(I)I"),
-    nativeMethod("getKeyCode", "(I)I"),
-    nativeMethod("getKeyName", "(I)Ljava/lang/String;"),
+    // MIDP 2.0 把这三个键映射方法声明为 static；旧实现按实例方法注册，
+    // 按规范编译的 invokestatic 调用会被解释器拒绝。
+    nativeMethod("getGameAction", "(I)I", true),
+    nativeMethod("getKeyCode", "(I)I", true),
+    nativeMethod("getKeyName", "(I)Ljava/lang/String;", true),
     nativeMethod("setFullScreenMode", "(Z)V"),
     nativeMethod("hasRepeatEvents", "()Z"),
   ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
@@ -1783,8 +1785,11 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   // 宿主只派发按下/抬起，没有自动重复事件
   runtime.registerNative(CANVAS, "hasRepeatEvents", "()Z", () => 0);
+  // 这三个方法在 MIDP 2.0 是静态方法；旧版本有的游戏按实例方法调用。
+  // 静态调用时 args 只有声明参数，实例调用时会多一个 receiver 在 args[0]。
+  const keyArg = (args: readonly number[]): number => (args.length >= 2 ? args[1] : args[0]);
   runtime.registerNative(CANVAS, "getGameAction", "(I)I", (_runtime, args) => {
-    const code = args[1];
+    const code = keyArg(args);
     switch (code) {
       case -1: case 50: return 1; // UP
       case -2: case 56: return 6; // DOWN
@@ -1799,7 +1804,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     }
   });
   runtime.registerNative(CANVAS, "getKeyCode", "(I)I", (_runtime, args) => {
-    switch (args[1]) {
+    switch (keyArg(args)) {
       case 1: return -1; // UP
       case 6: return -2; // DOWN
       case 2: return -3; // LEFT
@@ -1809,16 +1814,19 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       case 10: return 57; // GAME_B
       case 11: return 42; // GAME_C
       case 12: return 35; // GAME_D
-      default: return 0;
+      default:
+        return throwJava("java/lang/IllegalArgumentException", `不是合法的游戏动作：${keyArg(args)}`);
     }
   });
   runtime.registerNative(CANVAS, "getKeyName", "(I)Ljava/lang/String;", (runtime_, args) => {
-    const code = args[1];
+    const code = keyArg(args);
     const names: Record<number, string> = {
       [-1]: "UP", [-2]: "DOWN", [-3]: "LEFT", [-4]: "RIGHT", [-5]: "FIRE",
       42: "*", 35: "#",
     };
-    const name = names[code] ?? (code >= 48 && code <= 57 ? String.fromCharCode(code) : "");
+    // 有些游戏会查询厂商自定义键码；规范允许未定义键名，参考实现与真机
+    // 生态通常返回占位符而不是抛异常，避免打断整段帮助界面绘制。
+    const name = names[code] ?? (code >= 48 && code <= 57 ? String.fromCharCode(code) : "-");
     return runtime_.internString(name);
   });
   runtime.registerNative(CANVAS, "keyPressed", "(I)V", () => undefined);
@@ -2740,6 +2748,17 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     }
     return undefined;
   };
+  /** 与 javaGuarded 相同，但保留返回值。 */
+  const javaValue = <T,>(run: () => T): T => {
+    try {
+      return run();
+    } catch (error) {
+      if (error instanceof JavaError) {
+        throwJava(error.javaClass, error.message);
+      }
+      throw error;
+    }
+  };
 
   runtime.registerNative(GRAPHICS, "drawString", "(Ljava/lang/String;III)V", (runtime_, args) =>
     javaGuarded(() => graphicsOf(args[0]).drawString(runtime_.stringAt(args[1]), args[2], args[3], args[4])),
@@ -2909,7 +2928,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     },
   );
   runtime.registerNative(IMAGE, "createImage", `(II)L${IMAGE};`, (runtime_, args) => {
-    const image = Image.createImage(args[0], args[1]);
+    const image = javaValue(() => Image.createImage(args[0], args[1]));
     return runtime_.allocateNative(IMAGE, image);
   });
   runtime.registerNative(IMAGE, "createImage", `([BII)L${IMAGE};`, (runtime_, args) => {
@@ -2921,11 +2940,21 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(IMAGE, "createRGBImage", `([IIIZ)L${IMAGE};`, (runtime_, args) => {
     // MIDP: createRGBImage(int[] rgb, int width, int height, boolean processAlpha)
+    if (args[0] === 0) throwJava("java/lang/NullPointerException", "createRGBImage 的 rgb 数组为 null");
     const rgb = runtime_.arrayAt(args[0]).values;
-    const width = Math.max(1, args[1]);
-    const height = Math.max(1, args[2]);
+    const width = args[1];
+    const height = args[2];
     const processAlpha = args[3] !== 0;
-    const image = Image.createImage(width, height);
+    const image = javaValue(() => {
+      checkImageDimensions(width, height);
+      return Image.createImage(width, height);
+    });
+    if (rgb.length < width * height) {
+      throwJava(
+        "java/lang/IllegalArgumentException",
+        `createRGBImage 的像素数组不足：${rgb.length} < ${width * height}`,
+      );
+    }
     const target = image.pixels;
     for (let row = 0; row < height; row += 1) {
       for (let column = 0; column < width; column += 1) {

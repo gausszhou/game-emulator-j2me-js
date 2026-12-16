@@ -626,10 +626,14 @@ function classDef(
   });
 }
 
-function throwMediaState(runtime: Runtime, method: string): never {
-  const handle = runtime.allocateObject("java/lang/IllegalStateException");
-  runtime.setField(handle, "__message", runtime.internString(`Player 已关闭，不能调用 ${method}`));
+function throwMediaJava(runtime: Runtime, className: string, message: string): never {
+  const handle = runtime.allocateObject(className);
+  runtime.setField(handle, "__message", runtime.internString(message));
   throw new JavaException(handle);
+}
+
+function throwMediaState(runtime: Runtime, method: string): never {
+  throwMediaJava(runtime, "java/lang/IllegalStateException", `Player 已关闭，不能调用 ${method}`);
 }
 
 /** 从 InputStream（ByteArrayInputStream / DataInputStream）读出全部剩余字节。 */
@@ -648,6 +652,41 @@ function streamBytes(runtime: Runtime, stream: number): Uint8Array {
   const count = runtime.getField(current, "__count");
   const position = runtime.getField(current, "__position");
   return Uint8Array.from(values.slice(offset + position, offset + count), (value) => value & 0xff);
+}
+
+const CORE_CONTENT_TYPES = [
+  "audio/x-tone-seq",
+  "audio/x-wav",
+  "audio/wav",
+  "audio/midi",
+  "audio/spmidi",
+  "audio/sp-midi",
+] as const;
+
+const ENCODED_CONTENT_TYPES = [
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/aac",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/ogg",
+  "audio/x-vorbis",
+  "audio/flac",
+  "audio/amr",
+  "audio/3gpp",
+  "audio/basic",
+] as const;
+
+function supportedContentTypes(output?: AudioOutput): string[] {
+  const supported: string[] = [...CORE_CONTENT_TYPES];
+  for (const type of ENCODED_CONTENT_TYPES) {
+    if (!output?.supportsContentType || output.supportsContentType(type)) supported.push(type);
+  }
+  return supported;
+}
+
+function normalizeContentType(type: string): string {
+  return type.split(";")[0]!.trim().toLowerCase();
 }
 
 export function installMedia(runtime: Runtime, output?: AudioOutput): void {
@@ -881,27 +920,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     (runtime_, args) => {
       const protocol = args[0] ? runtime_.stringAt(args[0]) : "";
       void protocol;
-      const core = ["audio/x-tone-seq", "audio/x-wav", "audio/wav", "audio/midi"];
-      const encoded = [
-        "audio/mpeg",
-        "audio/mp3",
-        "audio/aac",
-        "audio/mp4",
-        "audio/x-m4a",
-        "audio/ogg",
-        "audio/x-vorbis",
-        "audio/flac",
-        "audio/amr",
-        "audio/3gpp",
-        "audio/spmidi",
-        "audio/sp-midi",
-        "audio/basic",
-      ];
-      const supported = [...core];
-      for (const type of encoded) {
-        if (!output?.supportsContentType || output.supportsContentType(type)) supported.push(type);
-      }
-      const types = supported;
+      const types = supportedContentTypes(output);
       const array = runtime_.allocateArray("Ljava/lang/String;", types.length);
       const values = runtime_.arrayAt(array).values;
       for (let i = 0; i < types.length; i += 1) values[i] = runtime_.internString(types[i]!);
@@ -923,14 +942,39 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     MANAGER,
     "createPlayer",
     "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/media/Player;",
-    (runtime_, args) =>
-      createPlayer(runtime_, streamBytes(runtime_, args[0]), runtime_.stringAt(args[1])),
+    (runtime_, args) => {
+      if (args[0] === 0) {
+        throwMediaJava(runtime_, "java/lang/IllegalArgumentException", "Manager.createPlayer 的流为 null");
+      }
+      if (args[1] === 0) {
+        throwMediaJava(runtime_, "java/lang/IllegalArgumentException", "Manager.createPlayer 的内容类型为 null");
+      }
+      const type = runtime_.stringAt(args[1]);
+      const normalized = normalizeContentType(type);
+      if (!supportedContentTypes(output).includes(normalized)) {
+        throwMediaJava(
+          runtime_,
+          "java/lang/IllegalArgumentException",
+          `不支持的音频内容类型：${type}`,
+        );
+      }
+      return createPlayer(runtime_, streamBytes(runtime_, args[0]), type);
+    },
   );
   runtime.registerNative(
     MANAGER,
     "createPlayer",
     "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
-    (runtime_) => createPlayer(runtime_, new Uint8Array(0), "audio/x-wav"),
+    (runtime_, args) => {
+      if (args[0] === 0) {
+        throwMediaJava(runtime_, "java/lang/IllegalArgumentException", "Manager.createPlayer 的定位器为 null");
+      }
+      const locator = runtime_.stringAt(args[0]);
+      if (locator.length === 0) {
+        throwMediaJava(runtime_, "java/lang/IllegalArgumentException", "Manager.createPlayer 的定位器为空");
+      }
+      return createPlayer(runtime_, new Uint8Array(0), "audio/x-wav");
+    },
   );
 
   runtime.registerNative(PLAYER, "<init>", "()V", () => undefined);
@@ -1198,8 +1242,12 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   };
   runtime.registerNative(VOLUME, "setLevel", "(I)I", (runtime_, args) => {
     const target = runtime_.hostAt<{ player: PlayerState }>(args[0]);
+    const level = args[1];
+    if (level < 0 || level > 100) {
+      throwMediaJava(runtime_, "java/lang/IllegalArgumentException", `音量必须在 0-100：${level}`);
+    }
     const previous = target.player.volume;
-    const next = Math.max(0, Math.min(100, args[1]));
+    const next = level;
     if (next !== previous) {
       target.player.volume = next;
       postVolumeChanged(runtime_, target.player);

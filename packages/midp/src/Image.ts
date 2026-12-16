@@ -1,4 +1,4 @@
-import { Graphics, JavaError } from "./Graphics.ts";
+import { ArgumentError, Graphics, JavaError } from "./Graphics.ts";
 import { isGif, decodeGif } from "./gif.ts";
 import { decodePng } from "./png.ts";
 
@@ -9,6 +9,22 @@ import { decodePng } from "./png.ts";
  * `createImage(width, height)` 创建；不可变图像从 PNG 字节解码。
  * `<code>Image.createImage(String)</code>` 读取套件资源要等宿主/类库接通后再做。
  */
+/** 单张图像允许的最大像素数；超出时按内存不足处理（OutOfMemoryError）。 */
+export const MAX_IMAGE_PIXELS = 16_777_216;
+
+/** 校验可变图像尺寸：非法尺寸是 IllegalArgumentException，合法但过大是 OutOfMemoryError。 */
+export function checkImageDimensions(width: number, height: number): void {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    throw new ArgumentError(`Image 尺寸非法：${width}×${height}`);
+  }
+  if (width > MAX_IMAGE_PIXELS || height > MAX_IMAGE_PIXELS || width * height > MAX_IMAGE_PIXELS) {
+    throw new JavaError(
+      "java/lang/OutOfMemoryError",
+      `Image 需要的内存过大：${width}×${height}`,
+    );
+  }
+}
+
 export class Image {
   readonly width: number;
   readonly height: number;
@@ -41,9 +57,7 @@ export class Image {
       if (second === undefined) {
         throw new RangeError("Image.createImage 需要宽高");
       }
-      if (!Number.isInteger(first) || !Number.isInteger(second) || first <= 0 || second <= 0) {
-        throw new RangeError(`Image 尺寸非法：${first}×${second}`);
-      }
+      checkImageDimensions(first, second);
       return new Image(
         first,
         second,

@@ -61,6 +61,39 @@
   `OutputStream` 的 `write([B)` / `write([BII)` / `flush` 默认实现
 - `ByteArrayOutputStream(int)`、`DataInputStream.readUnsignedShort`、
   `Vector.removeElement(Object)`、`PrintStream.println(Object)`
+- 对照 [nano_j2me 兼容矩阵](https://github.com/lucinhu/nano_j2me/blob/main/docs/COMPATIBILITY_MATRIX.md)
+  （2026-12-16 抓取：2,484 行、50 种被截断的异常单元）补齐的异常语义：
+  - `Image.createImage(0, 0)` / `Image.createRGBImage` 非法尺寸与参数抛
+    `IllegalArgumentException`（此前是宿主 `RangeError`）；尺寸过大抛 `OutOfMemoryError`；
+  - `Manager.createPlayer(InputStream, String)` 对 null 流、null 类型与不支持的内容类型抛
+    `IllegalArgumentException`；`VolumeControl.setLevel` 超出 0–100 抛
+    `IllegalArgumentException`（此前静默夹取）；
+  - `Canvas.getGameAction` / `getKeyCode` / `getKeyName` 改为规范声明的 `static`，
+    兼容旧字节码的实例调用；未知键名返回 `"-"`；`getKeyCode` 收到非法游戏动作抛
+    `IllegalArgumentException`；
+  - JVM 级 `NoSuchMethodError`、`IncompatibleClassChangeError`、`StackOverflowError`
+    已注册并可直接被 MIDlet 的 `catch` 接住；`ConnectionNotFoundException` /
+    `BluetoothStateException` 可按规范构造。
+
+## 参考 nano_j2me 兼容矩阵的异常梳理（2026-12-16）
+
+[nano_j2me 的 COMPATIBILITY_MATRIX](https://github.com/lucinhu/nano_j2me/blob/main/docs/COMPATIBILITY_MATRIX.md)
+记录了 2,484 个 JAR 的 headless 跑测结果；`exceptions` 列是每行出现过的前 4 个异常类
+（按 32 字符截断，可能只有前缀），`uncaught` 单列未捕获数量。去掉列宽截断并归并后，
+矩阵涉及以下异常族，本仓库逐项核对如下：
+
+| 矩阵中的异常族 | 本仓库状态 |
+|---|---|
+| `java/lang/NullPointerException`、`ArrayIndexOutOfBoundsException`、`StringIndexOutOfBoundsException`、`IndexOutOfBoundsException`、`ClassCastException`、`ArithmeticException`、`NumberFormatException`、`IllegalArgumentException`、`IllegalStateException`、`IllegalMonitorStateException`、`NegativeArraySizeException`、`ArrayStoreException`、`RuntimeException` | ✅ 已定义并由解释器/类库按 Java 异常抛出 |
+| `java/io/IOException`、`EOFException`、`UTFDataFormatException` | ✅ 已定义；流尾部、畸形 UTF 与 UTF 长度越界均抛对应 Java 异常 |
+| `java/util/NoSuchElementException`、`EmptyStackException` | ✅ `Vector` / `Stack` 语义已覆盖 |
+| `java/lang/ClassNotFoundException`、`NoClassDefFoundError`、`OutOfMemoryError` | ✅ `Class.forName` 与字节码缺类解析分别抛可捕获的 `ClassNotFoundException` / `NoClassDefFoundError`；图像尺寸过大抛 `OutOfMemoryError`。JS 堆本身不设固定上限，常规运行不会因 Java 堆配额触发 OOM |
+| `java/lang/NoSuchMethodError`、`IncompatibleClassChangeError`、`StackOverflowError` | ✅ **本次修复**：类及其构造器补齐，方法解析/调用栈上限抛出的错误可被 `catch` 接住 |
+| `javax/microedition/rms/RecordStore*`、`InvalidRecordIDException` | ✅ 打开/关闭/容量/非法 ID 语义已补齐（阶段 5） |
+| `javax/microedition/media/MediaException` | ✅ 已定义；`Manager.createPlayer` 参数与类型校验按规范抛 `IllegalArgumentException` |
+| `javax/microedition/io/ConnectionNotFoundException` | ✅ `Connector.open` 统一抛该异常；构造器本次补齐 |
+| `javax/bluetooth/BluetoothStateException` | 🟡 仅提供规范异常类型与构造器，让能力探测的 `catch` 通过；JSR-82 的 `javax.bluetooth` API 仍待按路线图实现 |
+| `javax/microedition/io` / `javax/microedition/media` 等可选包的其他异常 | 🟡 未实现的 API（JSR-75 FileConnection/PIM、JSR-120/205 WMA、JSR-256 等）仍会在类加载阶段失败，属于能力缺口而非异常语义问题 |
 
 ## 首批验证目标
 

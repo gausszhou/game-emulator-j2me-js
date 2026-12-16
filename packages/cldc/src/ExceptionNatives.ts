@@ -3,13 +3,18 @@ import type { Runtime } from "@gausszhou/j2me-jvm";
 /** Throwable 家族的原生实现：消息存在 `__message` 字段。 */
 export function registerExceptionNatives(runtime: Runtime): void {
   const names = [
+    "java/util/EmptyStackException",
+    "java/util/NoSuchElementException",
     "java/lang/Throwable",
     "java/lang/Exception",
     "java/lang/Error",
     "java/lang/LinkageError",
     "java/lang/NoClassDefFoundError",
+    "java/lang/IncompatibleClassChangeError",
+    "java/lang/NoSuchMethodError",
     "java/lang/VirtualMachineError",
     "java/lang/OutOfMemoryError",
+    "java/lang/StackOverflowError",
     "java/lang/RuntimeException",
     "java/lang/UnsupportedOperationException",
     "java/lang/NullPointerException",
@@ -17,11 +22,17 @@ export function registerExceptionNatives(runtime: Runtime): void {
     "java/lang/ArrayIndexOutOfBoundsException",
     "java/lang/StringIndexOutOfBoundsException",
     "java/lang/ClassCastException",
+    "java/lang/InterruptedException",
     "java/lang/IllegalArgumentException",
     "java/lang/IllegalStateException",
+    "java/lang/SecurityException",
     "java/lang/ArithmeticException",
     "java/lang/NegativeArraySizeException",
-    "java/lang/SecurityException",
+    "java/lang/NumberFormatException",
+    "java/lang/ClassNotFoundException",
+    "java/lang/InstantiationException",
+    "java/lang/ArrayStoreException",
+    "java/lang/IllegalMonitorStateException",
   ];
 
   for (const name of names) {

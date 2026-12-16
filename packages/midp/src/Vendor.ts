@@ -1,6 +1,13 @@
-import { ClassFile, ConstantPool, type FieldInfo, type MethodInfo, type Runtime } from "@gausszhou/j2me-jvm";
+import {
+  ClassFile,
+  ConstantPool,
+  JavaException,
+  type FieldInfo,
+  type MethodInfo,
+  type Runtime,
+} from "@gausszhou/j2me-jvm";
 import type { AudioSink } from "@gausszhou/j2me-pal";
-import { Graphics } from "./Graphics.ts";
+import { Graphics, JavaError } from "./Graphics.ts";
 import { Image } from "./Image.ts";
 import { decodeWav } from "./Media.ts";
 
@@ -91,14 +98,38 @@ export function installVendor(runtime: Runtime, audio?: AudioSink): void {
     ]),
   );
 
+  const throwVendorJava = (runtime_: Runtime, className: string, message: string): never => {
+    const handle = runtime_.allocateObject(className);
+    runtime_.setField(handle, "__message", runtime_.internString(message));
+    throw new JavaException(handle);
+  };
+  const javaGuardedVendor = <T,>(runtime_: Runtime, run: () => T): T => {
+    try {
+      return run();
+    } catch (error) {
+      if (error instanceof JavaError) {
+        throwVendorJava(runtime_, error.javaClass, error.message);
+      }
+      throw error;
+    }
+  };
+
   runtime.registerNative(FULL_CANVAS, "<init>", "()V", () => undefined);
   runtime.registerNative(DIRECT_UTILS, "createImage", `(II)L${IMAGE};`, (runtime_, args) =>
-    runtime_.allocateNative(IMAGE, Image.createImage(args[0], args[1])),
+    runtime_.allocateNative(
+      IMAGE,
+      javaGuardedVendor(runtime_, () => Image.createImage(args[0], args[1])),
+    ),
   );
   runtime.registerNative(DIRECT_UTILS, "createImage", `([BII)L${IMAGE};`, (runtime_, args) => {
     const values = runtime_.arrayAt(args[0]).values;
     const bytes = Uint8Array.from(values.slice(args[1], args[1] + args[2]), (value) => value & 0xff);
-    return runtime_.allocateNative(IMAGE, Image.createImage(bytes));
+    try {
+      return runtime_.allocateNative(IMAGE, Image.createImage(bytes));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return throwVendorJava(runtime_, "java/lang/IllegalArgumentException", message);
+    }
   });
   runtime.registerNative(
     DIRECT_UTILS,

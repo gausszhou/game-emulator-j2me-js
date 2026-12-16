@@ -850,7 +850,8 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 - 参考实现（行为对照，不抄代码）：[freej2me](https://github.com/hex007/freej2me)、[KEmulator](https://github.com/shinovon/KEmulator)、
   [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader)、[js2me](https://github.com/szatkus/js2me)、
   [j2me-web](https://github.com/MyHoldFast/j2me-web)、[SquirrelJME](https://github.com/SquirrelJME/SquirrelJME)、
-  [phoneME](https://github.com/magicus/phoneME)
+  [phoneME](https://github.com/magicus/phoneME)、[nano_j2me](https://github.com/lucinhu/nano_j2me)
+  （C99 可移植运行时；其 `docs/COMPATIBILITY_MATRIX.md` 作为异常与兼容性对照）
 
 ---
 

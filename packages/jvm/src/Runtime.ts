@@ -3,6 +3,16 @@ import * as diagnostics from "./Diagnostics.ts";
 import type { ClassLibrary } from "./ClassLibrary.ts";
 import type { ProgramSource, ResourceSource } from "./ProgramSource.ts";
 
+/** 类路径中找不到类时由 Runtime.requireClass 抛出的宿主信号，解释器会转成 NoClassDefFoundError。 */
+export class MissingClassError extends Error {
+  readonly className: string;
+
+  constructor(className: string) {
+    super(`找不到类：${className}`);
+    this.className = className;
+  }
+}
+
 /** 原生方法抛出的 Java 异常：携带堆上的异常对象句柄。 */
 export class JavaException extends Error {
   readonly handle: number;
@@ -200,7 +210,7 @@ export class Runtime {
   requireClass(name: string): ClassFile {
     const classFile = this.getClass(name);
     if (!classFile) {
-      throw new Error(`找不到类：${name}`);
+      throw new MissingClassError(name);
     }
     return classFile;
   }

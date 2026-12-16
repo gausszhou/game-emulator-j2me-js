@@ -4,7 +4,7 @@ import {
   type MethodInfo,
 } from "./ClassFile.ts";
 import * as diagnostics from "./Diagnostics.ts";
-import { JavaException, type HeapArray, type Runtime } from "./Runtime.ts";
+import { JavaException, MissingClassError, type HeapArray, type Runtime } from "./Runtime.ts";
 
 /**
  * 单帧字节码预算：调度器每拍最多让解释器执行这么多条字节码。
@@ -35,6 +35,8 @@ const MAX_STEPS = 8_000_000;
  * Java 栈原样保留，下一帧从这里继续。
  */
 const MAX_YIELDS_PER_SLICE = 4;
+/** Java 显式调用栈深度上限；超出时抛可被 catch 的 StackOverflowError。 */
+const MAX_FRAME_DEPTH = 2048;
 
 interface ThreadState {
   readonly frames: Frame[];
@@ -515,6 +517,10 @@ export class Interpreter {
     }
 
     const handle = this.runtime.allocateObject(classFile.name);
+    if (this.runtime.isNative(method)) {
+      this.runtime.invokeNative(classFile.name, "<init>", descriptor, [handle, ...args]);
+      return handle;
+    }
     this.pushFrame(classFile, method, [handle, ...args], 0);
     this.runToDepth(0);
     this.drainThreadStarts();
@@ -525,7 +531,7 @@ export class Interpreter {
   step(budget: number = INSTRUCTION_BUDGET): number {
     let executed = 0;
     while (this.frames.length > 0 && executed < budget) {
-      this.executeOne();
+      this.executeOneGuarded();
       executed += 1;
     }
     return executed;
@@ -564,7 +570,7 @@ export class Interpreter {
         let steps = 0;
         while (steps < slice && thread.frames.length > 0 && executed < budget && !this.yieldAbort) {
           try {
-            this.executeOne();
+            this.executeOneGuarded();
           } catch (error) {
             // JVM 语义：未捕获异常只终止该线程，VM 继续跑。
             // 让整个模拟器崩掉会把「一个线程出错」放大成「游戏退出」。
@@ -655,6 +661,15 @@ export class Interpreter {
     args: readonly number[],
     callerPc?: number,
   ): void {
+    if (this.frames.length >= MAX_FRAME_DEPTH) {
+      const pc = callerPc ?? this.frames.at(-1)?.pc ?? 0;
+      this.raiseJava(
+        "java/lang/StackOverflowError",
+        `调用栈深度超过上限 ${MAX_FRAME_DEPTH}`,
+        pc,
+      );
+      return;
+    }
     this.frames.push(this.createFrame(classFile, method, args, callerPc));
   }
 
@@ -835,7 +850,7 @@ export class Interpreter {
   private runToDepth(depth: number): void {
     this.stepsSinceYield = 0;
     while (this.frames.length > depth && !this.yieldAbort) {
-      this.executeOne();
+      this.executeOneGuarded();
       this.stepsSinceYield += 1;
       if (this.stepsSinceYield > MAX_STEPS) {
         throw new Error(`执行步数超限：可能存在死循环\n${this.describeThreads().join("\n")}\n${this.runtime.stackTrace()}`);
@@ -861,6 +876,21 @@ export class Interpreter {
   // ---------------------------------------------------------------------------
   // 指令
   // ---------------------------------------------------------------------------
+
+  /** 执行一条字节码，并把内核缺少类的宿主信号翻译成可 catch 的 NoClassDefFoundError。 */
+  private executeOneGuarded(): void {
+    try {
+      this.executeOne();
+    } catch (error) {
+      if (error instanceof MissingClassError) {
+        const frame = this.frames.at(-1);
+        if (!frame) throw error;
+        this.raiseJava("java/lang/NoClassDefFoundError", error.message, frame.pc);
+        return;
+      }
+      throw error;
+    }
+  }
 
   private executeOne(): void {
     this.instructionsExecuted += 1;
@@ -1299,10 +1329,25 @@ export class Interpreter {
 
         const classFile = this.runtime.requireClass(className);
         this.ensureInitialized(classFile);
-        const method = findMethod(classFile, name, descriptor);
-        if ((method.access & 0x0008) === 0) {
-          throw new Error(this.context(frame, `调用非静态方法：${className}.${name}${descriptor}`));
+        const resolved = this.lookupMethodInHierarchy(classFile, name, descriptor);
+        if (!resolved) {
+          this.raiseJava(
+            "java/lang/NoSuchMethodError",
+            `找不到方法：${className}.${name}${descriptor}`,
+            pc,
+          );
+          return;
         }
+        const method = resolved.method;
+        if ((method.access & 0x0008) === 0) {
+          this.raiseJava(
+            "java/lang/IncompatibleClassChangeError",
+            `调用非静态方法：${className}.${name}${descriptor}`,
+            pc,
+          );
+          return;
+        }
+        if (resolved.classFile !== classFile) this.ensureInitialized(resolved.classFile);
 
         const slots = argumentSlots(descriptor);
         const args: number[] = [];
@@ -1345,11 +1390,11 @@ export class Interpreter {
           return;
         }
         if (this.runtime.isNative(method)) {
-          const result = this.callNative(frame, className, name, descriptor, args);
+          const result = this.callNative(frame, resolved.classFile.name, name, descriptor, args);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
-        this.pushFrame(classFile, method, args, pc);
+        this.pushFrame(resolved.classFile, method, args, pc);
         return;
       }
 
@@ -1370,13 +1415,23 @@ export class Interpreter {
 
         const classFile = this.runtime.requireClass(className);
         this.ensureInitialized(classFile);
-        const method = findMethod(classFile, name, descriptor);
+        const resolved = this.lookupMethodInHierarchy(classFile, name, descriptor);
+        if (!resolved) {
+          this.raiseJava(
+            "java/lang/NoSuchMethodError",
+            `找不到方法：${className}.${name}${descriptor}`,
+            pc,
+          );
+          return;
+        }
+        if (resolved.classFile !== classFile) this.ensureInitialized(resolved.classFile);
+        const method = resolved.method;
         if (this.runtime.isNative(method)) {
-          const result = this.callNative(frame, className, name, descriptor, args);
+          const result = this.callNative(frame, resolved.classFile.name, name, descriptor, args);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
-        this.pushFrame(classFile, method, args, pc);
+        this.pushFrame(resolved.classFile, method, args, pc);
         return;
       }
 
@@ -1397,7 +1452,19 @@ export class Interpreter {
         }
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
-        const target = this.findVirtual(receiverClass, name, descriptor);
+        const target = this.lookupVirtual(receiverClass, name, descriptor);
+        if (!target) {
+          this.raiseJava(
+            "java/lang/NoSuchMethodError",
+            `找不到虚方法：${receiverClass.name}.${name}${descriptor}`,
+            pc,
+          );
+          return;
+        }
+        // 历史字节码可能用 invokevirtual 调用现在是 static 的方法（例如
+        // Canvas.getGameAction）；兼容这种写法，调用时丢掉 receiver。
+        const targetIsStatic = (target.method.access & 0x0008) !== 0;
+        const callArgs = targetIsStatic ? args.slice(1) : args;
         if (target.classFile.name === "java/lang/Thread") {
           const targetThread = this.threadByHandle(args[0]);
           if (name === "isAlive" && descriptor === "()Z") {
@@ -1432,7 +1499,7 @@ export class Interpreter {
         }
         if (target.classFile.name === "java/lang/Thread" && name === "start") {
           // start 仍交给原生：把句柄交给调度队列。
-          const result = this.callNative(frame, target.classFile.name, name, descriptor, args);
+          const result = this.callNative(frame, target.classFile.name, name, descriptor, callArgs);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
@@ -1442,12 +1509,12 @@ export class Interpreter {
             target.classFile.name,
             name,
             descriptor,
-            args,
+            callArgs,
           );
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
-        this.pushFrame(target.classFile, target.method, args, pc);
+        this.pushFrame(target.classFile, target.method, callArgs, pc);
         return;
       }
 
@@ -1467,7 +1534,17 @@ export class Interpreter {
         }
 
         const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
-        const target = this.findVirtual(receiverClass, name, descriptor);
+        const target = this.lookupVirtual(receiverClass, name, descriptor);
+        if (!target) {
+          this.raiseJava(
+            "java/lang/NoSuchMethodError",
+            `找不到接口方法：${receiverClass.name}.${name}${descriptor}`,
+            pc,
+          );
+          return;
+        }
+        const targetIsStatic = (target.method.access & 0x0008) !== 0;
+        const callArgs = targetIsStatic ? args.slice(1) : args;
         if (target.classFile.name === "java/lang/Thread") {
           const targetThread = this.threadByHandle(args[0]);
           if (name === "isAlive" && descriptor === "()Z") {
@@ -1502,7 +1579,7 @@ export class Interpreter {
         }
         if (target.classFile.name === "java/lang/Thread" && name === "start") {
           // start 仍交给原生：把句柄交给调度队列。
-          const result = this.callNative(frame, target.classFile.name, name, descriptor, args);
+          const result = this.callNative(frame, target.classFile.name, name, descriptor, callArgs);
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
@@ -1512,12 +1589,12 @@ export class Interpreter {
             target.classFile.name,
             name,
             descriptor,
-            args,
+            callArgs,
           );
           if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
           return;
         }
-        this.pushFrame(target.classFile, target.method, args, pc);
+        this.pushFrame(target.classFile, target.method, callArgs, pc);
         return;
       }
 
@@ -2463,11 +2540,11 @@ export class Interpreter {
     });
   }
 
-  private findVirtual(
+  private lookupVirtual(
     classFile: ClassFile,
     name: string,
     descriptor: string,
-  ): { classFile: ClassFile; method: MethodInfo } {
+  ): { classFile: ClassFile; method: MethodInfo } | undefined {
     let current: ClassFile | undefined = classFile;
     while (current) {
       const method = current.methods.find(
@@ -2476,7 +2553,34 @@ export class Interpreter {
       if (method) return { classFile: current, method };
       current = current.superName ? this.runtime.getClass(current.superName) : undefined;
     }
-    throw new Error(`找不到虚方法：${classFile.name}.${name}${descriptor}`);
+    return undefined;
+  }
+
+  private findVirtual(
+    classFile: ClassFile,
+    name: string,
+    descriptor: string,
+  ): { classFile: ClassFile; method: MethodInfo } {
+    const target = this.lookupVirtual(classFile, name, descriptor);
+    if (!target) throw new Error(`找不到虚方法：${classFile.name}.${name}${descriptor}`);
+    return target;
+  }
+
+  /** 解析静态/特殊调用目标：沿父类链查找（调用才能落到子类继承的静态方法上）。 */
+  private lookupMethodInHierarchy(
+    classFile: ClassFile,
+    name: string,
+    descriptor: string,
+  ): { classFile: ClassFile; method: MethodInfo } | undefined {
+    let current: ClassFile | undefined = classFile;
+    while (current) {
+      const method = current.methods.find(
+        (candidate) => candidate.name === name && candidate.descriptor === descriptor,
+      );
+      if (method) return { classFile: current, method };
+      current = current.superName ? this.runtime.getClass(current.superName) : undefined;
+    }
+    return undefined;
   }
 
   /**
