@@ -251,7 +251,15 @@ export function installGame(
   runtime.registerNative(GAME_CANVAS, "flushGraphics", "()V", (_runtime, args) => {
     const source = surfaceFor(args[0]).pixels;
     const target = host.surface.pixels;
-    for (let i = 0; i < target.length; i += 1) target[i] = source[i] ?? 0;
+    // 整块 RGBA 缓冲直接走 TypedArray 原生拷贝：3D/高分游戏每帧都会 flush，
+    // 逐元素循环会占掉明显的一截帧时间（DevTools profile 里约四分之一）。
+    if (target.length === source.length) {
+      target.set(source);
+    } else {
+      const length = Math.min(target.length, source.length);
+      target.set(source.length === length ? source : source.subarray(0, length));
+      if (target.length > length) target.fill(0, length);
+    }
     host.repaintRequested = true;
     return undefined;
   });
