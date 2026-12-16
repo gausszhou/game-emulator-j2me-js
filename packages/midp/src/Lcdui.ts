@@ -1897,7 +1897,15 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(ITEM, "addCommand", `(L${COMMAND};)V`, () => undefined);
   runtime.registerNative(ITEM, "removeCommand", `(L${COMMAND};)V`, () => undefined);
-  runtime.registerNative(ITEM, "notifyStateChanged", "()V", () => undefined);
+  runtime.registerNative(ITEM, "notifyStateChanged", "()V", (runtime_, args) => {
+    const item = args[0];
+    const form = runtime_.getField(item, "__form");
+    if (form === 0) return undefined;
+    const listener = runtime_.getField(form, "__itemListener");
+    if (listener === 0) return undefined;
+    runtime_.callVirtual(listener, "itemStateChanged", "(Ljavax/microedition/lcdui/Item;)V", [item]);
+    return undefined;
+  });
 
   // ---- CustomItem ---------------------------------------------------------
   runtime.registerNative(CUSTOM_ITEM, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
@@ -2730,12 +2738,14 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(FORM, "append", `(L${ITEM};)I`, (runtime_, args) => {
     const state = runtime_.hostAt<FormState>(args[0]);
     state.items.push(args[1]);
+    runtime_.setField(args[1], "__form", args[0]);
     return state.items.length - 1;
   });
   runtime.registerNative(FORM, "append", "(Ljava/lang/String;)I", (runtime_, args) => {
     const state = runtime_.hostAt<FormState>(args[0]);
     const item = runtime_.allocateObject(STRING_ITEM);
     initStringItem(runtime_, item, 0, args[1], 0);
+    runtime_.setField(item, "__form", args[0]);
     state.items.push(item);
     return state.items.length - 1;
   });
@@ -2746,20 +2756,25 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.setField(item, "__image", args[1]);
     runtime_.setField(item, "__layout", 0);
     runtime_.setField(item, "__alt", 0);
+    runtime_.setField(item, "__form", args[0]);
     state.items.push(item);
     return state.items.length - 1;
   });
   runtime.registerNative(FORM, "insert", `(IL${ITEM};)V`, (runtime_, args) => {
     const state = runtime_.hostAt<FormState>(args[0]);
     state.items.splice(args[1], 0, args[2]);
+    runtime_.setField(args[2], "__form", args[0]);
     return undefined;
   });
   runtime.registerNative(FORM, "delete", "(I)V", (runtime_, args) => {
-    runtime_.hostAt<FormState>(args[0]).items.splice(args[1], 1);
+    const [removed] = runtime_.hostAt<FormState>(args[0]).items.splice(args[1], 1);
+    if (removed !== undefined) runtime_.setField(removed, "__form", 0);
     return undefined;
   });
   runtime.registerNative(FORM, "deleteAll", "()V", (runtime_, args) => {
-    runtime_.hostAt<FormState>(args[0]).items.length = 0;
+    const state = runtime_.hostAt<FormState>(args[0]);
+    for (const item of state.items) runtime_.setField(item, "__form", 0);
+    state.items.length = 0;
     return undefined;
   });
   // 布局与首选尺寸只影响排版，我们按默认值存取
@@ -2781,7 +2796,10 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(FORM, "set", `(I L${ITEM};)V`.replace(" ", ""), (runtime_, args) => {
     const state = runtime_.hostAt<FormState>(args[0]);
+    const previous = state.items[args[1]];
+    if (previous !== undefined) runtime_.setField(previous, "__form", 0);
     state.items[args[1]] = args[2];
+    runtime_.setField(args[2], "__form", args[0]);
     return undefined;
   });
 

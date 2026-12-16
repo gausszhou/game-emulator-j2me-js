@@ -92,4 +92,16 @@ describe("Form ItemStateListener", () => {
     h.interpreter.invokeVirtual(h.form, "setItemStateListener", "(Ljavax/microedition/lcdui/ItemStateListener;)V", [0]);
     expect(() => h.host.keyPressed(h.interpreter, -5)).not.toThrow();
   });
+
+  it("Item.notifyStateChanged 回调所属 Form 的监听器，移除 Item 后不再通知", () => {
+    const h = setup();
+    h.interpreter.invokeVirtual(h.field, "notifyStateChanged", "()V");
+    expect(h.runtime.getField(h.listener, "calls:I")).toBe(1);
+    expect(h.runtime.getField(h.listener, `lastItem:L${ITEM};`)).toBe(h.field);
+
+    // 从 Form 删除后不再是任何表单的 Item，通知应静默无事发生。
+    h.interpreter.invokeVirtual(h.form, "delete", "(I)V", [1]);
+    h.interpreter.invokeVirtual(h.field, "notifyStateChanged", "()V");
+    expect(h.runtime.getField(h.listener, "calls:I")).toBe(1);
+  });
 });
