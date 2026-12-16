@@ -6,6 +6,12 @@
  */
 export {
   SCREEN,
+  SCREEN_SIZES,
+  DEFAULT_SCREEN_SIZE,
+  resolveScreenSize,
+  screenSizeId,
+  screenSizeLabel,
+  nextScreenSizeId,
   STATUS_BAR_HEIGHT,
   SOFTKEY_BAR_HEIGHT,
   appArea,
@@ -16,6 +22,9 @@ export {
   type AppRecord,
   type PackageRecord,
   type RmsEntry,
+  type ScreenSize,
+  type ScreenSizeId,
+  type NamedScreenSize,
   type SettingKey,
 } from "./types.ts";
 
@@ -42,8 +51,24 @@ export { Shell, type ShellView, type ShellOptions } from "./shell.ts";
 export { KEY, keyToAction, actionToKey, type OsAction } from "./input.ts";
 export { drawStatusBar, type StatusInfo } from "./ui/statusBar.ts";
 export { drawSoftkeyBar } from "./ui/softkeyBar.ts";
-export { drawGrid, visibleRows, GRID_TOP, GRID_BOTTOM, type GridCell } from "./ui/grid.ts";
-export { drawList, visibleListRows, LIST_TOP, LIST_BOTTOM, type ListCell } from "./ui/list.ts";
+export {
+  drawGrid,
+  visibleRows,
+  gridColumns,
+  gridCellWidth,
+  gridBottom,
+  GRID_TOP,
+  GRID_BOTTOM,
+  type GridCell,
+} from "./ui/grid.ts";
+export {
+  drawList,
+  visibleListRows,
+  listBottom,
+  LIST_TOP,
+  LIST_BOTTOM,
+  type ListCell,
+} from "./ui/list.ts";
 export { decodeIcon, drawIcon, type DecodedIcon } from "./ui/icon.ts";
 export { renderMenu, type MenuState, type MenuLayout } from "./views/menu.ts";
 export { renderOptions, OPTION_ITEMS, type OptionsState } from "./views/options.ts";

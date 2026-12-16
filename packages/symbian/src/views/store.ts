@@ -1,5 +1,5 @@
 import { METRICS, S60 } from "../theme.ts";
-import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
+import { SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
 import { drawSoftkeyBar } from "../ui/softkeyBar.ts";
 import { drawIcon, type DecodedIcon } from "../ui/icon.ts";
 import type { Screen } from "../screen.ts";
@@ -35,12 +35,12 @@ export function renderStore(screen: Screen, state: StoreState): void {
     S60.contentBottom,
     0,
     STATUS_BAR_HEIGHT,
-    SCREEN.width,
-    SCREEN.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
+    screen.width,
+    screen.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
   );
 
   graphics.setColor(S60.headerBg);
-  graphics.fillRect(0, STATUS_BAR_HEIGHT, SCREEN.width, METRICS.header);
+  graphics.fillRect(0, STATUS_BAR_HEIGHT, screen.width, METRICS.header);
   graphics.setColor(S60.headerText);
   graphics.drawString(
     "应用商店",
@@ -51,7 +51,7 @@ export function renderStore(screen: Screen, state: StoreState): void {
 
   const font = graphics.getFont();
   const top = STATUS_BAR_HEIGHT + METRICS.header;
-  const bottom = SCREEN.height - SOFTKEY_BAR_HEIGHT;
+  const bottom = screen.height - SOFTKEY_BAR_HEIGHT;
   const rowHeight = METRICS.listItemHeight;
   const rows = Math.max(1, Math.floor((bottom - top) / rowHeight));
 
@@ -59,8 +59,8 @@ export function renderStore(screen: Screen, state: StoreState): void {
     graphics.setColor(S60.hintText);
     const message = state.message ?? "应用商店暂无可安装应用";
     graphics.drawString(
-      fitText(font, message, SCREEN.width - 20),
-      SCREEN.width >> 1,
+      fitText(font, message, screen.width - 20),
+      screen.width >> 1,
       top + 40,
       17,
     );
@@ -78,12 +78,12 @@ export function renderStore(screen: Screen, state: StoreState): void {
     const isSelected = index === selected;
     if (isSelected) {
       graphics.setColor(S60.cellSelectedBg);
-      graphics.fillRect(0, y, SCREEN.width, rowHeight);
+      graphics.fillRect(0, y, screen.width, rowHeight);
       graphics.setColor(S60.cellSelectedBorder);
-      graphics.drawRect(0, y, SCREEN.width, rowHeight);
+      graphics.drawRect(0, y, screen.width, rowHeight);
     } else if (index > first) {
       graphics.setColor(S60.listSeparator);
-      graphics.fillRect(10, y, SCREEN.width - 20, 1);
+      graphics.fillRect(10, y, screen.width - 20, 1);
     }
 
     const iconSize = METRICS.listIcon;
@@ -105,20 +105,20 @@ export function renderStore(screen: Screen, state: StoreState): void {
       fitText(
         font,
         item.name,
-        Math.max(24, SCREEN.width - textX - statusWidth - 20),
+        Math.max(24, screen.width - textX - statusWidth - 20),
       ),
       textX,
       textY,
       20,
     );
     graphics.setColor(isSelected ? S60.cellSelectedText : S60.hintText);
-    graphics.drawString(status, SCREEN.width - 10, textY, 24);
+    graphics.drawString(status, screen.width - 10, textY, 24);
   }
 
   if (state.message && state.items.length > 0) {
     graphics.setColor(S60.hintText);
     graphics.drawString(
-      fitText(font, state.message, SCREEN.width - 16),
+      fitText(font, state.message, screen.width - 16),
       8,
       bottom - font.getHeight() - 2,
       20,

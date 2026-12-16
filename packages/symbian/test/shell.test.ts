@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Shell } from "../src/shell.ts";
 import { KEY } from "../src/input.ts";
-import { visibleRows, type GridCell } from "../src/ui/grid.ts";
+import { gridCellWidth, gridColumns, visibleRows, type GridCell } from "../src/ui/grid.ts";
 import { visibleListRows } from "../src/ui/list.ts";
 import type { MenuLayout } from "../src/views/menu.ts";
 import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../src/types.ts";
@@ -21,7 +21,7 @@ const cells = (count: number): GridCell[] =>
 
 const pixelAt = (shell: Shell, x: number, y: number): string => {
   const pixels = shell.screen.surface.pixels;
-  const at = (y * SCREEN.width + x) * 4;
+  const at = (y * shell.screen.width + x) * 4;
   return [pixels[at], pixels[at + 1], pixels[at + 2]].join(",");
 };
 
@@ -263,6 +263,66 @@ describe("Shell 安装 / 任务 / 设置", () => {
     expect(onSettingSelect).toHaveBeenCalledWith("appCount");
     shell.handleKey(KEY.softRight);
     expect(shell.currentView).toBe("standby");
+  });
+});
+
+describe("Shell 分辨率切换", () => {
+  it("176×208 下宫格采用 2 列，方向键按 2 列移动", () => {
+    expect(gridColumns(240)).toBe(3);
+    expect(gridColumns(176)).toBe(2);
+    expect(gridCellWidth(176)).toBe(88);
+    expect(visibleRows(208)).toBe(2);
+    expect(visibleListRows(208)).toBe(3);
+
+    const shell = new Shell({
+      clock: () => FIXED,
+      menuLayout: "grid",
+      screenSize: "176x208",
+    });
+    shell.setApps(cells(5));
+    shell.show("menu");
+    shell.handleKey(KEY.right);
+    expect(shell.selectedIndex).toBe(1);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(3);
+    shell.handleKey(KEY.down);
+    expect(shell.selectedIndex).toBe(3);
+    shell.handleKey(KEY.up);
+    expect(shell.selectedIndex).toBe(1);
+    shell.handleKey(KEY.left);
+    expect(shell.selectedIndex).toBe(0);
+  });
+
+  it("setScreenSize 重建屏幕并保持默认 240×320 不变", () => {
+    const shell = makeShell(cells(2));
+    expect(shell.screenSize).toEqual({ width: 240, height: 320 });
+    expect(shell.setScreenSize("176x208")).toBe(true);
+    expect(shell.screen.width).toBe(176);
+    expect(shell.screen.height).toBe(208);
+    expect(shell.setScreenSize({ width: 176, height: 208 })).toBe(false);
+    shell.show("menu");
+    shell.render();
+    // 状态栏与软键栏按新尺寸绘制。
+    expect(pixelAt(shell, 100, 2)).toBe("11,26,38");
+    expect(shell.setScreenSize("240x320")).toBe(true);
+    expect(shell.screen.width).toBe(240);
+  });
+
+  it("176×208 下任务/选项/设置页都把内容限制在新屏幕内", () => {
+    const shell = new Shell({ clock: () => FIXED, screenSize: "176x208", storeEnabled: true });
+    shell.setApps(cells(2));
+    shell.openTasks(cells(4), "应用 1");
+    expect(() => shell.render()).not.toThrow();
+    shell.show("menu");
+    shell.handleKey(KEY.softLeft);
+    expect(shell.currentView).toBe("options");
+    expect(() => shell.render()).not.toThrow();
+    shell.openSettings([
+      { key: "screenSize", label: "屏幕尺寸", value: "176×208" },
+      { key: "menuLayout", label: "应用列表布局", value: "列表" },
+      { key: "appCount", label: "已安装应用", value: "2" },
+    ]);
+    expect(() => shell.render()).not.toThrow();
   });
 });
 

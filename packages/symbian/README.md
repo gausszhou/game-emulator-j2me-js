@@ -4,14 +4,14 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 
 它模拟的是一台「诺基亚 S60 手机的开机后状态」——用户看到的是待机屏，
 点开菜单能看到装过的游戏，启动游戏后前台切到 MIDP 画面。
-**不依赖 DOM**：只往一块 240×320 的 RGBA 缓冲上画，像素由宿主搬到页面。
+**不依赖 DOM**：只往一块 RGBA 缓冲（默认 240×320，支持切换到 176×208）上画，像素由宿主搬到页面。
 
 ## 能力
 
 | 模块 | 内容 |
 |---|---|
 | 待机界面 | `renderStandby`：信号/电量/时钟状态栏、运营商名、左右软键 |
-| 应用菜单 | `renderMenu`：单列列表（默认）与 3×4 宫格两种布局，支持选中、翻页与最近启动排序 |
+| 应用菜单 | `renderMenu`：单列列表（默认）与宫格两种布局（240 宽 3 列 / 176 宽 2 列），支持选中、翻页与最近启动排序 |
 | 软键栏 | `drawSoftkeyBar`：S60 的左/右软键文案（选中/选项/返回/退出） |
 | 输入映射 | `KEY` / `keyToAction` / `actionToKey`：S60 设备键 ↔ OS 动作（上/下/左/右/选择/左右软键/退出） |
 | 应用身份 | `appUid(jar)`：`sha1(jar)` 的前 8 字节，16 位十六进制，用作稳定 UID |
@@ -20,7 +20,7 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 | 应用商店 | `renderStore`：条目图标 + 安装状态；清单图标与已安装图标自动回退 |
 | 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换、`pauseApp`/`startApp` 生命周期 |
 | 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停；宿主默认保留 4 个 Runtime（`maxTasks` 可配置，超出按 LRU 销毁并提示） |
-| 设置 | `renderSettings`：应用列表布局等可持久化设置项 |
+| 设置 | `renderSettings`：屏幕尺寸（176×208 / 240×320）、应用列表布局等可持久化设置项 |
 | 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储 |
 | 主题 | `S60` / `METRICS`：配色与度量常量 |
 
@@ -29,11 +29,11 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 ```ts
 import { Shell, RuntimeSession } from "@gausszhou/j2me-symbian";
 
-// OS 外壳：状态机 + 一块 240×320 的屏幕
-const shell = new Shell({ onSelect: (index) => launch(index) });
+// OS 外壳：状态机 + 一块 RGBA 屏幕（默认 240×320，可传 screenSize: "176x208"）
+const shell = new Shell({ onSelect: (index) => launch(index), screenSize: "240x320" });
 shell.handleKey(KEY.select);        // 选中应用（返回 true 表示已消费）
 shell.launch(app);                  // 前台切到应用
-shell.render();                     // 得到一块 240×320 的 Screen
+shell.render();                     // 得到当前尺寸（如 240×320）的 Screen
 
 shell.beginInstall("Demo", "1.0");  // 安装确认页；宿主再调用 installProgress/finishInstall
 shell.openTasks(cells, "Demo");     // 打开任务列表
@@ -62,7 +62,7 @@ await uninstall(storage, result.uid, { keepRms: true }); // 保留每应用存�
 
 ```
 src/
-├── screen.ts     # 240×320 的 OS 屏幕缓冲、mix()、blit
+├── screen.ts     # 可重建尺寸的 OS 屏幕缓冲、mix()、blit
 ├── theme.ts      # S60 观感的配色与度量
 ├── types.ts      # PackageRecord / AppRecord / 屏幕分区
 ├── uid.ts        # sha1 + appUid
@@ -113,14 +113,15 @@ pnpm vitest run packages/symbian
 
 ## 已知限制
 
-- 只模拟 S60 3rd 的一屏 240×320，没有多分辨率与主题切换；
+- 支持 176×208 与 240×320 两套分辨率档案（ADR-0019），其余尺寸与主题切换尚未支持；
 - 菜单没有文件夹与长按菜单；
 - 输入映射覆盖 S60 的常用键，缺少拨号盘长按、音量键等次要按键；
 - 同一时刻只有一个应用在前台；后台默认最多保留 3 个暂停的 Runtime（总数
   `maxTasks` 默认 4，可配置），超出按 LRU 销毁最久未用的后台任务并提示；
-- 设置页目前只有应用列表布局等少量可持久化项（`custom:menuLayout`）。
+- 设置页目前提供屏幕尺寸（`custom:screenSize`）与应用列表布局（`custom:menuLayout`）等少量可持久化项。
 
 ## 相关文档
 
 - [ADR-0015](../../docs/adr/0015-symbian-shell-and-ams.md)：OS 外壳与 AMS 的设计
+- [ADR-0019](../../docs/adr/0019-screen-resolution-profiles.md)：176×208 / 240×320 分辨率档案
 - [ADR-0014](../../docs/adr/0014-extend-scope-optional-packages.md)：可选包的范围

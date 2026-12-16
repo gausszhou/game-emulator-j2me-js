@@ -1,6 +1,6 @@
 import { Screen } from "./screen.ts";
 import { keyToAction, type OsAction } from "./input.ts";
-import type { GridCell } from "./ui/grid.ts";
+import { gridColumns, type GridCell } from "./ui/grid.ts";
 import { drawStatusBar, type StatusInfo } from "./ui/statusBar.ts";
 import { drawSoftkeyBar } from "./ui/softkeyBar.ts";
 import { renderMenu, type MenuLayout } from "./views/menu.ts";
@@ -10,7 +10,7 @@ import { renderSettings, type SettingsItem } from "./views/settings.ts";
 import { renderTasks } from "./views/tasks.ts";
 import { renderStandby } from "./views/standby.ts";
 import { renderStore, type StoreItem } from "./views/store.ts";
-import { appArea } from "./types.ts";
+import { appArea, resolveScreenSize, type ScreenSize, type ScreenSizeId } from "./types.ts";
 
 /** 当前显示哪个界面。`app` 表示前台有应用在跑，其余是 S60 系统页面。 */
 export type ShellView =
@@ -69,6 +69,8 @@ export interface ShellOptions {
   storeEnabled?: boolean;
   /** 应用列表布局，默认单列列表（`list`）；传 `grid` 可切回宫格。 */
   menuLayout?: MenuLayout;
+  /** 屏幕尺寸档案，缺省 240×320；可传 `176x208`/`240x320` 或尺寸对象。 */
+  screenSize?: ScreenSize | ScreenSizeId;
 }
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -83,7 +85,7 @@ function pad(value: number): string {
  * 完全 DOM-free（ADR-0015）：宿主把它当纯函数对象用——喂键、取 pixels。
  */
 export class Shell {
-  readonly screen = new Screen();
+  readonly screen: Screen;
 
   private view: ShellView = "standby";
   private cells: GridCell[] = [];
@@ -122,6 +124,7 @@ export class Shell {
   private app: ShellApp | undefined;
 
   constructor(options: ShellOptions = {}) {
+    this.screen = new Screen(resolveScreenSize(options.screenSize));
     this.clock = options.clock ?? (() => new Date());
     this.signal = options.signal ?? 4;
     this.battery = options.battery ?? 100;
@@ -147,6 +150,19 @@ export class Shell {
   /** 前台应用；未启动时 undefined。 */
   get foreground(): ShellApp | undefined {
     return this.app;
+  }
+
+  /** 当前整屏尺寸。 */
+  get screenSize(): ScreenSize {
+    return { width: this.screen.width, height: this.screen.height };
+  }
+
+  /** 切换整屏尺寸；布局在下一次 render 时按新尺寸绘制。返回尺寸是否真的变化。 */
+  setScreenSize(size: ScreenSize | ScreenSizeId | string): boolean {
+    const next = resolveScreenSize(size);
+    if (next.width === this.screen.width && next.height === this.screen.height) return false;
+    this.screen.resize(next);
+    return true;
   }
 
   /**
@@ -469,22 +485,22 @@ export class Shell {
   }
 
   private performMenu(action: OsAction): void {
-    const columns = this.menuLayout === "grid" ? 3 : 1;
+    const columns = this.menuLayout === "grid" ? gridColumns(this.screen.width) : 1;
     const cells = this.menuCells();
     const count = cells.length;
     const onStoreCell = this.storeEnabled && this.selected === this.cells.length;
     switch (action) {
       case "left":
-        if (this.menuLayout === "grid") this.moveBy(-1);
+        if (this.menuLayout === "grid") this.moveBy(-1, columns);
         break;
       case "right":
-        if (this.menuLayout === "grid") this.moveBy(1);
+        if (this.menuLayout === "grid") this.moveBy(1, columns);
         break;
       case "up":
-        this.moveBy(-columns);
+        this.moveBy(-columns, columns);
         break;
       case "down":
-        this.moveBy(columns);
+        this.moveBy(columns, columns);
         break;
       case "select":
         if (onStoreCell) {
@@ -554,13 +570,17 @@ export class Shell {
   }
 
   /** 按网格移动选中项；到边就停住，不回绕（S60 也是停住）。 */
-  private moveBy(delta: number): void {
+  private moveBy(delta: number, columns: number): void {
     const cells = this.menuCells();
     if (cells.length === 0) return;
     const next = this.selected + delta;
     if (next < 0 || next >= cells.length) return;
     // 上下移动要求同一列，否则最后一行的短行会跳列。
-    if (Math.abs(delta) === 3 && Math.floor(next / 3) !== Math.floor(this.selected / 3) + Math.sign(delta)) {
+    if (
+      this.menuLayout === "grid" &&
+      Math.abs(delta) === columns &&
+      Math.floor(next / columns) !== Math.floor(this.selected / columns) + Math.sign(delta)
+    ) {
       return;
     }
     this.selected = next;
@@ -632,7 +652,7 @@ export class Shell {
     this.screen.begin(0x000000);
     if (!app) return;
 
-    const area = appArea(app.isFullscreen);
+    const area = appArea(app.isFullscreen, this.screen);
     // 应用 surface 高度即应用区高度；宽度与整屏一致。
     this.screen.blit(app.surface, 0, area.y);
 

@@ -1,5 +1,5 @@
 import { Font, Graphics, Surface } from "@gausszhou/j2me";
-import { SCREEN } from "./types.ts";
+import { SCREEN, type ScreenSize } from "./types.ts";
 
 /** 可被 `blit` 的像素源：`Surface`、`Image` 都满足这个形状。 */
 export interface PixelSource {
@@ -9,18 +9,28 @@ export interface PixelSource {
 }
 
 /**
- * OS 屏幕：一块 240×320 的 RGBA 缓冲（ADR-0015）。
+ * OS 屏幕：一块可切换尺寸的 RGBA 缓冲（ADR-0015 / ADR-0019）。
  *
  * 宿主只做两件事：把 `surface.pixels` 放上 canvas，把按键喂给 `Shell`。
  * 所有界面绘制都在这里完成，因此可以整帧截图做 golden 比对。
  */
 export class Screen {
-  readonly surface: Surface;
-  private readonly graphics: Graphics;
+  surface: Surface;
+  private graphics: Graphics;
 
-  constructor() {
-    this.surface = new Surface(SCREEN.width, SCREEN.height);
+  constructor(size: ScreenSize = SCREEN) {
+    this.surface = new Surface(size.width, size.height);
     this.graphics = new Graphics(this.surface);
+  }
+
+  /** 当前屏幕宽度。 */
+  get width(): number {
+    return this.surface.width;
+  }
+
+  /** 当前屏幕高度。 */
+  get height(): number {
+    return this.surface.height;
   }
 
   /**
@@ -31,6 +41,14 @@ export class Screen {
    */
   get pen(): Graphics {
     return this.graphics;
+  }
+
+  /** 切换屏幕尺寸；尺寸未变化时返回 false。绘制缓冲与画笔一起重建。 */
+  resize(size: ScreenSize): boolean {
+    if (size.width === this.surface.width && size.height === this.surface.height) return false;
+    this.surface = new Surface(size.width, size.height);
+    this.graphics = new Graphics(this.surface);
+    return true;
   }
 
   /** 每帧开始：清底、复位裁剪与画笔，避免上一帧的状态泄漏。 */

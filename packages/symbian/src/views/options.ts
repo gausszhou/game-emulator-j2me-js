@@ -1,5 +1,5 @@
 import { METRICS, S60 } from "../theme.ts";
-import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
+import { SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
 import { drawSoftkeyBar } from "../ui/softkeyBar.ts";
 import type { Screen } from "../screen.ts";
 
@@ -20,12 +20,12 @@ export function renderOptions(screen: Screen, state: OptionsState): void {
     S60.contentBottom,
     0,
     STATUS_BAR_HEIGHT,
-    SCREEN.width,
-    SCREEN.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
+    screen.width,
+    screen.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
   );
 
   graphics.setColor(S60.headerBg);
-  graphics.fillRect(0, STATUS_BAR_HEIGHT, SCREEN.width, METRICS.header);
+  graphics.fillRect(0, STATUS_BAR_HEIGHT, screen.width, METRICS.header);
   graphics.setColor(S60.headerText);
   graphics.drawString(
     state.appLabel ? `选项：${state.appLabel}` : "选项",
@@ -35,18 +35,22 @@ export function renderOptions(screen: Screen, state: OptionsState): void {
   );
 
   const top = STATUS_BAR_HEIGHT + METRICS.header;
-  const rowHeight = 42;
+  const bottom = screen.height - SOFTKEY_BAR_HEIGHT;
+  const rowHeight = Math.min(
+    42,
+    Math.max(24, Math.floor((bottom - top) / OPTION_ITEMS.length)),
+  );
   for (let index = 0; index < OPTION_ITEMS.length; index += 1) {
     const y = top + index * rowHeight;
     const isSelected = index === state.selected;
     if (isSelected) {
       graphics.setColor(S60.cellSelectedBg);
-      graphics.fillRect(0, y, SCREEN.width, rowHeight);
+      graphics.fillRect(0, y, screen.width, rowHeight);
       graphics.setColor(S60.cellSelectedBorder);
-      graphics.drawRect(0, y, SCREEN.width, rowHeight);
+      graphics.drawRect(0, y, screen.width, rowHeight);
     } else if (index > 0) {
       graphics.setColor(S60.listSeparator);
-      graphics.fillRect(8, y, SCREEN.width - 16, 1);
+      graphics.fillRect(8, y, screen.width - 16, 1);
     }
     graphics.setColor(isSelected ? S60.cellSelectedText : S60.cellText);
     graphics.drawString(

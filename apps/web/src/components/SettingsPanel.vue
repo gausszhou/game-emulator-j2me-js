@@ -3,6 +3,7 @@ import { onBeforeUnmount, watch } from "vue";
 import { AUDIO_STYLES, type AudioStyle } from "../emulator/audio.ts";
 import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.ts";
 import { FONT_SIZES, type FontSize } from "../emulator/fontSize.ts";
+import { SCREEN_SIZES, type ScreenSizeId } from "../emulator/screenSize.ts";
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 
 const props = defineProps<{
@@ -11,6 +12,7 @@ const props = defineProps<{
   renderFilter: RenderFilter;
   fontRenderMode: FontRenderMode;
   fontSize: FontSize;
+  screenSize: ScreenSizeId;
   showHits: boolean;
 }>();
 const emit = defineEmits<{
@@ -19,6 +21,7 @@ const emit = defineEmits<{
   "update:renderFilter": [value: RenderFilter];
   "update:fontRenderMode": [value: FontRenderMode];
   "update:fontSize": [value: FontSize];
+  "update:screenSize": [value: ScreenSizeId];
   "update:showHits": [value: boolean];
 }>();
 
@@ -52,6 +55,10 @@ function selectFontRenderMode(mode: FontRenderMode): void {
 
 function selectFontSize(size: FontSize): void {
   emit("update:fontSize", size);
+}
+
+function selectScreenSize(size: ScreenSizeId): void {
+  emit("update:screenSize", size);
 }
 
 function toggleShowHits(): void {
@@ -122,6 +129,22 @@ function toggleShowHits(): void {
               @click="selectFontRenderMode(fontMode.id)"
             >
               {{ fontMode.label }}
+            </button>
+          </div>
+        </div>
+        <div class="settings__row">
+          <span>屏幕分辨率</span>
+          <div class="settings__group" role="group" aria-label="屏幕分辨率">
+            <button
+              v-for="size in SCREEN_SIZES"
+              :key="size.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': props.screenSize === size.id }"
+              :aria-pressed="props.screenSize === size.id"
+              @click="selectScreenSize(size.id)"
+            >
+              {{ size.label }}
             </button>
           </div>
         </div>

@@ -1,12 +1,40 @@
 /**
- * OS 层的尺寸、记录与设置类型（ADR-0015）。
+ * OS 层的尺寸、记录与设置类型（ADR-0015 / ADR-0019）。
  *
- * 只有一种分辨率 240×320；`240×272` 不是第二套分辨率，而是扣掉状态栏与软键栏
- * 之后的应用区高度。应用调用 `setFullScreenMode(true)` 时应用区回到整屏。
+ * 支持 176×208（S60v1/v2/N-Gage 世代）与 240×320（S60 3rd）两套屏幕档案；
+ * `SCREEN` 保留为默认 240×320，旧代码可按默认尺寸继续调用 `appArea()`。
+ * 应用调用 `setFullScreenMode(true)` 时应用区回到整屏尺寸。
  */
 
-/** 整屏尺寸。全仓库唯一的分辨率。 */
-export const SCREEN = { width: 240, height: 320 } as const;
+/** 任意屏幕尺寸（像素）。 */
+export interface ScreenSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** 可选屏幕档案 id，也是设置持久化的取值。 */
+export type ScreenSizeId = "176x208" | "240x320";
+
+/** 带展示名的屏幕档案。 */
+export interface NamedScreenSize extends ScreenSize {
+  readonly id: ScreenSizeId;
+  readonly label: string;
+}
+
+/** 支持的屏幕档案；设置页与 Shell 都按这张表切换。 */
+export const SCREEN_SIZES = [
+  { id: "176x208", label: "176×208", width: 176, height: 208 },
+  { id: "240x320", label: "240×320", width: 240, height: 320 },
+] as const satisfies readonly NamedScreenSize[];
+
+/** 默认屏幕档案（240×320，保持既有会话尺寸不变）。 */
+export const DEFAULT_SCREEN_SIZE: NamedScreenSize = SCREEN_SIZES[1];
+
+/** 默认整屏尺寸。 */
+export const SCREEN = {
+  width: DEFAULT_SCREEN_SIZE.width,
+  height: DEFAULT_SCREEN_SIZE.height,
+} as const;
 
 /** 状态栏高度（信号/电量/时钟）。 */
 export const STATUS_BAR_HEIGHT = 24;
@@ -14,12 +42,58 @@ export const STATUS_BAR_HEIGHT = 24;
 /** 底部软键栏高度（左/右软键文案）。 */
 export const SOFTKEY_BAR_HEIGHT = 24;
 
-/** 应用区在整屏中的起始 y 与高度。 */
-export function appArea(fullscreen: boolean): { y: number; height: number } {
-  if (fullscreen) return { y: 0, height: SCREEN.height };
+/** 把设置值/尺寸对象归一成合法尺寸，非法值回落到默认 240×320。 */
+export function resolveScreenSize(value: unknown): ScreenSize {
+  if (value && typeof value === "object") {
+    const { width, height } = value as Partial<ScreenSize>;
+    if (
+      Number.isInteger(width) &&
+      Number.isInteger(height) &&
+      (width as number) > 0 &&
+      (height as number) > 0
+    ) {
+      return { width: width as number, height: height as number };
+    }
+    return { width: SCREEN.width, height: SCREEN.height };
+  }
+  if (typeof value === "string") {
+    const match = SCREEN_SIZES.find((size) => size.id === value);
+    if (match) return { width: match.width, height: match.height };
+  }
+  return { width: SCREEN.width, height: SCREEN.height };
+}
+
+/** 尺寸对象对应的已知档案 id；未知尺寸回落到默认 240×320 档案。 */
+export function screenSizeId(size: ScreenSize): ScreenSizeId {
+  const match = SCREEN_SIZES.find(
+    (candidate) => candidate.width === size.width && candidate.height === size.height,
+  );
+  return match?.id ?? "240x320";
+}
+
+/** 展示用尺寸文案；未知尺寸直接拼宽高。 */
+export function screenSizeLabel(size: ScreenSize): string {
+  const match = SCREEN_SIZES.find(
+    (candidate) => candidate.width === size.width && candidate.height === size.height,
+  );
+  return match?.label ?? `${size.width}×${size.height}`;
+}
+
+/** 循环切换到下一个分辨率档案。 */
+export function nextScreenSizeId(current: ScreenSizeId): ScreenSizeId {
+  const index = SCREEN_SIZES.findIndex((size) => size.id === current);
+  return SCREEN_SIZES[(index + 1) % SCREEN_SIZES.length]!.id;
+}
+
+/** 应用区在整屏中的起始 y 与高度；缺省使用 240×320。 */
+export function appArea(
+  fullscreen: boolean,
+  size: ScreenSize = SCREEN,
+): { y: number; height: number } {
+  if (fullscreen) return { y: 0, height: size.height };
   return {
     y: STATUS_BAR_HEIGHT,
-    height: SCREEN.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
+    height: size.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
   };
 }
 

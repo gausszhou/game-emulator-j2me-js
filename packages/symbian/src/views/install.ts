@@ -1,5 +1,5 @@
 import { METRICS, S60 } from "../theme.ts";
-import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
+import { SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
 import { drawSoftkeyBar } from "../ui/softkeyBar.ts";
 import type { Screen } from "../screen.ts";
 
@@ -63,31 +63,36 @@ export function renderInstall(screen: Screen, state: InstallState): void {
     S60.contentBottom,
     0,
     STATUS_BAR_HEIGHT,
-    SCREEN.width,
-    SCREEN.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
+    screen.width,
+    screen.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
   );
 
   graphics.setColor(S60.headerBg);
-  graphics.fillRect(0, STATUS_BAR_HEIGHT, SCREEN.width, METRICS.header);
+  graphics.fillRect(0, STATUS_BAR_HEIGHT, screen.width, METRICS.header);
   graphics.setColor(S60.headerText);
   graphics.drawString(titleOf(state.phase), 8, STATUS_BAR_HEIGHT + 6, 20);
 
-  const boxLeft = 14;
-  const boxTop = 70;
-  const boxWidth = SCREEN.width - boxLeft * 2;
-  const boxHeight = 150;
+  const compact = screen.height < 260;
+  const boxLeft = compact ? 10 : 14;
+  const boxTop = compact ? STATUS_BAR_HEIGHT + METRICS.header + 6 : 70;
+  const boxWidth = screen.width - boxLeft * 2;
+  const boxHeight = compact
+    ? Math.max(96, screen.height - SOFTKEY_BAR_HEIGHT - 8 - boxTop)
+    : 150;
   graphics.setColor(0x1b344d);
   graphics.fillRoundRect(boxLeft, boxTop, boxWidth, boxHeight, 10, 10);
   graphics.setColor(S60.cellSelectedBorder);
   graphics.drawRoundRect(boxLeft, boxTop, boxWidth, boxHeight, 10, 10);
 
   graphics.setColor(S60.cellText);
-  graphics.drawString(state.name, SCREEN.width >> 1, boxTop + 14, 17);
+  const name = wrapMessage(graphics.getFont(), state.name, boxWidth - 16)[0] ?? state.name;
+  graphics.drawString(name, screen.width >> 1, boxTop + 14, 17);
   if (state.message) {
     const lines = wrapMessage(graphics.getFont(), state.message, boxWidth - 24);
+    const maxLines = compact ? Math.max(1, Math.floor((boxHeight - 68) / 12)) : 5;
     let y = boxTop + 38;
-    for (const line of lines.slice(0, 5)) {
-      graphics.drawString(line, SCREEN.width >> 1, y, 17);
+    for (const line of lines.slice(0, maxLines)) {
+      graphics.drawString(line, screen.width >> 1, y, 17);
       y += 12;
     }
   }
@@ -107,7 +112,7 @@ export function renderInstall(screen: Screen, state: InstallState): void {
     graphics.fillRect(barLeft + 1, barTop + 1, fillWidth, 8);
     if (state.phase === "downloading" && known) {
       graphics.setColor(S60.cellText);
-      graphics.drawString(`${Math.round(ratio * 100)}%`, SCREEN.width >> 1, barTop - 14, 17);
+      graphics.drawString(`${Math.round(ratio * 100)}%`, screen.width >> 1, barTop - 14, 17);
     }
   }
 

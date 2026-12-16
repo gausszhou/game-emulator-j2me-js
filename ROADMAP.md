@@ -460,6 +460,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       `com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `UI`）、
       `com.nokia.mid.sound`、`com.siemens.mp.*` 与 Motorola 的常见类按遇到再补
 - [x] `microedition.platform` 变体：`Nokia...` / `SonyEricsson...` / `Samsung...`，与屏幕尺寸、键码联动
+- [x] 屏幕分辨率档案：176×208 与 240×320 可切换并持久化（ADR-0019）；Shell、应用区、任务会话、直接运行模式与设置有系统一同步
 - [x] 键位映射：数字键盘、方向、左右软键、`*` `#`、`C` / `Back`；键盘 + 触屏虚拟键盘；长按重复
 - [x] 性能与稳定性：调用开销、常量池缓存、对象分配压力、长时间运行（≥30 分钟）内存曲线、崩溃兜底（异常不白屏，显示原因并保留日志）
 - [x] `COMPATIBILITY.md`：支持矩阵 + 已知偏差 + 自测清单

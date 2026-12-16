@@ -22,12 +22,12 @@ class FakeApp {
   destroyed = false;
   readonly surface: { width: number; height: number; pixels: Uint8ClampedArray };
 
-  constructor(height: number, color: [number, number, number]) {
+  constructor(height: number, color: [number, number, number], width: number = SCREEN.width) {
     this.color = color;
     this.surface = {
-      width: SCREEN.width,
+      width,
       height,
-      pixels: new Uint8ClampedArray(SCREEN.width * height * 4),
+      pixels: new Uint8ClampedArray(width * height * 4),
     };
     for (let i = 0; i < this.surface.pixels.length; i += 4) {
       this.surface.pixels[i] = color[0];
@@ -61,7 +61,7 @@ class FakeApp {
 
 const pixelAt = (shell: Shell, x: number, y: number): [number, number, number] => {
   const pixels = shell.screen.surface.pixels;
-  const at = (y * SCREEN.width + x) * 4;
+  const at = (y * shell.screen.width + x) * 4;
   return [pixels[at]!, pixels[at + 1]!, pixels[at + 2]!];
 };
 
@@ -80,6 +80,21 @@ describe("Shell：应用视图合成", () => {
     expect(pixelAt(shell, 120, area.y + 100)).toEqual([10, 200, 30]);
     // 状态栏区域被状态栏覆盖，不是应用颜色。
     expect(pixelAt(shell, 120, 2)).not.toEqual([10, 200, 30]);
+  });
+
+  it("176×208 下应用区为 176×160，软键栏贴在新屏幕底部", () => {
+    const shell = new Shell({ clock: () => FIXED, screenSize: "176x208" });
+    const area = appArea(false, { width: 176, height: 208 });
+    const app = new FakeApp(area.height, [10, 200, 30], 176);
+    shell.launch(app);
+    shell.render();
+
+    expect(shell.screen.width).toBe(176);
+    expect(shell.screen.height).toBe(208);
+    expect(area).toEqual({ y: STATUS_BAR_HEIGHT, height: 160 });
+    expect(pixelAt(shell, 100, area.y)).toEqual([10, 200, 30]);
+    expect(pixelAt(shell, 100, area.y + 100)).toEqual([10, 200, 30]);
+    expect(pixelAt(shell, 100, 208 - SOFTKEY_BAR_HEIGHT + 4)).not.toEqual([10, 200, 30]);
   });
 
   it("应用区高度 = 320 - 状态栏 - 软键栏", () => {

@@ -12,12 +12,27 @@ export interface GridCell {
 /** 网格可见区域的上边界（状态栏 + 标题带之下）。 */
 export const GRID_TOP = STATUS_BAR_HEIGHT + METRICS.header;
 
-/** 网格可见区域高度。 */
+/** 默认 240×320 屏幕下的网格下边界；动态屏幕请用 `gridBottom(height)`。 */
 export const GRID_BOTTOM = SCREEN.height - SOFTKEY_BAR_HEIGHT;
 
+/** 网格下边界（软键栏之上）。 */
+export function gridBottom(height: number = SCREEN.height): number {
+  return height - SOFTKEY_BAR_HEIGHT;
+}
+
+/** 网格列数：240 宽及以上三列；176 宽屏幕放两列，每格 88px 不溢出。 */
+export function gridColumns(width: number = SCREEN.width): number {
+  return width < 240 ? 2 : METRICS.columns;
+}
+
+/** 网格单元格宽度。 */
+export function gridCellWidth(width: number = SCREEN.width): number {
+  return Math.max(1, Math.floor(width / gridColumns(width)));
+}
+
 /** 一屏能放下的行数。 */
-export function visibleRows(): number {
-  return Math.max(1, Math.floor((GRID_BOTTOM - GRID_TOP) / METRICS.cellHeight));
+export function visibleRows(height: number = SCREEN.height): number {
+  return Math.max(1, Math.floor((gridBottom(height) - GRID_TOP) / METRICS.cellHeight));
 }
 
 /** 截断过长的名称，末尾用省略号。 */
@@ -40,30 +55,37 @@ export function drawGrid(
   topIndex: number,
 ): number {
   const font = graphics.getFont();
-  const rows = visibleRows();
-  const selectedRow = Math.floor(selected / METRICS.columns);
+  const width = graphics.surface.width;
+  const height = graphics.surface.height;
+  const columns = gridColumns(width);
+  const cellWidth = gridCellWidth(width);
+  const rows = visibleRows(height);
+  const selectedRow = Math.floor(selected / columns);
   // 把选中项滚进可见范围。
-  let top = Math.max(0, Math.min(topIndex, Math.max(0, Math.ceil(cells.length / METRICS.columns) - rows)));
+  let top = Math.max(
+    0,
+    Math.min(topIndex, Math.max(0, Math.ceil(cells.length / columns) - rows)),
+  );
   if (selectedRow < top) top = selectedRow;
   if (selectedRow >= top + rows) top = selectedRow - rows + 1;
 
   for (let index = 0; index < cells.length; index += 1) {
-    const row = Math.floor(index / METRICS.columns);
+    const row = Math.floor(index / columns);
     if (row < top || row >= top + rows) continue;
-    const column = index % METRICS.columns;
-    const x = column * METRICS.cellWidth;
+    const column = index % columns;
+    const x = column * cellWidth;
     const y = GRID_TOP + (row - top) * METRICS.cellHeight;
     const cell = cells[index]!;
     const isSelected = index === selected;
 
     if (isSelected) {
       graphics.setColor(S60.cellSelectedBg);
-      graphics.fillRoundRect(x + 2, y + 2, METRICS.cellWidth - 4, METRICS.cellHeight - 4, 10, 10);
+      graphics.fillRoundRect(x + 2, y + 2, cellWidth - 4, METRICS.cellHeight - 4, 10, 10);
       graphics.setColor(S60.cellSelectedBorder);
-      graphics.drawRoundRect(x + 2, y + 2, METRICS.cellWidth - 4, METRICS.cellHeight - 4, 10, 10);
+      graphics.drawRoundRect(x + 2, y + 2, cellWidth - 4, METRICS.cellHeight - 4, 10, 10);
     }
 
-    const iconX = x + ((METRICS.cellWidth - METRICS.icon) >> 1);
+    const iconX = x + ((cellWidth - METRICS.icon) >> 1);
     if (cell.icon) {
       drawIcon(graphics, cell.icon, iconX, y + 4, METRICS.icon);
     } else {
@@ -73,10 +95,10 @@ export function drawGrid(
     }
 
     graphics.setColor(isSelected ? S60.cellSelectedText : S60.cellText);
-    const label = fitLabel(font, cell.label, METRICS.cellWidth - 8);
+    const label = fitLabel(font, cell.label, cellWidth - 8);
     graphics.drawString(
       label,
-      x + (METRICS.cellWidth >> 1),
+      x + (cellWidth >> 1),
       y + 4 + METRICS.icon + 2,
       17, // TOP | HCENTER
     );

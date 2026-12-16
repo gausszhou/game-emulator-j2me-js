@@ -1,6 +1,6 @@
 # ADR-0015：OS 层作为 DOM-free 包，用 canvas 合成渲染
 
-- 状态：接受
+- 状态：接受（§4 仅 240×320 的结论由 [ADR-0019](./0019-screen-resolution-profiles.md) 修订）
 - 日期：2026-12-14
 - 关联：[方案](../symbian-os-plan.md) · ADR-0002（TS 解释器 + 原生类库）·
   ADR-0005（RGBA surface + 位图字体）· ADR-0011（Vue 3 Web 宿主）

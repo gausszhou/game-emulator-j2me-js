@@ -9,6 +9,13 @@ import {
 } from "./fontRender.ts";
 import { loadFontSize, saveFontSize, type FontSize } from "./fontSize.ts";
 import {
+  loadScreenSize,
+  normalizeScreenSizeId,
+  resolveScreenSize,
+  saveScreenSize,
+  type ScreenSizeId,
+} from "./screenSize.ts";
+import {
   actionCode,
   actionSpecial,
   fallbackCode,
@@ -29,8 +36,6 @@ import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilte
 import { localStorageRms } from "./rms.ts";
 import { paintSkeleton } from "./skeleton.ts";
 
-const SCREEN_WIDTH = 240;
-const SCREEN_HEIGHT = 320;
 /** 缩放档位，升序；`cycleZoom` 按这个顺序循环。 */
 const ZOOM_LEVELS = [0.5, 1, 1.25, 1.5, 2] as const;
 
@@ -59,6 +64,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const renderFilter = ref<RenderFilter>(loadRenderFilter());
   const fontRenderMode = ref<FontRenderMode>(loadFontRenderMode());
   const fontSize = ref<FontSize>(loadFontSize());
+  const screenSize = ref<ScreenSizeId>(loadScreenSize());
 
   /** 所有 MIDlet 会话共用一套音频输出；切换/重置时由旧会话的 shutdown 停干净。 */
   const audio = new BrowserAudio(undefined, audioStyle.value, volume.value);
@@ -127,9 +133,14 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     if (!canvas.value || !host) return;
     const context = canvas.value.getContext("2d");
     if (!context) return;
-    const pixels = new Uint8ClampedArray(host.surface.pixels);
-    applyRenderFilter(pixels, host.surface.width, host.surface.height, renderFilter.value);
-    const image = new ImageData(pixels, host.surface.width, host.surface.height);
+    const { width, height, pixels: source } = host.surface;
+    const pixels = new Uint8ClampedArray(source);
+    applyRenderFilter(pixels, width, height, renderFilter.value);
+    if (canvas.value.width !== width || canvas.value.height !== height) {
+      canvas.value.width = width;
+      canvas.value.height = height;
+    }
+    const image = new ImageData(pixels, width, height);
     context.putImageData(image, 0, 0);
   }
 
@@ -251,7 +262,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       const runtime = createRuntime();
       Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value, "j2mejs", fontSize.value));
       installDiagnostics();
-      const appHost = new DisplayHost(SCREEN_WIDTH, SCREEN_HEIGHT, localStorageRms, audio);
+      const size = resolveScreenSize(screenSize.value);
+      const appHost = new DisplayHost(size.width, size.height, localStorageRms, audio);
       appHost.enableEventThread();
       installLcdui(runtime, appHost);
       for (const [key, value] of suite.attributes.entries()) {
@@ -380,6 +392,44 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         redrawCurrentFrame();
       })
       .catch(() => undefined);
+  }
+
+  /** 切换模拟器整屏分辨率；直接运行模式立即重排 DisplayHost 并刷新 canvas。 */
+  function setScreenSize(next: ScreenSizeId | string): void {
+    const normalized = normalizeScreenSizeId(next);
+    screenSize.value = normalized;
+    saveScreenSize(normalized);
+    const size = resolveScreenSize(normalized);
+    if (host) {
+      try {
+        const changed = host.setSize(
+          size.width,
+          size.height,
+          paused.value ? undefined : (interpreter ?? undefined),
+        );
+        if (changed && interpreter && !host.destroyed) {
+          host.render(interpreter);
+        }
+        present();
+      } catch (error) {
+        fail(error);
+      }
+      return;
+    }
+    if (!canvas.value) return;
+    const placeholder = new Surface(size.width, size.height);
+    paintSkeleton(placeholder);
+    const context = canvas.value.getContext("2d");
+    if (!context) return;
+    if (canvas.value.width !== size.width || canvas.value.height !== size.height) {
+      canvas.value.width = size.width;
+      canvas.value.height = size.height;
+    }
+    context.putImageData(
+      new ImageData(new Uint8ClampedArray(placeholder.pixels), size.width, size.height),
+      0,
+      0,
+    );
   }
 
   function cycleZoom(): void {
@@ -667,12 +717,17 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   function start(): void {
     const capture = new URLSearchParams(window.location.search).has("capture");
     if (canvas.value && !capture) {
-      const placeholder = new Surface(SCREEN_WIDTH, SCREEN_HEIGHT);
+      const size = resolveScreenSize(screenSize.value);
+      const placeholder = new Surface(size.width, size.height);
       paintSkeleton(placeholder);
       const context = canvas.value.getContext("2d");
       if (context) {
+        if (canvas.value.width !== size.width || canvas.value.height !== size.height) {
+          canvas.value.width = size.width;
+          canvas.value.height = size.height;
+        }
         context.putImageData(
-          new ImageData(new Uint8ClampedArray(placeholder.pixels), SCREEN_WIDTH, SCREEN_HEIGHT),
+          new ImageData(new Uint8ClampedArray(placeholder.pixels), size.width, size.height),
           0,
           0,
         );
@@ -706,6 +761,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     renderFilter,
     fontRenderMode,
     fontSize,
+    screenSize,
     canvasStyle,
     start,
     dispose,
@@ -717,6 +773,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     setRenderFilter,
     setFontRenderMode,
     setFontSize,
+    setScreenSize,
     cycleZoom,
     resetZoom,
     keyDown,

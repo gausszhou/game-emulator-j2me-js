@@ -361,6 +361,71 @@ describe("RuntimeSession：启动与帧推进", () => {
   });
 });
 
+describe("RuntimeSession：分辨率切换", () => {
+  it("176×208 档案：普通模式 176×160，全屏 176×208", () => {
+    const session = new RuntimeSession({
+      record: RECORD,
+      app: APP,
+      jar: buildJar(),
+      storage: sessionStorage(),
+      screenSize: "176x208",
+    });
+    expect(session.currentScreenSize).toEqual({ width: 176, height: 208 });
+    expect(session.surface.width).toBe(176);
+    expect(session.surface.height).toBe(160);
+
+    session.start();
+    session.step();
+    const interpreter = session.interpreterInstance!;
+    const canvas = session.display.current;
+    session.display.onFullScreenChange?.(true);
+    expect(session.surface.width).toBe(176);
+    expect(session.surface.height).toBe(208);
+    expect(interpreter.invokeVirtual(canvas, "sizeCalls", "()I")).toBe(1);
+
+    session.display.onFullScreenChange?.(false);
+    expect(session.surface.height).toBe(160);
+    expect(interpreter.invokeVirtual(canvas, "sizeCalls", "()I")).toBe(2);
+    session.destroy();
+  });
+
+  it("setScreenSize 同步应用区并通知运行中的 Canvas，重复值返回 false", () => {
+    const { session } = makeSession();
+    session.start();
+    session.step();
+    const interpreter = session.interpreterInstance!;
+    const canvas = session.display.current;
+
+    expect(session.setScreenSize("176x208")).toBe(true);
+    expect(session.surface.width).toBe(176);
+    expect(session.surface.height).toBe(160);
+    expect(interpreter.invokeVirtual(canvas, "sizeCalls", "()I")).toBe(1);
+    expect(session.setScreenSize("176x208")).toBe(false);
+
+    session.display.onFullScreenChange?.(true);
+    expect(session.surface.width).toBe(176);
+    expect(session.surface.height).toBe(208);
+    expect(session.setScreenSize({ width: 240, height: 320 })).toBe(true);
+    expect(session.surface.width).toBe(240);
+    expect(session.surface.height).toBe(320);
+    session.destroy();
+  });
+
+  it("后台暂停会话切分辨率只换缓冲，不重入 sizeChanged", () => {
+    const { session } = makeSession();
+    session.start();
+    session.step();
+    const interpreter = session.interpreterInstance!;
+    const canvas = session.display.current;
+    session.pause();
+    expect(session.setScreenSize("176x208")).toBe(true);
+    expect(session.surface.width).toBe(176);
+    expect(session.surface.height).toBe(160);
+    expect(interpreter.invokeVirtual(canvas, "sizeCalls", "()I")).toBe(0);
+    session.destroy();
+  });
+});
+
 describe("RuntimeSession：全屏切换", () => {
   it("应用调 setFullScreenMode(true) 后 surface 变 240×320，并触发 sizeChanged", () => {
     const { session } = makeSession();

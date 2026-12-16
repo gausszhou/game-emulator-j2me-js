@@ -13,7 +13,14 @@ import {
   diagnostics,
   installLcdui,
 } from "@gausszhou/j2me";
-import { SCREEN, appArea, type AppRecord, type PackageRecord } from "./types.ts";
+import {
+  appArea,
+  resolveScreenSize,
+  type AppRecord,
+  type PackageRecord,
+  type ScreenSize,
+  type ScreenSizeId,
+} from "./types.ts";
 
 /**
  * 一个运行中的应用（S3）。
@@ -46,6 +53,8 @@ export interface RuntimeSessionOptions {
   readonly audio?: AudioSink;
   /** 注入时钟，测试里可固定。 */
   readonly clock?: () => number;
+  /** 整屏尺寸档案，缺省 240×320；应用区高度随尺寸与全屏状态计算。 */
+  readonly screenSize?: ScreenSize | ScreenSizeId;
 }
 
 /** 应用的可观测状态，供 Shell 决定画什么。 */
@@ -62,23 +71,32 @@ export class RuntimeSession {
   private midlet = 0;
   private state: SessionState = "created";
   private fullscreen = false;
+  private screenSize: ScreenSize;
 
   constructor(options: RuntimeSessionOptions) {
     this.record = options.record;
     this.app = options.app;
     this.suite = Suite.fromJar(new Jar(options.jar));
+    this.screenSize = resolveScreenSize(options.screenSize);
 
-    // 应用区默认按「非全屏」分配：240×272，剩下 48px 归 OS 的状态栏与软键栏。
-    const area = appArea(false);
-    this.display = new DisplayHost(SCREEN.width, area.height, options.storage.forApp(options.record.uid), options.audio);
+    // 应用区默认按「非全屏」分配：240×320 时为 240×272，176×208 时为 176×160；
+    // 扣掉的 48px 归 OS 状态栏与软键栏。
+    const area = appArea(false, this.screenSize);
+    this.display = new DisplayHost(
+      this.screenSize.width,
+      area.height,
+      options.storage.forApp(options.record.uid),
+      options.audio,
+    );
 
     // 全屏切换：应用调 setFullScreenMode 时改尺寸，并让 Shell 知道要重排。
     this.display.onFullScreenChange = (fullscreen) => {
       this.fullscreen = fullscreen;
-      const next = appArea(fullscreen);
-      this.display.setSize(SCREEN.width, next.height, this.interpreter);
+      const next = appArea(fullscreen, this.screenSize);
+      this.display.setSize(this.screenSize.width, next.height, this.interpreter);
       diagnostics.info("symbian", "应用区尺寸变化", {
         fullscreen,
+        width: this.screenSize.width,
         height: next.height,
       });
     };
@@ -103,6 +121,38 @@ export class RuntimeSession {
 
   get isFullscreen(): boolean {
     return this.fullscreen;
+  }
+
+  /** 当前整屏尺寸档案。 */
+  get currentScreenSize(): ScreenSize {
+    return { ...this.screenSize };
+  }
+
+  /**
+   * 宿主切换分辨率时重排应用区。
+   *
+   * 全屏应用直接拿到整屏尺寸，普通应用扣掉状态栏与软键栏；正在运行的会话
+   * 会收到 `sizeChanged(w,h)`，掉到后台的会话只换缓冲，恢复后按新尺寸绘制。
+   */
+  setScreenSize(size: ScreenSize | ScreenSizeId | string): boolean {
+    const next = resolveScreenSize(size);
+    if (next.width === this.screenSize.width && next.height === this.screenSize.height) {
+      return false;
+    }
+    this.screenSize = next;
+    const area = appArea(this.fullscreen, this.screenSize);
+    this.display.setSize(
+      this.screenSize.width,
+      area.height,
+      this.state === "running" ? this.interpreter : undefined,
+    );
+    diagnostics.info("symbian", "屏幕尺寸变化", {
+      app: this.app.id,
+      width: this.screenSize.width,
+      height: this.screenSize.height,
+      fullscreen: this.fullscreen,
+    });
+    return true;
   }
 
   /** 应用画面（RGBA）。Shell 把它合成到应用区。 */

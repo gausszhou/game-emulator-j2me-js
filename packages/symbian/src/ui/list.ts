@@ -12,12 +12,17 @@ export interface ListCell {
 /** 列表可见区域的上边界（状态栏 + 标题带之下）。 */
 export const LIST_TOP = STATUS_BAR_HEIGHT + METRICS.header;
 
-/** 列表可见区域的下边界（软键栏之上）。 */
+/** 默认 240×320 屏幕下的列表下边界；动态屏幕请用 `listBottom(height)`。 */
 export const LIST_BOTTOM = SCREEN.height - SOFTKEY_BAR_HEIGHT;
 
+/** 列表下边界（软键栏之上）。 */
+export function listBottom(height: number = SCREEN.height): number {
+  return height - SOFTKEY_BAR_HEIGHT;
+}
+
 /** 一屏能放下的列表行数（S60 风格单列列表）。 */
-export function visibleListRows(): number {
-  return Math.max(1, Math.floor((LIST_BOTTOM - LIST_TOP) / METRICS.listItemHeight));
+export function visibleListRows(height: number = SCREEN.height): number {
+  return Math.max(1, Math.floor((listBottom(height) - LIST_TOP) / METRICS.listItemHeight));
 }
 
 /** 截断过长的名称，末尾用省略号。 */
@@ -42,7 +47,9 @@ export function drawList(
   topIndex: number,
 ): number {
   const font = graphics.getFont();
-  const rows = visibleListRows();
+  const width = graphics.surface.width;
+  const height = graphics.surface.height;
+  const rows = visibleListRows(height);
   const maxTop = Math.max(0, cells.length - rows);
   let top = Math.max(0, Math.min(topIndex, maxTop));
   if (selected < top) top = selected;
@@ -51,7 +58,7 @@ export function drawList(
 
   const iconSize = METRICS.listIcon;
   const textX = METRICS.listPadding + iconSize + 10;
-  const textMaxWidth = Math.max(16, SCREEN.width - textX - 8);
+  const textMaxWidth = Math.max(16, width - textX - 8);
 
   for (let index = 0; index < cells.length; index += 1) {
     if (index < top || index >= top + rows) continue;
@@ -62,13 +69,13 @@ export function drawList(
 
     if (isSelected) {
       graphics.setColor(S60.cellSelectedBg);
-      graphics.fillRect(0, y, SCREEN.width, METRICS.listItemHeight);
+      graphics.fillRect(0, y, width, METRICS.listItemHeight);
       graphics.setColor(S60.cellSelectedBorder);
-      graphics.drawRect(0, y, SCREEN.width, METRICS.listItemHeight);
+      graphics.drawRect(0, y, width, METRICS.listItemHeight);
     } else if (row > 0) {
       // 未选中行之间细分隔线，保持 S60 列表的层次感。
       graphics.setColor(S60.listSeparator);
-      graphics.fillRect(METRICS.listPadding, y, SCREEN.width - METRICS.listPadding * 2, 1);
+      graphics.fillRect(METRICS.listPadding, y, width - METRICS.listPadding * 2, 1);
     }
 
     const iconX = METRICS.listPadding;

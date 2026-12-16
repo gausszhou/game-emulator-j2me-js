@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { mix } from "../src/screen.ts";
 import { Screen } from "../src/screen.ts";
-import { appArea, SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../src/types.ts";
+import {
+  appArea,
+  SCREEN,
+  SCREEN_SIZES,
+  DEFAULT_SCREEN_SIZE,
+  SOFTKEY_BAR_HEIGHT,
+  STATUS_BAR_HEIGHT,
+  nextScreenSizeId,
+  resolveScreenSize,
+  screenSizeId,
+  screenSizeLabel,
+} from "../src/types.ts";
 
 const pixelAt = (screen: Screen, x: number, y: number): string => {
   const pixels = screen.surface.pixels;
-  const at = (y * SCREEN.width + x) * 4;
+  const at = (y * screen.surface.width + x) * 4;
   return [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]].join(",");
 };
 
@@ -22,10 +33,42 @@ describe("mix", () => {
   });
 });
 
-describe("Screen", () => {
-  it("尺寸恒为 240×320（唯一分辨率）", () => {
+describe("分辨率档案", () => {
+  it("提供 176×208 与 240×320 两套尺寸，默认 240×320", () => {
     expect(SCREEN).toEqual({ width: 240, height: 320 });
+    expect(SCREEN_SIZES.map((size) => [size.id, size.label, size.width, size.height])).toEqual([
+      ["176x208", "176×208", 176, 208],
+      ["240x320", "240×320", 240, 320],
+    ]);
+    expect(DEFAULT_SCREEN_SIZE.id).toBe("240x320");
+    expect(screenSizeId({ width: 176, height: 208 })).toBe("176x208");
+    expect(screenSizeLabel({ width: 176, height: 208 })).toBe("176×208");
+    expect(nextScreenSizeId("240x320")).toBe("176x208");
+    expect(nextScreenSizeId("176x208")).toBe("240x320");
+    expect(resolveScreenSize("176x208")).toEqual({ width: 176, height: 208 });
+    expect(resolveScreenSize("bogus")).toEqual(SCREEN);
+  });
+});
+
+describe("Screen", () => {
+  it("默认 240×320，可按分辨率档案创建", () => {
     expect(new Screen().surface.width).toBe(SCREEN.width);
+    const small = new Screen({ width: 176, height: 208 });
+    expect(small.surface.width).toBe(176);
+    expect(small.surface.height).toBe(208);
+  });
+
+  it("resize 重建缓冲与画笔，尺寸不变时返回 false", () => {
+    const screen = new Screen();
+    expect(screen.resize({ width: 240, height: 320 })).toBe(false);
+    expect(screen.resize({ width: 176, height: 208 })).toBe(true);
+    expect(screen.width).toBe(176);
+    expect(screen.height).toBe(208);
+    screen.begin(0x0000ff);
+    expect(pixelAt(screen, 0, 0)).toBe("0,0,255,255");
+    expect(pixelAt(screen, 175, 207)).toBe("0,0,255,255");
+    expect(screen.resize({ width: 240, height: 320 })).toBe(true);
+    expect(screen.surface.width).toBe(240);
   });
 
   it("begin 清屏并且不透明", () => {
@@ -82,5 +125,14 @@ describe("appArea", () => {
 
   it("全屏占满整屏", () => {
     expect(appArea(true)).toEqual({ y: 0, height: SCREEN.height });
+  });
+
+  it("176×208 普通模式应用区 176×160，全屏 176×208", () => {
+    const small = { width: 176, height: 208 };
+    expect(appArea(false, small)).toEqual({
+      y: STATUS_BAR_HEIGHT,
+      height: 208 - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT,
+    });
+    expect(appArea(true, small)).toEqual({ y: 0, height: 208 });
   });
 });

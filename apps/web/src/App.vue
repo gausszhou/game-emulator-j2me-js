@@ -13,6 +13,8 @@ import type { AudioStyle } from "./emulator/audio.ts";
 import type { FontRenderMode } from "./emulator/fontRender.ts";
 import type { FontSize } from "./emulator/fontSize.ts";
 import type { RenderFilter } from "./emulator/renderFilter.ts";
+import type { ScreenSizeId } from "./emulator/screenSize.ts";
+import { screenSizeId as toScreenSizeId } from "@gausszhou/j2me-symbian";
 import { publicUrl } from "./publicUrl.ts";
 
 
@@ -78,6 +80,8 @@ const {
   setFontRenderMode,
   fontSize,
   setFontSize,
+  screenSize,
+  setScreenSize,
   keyDown,
   keyUp,
   softKeyLeft,
@@ -125,6 +129,11 @@ function applyFontRenderMode(mode: FontRenderMode): void {
 function applyFontSize(size: FontSize): void {
   setFontSize(size);
   osHost?.setFontSize(size);
+}
+
+function applyScreenSize(size: ScreenSizeId): void {
+  setScreenSize(size);
+  osHost?.setScreenSize(size);
 }
 
 function openTasks(): void {
@@ -400,6 +409,7 @@ onMounted(() => {
       renderFilter: renderFilter.value,
       fontRenderMode: fontRenderMode.value,
       fontSize: fontSize.value,
+      screenSize: screenSize.value,
       onFps: (value) => {
         fps.value = value;
       },
@@ -412,6 +422,11 @@ onMounted(() => {
     });
     osHost.start();
     void osHost.load().then(() => {
+      const loadedSize = osHost?.screenSize;
+      if (loadedSize) {
+        const id = toScreenSizeId(loadedSize);
+        if (id !== screenSize.value) applyScreenSize(id);
+      }
       if (startupParams.has("store")) osHost?.openStore();
     });
     // e2e 钩子：验收脚本用它在浏览器里装 JAR、启动应用、断言视图。
@@ -662,12 +677,14 @@ function onWindowDrop(event: DragEvent): void {
       :render-filter="renderFilter"
       :font-render-mode="fontRenderMode"
       :font-size="fontSize"
+      :screen-size="screenSize"
       :open="settingsOpen"
       @close="settingsOpen = false"
       @update:audio-style="applyAudioStyle"
       @update:render-filter="applyRenderFilter"
       @update:font-render-mode="applyFontRenderMode"
       @update:font-size="applyFontSize"
+      @update:screen-size="applyScreenSize"
     />
 
     <KeymapPanel :open="keymapOpen" @close="keymapOpen = false" />
