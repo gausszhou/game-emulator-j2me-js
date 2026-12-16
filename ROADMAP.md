@@ -491,7 +491,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。MMAPI 不是可选包——
 > MIDP 2.0 要求一个子集。目标是「95% 的 2D 游戏声音完整可控」。
 > 当前状态：播放器状态机、事件队列、主要控制器、多格式音频、
-> `resource://`/`file://` 定位器与 `VideoControl`/`RecordControl` 形状均已实现。
+> `resource://`/`file://` 定位器、`VideoControl` 直接视频帧覆盖显示与 `RecordControl` 录制写入均已实现。
 
 ### 8.1 Player 状态机严格化 · P0
 
@@ -519,7 +519,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 - [x] `MIDIControl`（`setProgram` / `setChannelVolume` / `shortMidiEvent` 等）、
       `PitchControl`、`TempoControl`、`RateControl`；
-- [x] `VideoControl`（含 `GUIControl` 显示模式/位置/尺寸/截图形状）、`RecordControl`（录制流/位置/大小限制/提交形状）。
+- [x] `VideoControl`（含 `GUIControl` 显示模式/位置/尺寸/截图与 `USE_DIRECT_VIDEO` 宿主帧覆盖显示）、`RecordControl`（录制流/位置/大小限制/提交写入）。
 
 **验收**：`getControl("MIDIControl")` 返回非 null 且方法可调用（已通过）。
 
@@ -669,7 +669,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > JSR-75 FileConnection 虚拟盘宿主持久化（ADR-0021）、PIM 联系人字段/属性/类别/vCard 与
 > `PimStorage` 宿主持久化（ADR-0022/0023）、JSR-82 无无线电降级与 PAL `BluetoothBackend`、
 > JSR-256 无硬件降级与 PAL `SensorProvider`、MMAPI Video/Record 的 PAL `MediaBackend`
-> 窗口均已实现（ADR-0024）。
+> 窗口、WMA MultipartMessage parts 透传与虚拟盘目录元数据均已实现（ADR-0024）。
 
 ### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 基础实现完成
 
@@ -885,9 +885,9 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
    极端密集的 long 运算仍比真机慢，但不再有 `BigInt` 的分配开销。
 3. 音频合成与设备声音芯片不同，MIDI 音色为近似。
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
-5. 无 JSR-75/82/120 能力，`Connector` 只保留 HTTP 占位（v2）。
-   JSR-135 已实现 Player 状态机/事件队列/主要控制器与多格式音频（阶段 8），
-   仍缺 `resource://`/`file://` 定位器与 `VideoControl`/`RecordControl` 控制形状。
+5. JSR-75/82/120/135/256 的离线基础能力已实现（阶段 8 与 12，ADR-0021～0024）；
+   `Connector` 网络协议仍只保留占位并抛 `ConnectionNotFoundException`；
+   PIM 的 EVENT_LIST/TODO_LIST/vCalendar、Web 默认硬件映射与 M3D 部分光照/材质细节仍未实现。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用，会延长对象寿命）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`）；`Connector` 实现为立即抛 `IOException`，

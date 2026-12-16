@@ -138,10 +138,19 @@ export interface PersistedVirtualFile {
   readOnly: boolean;
 }
 
+/** 一个持久化的虚拟目录元数据（可选；旧快照缺省时按默认元数据恢复）。 */
+export interface PersistedVirtualDirectory {
+  path: string;
+  lastModified: number;
+  hidden: boolean;
+  readOnly: boolean;
+}
+
 /** 虚拟文件系统快照；宿主存储适配器只需要处理这个可 JSON 序列化的形状。 */
 export interface PersistedFileSystem {
   version?: number;
   dirs: string[];
+  dirMetadata?: PersistedVirtualDirectory[];
   files: PersistedVirtualFile[];
 }
 
@@ -287,12 +296,26 @@ export interface SensorProvider {
   find?(url: string): SensorDescriptor | undefined;
 }
 
+/** WMA MultipartMessage 的单个 MessagePart 的宿主数据形状。 */
+export interface MessagingGatewayMessagePart {
+  contentID?: string;
+  contentLocation?: string;
+  contentType?: string;
+  data?: Uint8Array | readonly number[];
+  headers?: Readonly<Record<string, string>>;
+}
+
 /** WMA 网关消息（文本/二进制/多部分统一形状）。 */
 export interface MessagingGatewayMessage {
   address: string;
   type: "text" | "binary" | "multipart";
   text?: string;
   payload?: Uint8Array;
+  /** multipart 消息的 parts；收发时保留 contentID/contentLocation/contentType/字节与头部。 */
+  parts?: readonly MessagingGatewayMessagePart[];
+  /** multipart 消息的标题与内容类型。 */
+  subject?: string;
+  contentType?: string;
   timestamp?: number;
   headers?: Readonly<Record<string, string>>;
 }

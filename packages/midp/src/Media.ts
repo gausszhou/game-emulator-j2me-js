@@ -7,7 +7,7 @@ import {
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/j2me-cldc";
-import type { AudioSink, MediaBackend } from "@gausszhou/j2me-pal";
+import type { AudioSink, MediaBackend, MediaVideoFrame } from "@gausszhou/j2me-pal";
 import { parseMidi } from "./midi.ts";
 import { normalizeFsPath, readVirtualFile, writeVirtualFile } from "./FileSystem.ts";
 import { encodePng } from "./png.ts";
@@ -204,6 +204,10 @@ interface MediaEvent {
 interface MediaRuntimeState {
   readonly queue: MediaEvent[];
   readonly players: Map<number, PlayerState>;
+  /** 已创建的 VideoControl，用于在绘制完成后把宿主视频帧覆盖到显示缓冲。 */
+  readonly videos: Set<VideoControlState>;
+  backend?: MediaBackend;
+  requestRepaint?: () => void;
 }
 
 const mediaStates = new WeakMap<Runtime, MediaRuntimeState>();
@@ -211,10 +215,14 @@ const mediaStates = new WeakMap<Runtime, MediaRuntimeState>();
 function mediaStateOf(runtime: Runtime): MediaRuntimeState {
   let state = mediaStates.get(runtime);
   if (!state) {
-    state = { queue: [], players: new Map() };
+    state = { queue: [], players: new Map(), videos: new Set() };
     mediaStates.set(runtime, state);
   }
   return state;
+}
+
+function requestMediaRepaint(runtime: Runtime): void {
+  mediaStates.get(runtime)?.requestRepaint?.();
 }
 
 /** 把 PlayerListener 事件排入队列；实际回调留给宿主事件循环，避免原生方法重入 Java。 */
@@ -289,6 +297,113 @@ export function clearMediaEvents(runtime: Runtime): void {
   if (!state) return;
   state.queue.length = 0;
   state.players.clear();
+  state.videos.clear();
+}
+
+/** 宿主视频帧可绘制到的最小目标（`Surface` 结构兼容）。 */
+export interface VideoOverlayTarget {
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: Uint8ClampedArray;
+}
+
+function drawVideoFrame(
+  target: VideoOverlayTarget,
+  frame: MediaVideoFrame,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  if (width <= 0 || height <= 0 || frame.width <= 0 || frame.height <= 0) return;
+  const targetPixels = target.pixels;
+  const sourcePixels = frame.pixels;
+  for (let row = 0; row < height; row += 1) {
+    const ty = y + row;
+    if (ty < 0 || ty >= target.height) continue;
+    const sy = Math.min(frame.height - 1, Math.floor((row * frame.height) / height));
+    for (let column = 0; column < width; column += 1) {
+      const tx = x + column;
+      if (tx < 0 || tx >= target.width) continue;
+      const sx = Math.min(frame.width - 1, Math.floor((column * frame.width) / width));
+      const sourceIndex = (sy * frame.width + sx) * 4;
+      const sourceAlpha = (sourcePixels[sourceIndex + 3] ?? 255) / 255;
+      if (sourceAlpha <= 0) continue;
+      const targetIndex = (ty * target.width + tx) * 4;
+      if (sourceAlpha >= 1) {
+        targetPixels[targetIndex] = sourcePixels[sourceIndex] ?? 0;
+        targetPixels[targetIndex + 1] = sourcePixels[sourceIndex + 1] ?? 0;
+        targetPixels[targetIndex + 2] = sourcePixels[sourceIndex + 2] ?? 0;
+        targetPixels[targetIndex + 3] = 255;
+        continue;
+      }
+      const targetAlpha = (targetPixels[targetIndex + 3] ?? 0) / 255;
+      const outAlpha = sourceAlpha + targetAlpha * (1 - sourceAlpha);
+      const blend = (source: number, destination: number): number =>
+        outAlpha <= 0
+          ? 0
+          : Math.round(
+              ((source / 255) * sourceAlpha +
+                (destination / 255) * targetAlpha * (1 - sourceAlpha)) /
+                outAlpha *
+                255,
+            );
+      targetPixels[targetIndex] = blend(sourcePixels[sourceIndex] ?? 0, targetPixels[targetIndex] ?? 0);
+      targetPixels[targetIndex + 1] = blend(
+        sourcePixels[sourceIndex + 1] ?? 0,
+        targetPixels[targetIndex + 1] ?? 0,
+      );
+      targetPixels[targetIndex + 2] = blend(
+        sourcePixels[sourceIndex + 2] ?? 0,
+        targetPixels[targetIndex + 2] ?? 0,
+      );
+      targetPixels[targetIndex + 3] = Math.round(outAlpha * 255);
+    }
+  }
+}
+
+/**
+ * 把 `VideoControl`（`USE_DIRECT_VIDEO`）的当前宿主帧按显示位置/尺寸画到显示缓冲。
+ *
+ * 返回本次实际绘制的视频控件数；由 `DisplayHost.render` 在应用绘制之后调用。
+ * 没有注入 `MediaBackend.videoFrame`、未 `setVisible(true)` 或播放器未处于
+ * `STARTED` 时跳过（保留上一次已绘制的内容）。
+ */
+export function renderVideoOverlays(runtime: Runtime, target: VideoOverlayTarget): number {
+  const state = mediaStates.get(runtime);
+  if (!state?.backend?.videoFrame) return 0;
+  let drawn = 0;
+  for (const control of [...state.videos]) {
+    const player = control.player;
+    if (player.state === PLAYER_CLOSED) {
+      state.videos.delete(control);
+      continue;
+    }
+    if (!control.visible || control.displayMode !== 1 || player.state !== PLAYER_STARTED) continue;
+    let frame: MediaVideoFrame | undefined;
+    try {
+      frame = state.backend.videoFrame(player.locator ?? "", player.type);
+    } catch {
+      frame = undefined;
+    }
+    if (!frame || frame.width <= 0 || frame.height <= 0) continue;
+    let x = control.x;
+    let y = control.y;
+    let width = control.width;
+    let height = control.height;
+    if (control.fullScreen) {
+      x = 0;
+      y = 0;
+      width = target.width;
+      height = target.height;
+    } else {
+      if (width <= 0) width = frame.width;
+      if (height <= 0) height = frame.height;
+    }
+    drawVideoFrame(target, frame, x, y, width, height);
+    drawn += 1;
+  }
+  return drawn;
 }
 
 const IMA_INDEX_TABLE = [
@@ -724,8 +839,16 @@ function normalizeContentType(type: string): string {
   return type.split(";")[0]!.trim().toLowerCase();
 }
 
-export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBackend?: MediaBackend): void {
+export function installMedia(
+  runtime: Runtime,
+  output?: AudioOutput,
+  mediaBackend?: MediaBackend,
+  requestRepaint?: () => void,
+): void {
   if (runtime.getClass(PLAYER)) return;
+  const runtimeMediaState = mediaStateOf(runtime);
+  runtimeMediaState.backend = mediaBackend;
+  runtimeMediaState.requestRepaint = requestRepaint;
 
   runtime.defineCoreClass(
     classDef(CONTROL, "java/lang/Object", []),
@@ -1182,6 +1305,18 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
         console.error(`[j2me] MIDI 解析失败：${message}`);
         postError(runtime_, handle, player, message);
       }
+    } else if (player.type.toLowerCase().startsWith("video/")) {
+      // 视频帧由宿主 MediaBackend 驱动；播放器只维护状态机与控制面，不送入音频解码。
+      if (!mediaBackend?.videoFrame) {
+        diagnostics.warn("media", "宿主未提供视频后端", {
+          type: player.type,
+          locator: player.locator ?? "",
+        });
+        postError(runtime_, handle, player, `不支持的视频来源：${player.type}`);
+      }
+      player.playDurationMs = -1;
+      player.duration = -1;
+      requestMediaRepaint(runtime_);
     } else if (output?.playEncoded) {
       output.playEncoded(player.data, kind, player.loop);
     } else {
@@ -1202,6 +1337,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
    * 于是每次按键/攻击都让音乐断一下。BGM 与音效在宿主里是两套声道，这里按类型分流。
    */
   const stopPlayerChannel = (player: PlayerState): void => {
+    if (player.type.toLowerCase().startsWith("video/")) return;
     if (!output) return;
     const isTone = player.type.includes("tone");
     if (isTone) {
@@ -1221,6 +1357,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
       player.mediaTime = currentMediaTime(player);
       stopPlayerChannel(player);
       postPlayerEvent(runtime_, handle, player, "stopped");
+      if (player.type.toLowerCase().startsWith("video/")) requestMediaRepaint(runtime_);
     }
     return undefined;
   });
@@ -1246,6 +1383,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
     stopPlayerChannel(player);
     player.state = PLAYER_CLOSED;
     if (!wasClosed) postPlayerEvent(runtime_, handle, player, "closed");
+    if (player.type.toLowerCase().startsWith("video/")) requestMediaRepaint(runtime_);
     return undefined;
   });
   const controlHandle = (
@@ -1268,7 +1406,8 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
       case "MIDIControl":
         return runtime_.allocateNative(MIDI, { player });
       case "VideoControl":
-        return runtime_.allocateNative(VIDEO_CONTROL, {
+        {
+          const video: VideoControlState = {
           player,
           visible: false,
           displayMode: 0,
@@ -1277,7 +1416,10 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
           width: 0,
           height: 0,
           fullScreen: false,
-        } satisfies VideoControlState);
+          };
+          mediaStateOf(runtime_).videos.add(video);
+          return runtime_.allocateNative(VIDEO_CONTROL, video);
+        }
       case "RecordControl":
         return runtime_.allocateNative(RECORD_CONTROL, {
           player,
@@ -1334,10 +1476,12 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
       throwMediaJava(runtime_, "java/lang/IllegalArgumentException", `不支持的显示模式：${mode}`);
     }
     state.displayMode = mode;
+    requestMediaRepaint(runtime_);
     return 0;
   });
   runtime.registerNative(VIDEO_CONTROL, "setVisible", "(Z)V", (runtime_, args) => {
     videoOf(runtime_, args[0]).visible = args[1] !== 0;
+    requestMediaRepaint(runtime_);
     return undefined;
   });
   runtime.registerNative(VIDEO_CONTROL, "getDisplayWidth", "()I", (runtime_, args) =>
@@ -1356,6 +1500,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
     const state = videoOf(runtime_, args[0]);
     state.x = args[1] ?? 0;
     state.y = args[2] ?? 0;
+    requestMediaRepaint(runtime_);
     return undefined;
   });
   runtime.registerNative(VIDEO_CONTROL, "setDisplaySize", "(II)V", (runtime_, args) => {
@@ -1365,10 +1510,12 @@ export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBacken
     }
     state.width = args[1] ?? 0;
     state.height = args[2] ?? 0;
+    requestMediaRepaint(runtime_);
     return undefined;
   });
   runtime.registerNative(VIDEO_CONTROL, "setDisplayFullScreen", "(Z)V", (runtime_, args) => {
     videoOf(runtime_, args[0]).fullScreen = args[1] !== 0;
+    requestMediaRepaint(runtime_);
     return undefined;
   });
   const videoFrameOf = (player: PlayerState) => {

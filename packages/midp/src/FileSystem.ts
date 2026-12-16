@@ -14,9 +14,16 @@ export interface VirtualFileData {
   readOnly: boolean;
 }
 
+export interface VirtualDirectoryData {
+  lastModified: number;
+  hidden: boolean;
+  readOnly: boolean;
+}
+
 interface FsState {
   files: Map<string, VirtualFileData>;
   dirs: Set<string>;
+  dirMetadata: Map<string, VirtualDirectoryData>;
 }
 
 const statesByRuntime = new WeakMap<Runtime, FsState>();
@@ -41,8 +48,18 @@ export function attachVirtualFileStorage(
   const state = fsStateOf(runtime);
   state.files.clear();
   state.dirs.clear();
+  state.dirMetadata.clear();
   state.dirs.add("/");
   for (const dir of snapshot.dirs ?? []) state.dirs.add(normalizeFsPath(dir));
+  for (const metadata of snapshot.dirMetadata ?? []) {
+    if (typeof metadata?.path !== "string") continue;
+    const path = normalizeFsPath(metadata.path);
+    state.dirMetadata.set(path, {
+      lastModified: metadata.lastModified ?? 0,
+      hidden: Boolean(metadata.hidden),
+      readOnly: Boolean(metadata.readOnly),
+    });
+  }
   for (const file of snapshot.files ?? []) {
     if (typeof file?.path !== "string") continue;
     state.files.set(normalizeFsPath(file.path), {
@@ -52,6 +69,7 @@ export function attachVirtualFileStorage(
       readOnly: Boolean(file.readOnly),
     });
   }
+  for (const dir of state.dirs) ensureDirectoryData(state, dir);
 }
 
 /** 立即把当前虚拟盘写回宿主存储（未接存储时无操作）。 */
@@ -62,6 +80,12 @@ export function persistVirtualFs(runtime: Runtime): void {
   const snapshot: PersistedFileSystem = {
     version: 1,
     dirs: [...state.dirs].sort(),
+    dirMetadata: [...state.dirs]
+      .sort()
+      .map((dir) => ({
+        path: dir,
+        ...ensureDirectoryData(state, dir),
+      })),
     files: [...state.files.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([path, file]) => ({
@@ -89,10 +113,23 @@ export function normalizeFsPath(path: string): string {
 export function fsStateOf(runtime: Runtime): FsState {
   let state = statesByRuntime.get(runtime);
   if (!state) {
-    state = { files: new Map(), dirs: new Set(["/"]) };
+    state = {
+      files: new Map(),
+      dirs: new Set(["/"]),
+      dirMetadata: new Map([["/", { lastModified: 0, hidden: false, readOnly: false }]]),
+    };
     statesByRuntime.set(runtime, state);
   }
   return state;
+}
+
+function ensureDirectoryData(state: FsState, path: string, timestamp = Date.now()): VirtualDirectoryData {
+  let metadata = state.dirMetadata.get(path);
+  if (!metadata) {
+    metadata = { lastModified: timestamp, hidden: false, readOnly: false };
+    state.dirMetadata.set(path, metadata);
+  }
+  return metadata;
 }
 
 export function filesOf(runtime: Runtime): Map<string, VirtualFileData> {
@@ -140,6 +177,7 @@ export function writeVirtualFile(runtime: Runtime, path: string, bytes: Uint8Arr
     const index = parent.lastIndexOf("/");
     parent = index <= 0 ? "/" : parent.slice(0, index);
     state.dirs.add(parent);
+    ensureDirectoryData(state, parent);
   }
   persistVirtualFs(runtime);
 }
@@ -156,11 +194,13 @@ export function mkdirVirtual(runtime: Runtime, path: string): boolean {
   if (virtualPathExists(runtime, normalized)) return false;
   const state = fsStateOf(runtime);
   state.dirs.add(normalized);
+  ensureDirectoryData(state, normalized);
   let parent = normalized;
   while (parent.length > 1) {
     const index = parent.lastIndexOf("/");
     parent = index <= 0 ? "/" : parent.slice(0, index);
     state.dirs.add(parent);
+    ensureDirectoryData(state, parent);
   }
   persistVirtualFs(runtime);
   return true;
@@ -180,7 +220,10 @@ export function deleteVirtualPath(runtime: Runtime, path: string): boolean {
   for (const dir of state.dirs) if (dir.startsWith(prefix)) hasChild = true;
   if (hasChild) return false;
   const deleted = state.dirs.delete(normalized);
-  if (deleted) persistVirtualFs(runtime);
+  if (deleted) {
+    state.dirMetadata.delete(normalized);
+    persistVirtualFs(runtime);
+  }
   return deleted;
 }
 
@@ -191,6 +234,13 @@ export function virtualFileData(runtime: Runtime, path: string): VirtualFileData
 export function virtualFileSize(runtime: Runtime, path: string): number {
   const file = virtualFileData(runtime, path);
   return file ? file.bytes.length : -1;
+}
+
+export function virtualDirectoryData(runtime: Runtime, path: string): VirtualDirectoryData | undefined {
+  const normalized = normalizeFsPath(path);
+  const state = fsStateOf(runtime);
+  if (!state.dirs.has(normalized)) return undefined;
+  return ensureDirectoryData(state, normalized);
 }
 
 export function truncateVirtualFile(runtime: Runtime, path: string, size: number): void {
@@ -227,7 +277,14 @@ export function renameVirtualPath(runtime: Runtime, from: string, to: string): b
       state.dirs.add(`${target}${dir.slice(source.length)}`);
     }
   }
+  for (const [dir, metadata] of [...state.dirMetadata]) {
+    if (dir === source || dir.startsWith(prefix)) {
+      state.dirMetadata.delete(dir);
+      state.dirMetadata.set(`${target}${dir.slice(source.length)}`, metadata);
+    }
+  }
   state.dirs.add(target);
+  ensureDirectoryData(state, target);
   persistVirtualFs(runtime);
   return true;
 }

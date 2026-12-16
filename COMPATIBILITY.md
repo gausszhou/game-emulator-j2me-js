@@ -33,12 +33,12 @@
 | 缺失项 | 影响 | 为什么不补 |
 |---|---|---|
 | `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
-| 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024 |
+| 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图与 `USE_DIRECT_VIDEO` 实时帧覆盖绘制（按位置/尺寸/全屏）；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024 |
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | M3G 1.1 三档已实现：类形状、静态场景软件光栅器、关键帧动画/蒙皮/光照/拾取（ADR-0017 与阶段 10） | OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
-| JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、`FileSystemRegistry`、PIM 联系人字段/属性/类别/vCard 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
-| JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
+| JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、目录隐藏/只读/修改时间元数据、`FileSystemRegistry`（含 `FileSystemListener.rootChanged(int,String)` 签名）、PIM 联系人字段/属性/类别/vCard 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
+| JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关（MultipartMessage 的 subject/contentType/parts 与头部完整透传）、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
 
 ### 已补齐的语义（此前登记为限制）
@@ -144,9 +144,14 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
    JSR-75 FileConnection 虚拟盘、PIM 联系人库分别可通过宿主 `FileStorage` / `PimStorage`
    持久化（浏览器 localStorage `j2me:fs:<name>` / `j2me:pim:<name>`，直接模式命名空间 `direct`、
    OS 模式按应用 uid 隔离）；OS 外壳卸载应用（未选择保留数据）时同步清理对应快照；
+   虚拟盘目录的 hidden/readOnly/lastModified 元数据随快照保存（旧快照缺省时按默认元数据补齐），
+   `FileSystemRegistry` 监听器登记与移除可用（虚拟盘根集合固定为 `file:///`，尚无动态挂载事件）；
    PIM 提供 CONTACT_LIST 联系人有值存储（字段/属性/类别/枚举/监听器）与 VCARD 串行格式
    （`supportedSerialFormats` / `fromSerialFormat` / `toSerialFormat`），
    EVENT_LIST/TODO_LIST 仍抛 PIMException，其他串行格式未实现。
+   MMAPI `VideoControl` 在 `USE_DIRECT_VIDEO`、可见且播放器 `STARTED` 时把宿主
+   `MediaBackend.videoFrame` 按显示位置/尺寸/全屏绘制到显示缓冲并持续请求重绘；
+   WMA `MessagingGateway` 透传 MultipartMessage 的 parts/subject/contentType/header；
    M3D 已解析 MBAC 模型与 MTRA 动作表（骨骼/关键帧动画）并实现命令列表图元渲染；
    真实样本的未公开字段与部分光照/材质细节仍近似降级。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。

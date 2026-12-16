@@ -22,7 +22,13 @@ import { installLegacyVendor } from "./LegacyVendor.ts";
 import { installVendor } from "./Vendor.ts";
 import { installM3g } from "./m3g/index.ts";
 import { installM3d } from "./m3d/index.ts";
-import { clearMediaEvents, dispatchMediaEvents, installMedia, type AudioOutput } from "./Media.ts";
+import {
+  clearMediaEvents,
+  dispatchMediaEvents,
+  installMedia,
+  renderVideoOverlays,
+  type AudioOutput,
+} from "./Media.ts";
 import { installRms, type RmsStorage } from "./Rms.ts";
 
 /**
@@ -349,7 +355,7 @@ export class DisplayHost {
     );
     if (highLevel) {
       this.drawHighLevel(interpreter, highLevel);
-      this.repaintRequested = false;
+      this.repaintRequested = renderVideoOverlays(interpreter.runtime, this.surface) > 0;
       this.drawCommandArea(interpreter);
       this.drawTicker(interpreter);
       return true;
@@ -358,7 +364,7 @@ export class DisplayHost {
       this.graphicsHandle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
     }
     interpreter.invokeNested(this.current, "paint", `(L${GRAPHICS};)V`, [this.graphicsHandle]);
-    this.repaintRequested = false;
+    this.repaintRequested = renderVideoOverlays(interpreter.runtime, this.surface) > 0;
     this.drawCommandArea(interpreter);
     return true;
   }
@@ -1626,7 +1632,9 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   );
 
   installRms(runtime, host.storage);
-  installMedia(runtime, host.audio, host.services?.media);
+  installMedia(runtime, host.audio, host.services?.media, () => {
+    host.repaintRequested = true;
+  });
 
   if (host.displayHandle === 0) {
     host.displayHandle = runtime.allocateNative(DISPLAY, host);

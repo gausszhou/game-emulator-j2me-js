@@ -189,17 +189,40 @@ function pollGateway(runtime: Runtime, state: WmaRuntimeState): void {
     for (const [key, value] of Object.entries(raw.headers ?? {})) {
       headers.set(key.toLowerCase(), String(value));
     }
+    const partHandles: number[] = [];
+    if (kind === "multipart") {
+      for (const rawPart of raw.parts ?? []) {
+        if (!rawPart || typeof rawPart !== "object") continue;
+        const partHeaders = new Map<string, string>();
+        for (const [key, value] of Object.entries(rawPart.headers ?? {})) {
+          partHeaders.set(key.toLowerCase(), String(value));
+        }
+        const partState: MessagePartState = {
+          contentID: rawPart.contentID ?? "",
+          contentLocation: rawPart.contentLocation ?? "",
+          contentType: rawPart.contentType ?? "",
+          data: rawPart.data
+            ? Uint8Array.from([...rawPart.data], (value) => value & 0xff)
+            : new Uint8Array(0),
+          headers: partHeaders,
+        };
+        const partHandle = runtime.allocateNative(MESSAGE_PART, partState);
+        state.parts.set(partHandle, partState);
+        partHandles.push(partHandle);
+      }
+    }
     const message: MessageState = {
       address: normalizeAddress(raw.address),
       timestamp: raw.timestamp ?? Date.now(),
       kind,
       text: raw.text ?? "",
       bytes: raw.payload ? raw.payload.slice() : new Uint8Array(0),
-      parts: [],
+      parts: partHandles,
       headers,
-      subject: "",
+      subject: raw.subject ?? "",
       contentType:
-        kind === "text" ? "text/plain" : kind === "binary" ? "application/octet-stream" : "multipart/mixed",
+        raw.contentType ??
+        (kind === "text" ? "text/plain" : kind === "binary" ? "application/octet-stream" : "multipart/mixed"),
     };
     state.messages.set(handle, message);
     deliverInboundMessage(state, handle, message);
@@ -426,9 +449,24 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
         type: message.kind,
         text: message.text,
         payload: message.bytes.slice(),
+        subject: message.subject,
+        contentType: message.contentType,
         timestamp: message.timestamp,
         headers: Object.fromEntries(message.headers),
       };
+      if (message.kind === "multipart") {
+        gatewayMessage.parts = message.parts.flatMap((partHandle) => {
+          const part = state.parts.get(partHandle);
+          if (!part) return [];
+          return [{
+            contentID: part.contentID,
+            contentLocation: part.contentLocation,
+            contentType: part.contentType,
+            data: part.data.slice(),
+            headers: Object.fromEntries(part.headers),
+          }];
+        });
+      }
       try {
         state.gateway.send(gatewayMessage);
       } catch (error) {

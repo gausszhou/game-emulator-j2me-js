@@ -123,4 +123,38 @@ describe("JSR-75 虚拟盘宿主存储适配器", () => {
     runtime.callVirtual(file, "create", "()V");
     expect(runtime.callVirtual(file, "exists", "()Z")).toBe(1);
   });
+
+  it("目录隐藏/只读元数据随快照保存并在新 Runtime 恢复（兼容旧快照）", () => {
+    const storage = memoryFileStorage();
+    {
+      const { runtime, openFile } = setup(storage, "app-dir");
+      const dir = openFile("file:///docs", 3);
+      runtime.callVirtual(dir, "mkdir", "()V");
+      runtime.callVirtual(dir, "setHidden", "(Z)V", [1]);
+      runtime.callVirtual(dir, "setReadOnly", "()V");
+    }
+    expect(storage.data.get("app-dir")?.dirMetadata).toEqual([
+      { path: "/", lastModified: expect.any(Number), hidden: false, readOnly: false },
+      { path: "/docs", lastModified: expect.any(Number), hidden: true, readOnly: true },
+    ]);
+    {
+      const { runtime, openFile } = setup(storage, "app-dir");
+      const dir = openFile("file:///docs", 3);
+      expect(runtime.callVirtual(dir, "exists", "()Z")).toBe(1);
+      expect(runtime.callVirtual(dir, "isHidden", "()Z")).toBe(1);
+      expect(runtime.callVirtual(dir, "canWrite", "()Z")).toBe(0);
+      runtime.callVirtual(dir, "setWritable", "()V");
+      runtime.callVirtual(dir, "setHidden", "(Z)V", [0]);
+      expect(runtime.callVirtual(dir, "canWrite", "()Z")).toBe(1);
+    }
+    // 旧快照没有 dirMetadata 字段时仍能恢复目录并按默认元数据补齐。
+    {
+      storage.data.set("legacy", { version: 1, dirs: ["/", "/old"], files: [] });
+      const { runtime, openFile } = setup(storage, "legacy");
+      const dir = openFile("file:///old", 3);
+      expect(runtime.callVirtual(dir, "exists", "()Z")).toBe(1);
+      expect(runtime.callVirtual(dir, "isHidden", "()Z")).toBe(0);
+      expect(runtime.callVirtual(dir, "canWrite", "()Z")).toBe(1);
+    }
+  });
 });

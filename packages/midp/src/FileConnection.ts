@@ -17,6 +17,7 @@ import {
   renameVirtualPath,
   truncateVirtualFile,
   virtualDirectorySize,
+  virtualDirectoryData,
   virtualFileData,
   virtualFileExists,
   virtualFileSize,
@@ -227,7 +228,7 @@ export function installFileConnection(runtime: Runtime): void {
       {
         access: PUBLIC | 0x0400,
         name: "rootChanged",
-        descriptor: "(I)V",
+        descriptor: "(ILjava/lang/String;)V",
         attributes: [],
         code: null,
       },
@@ -305,6 +306,9 @@ export function installFileConnection(runtime: Runtime): void {
   runtime.registerNative(FILE_CONNECTION, "canWrite", "()Z", (runtime_, args) => {
     const state = stateOf(runtime_, args[0]);
     if ((state.mode & WRITE) === 0) return 0;
+    if (isVirtualDirectory(runtime_, state.path)) {
+      return virtualDirectoryData(runtime_, state.path)?.readOnly ? 0 : 1;
+    }
     const data = virtualFileData(runtime_, state.path);
     return data?.readOnly ? 0 : 1;
   });
@@ -396,6 +400,9 @@ export function installFileConnection(runtime: Runtime): void {
   runtime.registerNative(FILE_CONNECTION, "lastModified", "()J", (runtime_, args) => {
     const state = stateOf(runtime_, args[0]);
     requireRead(runtime_, state);
+    if (isVirtualDirectory(runtime_, state.path)) {
+      return virtualDirectoryData(runtime_, state.path)?.lastModified ?? 0;
+    }
     return virtualFileData(runtime_, state.path)?.lastModified ?? 0;
   });
   runtime.registerNative(FILE_CONNECTION, "totalSize", "()J", (runtime_, args) => {
@@ -413,11 +420,21 @@ export function installFileConnection(runtime: Runtime): void {
   runtime.registerNative(FILE_CONNECTION, "isHidden", "()Z", (runtime_, args) => {
     const state = stateOf(runtime_, args[0]);
     requireRead(runtime_, state);
+    if (isVirtualDirectory(runtime_, state.path)) {
+      return virtualDirectoryData(runtime_, state.path)?.hidden ? 1 : 0;
+    }
     return virtualFileData(runtime_, state.path)?.hidden ? 1 : 0;
   });
   runtime.registerNative(FILE_CONNECTION, "setHidden", "(Z)V", (runtime_, args) => {
     const state = stateOf(runtime_, args[0]);
     requireWrite(runtime_, state);
+    if (isVirtualDirectory(runtime_, state.path)) {
+      const metadata = virtualDirectoryData(runtime_, state.path);
+      if (!metadata) throwJava(runtime_, "java/io/IOException", `路径不存在：${state.url}`);
+      metadata.hidden = args[1] !== 0;
+      persistVirtualFs(runtime_);
+      return undefined;
+    }
     const data = virtualFileData(runtime_, state.path);
     if (!data) throwJava(runtime_, "java/io/IOException", `路径不存在：${state.url}`);
     data.hidden = args[1] !== 0;
@@ -427,6 +444,13 @@ export function installFileConnection(runtime: Runtime): void {
   runtime.registerNative(FILE_CONNECTION, "setReadOnly", "()V", (runtime_, args) => {
     const state = stateOf(runtime_, args[0]);
     requireWrite(runtime_, state);
+    if (isVirtualDirectory(runtime_, state.path)) {
+      const metadata = virtualDirectoryData(runtime_, state.path);
+      if (!metadata) throwJava(runtime_, "java/io/IOException", `目录不存在：${state.url}`);
+      metadata.readOnly = true;
+      persistVirtualFs(runtime_);
+      return undefined;
+    }
     const data = virtualFileData(runtime_, state.path);
     if (!data) throwJava(runtime_, "java/io/IOException", `文件不存在：${state.url}`);
     data.readOnly = true;
@@ -436,6 +460,13 @@ export function installFileConnection(runtime: Runtime): void {
   runtime.registerNative(FILE_CONNECTION, "setWritable", "()V", (runtime_, args) => {
     const state = stateOf(runtime_, args[0]);
     requireWrite(runtime_, state);
+    if (isVirtualDirectory(runtime_, state.path)) {
+      const metadata = virtualDirectoryData(runtime_, state.path);
+      if (!metadata) throwJava(runtime_, "java/io/IOException", `目录不存在：${state.url}`);
+      metadata.readOnly = false;
+      persistVirtualFs(runtime_);
+      return undefined;
+    }
     const data = virtualFileData(runtime_, state.path);
     if (!data) throwJava(runtime_, "java/io/IOException", `文件不存在：${state.url}`);
     data.readOnly = false;
@@ -491,7 +522,10 @@ export function installFileConnection(runtime: Runtime): void {
     const includeHidden = args[2] !== 0;
     const names = listVirtualEntries(runtime_, state.path).filter((name) => {
       const childPath = normalizeFsPath(`${state.path}/${name.replace(/\/$/, "")}`);
-      const hidden = virtualFileData(runtime_, childPath)?.hidden ?? false;
+      const hidden =
+        virtualFileData(runtime_, childPath)?.hidden ??
+        virtualDirectoryData(runtime_, childPath)?.hidden ??
+        false;
       if (hidden && !includeHidden) return false;
       if (!filter) return true;
       return name.startsWith(filter) || name.includes(filter);

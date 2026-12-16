@@ -472,6 +472,122 @@ describe("JSR-120/205 WMA 宿主消息网关", () => {
       ]),
     ).not.toBe(0);
   });
+
+  it("MultipartMessage 经 MessagingGateway 透传 parts/subject/header 并与 receive 还原", () => {
+    const sent: MessagingGatewayMessage[] = [];
+    const inbox: MessagingGatewayMessage[] = [];
+    const gateway: MessagingGateway = {
+      send: (message) => sent.push(message),
+      receive: () => inbox.shift(),
+    };
+    const { runtime, interpreter } = setup({ messaging: gateway });
+    const bytes = (values: number[]) => {
+      const handle = runtime.allocateArray("B", values.length);
+      runtime.arrayAt(handle).values.splice(0, values.length, ...values);
+      return handle;
+    };
+    const conn = interpreter.invokeStatic(
+      "javax/microedition/io/Connector",
+      "open",
+      "(Ljava/lang/String;)Ljavax/microedition/io/Connection;",
+      [runtime.internString("sms://+12345")],
+    )!;
+    const multipart = runtime.callVirtual(
+      conn,
+      "newMessage",
+      "(Ljava/lang/String;)Ljavax/wireless/messaging/Message;",
+      [runtime.internString("multipart")],
+    )!;
+    expect(runtime.classNameOf(multipart)).toBe("javax/wireless/messaging/MultipartMessage");
+    runtime.callVirtual(multipart, "setSubject", "(Ljava/lang/String;)V", [runtime.internString("Report")]);
+    runtime.callVirtual(multipart, "setHeader", "(Ljava/lang/String;Ljava/lang/String;)V", [
+      runtime.internString("X-Message"),
+      runtime.internString("yes"),
+    ]);
+    const part = interpreter.newInstance(
+      "javax/wireless/messaging/MessagePart",
+      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[B)V",
+      [
+        runtime.internString("text/plain"),
+        runtime.internString("<p1>"),
+        runtime.internString("loc/1"),
+        bytes([65, 66, 67]),
+      ],
+    );
+    runtime.callVirtual(part, "addHeader", "(Ljava/lang/String;Ljava/lang/String;)V", [
+      runtime.internString("X-Part"),
+      runtime.internString("p"),
+    ]);
+    runtime.callVirtual(multipart, "addPart", "(Ljavax/wireless/messaging/MessagePart;)V", [part]);
+    runtime.callVirtual(conn, "send", "(Ljavax/wireless/messaging/Message;)V", [multipart]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      address: "sms://+12345",
+      type: "multipart",
+      subject: "Report",
+      contentType: "multipart/mixed",
+      headers: { "x-message": "yes" },
+      parts: [
+        {
+          contentID: "<p1>",
+          contentLocation: "loc/1",
+          contentType: "text/plain",
+          data: Uint8Array.from([65, 66, 67]),
+          headers: { "x-part": "p" },
+        },
+      ],
+    });
+
+    inbox.push({
+      address: "sms://+12345",
+      type: "multipart",
+      subject: "Incoming",
+      contentType: "multipart/related",
+      headers: { "X-From": "remote" },
+      parts: [
+        {
+          contentID: "<in1>",
+          contentLocation: "in/1",
+          contentType: "image/png",
+          data: Uint8Array.from([1, 2]),
+          headers: { "X-Part-In": "q" },
+        },
+      ],
+    });
+    const received = runtime.callVirtual(conn, "receive", "()Ljavax/wireless/messaging/Message;")!;
+    expect(runtime.classNameOf(received)).toBe("javax/wireless/messaging/MultipartMessage");
+    expect(runtime.stringAt(runtime.callVirtual(received, "getSubject", "()Ljava/lang/String;")!)).toBe("Incoming");
+    expect(runtime.stringAt(runtime.callVirtual(received, "getContentType", "()Ljava/lang/String;")!)).toBe(
+      "multipart/related",
+    );
+    expect(
+      runtime.stringAt(
+        runtime.callVirtual(received, "getHeader", "(Ljava/lang/String;)Ljava/lang/String;", [
+          runtime.internString("x-from"),
+        ])!,
+      ),
+    ).toBe("remote");
+    const parts = runtime.arrayAt(runtime.callVirtual(received, "getParts", "()[Ljavax/wireless/messaging/MessagePart;")!).values;
+    expect(parts).toHaveLength(1);
+    const receivedPart = parts[0]!;
+    expect(
+      runtime.stringAt(runtime.callVirtual(receivedPart, "getContentID", "()Ljava/lang/String;")!),
+    ).toBe("<in1>");
+    expect(
+      runtime.stringAt(runtime.callVirtual(receivedPart, "getContentLocation", "()Ljava/lang/String;")!),
+    ).toBe("in/1");
+    expect(
+      runtime.stringAt(runtime.callVirtual(receivedPart, "getContentType", "()Ljava/lang/String;")!),
+    ).toBe("image/png");
+    expect(runtime.arrayAt(runtime.callVirtual(receivedPart, "getContent", "()[B")!).values).toEqual([1, 2]);
+    expect(
+      runtime.stringAt(
+        runtime.callVirtual(receivedPart, "getHeader", "(Ljava/lang/String;)Ljava/lang/String;", [
+          runtime.internString("x-part-in"),
+        ])!,
+      ),
+    ).toBe("q");
+  });
 });
 
 describe("MMAPI 视频/录制宿主后端", () => {
@@ -575,6 +691,70 @@ describe("MMAPI 视频/录制宿主后端", () => {
     runtime.callVirtual(audioRecord, "commit", "()V");
     const output = runtime.arrayAt(runtime.callVirtual(stream, "toByteArray", "()[B")!).values;
     expect(output).toEqual([...wav]);
+  });
+
+  it("VideoControl USE_DIRECT_VIDEO 将宿主帧按位置/尺寸/全屏绘制到显示缓冲并持续重绘", () => {
+    const framePixels = new Uint8ClampedArray([
+      255, 0, 0, 255, 0, 255, 0, 255,
+      0, 0, 255, 255, 255, 255, 255, 255,
+    ]);
+    const media: MediaBackend = {
+      videoFrame: () => ({ width: 2, height: 2, pixels: framePixels }),
+    };
+    const { runtime, host, interpreter } = setup({ media });
+    runtime.loadProgram({
+      classes: { names: () => [], get: () => { throw new Error("no classes"); } },
+      resources: {
+        has: (path) => path === "clips/video.3gp",
+        read: () => new Uint8Array([1, 2, 3]),
+      },
+    });
+    const canvas = defineListener(
+      runtime,
+      "test/VideoCanvas",
+      [["paint", "(Ljavax/microedition/lcdui/Graphics;)V"]],
+      () => undefined,
+    );
+    host.current = canvas;
+    const player = interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "createPlayer",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
+      [runtime.internString("resource://clips/video.3gp")],
+    )!;
+    const video = runtime.callVirtual(
+      player,
+      "getControl",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+      [runtime.internString("VideoControl")],
+    )!;
+    runtime.callVirtual(video, "initDisplayMode", "(ILjava/lang/Object;)Ljava/lang/Object;", [1, canvas]);
+    runtime.callVirtual(video, "setDisplayLocation", "(II)V", [4, 6]);
+    runtime.callVirtual(video, "setDisplaySize", "(II)V", [8, 4]);
+    runtime.callVirtual(video, "setVisible", "(Z)V", [1]);
+    runtime.callVirtual(player, "start", "()V");
+    const pixelAt = (x: number, y: number) => {
+      const index = (y * host.surface.width + x) * 4;
+      return [...host.surface.pixels.slice(index, index + 4)];
+    };
+    expect(host.render(interpreter)).toBe(true);
+    expect(pixelAt(4, 6)).toEqual([255, 0, 0, 255]);
+    expect(pixelAt(10, 6)).toEqual([0, 255, 0, 255]);
+    expect(pixelAt(4, 8)).toEqual([0, 0, 255, 255]);
+    expect(pixelAt(11, 9)).toEqual([255, 255, 255, 255]);
+    expect(pixelAt(3, 6)).toEqual([0, 0, 0, 0]);
+    // 播放器处于 STARTED 且视频可见时，宿主下一拍仍需继续重绘。
+    expect(host.repaintRequested).toBe(true);
+
+    runtime.callVirtual(video, "setDisplayFullScreen", "(Z)V", [1]);
+    expect(host.render(interpreter)).toBe(true);
+    expect(pixelAt(0, 0)).toEqual([255, 0, 0, 255]);
+    expect(pixelAt(239, 0)).toEqual([0, 255, 0, 255]);
+    expect(pixelAt(0, 319)).toEqual([0, 0, 255, 255]);
+
+    runtime.callVirtual(player, "stop", "()V");
+    expect(host.render(interpreter)).toBe(true);
+    expect(host.repaintRequested).toBe(false);
   });
 });
 

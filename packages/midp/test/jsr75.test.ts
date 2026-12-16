@@ -151,6 +151,41 @@ describe("JSR-75 FileConnection 与 PIM", () => {
     ).toBe("java/lang/NullPointerException");
     void byteArray;
   });
+  it("目录支持隐藏/只读/修改时间元数据，FileSystemListener 签名为 (I,String)", () => {
+    const { runtime, openFile } = setup();
+    const dir = openFile("file:///meta", 3);
+    runtime.callVirtual(dir, "mkdir", "()V");
+    expect(runtime.callVirtual(dir, "isHidden", "()Z")).toBe(0);
+    runtime.callVirtual(dir, "setHidden", "(Z)V", [1]);
+    expect(runtime.callVirtual(dir, "isHidden", "()Z")).toBe(1);
+    expect(runtime.callVirtual(dir, "lastModified", "()J")).toBeGreaterThan(0);
+    runtime.callVirtual(dir, "setReadOnly", "()V");
+    expect(runtime.callVirtual(dir, "canWrite", "()Z")).toBe(0);
+    runtime.callVirtual(dir, "setWritable", "()V");
+    expect(runtime.callVirtual(dir, "canWrite", "()Z")).toBe(1);
+
+    const root = openFile("file:///", 1);
+    const visible = runtime.callVirtual(
+      root,
+      "list",
+      "(Ljava/lang/String;Z)Ljava/util/Enumeration;",
+      [runtime.internString(""), 0],
+    )!;
+    expect(runtime.callVirtual(visible, "hasMoreElements", "()Z")).toBe(0);
+    const all = runtime.callVirtual(
+      root,
+      "list",
+      "(Ljava/lang/String;Z)Ljava/util/Enumeration;",
+      [runtime.internString(""), 1],
+    )!;
+    expect(runtime.callVirtual(all, "hasMoreElements", "()Z")).toBe(1);
+    expect(runtime.stringAt(runtime.callVirtual(all, "nextElement", "()Ljava/lang/Object;")!)).toBe("meta/");
+
+    const listener = runtime.getClass("javax/microedition/io/file/FileSystemListener");
+    expect(listener?.methods.find((method) => method.name === "rootChanged")?.descriptor).toBe(
+      "(ILjava/lang/String;)V",
+    );
+  });
   it("Connector 常量与模式权限语义", () => {
     const { runtime, openFile, caught, host } = setup();
     void host;
