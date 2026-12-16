@@ -10,6 +10,8 @@ import { javaDoubleString, javaFloatString } from "./format.ts";
  * 不回调 Java（ADR-0003）。
  */
 export function registerCoreNatives(runtime: Runtime): void {
+  /** `Runtime.getRuntime()` 的规范单例，按 Runtime 隔离。 */
+  const runtimeInstances = new WeakMap<Runtime, number>();
   runtime.registerNative("java/lang/Object", "<init>", "()V", () => undefined);
   runtime.registerNative(
     "java/lang/Object",
@@ -219,9 +221,14 @@ export function registerCoreNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/System", "exit", "(I)V", () => undefined);
   runtime.registerNative("java/lang/System", "currentTimeMillis", "()J", () => Date.now());
   runtime.registerNative("java/lang/System", "gc", "()V", () => undefined);
-  runtime.registerNative("java/lang/Runtime", "getRuntime", "()Ljava/lang/Runtime;", (runtime_) =>
-    runtime_.allocateNative("java/lang/Runtime", {}),
-  );
+  runtime.registerNative("java/lang/Runtime", "getRuntime", "()Ljava/lang/Runtime;", (runtime_) => {
+    let handle = runtimeInstances.get(runtime_);
+    if (handle === undefined) {
+      handle = runtime_.allocateNative("java/lang/Runtime", {});
+      runtimeInstances.set(runtime_, handle);
+    }
+    return handle;
+  });
   runtime.registerNative("java/lang/Runtime", "gc", "()V", () => undefined);
   runtime.registerNative("java/lang/Runtime", "freeMemory", "()J", () => 4 * 1024 * 1024);
   runtime.registerNative("java/lang/Runtime", "totalMemory", "()J", () => 8 * 1024 * 1024);
