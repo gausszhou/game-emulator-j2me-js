@@ -9,6 +9,7 @@ import {
 } from "@gausszhou/j2me-cldc";
 import type { AudioSink } from "@gausszhou/j2me-pal";
 import { parseMidi } from "./midi.ts";
+import { readVirtualFile } from "./FileSystem.ts";
 
 /**
  * MIDP 2.0 的最小 media 实现（M5）。
@@ -38,6 +39,9 @@ const TEMPO = "javax/microedition/media/control/TempoControl";
 const PITCH = "javax/microedition/media/control/PitchControl";
 const RATE = "javax/microedition/media/control/RateControl";
 const MIDI = "javax/microedition/media/control/MIDIControl";
+const GUICONTROL = "javax/microedition/media/control/GUIControl";
+const VIDEO_CONTROL = "javax/microedition/media/control/VideoControl";
+const RECORD_CONTROL = "javax/microedition/media/control/RecordControl";
 const MEDIA_EXCEPTION = "javax/microedition/media/MediaException";
 const PLAYER_LISTENER = "javax/microedition/media/PlayerListener";
 
@@ -159,6 +163,25 @@ interface PlayerState {
   rate?: number;
   programs?: Map<number, { bank: number; program: number }>;
   channelVolumes?: Map<number, number>;
+}
+
+interface VideoControlState {
+  player: PlayerState;
+  visible: boolean;
+  displayMode: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fullScreen: boolean;
+}
+
+interface RecordControlState {
+  player: PlayerState;
+  recording: boolean;
+  stream: number;
+  location: string;
+  sizeLimit: number;
 }
 
 interface WavData {
@@ -717,6 +740,42 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     ]),
   );
   runtime.defineCoreClass(
+    classDef(GUICONTROL, "java/lang/Object", [
+      nativeMethod("initDisplayMode", "(ILjava/lang/Object;)Ljava/lang/Object;"),
+      nativeMethod("setVisible", "(Z)V"),
+    ], ["USE_DIRECT_VIDEO"]),
+  );
+  runtime.setStatic(runtime.staticKey(GUICONTROL, "USE_DIRECT_VIDEO", "I"), 1);
+  runtime.defineCoreClass(
+    classDef(VIDEO_CONTROL, GUICONTROL, [
+      nativeMethod("getDisplayHeight", "()I"),
+      nativeMethod("getDisplayWidth", "()I"),
+      nativeMethod("getDisplayX", "()I"),
+      nativeMethod("getDisplayY", "()I"),
+      nativeMethod("getSnapshot", "(Ljava/lang/String;)[B"),
+      nativeMethod("getSourceHeight", "()I"),
+      nativeMethod("getSourceWidth", "()I"),
+      nativeMethod("initDisplayMode", "(ILjava/lang/Object;)Ljava/lang/Object;"),
+      nativeMethod("setDisplayFullScreen", "(Z)V"),
+      nativeMethod("setDisplayLocation", "(II)V"),
+      nativeMethod("setDisplaySize", "(II)V"),
+      nativeMethod("setVisible", "(Z)V"),
+    ], ["USE_DIRECT_VIDEO"]),
+  );
+  runtime.setStatic(runtime.staticKey(VIDEO_CONTROL, "USE_DIRECT_VIDEO", "I"), 1);
+  runtime.defineCoreClass(
+    classDef(RECORD_CONTROL, CONTROL, [
+      nativeMethod("commit", "()V"),
+      nativeMethod("getContentType", "()Ljava/lang/String;"),
+      nativeMethod("reset", "()V"),
+      nativeMethod("setRecordLocation", "(Ljava/lang/String;)V"),
+      nativeMethod("setRecordSizeLimit", "(I)I"),
+      nativeMethod("setRecordStream", "(Ljava/io/OutputStream;)V"),
+      nativeMethod("startRecord", "()V"),
+      nativeMethod("stopRecord", "()V"),
+    ]),
+  );
+  runtime.defineCoreClass(
     classDef(VOLUME, CONTROL, [
       nativeMethod("setLevel", "(I)I"),
       nativeMethod("getLevel", "()I"),
@@ -831,6 +890,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     ]),
   );
 
+  runtime.setStatic(runtime.staticKey(MANAGER, "TONE_DEVICE_LOCATOR", "Ljava/lang/String;"), runtime.internString("device://tone"));
   for (const [name, value] of [
     ["UNREALIZED", PLAYER_UNREALIZED],
     ["REALIZED", PLAYER_REALIZED],
@@ -961,6 +1021,20 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       return createPlayer(runtime_, streamBytes(runtime_, args[0]), type);
     },
   );
+  const inferContentType = (locator: string, data: Uint8Array): string => {
+    const path = locator.split("?")[0]!.split("#")[0]!.toLowerCase();
+    if (path.endsWith(".mid") || path.endsWith(".midi")) return "audio/midi";
+    if (path.endsWith(".wav") || path.endsWith(".wave")) return "audio/x-wav";
+    if (path.endsWith(".ttl") || path.endsWith(".tone")) return "audio/x-tone-seq";
+    if (path.endsWith(".mp3")) return "audio/mpeg";
+    if (path.endsWith(".aac")) return "audio/aac";
+    if (path.endsWith(".mp4") || path.endsWith(".m4a")) return "audio/mp4";
+    if (path.endsWith(".ogg") || path.endsWith(".oga")) return "audio/ogg";
+    if (path.endsWith(".flac")) return "audio/flac";
+    if (path.endsWith(".amr")) return "audio/amr";
+    const sniffed = sniffAudioType(data, "");
+    return sniffed === "application/octet-stream" ? "audio/x-wav" : sniffed;
+  };
   runtime.registerNative(
     MANAGER,
     "createPlayer",
@@ -969,10 +1043,43 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       if (args[0] === 0) {
         throwMediaJava(runtime_, "java/lang/IllegalArgumentException", "Manager.createPlayer 的定位器为 null");
       }
-      const locator = runtime_.stringAt(args[0]);
-      if (locator.length === 0) {
+      const rawLocator = runtime_.stringAt(args[0]);
+      if (rawLocator.length === 0) {
         throwMediaJava(runtime_, "java/lang/IllegalArgumentException", "Manager.createPlayer 的定位器为空");
       }
+      const lower = rawLocator.toLowerCase();
+      if (lower === "device://tone") {
+        return createPlayer(runtime_, new Uint8Array(0), "audio/x-tone-seq");
+      }
+      if (rawLocator.startsWith("resource://")) {
+        let path = rawLocator.slice("resource://".length);
+        try {
+          path = decodeURIComponent(path);
+        } catch {
+          // 保留原始路径
+        }
+        path = path.replace(/^\/+/, "");
+        const bytes = runtime_.readResource(path);
+        if (bytes === undefined) {
+          throwMediaJava(runtime_, "java/io/IOException", `找不到资源：${rawLocator}`);
+        }
+        return createPlayer(runtime_, bytes, inferContentType(path, bytes));
+      }
+      if (rawLocator.startsWith("file://")) {
+        let path = rawLocator.slice("file://".length);
+        try {
+          path = decodeURIComponent(path);
+        } catch {
+          // 保留原始路径
+        }
+        if (!path.startsWith("/")) path = `/${path}`;
+        const bytes = readVirtualFile(runtime_, path);
+        if (bytes === undefined) {
+          throwMediaJava(runtime_, "java/io/IOException", `找不到文件：${rawLocator}`);
+        }
+        return createPlayer(runtime_, bytes, inferContentType(path, bytes));
+      }
+      // 其余定位器保持占位语义（网络协议明确不支持，不打开连接）。
       return createPlayer(runtime_, new Uint8Array(0), "audio/x-wav");
     },
   );
@@ -1139,6 +1246,25 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         return runtime_.allocateNative(RATE, { player });
       case "MIDIControl":
         return runtime_.allocateNative(MIDI, { player });
+      case "VideoControl":
+        return runtime_.allocateNative(VIDEO_CONTROL, {
+          player,
+          visible: false,
+          displayMode: 0,
+          x: 0,
+          y: 0,
+          width: 0,
+          height: 0,
+          fullScreen: false,
+        } satisfies VideoControlState);
+      case "RecordControl":
+        return runtime_.allocateNative(RECORD_CONTROL, {
+          player,
+          recording: false,
+          stream: 0,
+          location: "",
+          sizeLimit: 0,
+        } satisfies RecordControlState);
       default:
         return 0;
     }
@@ -1158,13 +1284,128 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     "()[Ljavax/microedition/media/Control;",
     (runtime_, args) => {
       const player = playerOf(runtime_, args[0]);
-      const names = ["VolumeControl", "ToneControl", "TempoControl", "PitchControl", "RateControl", "MIDIControl"];
+      const names = [
+        "VolumeControl",
+        "ToneControl",
+        "TempoControl",
+        "PitchControl",
+        "RateControl",
+        "MIDIControl",
+        "VideoControl",
+        "RecordControl",
+      ];
       const array = runtime_.allocateArray("Ljavax/microedition/media/Control;", names.length);
       const values = runtime_.arrayAt(array).values;
       for (let i = 0; i < names.length; i += 1) values[i] = controlHandle(runtime_, player, names[i]!);
       return array;
     },
   );
+  const videoOf = (runtime_: Runtime, handle: number): VideoControlState =>
+    runtime_.hostAt<VideoControlState>(handle);
+  const recordOf = (runtime_: Runtime, handle: number): RecordControlState =>
+    runtime_.hostAt<RecordControlState>(handle);
+  runtime.registerNative(GUICONTROL, "initDisplayMode", "(ILjava/lang/Object;)Ljava/lang/Object;", () => 0);
+  runtime.registerNative(GUICONTROL, "setVisible", "(Z)V", () => undefined);
+  runtime.registerNative(VIDEO_CONTROL, "initDisplayMode", "(ILjava/lang/Object;)Ljava/lang/Object;", (runtime_, args) => {
+    const state = videoOf(runtime_, args[0]);
+    const mode = args[1] ?? 0;
+    if (mode !== 1) {
+      throwMediaJava(runtime_, "java/lang/IllegalArgumentException", `不支持的显示模式：${mode}`);
+    }
+    state.displayMode = mode;
+    return 0;
+  });
+  runtime.registerNative(VIDEO_CONTROL, "setVisible", "(Z)V", (runtime_, args) => {
+    videoOf(runtime_, args[0]).visible = args[1] !== 0;
+    return undefined;
+  });
+  runtime.registerNative(VIDEO_CONTROL, "getDisplayWidth", "()I", (runtime_, args) =>
+    videoOf(runtime_, args[0]).width,
+  );
+  runtime.registerNative(VIDEO_CONTROL, "getDisplayHeight", "()I", (runtime_, args) =>
+    videoOf(runtime_, args[0]).height,
+  );
+  runtime.registerNative(VIDEO_CONTROL, "getDisplayX", "()I", (runtime_, args) =>
+    videoOf(runtime_, args[0]).x,
+  );
+  runtime.registerNative(VIDEO_CONTROL, "getDisplayY", "()I", (runtime_, args) =>
+    videoOf(runtime_, args[0]).y,
+  );
+  runtime.registerNative(VIDEO_CONTROL, "setDisplayLocation", "(II)V", (runtime_, args) => {
+    const state = videoOf(runtime_, args[0]);
+    state.x = args[1] ?? 0;
+    state.y = args[2] ?? 0;
+    return undefined;
+  });
+  runtime.registerNative(VIDEO_CONTROL, "setDisplaySize", "(II)V", (runtime_, args) => {
+    const state = videoOf(runtime_, args[0]);
+    if ((args[1] ?? 0) < 0 || (args[2] ?? 0) < 0) {
+      throwMediaJava(runtime_, "java/lang/IllegalArgumentException", "显示尺寸不能为负");
+    }
+    state.width = args[1] ?? 0;
+    state.height = args[2] ?? 0;
+    return undefined;
+  });
+  runtime.registerNative(VIDEO_CONTROL, "setDisplayFullScreen", "(Z)V", (runtime_, args) => {
+    videoOf(runtime_, args[0]).fullScreen = args[1] !== 0;
+    return undefined;
+  });
+  runtime.registerNative(VIDEO_CONTROL, "getSourceWidth", "()I", (runtime_, args) =>
+    videoOf(runtime_, args[0]).player.type.toLowerCase().startsWith("video/") ? videoOf(runtime_, args[0]).width : 0,
+  );
+  runtime.registerNative(VIDEO_CONTROL, "getSourceHeight", "()I", (runtime_, args) =>
+    videoOf(runtime_, args[0]).player.type.toLowerCase().startsWith("video/") ? videoOf(runtime_, args[0]).height : 0,
+  );
+  runtime.registerNative(VIDEO_CONTROL, "getSnapshot", "(Ljava/lang/String;)[B", (runtime_, args) => {
+    const imageType = args[1] === 0 ? "" : runtime_.stringAt(args[1]).toLowerCase();
+    if (imageType !== "png" && imageType !== "jpeg" && imageType !== "jpg") {
+      throwMediaJava(runtime_, "javax/microedition/media/MediaException", `不支持的截图格式：${imageType}`);
+    }
+    return runtime_.allocateArray("B", 0);
+  });
+
+  runtime.registerNative(RECORD_CONTROL, "setRecordStream", "(Ljava/io/OutputStream;)V", (runtime_, args) => {
+    recordOf(runtime_, args[0]).stream = args[1] ?? 0;
+    return undefined;
+  });
+  runtime.registerNative(RECORD_CONTROL, "setRecordLocation", "(Ljava/lang/String;)V", (runtime_, args) => {
+    recordOf(runtime_, args[0]).location = args[1] === 0 ? "" : runtime_.stringAt(args[1]);
+    return undefined;
+  });
+  runtime.registerNative(RECORD_CONTROL, "setRecordSizeLimit", "(I)I", (runtime_, args) => {
+    const state = recordOf(runtime_, args[0]);
+    const limit = args[1] ?? 0;
+    if (limit < 0) throwMediaJava(runtime_, "java/lang/IllegalArgumentException", "录制大小限制不能为负");
+    const previous = state.sizeLimit;
+    state.sizeLimit = limit;
+    return previous;
+  });
+  runtime.registerNative(RECORD_CONTROL, "startRecord", "()V", (runtime_, args) => {
+    const state = recordOf(runtime_, args[0]);
+    if (state.player.state === PLAYER_CLOSED) throwMediaState(runtime_, "RecordControl.startRecord");
+    state.recording = true;
+    return undefined;
+  });
+  runtime.registerNative(RECORD_CONTROL, "stopRecord", "()V", (runtime_, args) => {
+    recordOf(runtime_, args[0]).recording = false;
+    return undefined;
+  });
+  runtime.registerNative(RECORD_CONTROL, "commit", "()V", (runtime_, args) => {
+    recordOf(runtime_, args[0]).recording = false;
+    return undefined;
+  });
+  runtime.registerNative(RECORD_CONTROL, "reset", "()V", (runtime_, args) => {
+    const state = recordOf(runtime_, args[0]);
+    state.recording = false;
+    state.stream = 0;
+    state.location = "";
+    state.sizeLimit = 0;
+    return undefined;
+  });
+  runtime.registerNative(RECORD_CONTROL, "getContentType", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.internString(recordOf(runtime_, args[0]).player.type),
+  );
+
   runtime.registerNative(
     PLAYER,
     "addPlayerListener",

@@ -6,8 +6,8 @@
 > 当前进度：**M0–M7 与阶段 5 全部完成**，包边界重构（阶段 0.5）与 Symbian OS 外壳（S0–S6）已落地。
 > 四款真实游戏（仙剑 + 彩虹城堡 1/2/3）与 15/15 商店样本（含 JBenchmark 系列）通过端到端验收；
 > 同一套 MIDP 实现可跑在浏览器与 Node 两种宿主上。
-> v1.1 扩展项中，**M10（M3G 三档）、M9（Nokia UI）与 M3D 独立模块已落地**，M8（MMAPI）大部分完成，
-> 剩余项见阶段 8；阶段 12（WMA/Sprint/Samsung）尚未开工。
+> v1.1 扩展项中，**M8（MMAPI）、M9（Nokia UI）、M10（M3G 三档）与 M3D 独立模块已落地**；
+> 阶段 12（WMA/Sprint/Samsung）尚未开工。
 > 决策见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md) 与 [ADR-0017](docs/adr/0017-m3g-renderer.md)。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
@@ -485,12 +485,12 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
 
-## 阶段 8：MMAPI 补全（JSR-135）· 规模 L · 进行中（核心能力已落地）
+## 阶段 8：MMAPI 补全（JSR-135）· 规模 L · 已完成
 
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。MMAPI 不是可选包——
 > MIDP 2.0 要求一个子集。目标是「95% 的 2D 游戏声音完整可控」。
-> 当前状态：播放器状态机、事件队列、主要控制器与多格式音频已实现；
-> 剩余 `resource://`/`file://` 定位器与 `VideoControl`/`RecordControl` 形状。
+> 当前状态：播放器状态机、事件队列、主要控制器、多格式音频、
+> `resource://`/`file://` 定位器与 `VideoControl`/`RecordControl` 形状均已实现。
 
 ### 8.1 Player 状态机严格化 · P0
 
@@ -518,7 +518,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 - [x] `MIDIControl`（`setProgram` / `setChannelVolume` / `shortMidiEvent` 等）、
       `PitchControl`、`TempoControl`、`RateControl`；
-- [ ] `VideoControl`（形状）、`RecordControl`（形状）。
+- [x] `VideoControl`（含 `GUIControl` 显示模式/位置/尺寸/截图形状）、`RecordControl`（录制流/位置/大小限制/提交形状）。
 
 **验收**：`getControl("MIDIControl")` 返回非 null 且方法可调用（已通过）。
 
@@ -529,8 +529,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] `audio/mpeg` / `audio/aac` / `audio/mp4` / `audio/ogg` / `audio/flac` / `audio/amr` 等
       交给宿主 `decodeAudioData` 解码；宿主不支持时记录诊断并静默降级；
 - [x] `Manager.playTone`、`getSupportedContentTypes`、`getSupportedProtocols`；
-- [ ] `Manager.createPlayer(String locator)`：`resource://`（JAR 内资源）、`file://`（宿主虚拟盘）——
-      当前仅返回空播放器占位。
+- [x] `Manager.createPlayer(String locator)`：`resource://`（JAR 内资源）、`file://`（共享虚拟盘）、`device://tone`；缺失资源抛 `IOException`。
 
 **验收**：TTL / WAV / MIDI / SP-MIDI 与 MP3 已有单测覆盖；定位器取 JAR 内资源待补。
 
@@ -732,7 +731,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | M6 | 真实游戏兼容 | L | 3 个免费 JAR 可玩 + 彩虹城堡卡点登记 | ✅ |
 | M7 | 工程化与发布 | M | Pages 演示 + 文档完备 | ✅ |
 | M-OS | Symbian OS 外壳 | L | 安装 UI/图标、多任务、卸载/设置、挂断切后台（S0–S6 完成） | ✅ 完成 |
-| M8 | MMAPI 补全（JSR-135） | L | 事件队列 + 主要控制器 + 多格式音频；定位器与 Video/Record 形状待补 | 🚧 进行中 |
+| M8 | MMAPI 补全（JSR-135） | L | 事件队列 + 控制器 + 多格式音频 + 资源/文件定位器 + Video/Record 形状 | ✅ 完成 |
 | M9 | Nokia UI 补全 | M | DirectGraphics 像素运算/多边形/alpha、FullCanvas 自动全屏、DeviceControl、SoftkeyCodes | ✅ 完成 |
 | M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | ✅ 完成 |
 | M10-2 | M3G 静态场景 | XL | 静态场景 golden + `pnpm bench:m3g` ≥ 20 FPS（实测 66.0 FPS） | ✅ 完成 |

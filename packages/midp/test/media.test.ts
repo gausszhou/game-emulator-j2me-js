@@ -4,6 +4,7 @@ import { createRuntime } from "@gausszhou/j2me-cldc";
 import type { AudioSink } from "@gausszhou/j2me-pal";
 import { DisplayHost, decodeTtl, decodeWav, installLcdui, sniffAudioType } from "../src/index.ts";
 import { PLAYER_PREFETCHED } from "../src/Media.ts";
+import { writeVirtualFile } from "../src/FileSystem.ts";
 
 /**
  * 播放器停止时只能停自己那条声道。
@@ -531,5 +532,126 @@ describe("Player 状态机关闭语义（MIDP-MEDIA-006）", () => {
         expect(h.runtime.classNameOf(handle)).toBe("java/lang/IllegalStateException");
       }
     }
+  });
+});
+
+describe("MMAPI 定位器与 Video/Record 控制（MIDP-MEDIA-007）", () => {
+  function classOf(runtime: Runtime, run: () => unknown): string {
+    try {
+      run();
+      return "none";
+    } catch (error) {
+      const handle = (error as { handle?: number }).handle ?? 0;
+      return handle ? runtime.classNameOf(handle) : String(error);
+    }
+  }
+
+  it("resource:// 与 file:// 定位器可创建播放器，缺失资源抛 IOException", () => {
+    const { calls, output } = recordingOutput();
+    const h = harness(output);
+    h.runtime.loadProgram({
+      classes: { names: () => [], get: () => { throw new Error("no classes"); } },
+      resources: {
+        has: (path) => path === "clips/bgm.wav",
+        read: (_path) => Uint8Array.from(wav8(80)),
+      },
+    });
+    const fromResource = h.interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "createPlayer",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
+      [h.runtime.internString("resource://clips/bgm.wav")],
+    )!;
+    expect(h.runtime.callVirtual(fromResource, "getContentType", "()Ljava/lang/String;")).toBeTruthy();
+    expect(h.runtime.stringAt(h.runtime.callVirtual(fromResource, "getContentType", "()Ljava/lang/String;")!)).toBe("audio/x-wav");
+    h.runtime.callVirtual(fromResource, "start", "()V");
+    expect(calls).toContain("playPcm");
+
+    // 通过共享虚拟盘写文件，再用 file:// 定位器创建播放器。
+    const runtime = h.runtime;
+    const path = "/music/test.mid";
+    const midi = Uint8Array.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, 0]);
+    void runtime;
+    // 直接写入共享虚拟盘（后续 JSR-75 FileConnection 也操作同一份存储）。
+    writeVirtualFile(runtime, path, midi);
+    const fromFile = h.interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "createPlayer",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
+      [runtime.internString("file:///music/test.mid")],
+    )!;
+    expect(runtime.stringAt(runtime.callVirtual(fromFile, "getContentType", "()Ljava/lang/String;")!)).toBe("audio/midi");
+
+    expect(
+      classOf(runtime, () =>
+        h.interpreter.invokeStatic(
+          "javax/microedition/media/Manager",
+          "createPlayer",
+          "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
+          [runtime.internString("resource://missing.wav")],
+        ),
+      ),
+    ).toBe("java/io/IOException");
+    expect(
+      classOf(runtime, () =>
+        h.interpreter.invokeStatic(
+          "javax/microedition/media/Manager",
+          "createPlayer",
+          "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
+          [runtime.internString("file:///missing.wav")],
+        ),
+      ),
+    ).toBe("java/io/IOException");
+  });
+
+  it("TONE_DEVICE_LOCATOR 与 VideoControl / RecordControl 形状可操作", () => {
+    const { output } = recordingOutput();
+    const h = harness(output);
+    const tone = h.interpreter.invokeStatic(
+      "javax/microedition/media/Manager",
+      "createPlayer",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
+      [h.runtime.internString("device://tone")],
+    )!;
+    expect(h.runtime.stringAt(h.runtime.callVirtual(tone, "getContentType", "()Ljava/lang/String;")!)).toBe("audio/x-tone-seq");
+
+    const player = h.createPlayer("audio/x-wav");
+    const video = h.runtime.callVirtual(
+      player,
+      "getControl",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+      [h.runtime.internString("VideoControl")],
+    )!;
+    expect(video).not.toBe(0);
+    expect(h.runtime.callVirtual(video, "initDisplayMode", "(ILjava/lang/Object;)Ljava/lang/Object;", [1, 0])).toBe(0);
+    h.runtime.callVirtual(video, "setDisplayLocation", "(II)V", [12, 14]);
+    h.runtime.callVirtual(video, "setDisplaySize", "(II)V", [176, 144]);
+    h.runtime.callVirtual(video, "setDisplayFullScreen", "(Z)V", [1]);
+    expect(h.runtime.callVirtual(video, "getDisplayX", "()I")).toBe(12);
+    expect(h.runtime.callVirtual(video, "getDisplayY", "()I")).toBe(14);
+    expect(h.runtime.callVirtual(video, "getDisplayWidth", "()I")).toBe(176);
+    expect(h.runtime.callVirtual(video, "getDisplayHeight", "()I")).toBe(144);
+    expect(classOf(h.runtime, () => h.runtime.callVirtual(video, "initDisplayMode", "(ILjava/lang/Object;)Ljava/lang/Object;", [2, 0]))).toBe(
+      "java/lang/IllegalArgumentException",
+    );
+    expect(classOf(h.runtime, () => h.runtime.callVirtual(video, "getSnapshot", "(Ljava/lang/String;)[B", [h.runtime.internString("gif")]))).toBe(
+      "javax/microedition/media/MediaException",
+    );
+
+    const record = h.runtime.callVirtual(
+      player,
+      "getControl",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+      [h.runtime.internString("RecordControl")],
+    )!;
+    expect(record).not.toBe(0);
+    expect(h.runtime.callVirtual(record, "setRecordSizeLimit", "(I)I", [4096])).toBe(0);
+    expect(h.runtime.callVirtual(record, "setRecordSizeLimit", "(I)I", [8192])).toBe(4096);
+    h.runtime.callVirtual(record, "setRecordLocation", "(Ljava/lang/String;)V", [h.runtime.internString("file:///out.wav")]);
+    h.runtime.callVirtual(record, "startRecord", "()V");
+    h.runtime.callVirtual(record, "stopRecord", "()V");
+    h.runtime.callVirtual(record, "commit", "()V");
+    h.runtime.callVirtual(record, "reset", "()V");
+    expect(h.runtime.stringAt(h.runtime.callVirtual(record, "getContentType", "()Ljava/lang/String;")!)).toBe("audio/x-wav");
   });
 });
