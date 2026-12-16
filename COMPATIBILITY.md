@@ -141,6 +141,7 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 5. JSR-75/82/120/135/256 与 Sprint/Samsung 提供离线可用的基础实现或安全降级；真实网络/运营商/蓝牙无线电/传感器硬件未接入。
    JSR-75 FileConnection 虚拟盘可通过宿主 `FileStorage` 适配器持久化（浏览器 localStorage
    `j2me:fs:<name>`，直接模式命名空间 `direct`、OS 模式按应用 uid 隔离）；
+   OS 外壳卸载应用（未选择保留数据）时同步清理该应用 `j2me:fs:<uid>` 快照；
    PIM 提供 CONTACT_LIST 联系人有值存储（字段/属性/类别/枚举/监听器），联系人数据仅在
    Runtime 生命周期内存在，EVENT_LIST/TODO_LIST 仍抛 PIMException，串行格式未实现。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。

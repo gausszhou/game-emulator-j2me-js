@@ -546,6 +546,26 @@ export function registerIoNatives(runtime: Runtime): void {
       throw error;
     }
   });
+  runtime.registerNative("java/io/DataInputStream", "readLine", "()Ljava/lang/String;", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    let text = "";
+    let readAny = false;
+    for (;;) {
+      const value = readByte(runtime_, input);
+      if (value < 0) return readAny ? runtime_.allocateString(text) : 0;
+      readAny = true;
+      if (value === 0x0a) break;
+      if (value === 0x0d) {
+        // \r\n 视作单个行结束；\r 后若不是 \n 不回退（与 DataInputStream 约定一致）。
+        const state = streamState(runtime_, input);
+        const next = state.values[state.offset + state.position] ?? -1;
+        if (next === 0x0a) setPosition(runtime_, input, state.position + 1);
+        break;
+      }
+      text += String.fromCharCode(value);
+    }
+    return runtime_.allocateString(text);
+  });
 
   runtime.registerNative(
     "java/io/DataInputStream",

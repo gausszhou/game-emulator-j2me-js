@@ -133,6 +133,8 @@ describe("装箱类与 System（M2）", () => {
         },
       ],
     });
-    expect(runBuild(built).interpreter.invokeStatic("TestClass", "run", "()I")).toBeGreaterThan(0);
+    const result = runBuild(built);
+    expect(result.runtime.systemProperty("file.separator")).toBe("/");
+    expect(result.interpreter.invokeStatic("TestClass", "run", "()I")).toBeGreaterThan(0);
   });
 });

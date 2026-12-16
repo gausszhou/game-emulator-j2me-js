@@ -50,6 +50,20 @@ function readBytes(runtime: Runtime, arrayHandle: number): number[] {
 }
 
 describe("CLDC java.io：ByteArrayOutputStream / ByteArrayInputStream", () => {
+  it("DataInput / DataOutput 接口形状与 DataInputStream.readLine", () => {
+    const h = harness();
+    expect(h.runtime.isAssignable(DATA_IN, "java/io/DataInput")).toBe(true);
+    expect(h.runtime.isAssignable(DATA_OUT, "java/io/DataOutput")).toBe(true);
+    expect(h.runtime.isAssignable(BAIS, "java/io/DataInput")).toBe(false);
+    const input = h.runtime.allocateObject(DATA_IN);
+    const raw = h.makeBais([0x61, 0x62, 0x0d, 0x0a, 0x63, 0x0a]);
+    h.call(input, "<init>", "(Ljava/io/InputStream;)V", [raw]);
+    expect(h.runtime.stringAt(h.call(input, "readLine", "()Ljava/lang/String;")!)).toBe("ab");
+    expect(h.runtime.stringAt(h.call(input, "readLine", "()Ljava/lang/String;")!)).toBe("c");
+    // EOF 且无字符时返回 null
+    expect(h.call(input, "readLine", "()Ljava/lang/String;")).toBe(0);
+  });
+
   it("写入后 size / toByteArray / reset 一致", () => {
     const h = harness();
     const out = h.makeBaos();

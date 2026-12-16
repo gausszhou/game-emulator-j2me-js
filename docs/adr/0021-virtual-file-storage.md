@@ -39,7 +39,7 @@ JSR-75 的 FileConnection 与 MMAPI `file://` 定位器共用 `FileSystem.ts` �
 
 - 每次写操作序列化整份快照，大文件或高频写会放大 localStorage 占用；
   后续如需要可换 IndexedDB 或按块增量存储，而无需改变接口；
-- 应用卸载时清理对应的 `j2me:fs:<uid>` 快照尚未接入卸载流程（后续补齐）；
+- 应用卸载（未保留数据）时由 `OsHost.uninstall` 同步清理对应的 `j2me:fs:<uid>` 快照；
 - PIM、Sensor 等真实硬件能力仍需各自宿主适配。
 
 ### 被否决的备选

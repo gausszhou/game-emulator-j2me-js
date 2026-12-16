@@ -33,13 +33,14 @@ export function coreClass(
   methods: MethodInfo[],
   accessFlags = PUBLIC,
   fields: readonly FieldInfo[] = [],
+  interfaces: readonly string[] = [],
 ): ClassFile {
   return new ClassFile(name, new Uint8Array(0), {
     minor: 0,
     major: 48,
     accessFlags,
     superName,
-    interfaces: [],
+    interfaces: [...interfaces],
     fields: [...fields],
     methods,
     attributes: [],

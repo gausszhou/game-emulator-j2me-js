@@ -74,6 +74,7 @@ export class Runtime {
     ["microedition.profiles", "MIDP-2.0"],
     ["microedition.locale", "zh-CN"],
     ["line.separator", "\n"],
+    ["file.separator", "/"],
   ]);
   private outputHandler: ((text: string) => void) | undefined;
   private resources: ResourceSource | null = null;
@@ -362,13 +363,19 @@ export class Runtime {
     }
     if (targetArray) return false;
 
-    // 父类链遍历带环检测：自引用或成环的类文件不该让模拟器陷入死循环
+    // 类型可赋值同时沿父类与接口链遍历，并做带环检测：
+    // 自引用或成环的类文件不该让模拟器陷入死循环。
+    const queue = [actual];
     const visited = new Set<string>();
-    let current = this.getClass(actual);
-    while (current?.superName && !visited.has(current.name)) {
-      visited.add(current.name);
-      if (current.superName === target) return true;
-      current = this.getClass(current.superName);
+    while (queue.length > 0) {
+      const name = queue.pop()!;
+      if (name === target) return true;
+      if (visited.has(name)) continue;
+      visited.add(name);
+      const current = this.getClass(name);
+      if (!current) continue;
+      if (current.superName) queue.push(current.superName);
+      for (const iface of current.interfaces) queue.push(iface);
     }
     return false;
   }
