@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MidiSong } from "@gausszhou/j2me-midp";
+import type { MidiSong } from "@gausszhou/j2me";
 import {
   type AudioBufferLike,
   type AudioBufferSourceLike,

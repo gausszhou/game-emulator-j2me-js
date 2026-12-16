@@ -1,6 +1,6 @@
 import { computed, ref, type Ref } from "vue";
 import { createRuntime, Interpreter, Jar, Suite, diagnostics } from "@gausszhou/j2me";
-import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/j2me-midp";
+import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "./textPainter.ts";
 import {
   loadFontRenderMode,

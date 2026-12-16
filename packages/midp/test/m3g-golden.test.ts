@@ -1,4 +1,4 @@
-import { Interpreter, type Runtime } from "@gausszhou/j2me-jvm";
+import { Interpreter, type Runtime } from "@gausszhou/j2me-cldc";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

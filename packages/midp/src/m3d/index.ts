@@ -6,7 +6,7 @@ import {
   type FieldInfo,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me-jvm";
+} from "@gausszhou/j2me-cldc";
 import { Graphics } from "../Graphics.ts";
 
 /**

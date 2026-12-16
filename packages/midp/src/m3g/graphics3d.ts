@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/j2me-jvm";
+import type { Runtime } from "@gausszhou/j2me-cldc";
 import type { Graphics as LcduiGraphics } from "../Graphics.ts";
 import { identity, matInvert, matMul, type Mat4 } from "./math.ts";
 import { hostOf, setHandler, throwJava, type HandlerMap } from "./native.ts";

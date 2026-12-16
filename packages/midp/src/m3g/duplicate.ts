@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/j2me-jvm";
+import type { Runtime } from "@gausszhou/j2me-cldc";
 import type { Mat4 } from "./math.ts";
 import { setHandler, throwJava, type HandlerMap } from "./native.ts";
 import {

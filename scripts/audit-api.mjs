@@ -10,22 +10,22 @@
  * 做法：
  *   1. 扫每个 class 文件常量池里的 Methodref / InterfaceMethodref / Fieldref，
  *      只保留指向 `javax/microedition/**`、`java/**` 的引用（套件自己的类不算外部 API）；
- *   2. 用 `installLcdui` / `installMedia` 把实现的类库装进一个空 Runtime，
- *      读出所有已定义类的方法表与字段表；
+ *   2. 用 `installLcdui` / `installMedia` 把实现的类库装进一个装好 CLDC 的
+ *      Runtime（MIDP 依赖 CLDC），读出所有已定义类的方法表与字段表；
  *   3. 差集 = JAR 引用了、但实现里没有的符号。
  *
  * 输出按「引用该符号的 class 数」降序，越靠前越值得优先补。
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClassFile, Jar, Runtime } from "../packages/j2me/src/index.ts";
+import { ClassFile, Jar, createRuntime } from "../packages/j2me/src/index.ts";
 import { DisplayHost, installLcdui, installMedia } from "../packages/midp/src/index.ts";
 
 const EXTERNAL_PREFIXES = ["javax/microedition/", "java/"];
 
 /** 建立「已实现符号」集合。 */
 function collectImplemented() {
-  const runtime = new Runtime();
+  const runtime = createRuntime();
   const host = new DisplayHost(240, 320);
   installLcdui(runtime, host);
   installMedia(runtime);

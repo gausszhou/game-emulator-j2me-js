@@ -5,7 +5,7 @@ import {
   type FieldInfo,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me-jvm";
+} from "@gausszhou/j2me-cldc";
 import type { AudioSink } from "@gausszhou/j2me-pal";
 import { Graphics, JavaError } from "./Graphics.ts";
 import { Image } from "./Image.ts";

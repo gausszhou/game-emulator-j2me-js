@@ -1,5 +1,5 @@
-import { JavaException, inflateRaw, type Runtime } from "@gausszhou/j2me-jvm";
-import { diagnostics } from "@gausszhou/j2me-jvm";
+import { JavaException, inflateRaw, type Runtime } from "@gausszhou/j2me-cldc";
+import { diagnostics } from "@gausszhou/j2me-cldc";
 import { decodePng } from "../png.ts";
 import { cameraParallel, cameraPerspective, identity } from "./math.ts";
 import { setHandler, throwJava, signedByte, signedShort, MAX_TEXTURE_UNITS, type HandlerMap } from "./native.ts";

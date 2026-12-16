@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "@gausszhou/j2me-cldc";
-import { Interpreter } from "@gausszhou/j2me-jvm";
+import { Interpreter } from "@gausszhou/j2me-cldc";
 import { DisplayHost, Graphics, Image, Surface, installLcdui } from "../src/index.ts";
 
 function makeImage(): Image {

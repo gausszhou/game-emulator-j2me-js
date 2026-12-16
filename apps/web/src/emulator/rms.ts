@@ -1,4 +1,4 @@
-import type { RmsStorage } from "@gausszhou/j2me-midp";
+import type { RmsStorage } from "@gausszhou/j2me";
 
 /** localStorage 里的 RMS 键前缀，避免和其他站点数据冲突。 */
 const RMS_PREFIX = "j2me:rms:";

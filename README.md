@@ -29,14 +29,20 @@
 依赖方向（由 `packages/jvm/test/layering.test.ts` 逐条守卫，含 `package.json` 断言）：
 
 ```
-apps/web ──▶ symbian ──▶ j2me ──┬─▶ midp ──┬─▶ jvm
-                                │          └─▶ pal
-                                └─▶ cldc ──▶ jvm
+symbian ──▶ j2me ──▶ midp ──┬─▶ cldc ──▶ jvm
+                            └─▶ pal
+apps/web ──▶ { j2me, symbian }
 
 pal / jvm ──▶ （零依赖）
 ```
 
-三条必须守住的边：`jvm` 不认识任何类库与 JAR（靠 `ClassLibrary` / `ProgramSource` 注入）；
+主链是 `j2me → midp → cldc → jvm`，`midp` 另有一条指向平台端口 `pal` 的旁路边。
+`midp` 依赖 `cldc` 是因为 MIDP 是 CLDC 之上的 profile：MIDP 的类继承 CLDC 的 `java.lang.Object`、
+抛 CLDC 异常；`installLcdui` 会在安装前检查 CLDC 是否已装入 `Runtime`。
+下层 API 由各层逐级再导出，因此宿主和 `j2me` 不需要直接依赖 `jvm`/`cldc`。
+
+必须守住的边：`jvm` 不认识任何类库与 JAR（靠 `ClassLibrary` / `ProgramSource` 注入）；
+`midp → cldc → jvm` 单向依赖（`midp` 不直接依赖 `jvm` 包）；
 `midp` 不持有平台契约（一律从 `pal` 引入）；`symbian` 只依赖 `j2me`。
 
 各包的详细说明与 API 示例：

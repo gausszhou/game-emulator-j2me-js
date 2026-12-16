@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/j2me-jvm";
+import type { Runtime } from "@gausszhou/j2me-cldc";
 import { identity, matApply4, matInvert, matMul, type Mat4, type Vec3 } from "./math.ts";
 import { floatArrayValues, hostOf, setHandler, throwJava, writeFloats, type HandlerMap } from "./native.ts";
 import {

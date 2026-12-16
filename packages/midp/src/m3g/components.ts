@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/j2me-jvm";
+import type { Runtime } from "@gausszhou/j2me-cldc";
 import type { Image as LcduiImage } from "../Image.ts";
 import { Image as ImageModule } from "../Image.ts";
 import {

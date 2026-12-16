@@ -1,4 +1,4 @@
-import { JavaException, type Runtime } from "@gausszhou/j2me-jvm";
+import { JavaException, type Runtime } from "@gausszhou/j2me-cldc";
 import { M3G_PACKAGE } from "./spec.ts";
 
 /** 一个 M3G 原生方法实现；args 与 Runtime.invokeNative 一致（实例方法首项为 this）。 */

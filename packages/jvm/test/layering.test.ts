@@ -3,12 +3,12 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * 依赖方向守卫。
+ * 依赖方向守卫（ADR-0018，修订 ADR-0013）。
  *
- * 目标链（ADR-0013）：
+ * 目标链：
  *
- *   apps/web ──▶ j2me ──▶ midp ──▶ jvm
- *                        └─▶ cldc ──▶ jvm
+ *   apps/web ──▶ symbian ──▶ j2me ──▶ midp ──▶ cldc ──▶ jvm
+ *                                      └─▶ pal
  *
  * 这条链不是靠约定，而是靠本测试强制：
  * 一旦某层 `import` 了它上游的包，测试立刻失败并报出文件与行号。
@@ -22,20 +22,20 @@ const repoRoot = join(import.meta.dirname, "..", "..", "..");
 
 /** 每层允许出现的「上游包」。键是包目录名。 */
 const ALLOWED: Record<string, readonly string[]> = {
-  // PAL 最底层：纯接口，不依赖任何包
+  // PAL：平台端口，纯接口，不依赖任何包
   pal: [],
   // 内核：不许认识任何类库，也不许认识 JAR/清单
   jvm: [],
-  // CLDC 只依赖内核
+  // CLDC 只依赖内核（并向上再导出内核公共接口）
   cldc: ["jvm"],
-  // MIDP 依赖内核与平台接口（CLDC 由上层装配）
-  midp: ["jvm", "pal"],
-  // 平台装配：依赖两个类库、内核与 PAL（j2me 是宿主的单一入口，透传全部）
-  j2me: ["jvm", "cldc", "midp", "pal"],
+  // MIDP 是 CLDC 之上的 profile 类库，另依赖平台端口接口
+  midp: ["cldc", "pal"],
+  // 平台装配：只直接依赖 MIDP 入口，下层由 MIDP 逐层透传
+  j2me: ["midp"],
   // OS 外壳：只依赖平台入口，不认识任何类库/内核
   symbian: ["j2me"],
-  // 组装根：可以依赖全部（含 OS 外壳——网页版的「OS 模式」就是 symbian 驱动的）
-  web: ["jvm", "cldc", "midp", "j2me", "symbian", "pal"],
+  // 组装根：只依赖平台入口与可选的 OS 外壳（平台细节都由 j2me 透传）
+  web: ["j2me", "symbian"],
 };
 
 /** 包目录 → 作用域包名。 */
@@ -101,9 +101,9 @@ function violationsFor(packageName: string): string[] {
   return violations;
 }
 
-describe("依赖方向守卫（ADR-0013）", () => {
+describe("依赖方向守卫（ADR-0018）", () => {
   for (const packageName of Object.keys(ALLOWED)) {
-    if (packageName === "web") continue; // 组装根可以依赖全部，不需要断言
+    if (packageName === "web") continue; // 组装根由 package.json 断言约束
     if (!statSync(join(repoRoot, "packages", packageName, "src"), { throwIfNoEntry: false })) {
       continue;
     }
@@ -151,18 +151,36 @@ describe("依赖方向守卫（ADR-0013）", () => {
     expect(offenders.map((file) => relative(repoRoot, file))).toEqual([]);
   });
 
-  it("package.json 的运行时 dependencies 也遵守同一条链", () => {
-    const expected: Record<string, readonly string[]> = {
-      cldc: ["@gausszhou/j2me-jvm"],
-      midp: ["@gausszhou/j2me-jvm", "@gausszhou/j2me-pal"],
-      symbian: ["@gausszhou/j2me"],
-      j2me: ["@gausszhou/j2me-cldc", "@gausszhou/j2me-jvm", "@gausszhou/j2me-midp", "@gausszhou/j2me-pal"],
+  it("package.json 的运行时 dependencies 也遵守 j2me → midp → cldc → jvm", () => {
+    const expected: Record<string, { manifest: string; deps: readonly string[] }> = {
+      pal: { manifest: "packages/pal/package.json", deps: [] },
+      jvm: { manifest: "packages/jvm/package.json", deps: [] },
+      cldc: { manifest: "packages/cldc/package.json", deps: ["@gausszhou/j2me-jvm"] },
+      midp: {
+        manifest: "packages/midp/package.json",
+        deps: ["@gausszhou/j2me-cldc", "@gausszhou/j2me-pal"],
+      },
+      j2me: { manifest: "packages/j2me/package.json", deps: ["@gausszhou/j2me-midp"] },
+      symbian: { manifest: "packages/symbian/package.json", deps: ["@gausszhou/j2me"] },
+      web: {
+        manifest: "apps/web/package.json",
+        deps: ["@gausszhou/j2me", "@gausszhou/j2me-symbian"],
+      },
     };
-    for (const [packageName, deps] of Object.entries(expected)) {
+    for (const [packageName, { manifest: manifestPath, deps }] of Object.entries(expected)) {
       const manifest = JSON.parse(
-        readFileSync(join(repoRoot, "packages", packageName, "package.json"), "utf8"),
-      ) as { dependencies?: Record<string, string> };
-      expect(Object.keys(manifest.dependencies ?? {}).sort(), packageName).toEqual([...deps].sort());
+        readFileSync(join(repoRoot, manifestPath), "utf8"),
+      ) as { devDependencies?: Record<string, string>; dependencies?: Record<string, string> };
+      // 只看工作区包之间的依赖边；vue 等外部依赖不属于分层约束。
+      const workspaceDeps = Object.keys(manifest.dependencies ?? {}).filter((name) =>
+        name.startsWith("@gausszhou/"),
+      );
+      expect(workspaceDeps.sort(), packageName).toEqual([...deps].sort());
+
+      // MIDP 对 CLDC 的依赖必须是运行时依赖，不能再藏在 devDependencies 里。
+      if (packageName === "midp") {
+        expect(manifest.devDependencies?.["@gausszhou/j2me-cldc"]).toBeUndefined();
+      }
     }
   });
 });

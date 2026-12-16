@@ -7,7 +7,7 @@ import {
   JavaException,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me-jvm";
+} from "@gausszhou/j2me-cldc";
 import { Font } from "./Font.ts";
 import { Graphics, JavaError } from "./Graphics.ts";
 import { Image, checkImageDimensions } from "./Image.ts";
@@ -981,8 +981,27 @@ export class DisplayHost {
   }
 }
 
+const CLDC_REQUIRED_CLASSES = [
+  "java/lang/Object",
+  "java/lang/String",
+  "java/lang/Throwable",
+  "java/io/InputStream",
+] as const;
+
+/** 依赖链约束：MIDP 是 CLDC 之上的 profile，安装前必须先装好 CLDC 类库。 */
+function assertCldcInstalled(runtime: Runtime): void {
+  const missing = CLDC_REQUIRED_CLASSES.filter((name) => runtime.getClass(name) === undefined);
+  if (missing.length > 0) {
+    throw new Error(
+      `无法安装 MIDP：CLDC 类库尚未安装（缺少 ${missing.join("、")}）。` +
+        "请先通过 @gausszhou/j2me-cldc 的 createRuntime() 创建 Runtime，再调用 installLcdui()。",
+    );
+  }
+}
+
 /** 把 LCDUI 类与原生方法装进 `runtime`；同一个 runtime 重复调用是幂等的。 */
 export function installLcdui(runtime: Runtime, host: DisplayHost): void {
+  assertCldcInstalled(runtime);
   defineIfMissing(
     runtime,
     classDef(MIDLET, "java/lang/Object", [

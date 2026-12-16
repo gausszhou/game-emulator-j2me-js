@@ -5,8 +5,10 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 
 这一层**只做适配**，不认识字节码，也不解析 JAR——那些在
 [`packages/j2me`](../../packages/j2me) 与它下面的五个包里。
-依赖方向是单向的：`apps/web → symbian → j2me → { midp, cldc } → jvm → pal`，
-由 [`layering.test.ts`](../../packages/jvm/test/layering.test.ts) 守卫。
+依赖方向是单向的：`apps/web → { j2me, symbian }`、`symbian → j2me`、
+`j2me → midp → cldc → jvm`（`midp` 另旁路依赖 `pal`），
+由 [`layering.test.ts`](../../packages/jvm/test/layering.test.ts) 守卫。宿主只从 `@gausszhou/j2me` 取平台 API，
+`midp` 只是 `j2me` 的下层实现。
 
 ## 能力
 

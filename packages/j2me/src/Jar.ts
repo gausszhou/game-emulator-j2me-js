@@ -1,4 +1,4 @@
-import { crc32, inflateRaw } from "@gausszhou/j2me-jvm";
+import { crc32, inflateRaw } from "@gausszhou/j2me-midp";
 
 /**
  * JAR = ZIP。这里实现只读解析：EOCD → 中央目录 → 本地头 → 解压。

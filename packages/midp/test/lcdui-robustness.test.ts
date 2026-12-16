@@ -1,5 +1,5 @@
 import { createRuntime } from "@gausszhou/j2me-cldc";
-import { Interpreter, JavaException, type Runtime } from "@gausszhou/j2me-jvm";
+import { Interpreter, JavaException, type Runtime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
 import { DisplayHost, installLcdui } from "../src/index.ts";
 

@@ -6,7 +6,7 @@ import {
   type FieldInfo,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me-jvm";
+} from "@gausszhou/j2me-cldc";
 import { M3G_CLASSES, M3G_PACKAGE, M3G_UNSUPPORTED_MESSAGE, type M3gClassSpec } from "./spec.ts";
 import type { HandlerMap } from "./native.ts";
 import { installComponentsHandlers } from "./components.ts";

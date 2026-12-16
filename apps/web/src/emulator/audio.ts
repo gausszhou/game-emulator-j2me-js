@@ -1,4 +1,4 @@
-import { decodeTtl, type AudioOutput, type MidiSong } from "@gausszhou/j2me-midp";
+import { decodeTtl, type AudioOutput, type MidiSong } from "@gausszhou/j2me";
 
 /** 只用到 WebAudio 的一小部分；抽成结构类型，测试可以塞假实现。 */
 export interface AudioContextLike {

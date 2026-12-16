@@ -57,16 +57,15 @@ src/
 依赖链是**严格单向**的，由 `test/layering.test.ts` 守卫：
 
 ```
-jvm ← cldc ← midp ← j2me ← symbian
-                 ↑
-                pal（零依赖，只定义接口）
+j2me → midp → cldc → jvm
+         └─▶ pal（零依赖，只定义接口）
 ```
 
 具体到本包：
 
 - `jvm` 的运行时依赖是**空**的；
 - 源码里不许出现 `Jar` / `Suite` / `Manifest` 这些类型——类文件从哪来不是内核的事；
-- 不许 import 任何类库包。
+- 不许 import 任何类库包；`cldc` 向上层再导出内核公共接口，`midp` 通过 `cldc` 使用内核 API。
 
 ## 一个容易踩的实现约定
 

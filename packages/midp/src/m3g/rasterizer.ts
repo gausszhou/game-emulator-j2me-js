@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/j2me-jvm";
+import type { Runtime } from "@gausszhou/j2me-cldc";
 import { matApply4, matMul, type Mat4 } from "./math.ts";
 import {
   AppearanceState,

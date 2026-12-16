@@ -51,7 +51,7 @@ src/
 三条硬规则，由 `packages/jvm/test/layering.test.ts` 强制：
 
 1. `pal` **不依赖任何其它包**（纯接口 + 纯数据结构）；
-2. `midp` 只依赖 `pal` 的接口，不认识任何具体宿主；
+2. `midp` 只依赖 `pal` 的接口（以及 `midp → cldc → jvm` 类库主链），不认识任何具体宿主；
 3. 宿主（`apps/web`、未来的 `apps/node`）只实现 `pal`，不被类库反向依赖。
 
 对应到实测：`packages/pal/package.json` 的 `dependencies` 为空，

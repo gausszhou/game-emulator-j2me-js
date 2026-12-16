@@ -19,6 +19,14 @@ import { registerUtilNatives } from "./UtilNatives.ts";
 import { Runtime, type ClassLibrary } from "@gausszhou/j2me-jvm";
 
 /**
+ * CLDC 类库向上层（MIDP）提供 JVM 内核的公共接口。
+ *
+ * 依赖链固定为 `j2me → midp → cldc → jvm`：MIDP 不直接依赖 jvm 包，
+ * 需要 `Runtime` / `ClassFile` / `JavaException` 等类型时统一从 CLDC 取。
+ */
+export * from "@gausszhou/j2me-jvm";
+
+/**
  * CLDC 1.1 的 `java.*` 类库实现。
  *
  * 这里把原先散在 `Runtime` 构造函数里的 8 组类 + 9 组原生方法收敛成**一个**

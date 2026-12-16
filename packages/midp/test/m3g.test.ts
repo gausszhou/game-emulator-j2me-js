@@ -3,7 +3,7 @@ import {
   Interpreter,
   diagnostics,
   type Runtime,
-} from "@gausszhou/j2me-jvm";
+} from "@gausszhou/j2me-cldc";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
 import { M3G_CLASSES, M3G_PACKAGE, M3G_UNSUPPORTED_MESSAGE } from "../src/m3g/spec.ts";

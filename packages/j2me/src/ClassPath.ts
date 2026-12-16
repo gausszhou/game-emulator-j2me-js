@@ -1,4 +1,4 @@
-import { ClassFile } from "@gausszhou/j2me-jvm";
+import { ClassFile } from "@gausszhou/j2me-midp";
 import { Jar } from "./Jar.ts";
 
 /** 套件里找不到类。 */

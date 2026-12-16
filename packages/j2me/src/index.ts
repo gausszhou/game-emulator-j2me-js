@@ -1,5 +1,4 @@
 export * from "./DeviceProfile.ts";
-export { cldc11, createRuntime } from "@gausszhou/j2me-cldc";
 /**
  * `@gausszhou/j2me` 的公共出口。
  *
@@ -10,17 +9,11 @@ export { Jar, ZipFormatError } from "./Jar.ts";
 export { ClassPath, ClassNotFoundException } from "./ClassPath.ts";
 export type { ZipEntryInfo } from "./Jar.ts";
 
-/* 内核符号从这里透传，保持 `@gausszhou/j2me` 的单入点不变。 */
-export * from "@gausszhou/j2me-jvm";
-
+/* 平台主链 j2me → midp → cldc → jvm：本包只直接依赖 MIDP，
+ * 下层公开符号（含 PAL 与 JVM 内核接口）随 MIDP 的透传统一导出。 */
 export { Attributes } from "./manifest/Attributes.ts";
 export { Suite } from "./midlet/Suite.ts";
 export type { MidletInfo } from "./midlet/Suite.ts";
-
-/* PAL 接口透传：宿主实现这些接口即可跑在浏览器或 Node。 */
-export * from "@gausszhou/j2me-pal";
-/* PersistedStore 同时被 pal 与 midp 透传，显式取 pal 的定义消歧义。 */
-export type { PersistedStore } from "@gausszhou/j2me-pal";
 
 /* MIDP 类库透传：`j2me` 是平台的单一入口，宿主只依赖它。 */
 export * from "@gausszhou/j2me-midp";

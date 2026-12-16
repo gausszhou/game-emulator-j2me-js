@@ -18,12 +18,12 @@ J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canv
 ## 快速使用
 
 ```ts
-import { Interpreter, Runtime, Suite } from "@gausszhou/j2me";
-import { DisplayHost, installLcdui } from "@gausszhou/j2me-midp";
+import { Interpreter, Suite } from "@gausszhou/j2me";
+import { DisplayHost, createRuntime, installLcdui } from "@gausszhou/j2me-midp";
 
-const runtime = new Runtime();
+const runtime = createRuntime();        // Runtime + CLDC 1.1（MIDP 依赖 CLDC）
 const host = new DisplayHost(240, 320); // 默认 S700 尺寸
-installLcdui(runtime, host);            // 注册 MIDP 类与原生方法
+installLcdui(runtime, host);            // 注册 MIDP 类与原生方法（会检查 CLDC 已安装）
 
 runtime.loadSuite(Suite.fromJar(jar));
 const vm = new Interpreter(runtime);
@@ -52,7 +52,6 @@ src/
 ├── Font.ts         # 内置 5×7 点阵字体
 ├── Image.ts        # 可变图像与 PNG 图像
 ├── png.ts          # PNG 解码 / 编码
-├── Surface.ts      # 宿主渲染目标
 ├── Rms.ts          # RecordStore / 枚举器 / 过滤排序 / 监听器
 ├── Media.ts        # MMAPI 播放器、音频解码与事件队列
 ├── midi.ts         # SMF / SP-MIDI / RMID 解析
@@ -60,19 +59,22 @@ src/
 └── font/           # 点阵字形表
 ```
 
+（渲染目标 `Surface` 与平台契约定义在 `@gausszhou/j2me-pal`，本包再导出。）
+
 ## 设计约束
 
 依赖链是**严格单向**的，由 `packages/jvm/test/layering.test.ts` 守卫：
 
 ```
-jvm ← cldc ← midp ← j2me ← symbian
-                 ↑
-                pal（零依赖，只定义接口）
+j2me → midp → cldc → jvm
+         └─▶ pal（零依赖，只定义接口）
 ```
 
-具体到本包：`midp` 只依赖 `jvm` 与 `pal`，**不认识任何具体宿主**——
-平台契约（屏幕、音频、存储、时钟）一律从 `pal` 引入，本包不再重复定义。
-类库装配（CLDC + MIDP 一起装进 `Runtime`）由 `@gausszhou/j2me` 负责。
+具体到本包：`midp` 依赖 `cldc` 与 `pal`，**不认识任何具体宿主**——
+平台契约（屏幕、音频、存储、时钟）一律从 `pal` 引入，本包不再重复定义；
+由于 MIDP 是 CLDC 之上的 profile，`midp` 的运行时依赖必须包含 `cldc`
+（不再只放在测试依赖里），`installLcdui()` 也会在安装前检查 CLDC 类是否已经存在。
+类库装配（CLDC + MIDP 一起装进 `Runtime`）由调用方/`@gausszhou/j2me` 负责。
 
 ## 开发
 

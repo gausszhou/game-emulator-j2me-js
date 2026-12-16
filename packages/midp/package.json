@@ -2,7 +2,7 @@
   "name": "@gausszhou/j2me-midp",
   "private": true,
   "version": "0.0.0",
-  "description": "J2ME 模拟器的 MIDP 层：MIDlet 生命周期 / LCDUI / game / RMS / media（无 DOM 依赖）",
+  "description": "J2ME 模拟器的 MIDP 2.0 类库（依赖 CLDC）：MIDlet 生命周期 / LCDUI / game / RMS / media（无 DOM 依赖）",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -27,13 +27,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gausszhou/j2me-jvm": "workspace:*",
+    "@gausszhou/j2me-cldc": "workspace:*",
     "@gausszhou/j2me-pal": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:",
-    "@gausszhou/j2me-cldc": "workspace:*"
+    "vitest": "catalog:"
   }
 }

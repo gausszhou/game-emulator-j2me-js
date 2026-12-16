@@ -1,4 +1,4 @@
-import { Font, type TextClip, type TextPainter } from "@gausszhou/j2me-midp";
+import { Font, type TextClip, type TextPainter } from "@gausszhou/j2me";
 import { publicUrl } from "../publicUrl.ts";
 import type { FontRenderMode } from "./fontRender.ts";
 import { DEFAULT_FONT_SIZE, type FontSize } from "./fontSize.ts";

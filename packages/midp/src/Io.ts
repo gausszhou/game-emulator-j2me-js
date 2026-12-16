@@ -4,7 +4,7 @@ import {
   JavaException,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me-jvm";
+} from "@gausszhou/j2me-cldc";
 
 /**
  * `javax.microedition.io` 的最小实现。

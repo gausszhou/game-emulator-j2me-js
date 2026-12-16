@@ -3,8 +3,13 @@ export * from "./Vendor.ts";
  * `@gausszhou/j2me-midp` 的公共出口。
  *
  * MIDP 层与核心一样不依赖 DOM：渲染只写 RGBA surface，事件由宿主注入。
+ *
+ * 包依赖链为 `j2me → midp → cldc → jvm`（`midp` 另有平台端口 `pal`）。
+ * MIDP 作为 CLDC 之上的 profile 类库，再导出 CLDC（连同其透传的 JVM 内核接口）
+ * 与 PAL 的公共 API，避免上层直接跨过本层依赖 JDK 内核包。
  */
-export { Surface } from "@gausszhou/j2me-pal";
+export * from "@gausszhou/j2me-cldc";
+export * from "@gausszhou/j2me-pal";
 export { Displayable } from "./Displayable.ts";
 export { Canvas } from "./Canvas.ts";
 export { Display } from "./Display.ts";
@@ -14,9 +19,8 @@ export { Image } from "./Image.ts";
 export { decodePng, encodePng, PngError } from "./png.ts";
 export { decodeGif, isGif, GifError } from "./gif.ts";
 export { DisplayHost, installLcdui } from "./Lcdui.ts";
-export { type RmsStorage, type PersistedStore } from "./Rms.ts";
+export { type RmsStorage } from "./Rms.ts";
 export { installIo } from "./Io.ts";
 export { parseMidi, MidiError } from "./midi.ts";
-export type { MidiSong, MidiNote } from "./midi.ts";
 export { installMedia, dispatchMediaEvents, clearMediaEvents, decodeWav, decodeTtl, sniffAudioType, type AudioOutput, type ToneEvent } from "./Media.ts";
 export { installM3g, M3G_UNSUPPORTED_MESSAGE } from "./m3g/index.ts";

@@ -85,29 +85,30 @@ sha256（顺序同上）：`a0d153bc06d8…` / `2d871f9ccb28…` / `f432cba0fa78
 依赖图（`packages/jvm/test/layering.test.ts` 逐条守卫，含 `package.json` 断言）：
 
 ```
-apps/web ──▶ symbian ──▶ j2me ──┬─▶ midp ──┬─▶ jvm
-                                │          └─▶ pal
-                                └─▶ cldc ──▶ jvm
+symbian ──▶ j2me ──▶ midp ──┬─▶ cldc ──▶ jvm
+                            └─▶ pal
+apps/web ──▶ { j2me, symbian }
 
 pal   ──▶ （零依赖）
 jvm   ──▶ （零依赖）
 ```
 
-三条必须守住的边：
+必须守住的边：
 
 1. **`jvm` 不认识任何类库、不认识 JAR**。类库通过 `ClassLibrary` 注入，类源通过 `ProgramSource` 接口进入——
    这两道接缝让「裸 JVM」可以脱离 CLDC/MIDP 单独测试。
-2. **`midp` 不持有平台契约**。`AudioSink` / `RecordStorage` / `RgbaSurface` 都定义在 `pal`，
-   `midp` 只依赖接口。因此同一套 MIDP 实现能同时跑在浏览器和 Node 上
+2. **`midp` 依赖 `cldc`**：MIDP 是 CLDC 之上的 profile，`installLcdui` 会检查 CLDC 已安装；
+   `midp` 同时依赖 `pal` 的接口，不持有平台契约。`AudioSink` / `RecordStorage` / `RgbaSurface`
+   都定义在 `pal`，因此同一套 MIDP 实现能同时跑在浏览器和 Node 上
    （见 `packages/j2me/test/pal-node-host.test.ts`，那里断言了 `typeof document === "undefined"`）。
 3. **`symbian` 只依赖 `j2me` 一个包**。它是 OS 外壳，不该认识解释器细节；
    装配知识留在 `j2me`，宿主不知道 `Runtime` + `installLcdui` 怎么拼。
 
-**为什么不是「分层栈」**：[ADR-0013](docs/adr/0013-kernel-and-plugins.md) 记录了推翻栈模型的理由——
-本项目存在「类库依赖宿主」（`installLcdui(runtime, host)`）与「宿主反向驱动内核」
-（`host.dispatchEvents(interpreter)`）两条反向边，按栈画图必须把这两条边藏起来。
-所以心智模型是**内核 + 三类插件 + 组装根**，上面那张图只描述**包的依赖方向**（编译期约束），
-不描述运行时控制流。
+包依赖是单向链 `j2me → midp → cldc → jvm`，但运行时控制流不是简单的栈：
+本项目仍存在「类库依赖宿主接口」（`installLcdui(runtime, host)` 通过 PAL 注入）与
+「宿主反向驱动内核」（`host.dispatchEvents(interpreter)`）两条驱动边。
+所以心智模型是**内核 + 三类插件 + 组装根**；上面的链只约束**包依赖方向**（编译期与装配契约），
+不描述运行时控制流。详见 [ADR-0018](docs/adr/0018-layer-chain-midp-cldc.md)。
 
 ---
 
@@ -764,12 +765,13 @@ M9 剩余 `DirectGraphics` 像素运算、`FullCanvas` 自动全屏与 `DeviceCo
 | [0009](docs/adr/0009-rms-persistence.md) | RMS 持久化交给宿主存储适配器 | ✅ 已接受 |
 | [0010](docs/adr/0010-media-audio-output.md) | media 解码在核心，播放交给宿主 | ✅ 已接受 |
 | [0011](docs/adr/0011-vue3-web-host.md) | Web 宿主用 Vue 3，核心保持 DOM-free | ✅ 已接受 |
-| [0012](docs/adr/0012-split-jvm-package.md) | 拆出 `jvm` 包，`Runtime` 接受类库注入 | ✅ 已实施 |
-| [0013](docs/adr/0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件 + 组装根，不是分层栈 | ✅ 已实施 |
+| [0012](docs/adr/0012-split-jvm-package.md) | 拆出 `jvm` 包，`Runtime` 接受类库注入 | ✅ 已实施（依赖链由 0018 修订） |
+| [0013](docs/adr/0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件 + 组装根，不是分层栈 | ✅ 已实施（类库依赖由 0018 修订） |
 | [0014](docs/adr/0014-extend-scope-optional-packages.md) | 范围扩展：补全 MMAPI(JSR-135)、Nokia UI、M3G(JSR-184) 三档 | ✅ 已接受（M10 完成，M8/M9 部分落地） |
 | [0015](docs/adr/0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | ✅ 已接受 |
 | [0016](docs/adr/0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；`stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | ✅ 已接受 |
 | [0017](docs/adr/0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | ✅ 已接受 |
+| [0018](docs/adr/0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC | ✅ 已实施 |
 
 ---
 

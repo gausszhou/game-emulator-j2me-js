@@ -14,7 +14,6 @@
   "dependencies": {
     "@gausszhou/j2me": "workspace:*",
     "@gausszhou/j2me-symbian": "workspace:*",
-    "@gausszhou/j2me-midp": "workspace:*",
     "vue": "catalog:"
   },
   "devDependencies": {

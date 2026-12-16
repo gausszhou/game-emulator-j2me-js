@@ -3,7 +3,8 @@
 J2ME 模拟器的 **CLDC 1.1 类库**：`java.lang` / `java.io` / `java.util` 的 TypeScript 原生实现。
 
 规范依据是 **JSR-139**（CLDC 1.1），基线是 JSR-30（CLDC 1.0）。
-只依赖 `@gausszhou/j2me-jvm`，不认识 MIDP，也不认识屏幕。
+只依赖 `@gausszhou/j2me-jvm`，不认识 MIDP，也不认识屏幕；MIDP 位于本层之上
+（依赖链：`j2me → midp → cldc → jvm`）。
 
 ## 能力
 

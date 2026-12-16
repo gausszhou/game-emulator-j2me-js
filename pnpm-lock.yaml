@@ -50,9 +50,6 @@ importers:
       '@gausszhou/j2me-symbian':
         specifier: workspace:*
         version: link:../../packages/symbian
-      '@gausszhou/j2me-midp':
-        specifier: workspace:*
-        version: link:../../packages/midp
       vue:
         specifier: 'catalog:'
         version: 3.5.47(typescript@5.9.3)
@@ -91,18 +88,9 @@ importers:
 
   packages/j2me:
     dependencies:
-      '@gausszhou/j2me-cldc':
-        specifier: workspace:*
-        version: link:../cldc
-      '@gausszhou/j2me-jvm':
-        specifier: workspace:*
-        version: link:../jvm
       '@gausszhou/j2me-midp':
         specifier: workspace:*
         version: link:../midp
-      '@gausszhou/j2me-pal':
-        specifier: workspace:*
-        version: link:../pal
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -128,16 +116,13 @@ importers:
 
   packages/midp:
     dependencies:
-      '@gausszhou/j2me-jvm':
+      '@gausszhou/j2me-cldc':
         specifier: workspace:*
-        version: link:../jvm
+        version: link:../cldc
       '@gausszhou/j2me-pal':
         specifier: workspace:*
         version: link:../pal
     devDependencies:
-      '@gausszhou/j2me-cldc':
-        specifier: workspace:*
-        version: link:../cldc
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5

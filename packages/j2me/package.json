@@ -2,7 +2,7 @@
   "name": "@gausszhou/j2me",
   "private": true,
   "version": "0.0.0",
-  "description": "J2ME 平台：JAR/清单/套件与类路径 + CLDC 类库装配（无 DOM 依赖）",
+  "description": "J2ME 平台装配：JAR/清单/套件与类路径 + MIDP/CLDC 类库装配（无 DOM 依赖）",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -32,9 +32,6 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@gausszhou/j2me-cldc": "workspace:*",
-    "@gausszhou/j2me-jvm": "workspace:*",
-    "@gausszhou/j2me-midp": "workspace:*",
-    "@gausszhou/j2me-pal": "workspace:*"
+    "@gausszhou/j2me-midp": "workspace:*"
   }
 }

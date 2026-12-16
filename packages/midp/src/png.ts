@@ -1,4 +1,4 @@
-import { crc32, inflateRaw } from "@gausszhou/j2me-jvm";
+import { crc32, inflateRaw } from "@gausszhou/j2me-cldc";
 
 /**
  * 最小 PNG 解码器（M1.5）。

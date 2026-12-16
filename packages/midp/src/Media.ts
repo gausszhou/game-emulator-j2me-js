@@ -6,7 +6,7 @@ import {
   type Interpreter,
   type MethodInfo,
   type Runtime,
-} from "@gausszhou/j2me-jvm";
+} from "@gausszhou/j2me-cldc";
 import type { AudioSink } from "@gausszhou/j2me-pal";
 import { parseMidi } from "./midi.ts";
 

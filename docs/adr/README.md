@@ -15,12 +15,13 @@
 | [ADR-0009](./0009-rms-persistence.md) | RMS 持久化交给宿主存储适配器 | 接受 |
 | [ADR-0010](./0010-media-audio-output.md) | media 解码在核心，播放交给宿主 `AudioOutput` | 接受 |
 | [ADR-0011](./0011-vue3-web-host.md) | Web 宿主采用 Vue 3 + TypeScript，核心保持 DOM-free | 接受 |
-| [ADR-0012](./0012-split-jvm-package.md) | 从 `j2me` 拆出 `jvm`；`Runtime` 改为接受类库注入，CLDC 类库独立成包 | 提议 |
-| [ADR-0013](./0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件（类源/类库/平台端口）+ 组装根，不是分层栈 | 提议 |
+| [ADR-0012](./0012-split-jvm-package.md) | 从 `j2me` 拆出 `jvm`；`Runtime` 改为接受类库注入，CLDC 类库独立成包 | 部分被 ADR-0018 修订 |
+| [ADR-0013](./0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件（类源/类库/平台端口）+ 组装根，不是分层栈 | 部分被 ADR-0018 修订 |
 | [ADR-0014](./0014-extend-scope-optional-packages.md) | 范围扩展：MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 三档；修订 ADR-0001 | 提议 |
 | [ADR-0015](./0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | 接受 |
 | [ADR-0016](./0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；新增 `stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | 接受 |
 | [ADR-0017](./0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | 接受 |
+| [ADR-0018](./0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC 并做安装前置检查 | 接受 |
 
 ## 写作约定
 

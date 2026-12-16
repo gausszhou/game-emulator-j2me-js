@@ -1,4 +1,4 @@
-import { ClassFile, ConstantPool, Interpreter, Runtime, type MethodInfo } from "@gausszhou/j2me-jvm";
+import { ClassFile, ConstantPool, Interpreter, Runtime, type MethodInfo } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { type PersistedStore, type RecordStorage } from "@gausszhou/j2me-pal";

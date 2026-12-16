@@ -1,7 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  ClassFile,
   DisplayHost,
+  Interpreter,
   Surface,
   createRuntime,
   diagnostics,
@@ -10,7 +12,6 @@ import {
   type PersistedStore,
   type RecordStorage,
 } from "../src/index.ts";
-import { ClassFile, Interpreter } from "@gausszhou/j2me-jvm";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 /**

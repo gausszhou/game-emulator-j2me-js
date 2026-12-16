@@ -1,22 +1,23 @@
 # @gausszhou/j2me
 
 J2ME 模拟器的**装配层**：把 JAR 拆成套件、把 manifest / JAD 归一成属性、把类名解析成
-class 文件、提供设备档案，并把内核与三个类库层**透传成单一入口**。
+class 文件、提供设备档案，并沿 `j2me → midp → cldc → jvm` 主链把下层**透传成单一入口**。
 
-宿主只依赖这一个包。四位「下属」各有分工，本包不重复实现它们：
+宿主只依赖这一个包。各层按依赖链分工，本包不重复实现它们：
 
 ```
 apps/web / 脚本
      │  只 import @gausszhou/j2me
      ▼
   @gausszhou/j2me      装配：Jar / Suite / ClassPath / Attributes / DeviceProfile
-     ├──▶ @gausszhou/j2me-midp ──┬──▶ @gausszhou/j2me-jvm   解释器、对象堆、线程调度
-     ├──▶ @gausszhou/j2me-cldc ──┘                     （零依赖）
-     └──▶ @gausszhou/j2me-pal                         平台接口（零依赖）
+     │  export * 透传 MIDP（MIDP 再逐级透传 CLDC / JVM / PAL）
+     ▼
+  @gausszhou/j2me-midp ──┬──▶ @gausszhou/j2me-cldc ──▶ @gausszhou/j2me-jvm
+                         └──▶ @gausszhou/j2me-pal
 ```
 
 （依赖取自各包 `package.json`：`jvm` 与 `pal` 无依赖，`cldc → jvm`，
-`midp → jvm + pal`，本包直接依赖这四个。）
+`midp → cldc + pal`，本包只直接依赖 `midp`。）
 
 ## 能力
 
@@ -27,7 +28,7 @@ apps/web / 脚本
 | 属性 | `Attributes`：大小写不敏感，支持 `Key: Value` 与 `Key: Value` 续行 |
 | 类路径 | `ClassPath`：JVM 内部名 → `ClassFile`，带缓存，缺类抛 `ClassNotFoundException` |
 | 设备档案 | `DEVICE_PROFILES`（Sony Ericsson S700 / Nokia 6230 / SGH-E700），`applyDeviceProfile` 写 `microedition.platform` 与屏幕属性 |
-| 透传 | `export *` 自 `jvm` / `midp` / `pal`，并把 `createRuntime`（来自 `cldc`）一并导出 |
+| 透传 | `export *` 自 `midp`；`midp` 再导出 `cldc` / PAL，`cldc` 再导出 `jvm` 公共接口，因此 `j2me` 单一入口仍能看到全部下层符号 |
 
 解释器、`Runtime`、线程调度、`float` / `long` 语义都在 [`@gausszhou/j2me-jvm`](../jvm/README.md)；
 CLDC 与 MIDP 类库分别在 [`cldc`](../cldc/README.md) / [`midp`](../midp/README.md)。
@@ -67,9 +68,9 @@ src/
 
 ## 设计约束
 
-- **单向依赖**：`j2me → { midp, cldc } → jvm → pal`，`pal` / `jvm` 零依赖。
-  由 [`layering.test.ts`](../jvm/test/layering.test.ts) 逐条守卫，连 `package.json` 的
-  依赖声明一起断言，避免「代码没引但依赖写着」的隐性越层；
+- **单向依赖**：`j2me → midp → cldc → jvm`（`midp` 另有 `midp → pal`），
+  `pal` / `jvm` 零依赖。由 [`layering.test.ts`](../jvm/test/layering.test.ts) 逐条守卫，
+  连 `package.json` 的依赖声明一起断言，避免「代码没引但依赖写着」或跨层依赖；
 - **不依赖 DOM**：可在 Node、Worker 或浏览器里直接实例化；
 - **单一入口**：宿主只 `import @gausszhou/j2me`，不直接依赖下层，这样换实现
   （例如替换 RMS 后端）时不用改宿主；
