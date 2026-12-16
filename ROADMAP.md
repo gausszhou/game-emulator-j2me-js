@@ -7,7 +7,7 @@
 > 四款真实游戏（仙剑 + 彩虹城堡 1/2/3）与 15/15 商店样本（含 JBenchmark 系列）通过端到端验收；
 > 同一套 MIDP 实现可跑在浏览器与 Node 两种宿主上。
 > v1.1 扩展项中，**M8（MMAPI）、M9（Nokia UI）、M10（M3G 三档）与 M3D 独立模块已落地**；
-> 阶段 12（WMA/Sprint/Samsung）尚未开工。
+> 阶段 12 的 WMA、Sprint/Samsung 厂商 API 与 JSR-75/82/256 基础能力已接入。
 > 决策见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md) 与 [ADR-0017](docs/adr/0017-m3g-renderer.md)。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
@@ -658,10 +658,12 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
 
-## 阶段 12：可选包与厂商 API 路线图 · 规划中
+## 阶段 12：可选包与厂商 API 路线图 · 基础能力已接入
 
-> 这里只记录尚未开工的扩展项，按命中率与实现成本排序；每项都必须有独立可验证的验收物，
-> 不允许只注册空类就宣布支持。ADR 见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
+> 按命中率与实现成本排序；每项都有独立可验证的验收物，不注册空类冒充支持。
+> ADR 见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
+> 状态：JSR-120/205 本地回环 WMA、Sprint/Samsung 最小 API、JSR-75 FileConnection/PIM
+> 空存储探测、JSR-82 无无线电降级、JSR-256 Sensor 无硬件降级均已实现。
 
 ### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 规划中
 
@@ -673,6 +675,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
   - `MessageListener` 回调走事件队列，不重入解释器；
   - 权限/网络边界：不访问真实运营商网络，默认走可注入的 PAL `MessagingGateway`
     （浏览器/Node 均可注入假实现；未配置时发送失败或投递到本地回环收件箱）。
+- **状态**：✅ 基础实现完成（`packages/midp/src/WirelessMessaging.ts`）：`sms://` 连接、文本/二进制/多部分消息、
+  `MessageListener` 事件队列与本地回环队列；单测 `jsr75.test.ts` 覆盖。
 - **验收**：
   - 单测覆盖 URI 解析、文本/二进制消息往返、分片、`MessageListener` 回调顺序；
   - 至少一个发送/接收短信的 MIDlet 样本能在 Node 与浏览器宿主中跑通本地回环；
@@ -686,6 +690,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
   - `com.sprintpcs.media.Player`、`Clip`（构造、播放/停止、音量、循环、状态查询）；
   - 复用现有 MIDI / WAV / TTL 解码与 `AudioSink`，不新造音频后端；
   - 缺失能力（如未知格式）返回可读错误并写诊断，不抛未捕获异常。
+- **状态**：✅ 基础实现完成（`packages/midp/src/LegacyVendor.ts`）：`Clip`/`Player` 复用 WAV/MIDI 解码与 PAL 音频。
 - **验收**：
   - 类形状与 API 描述符测试齐全；
   - 构造一个最小 Sprint MIDlet 样本，确认 `Clip`/`Player` 播放会触达 PAL 音频调用且不打断宿主声道。
@@ -699,6 +704,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
   - `Vibration`、`LCDLight` 映射到 PAL 可选能力（浏览器无振动/背光时静默降级并记录诊断）；
   - `SMS` / `SM` 复用 WMA 的消息网关抽象，避免第二套消息系统；
   - 按设备档案或配置开关启用，不影响标准 MIDP 类加载。
+- **状态**：✅ 基础实现完成（`packages/midp/src/LegacyVendor.ts`）：`AudioClip`、`Vibration`、`LCDLight`、
+  `SM`/`SMS`；`SMS.isSupported()` 为 false、`send` 抛 IOException。
 - **验收**：
   - 每个类的构造器、方法描述符与常量都有形状测试；
   - 提供最小样本验证 `AudioClip` 播放、振动/背光灯降级路径与无异常退出；

@@ -4,62 +4,214 @@ import type { Runtime } from "@gausszhou/j2me-cldc";
  * MIDP 上运行的 JSR-75 FileConnection 与 MMAPI file:// 定位器共用的虚拟文件系统。
  *
  * 每个 Runtime 独立一份（与 RMS 的内存适配器一致），不依赖 Node `fs` 或浏览器 API；
- * 宿主以后可以注入持久化实现，但默认在内存里提供完整读写/目录语义。
+ * 保留文件/目录、修改时间、隐藏与只读元数据，供能力测试与离线运行使用。
  */
-type Files = Map<string, Uint8Array>;
+export interface VirtualFileData {
+  bytes: Uint8Array;
+  lastModified: number;
+  hidden: boolean;
+  readOnly: boolean;
+}
 
-const filesByRuntime = new WeakMap<Runtime, Files>();
+interface FsState {
+  files: Map<string, VirtualFileData>;
+  dirs: Set<string>;
+}
+
+const statesByRuntime = new WeakMap<Runtime, FsState>();
+/** 虚拟卷容量：8 MB，足够可玩且便于测试 availableSize。 */
+export const VIRTUAL_VOLUME_SIZE = 8 * 1024 * 1024;
 
 export function normalizeFsPath(path: string): string {
   const withSlash = path.startsWith("/") ? path : `/${path}`;
   const parts: string[] = [];
   for (const part of withSlash.split("/")) {
     if (!part || part === ".") continue;
-    if (part === "..") {
-      parts.pop();
-    } else {
-      parts.push(part);
-    }
+    if (part === "..") parts.pop();
+    else parts.push(part);
   }
   return `/${parts.join("/")}`;
 }
 
-export function filesOf(runtime: Runtime): Files {
-  let files = filesByRuntime.get(runtime);
-  if (!files) {
-    files = new Map();
-    filesByRuntime.set(runtime, files);
+export function fsStateOf(runtime: Runtime): FsState {
+  let state = statesByRuntime.get(runtime);
+  if (!state) {
+    state = { files: new Map(), dirs: new Set(["/"]) };
+    statesByRuntime.set(runtime, state);
   }
-  return files;
+  return state;
 }
 
-export function readVirtualFile(runtime: Runtime, path: string): Uint8Array | undefined {
-  const value = filesOf(runtime).get(normalizeFsPath(path));
-  return value ? value.slice() : undefined;
-}
-
-export function writeVirtualFile(runtime: Runtime, path: string, bytes: Uint8Array): void {
-  filesOf(runtime).set(normalizeFsPath(path), bytes.slice());
-}
-
-export function deleteVirtualFile(runtime: Runtime, path: string): boolean {
-  return filesOf(runtime).delete(normalizeFsPath(path));
+export function filesOf(runtime: Runtime): Map<string, VirtualFileData> {
+  return fsStateOf(runtime).files;
 }
 
 export function virtualFileExists(runtime: Runtime, path: string): boolean {
-  return filesOf(runtime).has(normalizeFsPath(path));
+  return fsStateOf(runtime).files.has(normalizeFsPath(path));
 }
 
-export function listVirtualFiles(runtime: Runtime, directory: string): string[] {
+export function virtualPathExists(runtime: Runtime, path: string): boolean {
+  const normalized = normalizeFsPath(path);
+  return virtualFileExists(runtime, normalized) || isVirtualDirectory(runtime, normalized);
+}
+
+export function isVirtualDirectory(runtime: Runtime, path: string): boolean {
+  const normalized = normalizeFsPath(path);
+  const state = fsStateOf(runtime);
+  if (state.dirs.has(normalized)) return true;
+  const prefix = normalized === "/" ? "/" : `${normalized}/`;
+  for (const file of state.files.keys()) {
+    if (file.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+export function readVirtualFile(runtime: Runtime, path: string): Uint8Array | undefined {
+  const file = fsStateOf(runtime).files.get(normalizeFsPath(path));
+  return file ? file.bytes.slice() : undefined;
+}
+
+export function writeVirtualFile(runtime: Runtime, path: string, bytes: Uint8Array): void {
+  const normalized = normalizeFsPath(path);
+  const state = fsStateOf(runtime);
+  const previous = state.files.get(normalized);
+  state.files.set(normalized, {
+    bytes: bytes.slice(),
+    lastModified: Date.now(),
+    hidden: previous?.hidden ?? false,
+    readOnly: previous?.readOnly ?? false,
+  });
+  // 自动补上父目录链，方便直接写 file:///a/b/c。
+  let parent = normalized;
+  while (parent.length > 1) {
+    const index = parent.lastIndexOf("/");
+    parent = index <= 0 ? "/" : parent.slice(0, index);
+    state.dirs.add(parent);
+  }
+}
+
+export function createVirtualFile(runtime: Runtime, path: string): boolean {
+  const normalized = normalizeFsPath(path);
+  if (virtualPathExists(runtime, normalized)) return false;
+  writeVirtualFile(runtime, normalized, new Uint8Array(0));
+  return true;
+}
+
+export function mkdirVirtual(runtime: Runtime, path: string): boolean {
+  const normalized = normalizeFsPath(path);
+  if (virtualPathExists(runtime, normalized)) return false;
+  const state = fsStateOf(runtime);
+  state.dirs.add(normalized);
+  let parent = normalized;
+  while (parent.length > 1) {
+    const index = parent.lastIndexOf("/");
+    parent = index <= 0 ? "/" : parent.slice(0, index);
+    state.dirs.add(parent);
+  }
+  return true;
+}
+
+export function deleteVirtualPath(runtime: Runtime, path: string): boolean {
+  const normalized = normalizeFsPath(path);
+  const state = fsStateOf(runtime);
+  if (state.files.delete(normalized)) return true;
+  if (normalized === "/") return false;
+  const prefix = `${normalized}/`;
+  let hasChild = false;
+  for (const file of state.files.keys()) if (file.startsWith(prefix)) hasChild = true;
+  for (const dir of state.dirs) if (dir.startsWith(prefix)) hasChild = true;
+  if (hasChild) return false;
+  return state.dirs.delete(normalized);
+}
+
+export function virtualFileData(runtime: Runtime, path: string): VirtualFileData | undefined {
+  return fsStateOf(runtime).files.get(normalizeFsPath(path));
+}
+
+export function virtualFileSize(runtime: Runtime, path: string): number {
+  const file = virtualFileData(runtime, path);
+  return file ? file.bytes.length : -1;
+}
+
+export function truncateVirtualFile(runtime: Runtime, path: string, size: number): void {
+  const file = virtualFileData(runtime, path);
+  if (!file) return;
+  file.bytes = file.bytes.slice(0, size);
+  file.lastModified = Date.now();
+}
+
+export function renameVirtualPath(runtime: Runtime, from: string, to: string): boolean {
+  const source = normalizeFsPath(from);
+  const target = normalizeFsPath(to);
+  if (source === target) return true;
+  if (virtualPathExists(runtime, target)) return false;
+  const state = fsStateOf(runtime);
+  const file = state.files.get(source);
+  if (file) {
+    state.files.set(target, file);
+    state.files.delete(source);
+    return true;
+  }
+  if (!isVirtualDirectory(runtime, source)) return false;
+  const prefix = `${source}/`;
+  for (const [path, data] of [...state.files]) {
+    if (!path.startsWith(prefix)) continue;
+    state.files.delete(path);
+    state.files.set(`${target}${path.slice(source.length)}`, data);
+  }
+  for (const dir of [...state.dirs]) {
+    if (dir === source || dir.startsWith(prefix)) {
+      state.dirs.delete(dir);
+      state.dirs.add(`${target}${dir.slice(source.length)}`);
+    }
+  }
+  state.dirs.add(target);
+  return true;
+}
+
+export function listVirtualEntries(runtime: Runtime, directory: string): string[] {
   const dir = normalizeFsPath(directory);
   const prefix = dir === "/" ? "/" : `${dir}/`;
-  const names: string[] = [];
-  for (const path of filesOf(runtime).keys()) {
+  const state = fsStateOf(runtime);
+  const names = new Set<string>();
+  for (const path of state.files.keys()) {
     if (!path.startsWith(prefix)) continue;
     const rest = path.slice(prefix.length);
-    if (rest.length === 0) continue;
-    const first = rest.split("/")[0]!;
-    names.push(first);
+    if (!rest) continue;
+    names.add(rest.split("/")[0]!);
   }
-  return [...new Set(names)];
+  for (const path of state.dirs) {
+    if (path === dir || !path.startsWith(prefix)) continue;
+    const rest = path.slice(prefix.length);
+    if (!rest) continue;
+    const child = rest.split("/")[0]!;
+    names.add(`${child}/`);
+  }
+  return [...names].sort();
+}
+
+/** 兼容旧导出（Media / 测试使用）。 */
+export function listVirtualFiles(runtime: Runtime, directory: string): string[] {
+  return listVirtualEntries(runtime, directory);
+}
+
+export function virtualDirectorySize(runtime: Runtime, directory: string, includeSubDirs: boolean): number {
+  const dir = normalizeFsPath(directory);
+  const prefix = dir === "/" ? "/" : `${dir}/`;
+  let total = 0;
+  for (const [path, file] of fsStateOf(runtime).files) {
+    if (!path.startsWith(prefix)) continue;
+    if (!includeSubDirs) {
+      const rest = path.slice(prefix.length);
+      if (rest.includes("/")) continue;
+    }
+    total += file.bytes.length;
+  }
+  return total;
+}
+
+export function virtualUsedSize(runtime: Runtime): number {
+  let total = 0;
+  for (const file of fsStateOf(runtime).files.values()) total += file.bytes.length;
+  return total;
 }

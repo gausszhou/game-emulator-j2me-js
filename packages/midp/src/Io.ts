@@ -5,6 +5,8 @@ import {
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/j2me-cldc";
+import { installFileConnection, openFileConnection } from "./FileConnection.ts";
+import { installWirelessMessaging, openMessageConnection } from "./WirelessMessaging.ts";
 
 /**
  * `javax.microedition.io` 的最小实现。
@@ -94,6 +96,8 @@ function interfaceClass(name: string, superName: string, methods: ReadonlyArray<
 }
 
 export function installIo(runtime: Runtime): void {
+  installFileConnection(runtime);
+  installWirelessMessaging(runtime);
   for (const [name, superName, methods] of INTERFACES) {
     if (runtime.getClass(name)) continue;
     runtime.defineCoreClass(interfaceClass(name, superName, methods));
@@ -131,46 +135,17 @@ export function installIo(runtime: Runtime): void {
     });
   }
 
-  // JSR-82 尚未完整接入；先提供规范的 BluetoothStateException 类型，
-  // 让游戏在能力探测里的 catch 能接住，而不是在类加载阶段直接失败。
-  const bluetoothState = "javax/bluetooth/BluetoothStateException";
-  if (!runtime.getClass(bluetoothState)) {
-    runtime.defineCoreClass(
-      new ClassFile(bluetoothState, new Uint8Array(0), {
-        minor: 0,
-        major: 48,
-        accessFlags: 0x0001,
-        superName: "java/io/IOException",
-        interfaces: [],
-        fields: [],
-        methods: [
-          { access: 0x0101, name: "<init>", descriptor: "()V", attributes: [], code: null },
-          {
-            access: 0x0101,
-            name: "<init>",
-            descriptor: "(Ljava/lang/String;)V",
-            attributes: [],
-            code: null,
-          },
-        ],
-        attributes: [],
-        constantPool: new ConstantPool([]),
-      }),
-    );
-    runtime.registerNative(bluetoothState, "<init>", "()V", () => undefined);
-    runtime.registerNative(bluetoothState, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
-      runtime_.setField(args[0], "__message", args[1]);
-      return undefined;
-    });
-  }
-
   const connectorClass = new ClassFile(CONNECTOR, new Uint8Array(0), {
     minor: 0,
     major: 48,
     accessFlags: 0x0031, // PUBLIC | FINAL
     superName: "java/lang/Object",
     interfaces: [],
-    fields: [],
+    fields: [
+      { access: 0x0019, name: "READ", descriptor: "I", attributes: [] },
+      { access: 0x0019, name: "WRITE", descriptor: "I", attributes: [] },
+      { access: 0x0019, name: "READ_WRITE", descriptor: "I", attributes: [] },
+    ],
     methods: [
       {
         access: 0x0109,
@@ -226,6 +201,9 @@ export function installIo(runtime: Runtime): void {
     constantPool: new ConstantPool([]),
   });
   if (!runtime.getClass(CONNECTOR)) runtime.defineCoreClass(connectorClass);
+  runtime.setStatic(runtime.staticKey(CONNECTOR, "READ", "I"), 1);
+  runtime.setStatic(runtime.staticKey(CONNECTOR, "WRITE", "I"), 2);
+  runtime.setStatic(runtime.staticKey(CONNECTOR, "READ_WRITE", "I"), 3);
 
   /** 统一失败：抛 ConnectionNotFoundException，让 MIDlet 自己的 catch 生效。 */
   const fail = (runtime_: Runtime, args: readonly number[]): never => {
@@ -241,19 +219,62 @@ export function installIo(runtime: Runtime): void {
     throw new JavaException(handle);
   };
 
-  for (const descriptor of [
+  const dispatch = (mode: number, fallbackMode = false) =>
+    (runtime_: Runtime, args: readonly number[]): number | undefined => {
+      const url = args[0] === 0 ? "" : runtime_.stringAt(args[0]);
+      if (/^file:\/\//i.test(url)) {
+        const actualMode = fallbackMode
+          ? mode
+          : args[1] === 1 || args[1] === 2 || args[1] === 3
+            ? args[1]
+            : mode;
+        return openFileConnection(runtime_, url, actualMode);
+      }
+      if (/^(sms|mms|cbs):\/\//i.test(url)) {
+        return openMessageConnection(runtime_, url);
+      }
+      return fail(runtime_, args);
+    };
+  runtime.registerNative(
+    CONNECTOR,
+    "open",
     "(Ljava/lang/String;)Ljavax/microedition/io/Connection;",
+    dispatch(3),
+  );
+  runtime.registerNative(
+    CONNECTOR,
+    "open",
     "(Ljava/lang/String;I)Ljavax/microedition/io/Connection;",
+    dispatch(3),
+  );
+  runtime.registerNative(
+    CONNECTOR,
+    "open",
     "(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection;",
+    dispatch(3),
+  );
+  runtime.registerNative(
+    CONNECTOR,
+    "openDataInputStream",
     "(Ljava/lang/String;)Ljava/io/DataInputStream;",
+    dispatch(1, true),
+  );
+  runtime.registerNative(
+    CONNECTOR,
+    "openDataOutputStream",
     "(Ljava/lang/String;)Ljava/io/DataOutputStream;",
+    dispatch(2, true),
+  );
+  runtime.registerNative(
+    CONNECTOR,
+    "openInputStream",
     "(Ljava/lang/String;)Ljava/io/InputStream;",
+    dispatch(1, true),
+  );
+  runtime.registerNative(
+    CONNECTOR,
+    "openOutputStream",
     "(Ljava/lang/String;)Ljava/io/OutputStream;",
-  ]) {
-    runtime.registerNative(CONNECTOR, "open", descriptor, fail);
-    runtime.registerNative(CONNECTOR, "openDataInputStream", descriptor, fail);
-    runtime.registerNative(CONNECTOR, "openDataOutputStream", descriptor, fail);
-    runtime.registerNative(CONNECTOR, "openInputStream", descriptor, fail);
-    runtime.registerNative(CONNECTOR, "openOutputStream", descriptor, fail);
-  }
+    dispatch(2, true),
+  );
 }

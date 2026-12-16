@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { ClassFile, Jar, createRuntime } from "../packages/j2me/src/index.ts";
 import { DisplayHost, installLcdui, installMedia } from "../packages/midp/src/index.ts";
 
-const EXTERNAL_PREFIXES = ["javax/microedition/", "java/"];
+const EXTERNAL_PREFIXES = ["javax/microedition/", "javax/wireless/", "javax/bluetooth/", "java/"];
 
 /** 建立「已实现符号」集合。 */
 function collectImplemented() {

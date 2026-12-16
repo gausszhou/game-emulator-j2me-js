@@ -37,7 +37,8 @@
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | 3D 游戏无法运行 | **M3G-1 已完成**：`javax.microedition.m3g.*` 30 个公共类/常量已注册，调用抛可读的「当前版本暂不支持 M3G (JSR-184) 3D」并记录诊断；M3G-2/3（静态场景、动画光照）仍规划中，见 ADR-0017 与阶段 10。OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
-| 蓝牙 / `FileConnection` / PIM | 原生能力 | ADR-0001 范围外，未纳入 ADR-0014 |
+| JSR-75 / JSR-82 / JSR-256 | 已补 `FileConnection` 虚拟盘读写、PIM 空列表探测、`BluetoothStateException` 无无线电降级、Sensor 空发现；真实硬件/运营商能力不伪造 | 需要宿主注入硬件/存储适配器时才扩展 |
+| JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
 
 ### 已补齐的语义（此前登记为限制）
@@ -132,7 +133,7 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 2. `long` 用 hi/lo 双槽与 `DataView` 组合运算，语义对齐 JVM 栈，极端密集的 long 运算比真机慢。
 3. TTL/MIDI 用 Web Audio 振荡器近似合成，与设备声音芯片音色不同；MIDI 按 GM program 族选择近似波形。
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
-5. 无 JSR-75/82/120/135 完整能力，`Connector` 只保留形状、调用立即失败。
+5. JSR-75/82/120/135/256 与 Sprint/Samsung 提供离线可用的基础实现或安全降级；真实网络/运营商/蓝牙无线电/传感器硬件未接入。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能不可用。

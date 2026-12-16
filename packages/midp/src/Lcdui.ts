@@ -14,6 +14,11 @@ import { Image, checkImageDimensions } from "./Image.ts";
 import { Surface, type DeviceSink } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
 import { installIo } from "./Io.ts";
+import { installPim } from "./Pim.ts";
+import { installBluetooth } from "./Bluetooth.ts";
+import { dispatchWirelessEvents } from "./WirelessMessaging.ts";
+import { installSensor } from "./Sensor.ts";
+import { installLegacyVendor } from "./LegacyVendor.ts";
 import { installVendor } from "./Vendor.ts";
 import { installM3g } from "./m3g/index.ts";
 import { installM3d } from "./m3d/index.ts";
@@ -283,6 +288,7 @@ export class DisplayHost {
     }
     count += this.dispatchSerial(interpreter);
     count += dispatchMediaEvents(interpreter);
+    count += dispatchWirelessEvents(interpreter);
     return count;
   }
 
@@ -1121,6 +1127,10 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   installGame(runtime, canvasClass, host.pressedBits, host);
   installVendor(runtime, host.audio, host.device);
   installIo(runtime);
+  installPim(runtime);
+  installBluetooth(runtime);
+  installSensor(runtime);
+  installLegacyVendor(runtime, host.audio, host.device);
   installM3g(runtime);
   installM3d(runtime);
 
