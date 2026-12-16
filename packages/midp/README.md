@@ -1,7 +1,7 @@
 # @gausszhou/j2me-midp
 
 J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canvas` / `Graphics` /
-`Image` / `Font` / `Command`）、PNG 编解码、RMS、media 与厂商垫片。和核心包一样不依赖 DOM，
+`Image` / `Font` / `Command`）、PNG/GIF/JPEG 图像解码、RMS、media 与厂商垫片。和核心包一样不依赖 DOM，
 渲染只写一块 RGBA `Surface`，输入、缩放和音频由浏览器宿主负责。
 
 ## 能力
@@ -9,8 +9,9 @@ J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canv
 | 模块 | 内容 |
 |---|---|
 | MIDlet | `MIDlet` 生命周期、`Display.getDisplay` / `setCurrent`、`notifyDestroyed`、JAD/manifest 属性 |
-| LCDUI | `Displayable`、`Canvas`（`paint` / 按键 / `showNotify` / `hideNotify`）、`Graphics`（矩形、线、三角形、文字、图片、裁剪、alpha）、`Font`（内置 5×7 点阵）、`Image`（可变 / PNG / 离屏 `getGraphics`）、`Command` 与软键 |
+| LCDUI | `Displayable`、`Canvas`（`paint` / 按键 / `showNotify` / `hideNotify`）、`Graphics`（矩形、线、三角形、文字、图片、裁剪、alpha）、`Font`（内置 5×7 点阵）、`Image`（可变 / PNG/GIF/JPEG / 离屏 `getGraphics`）、`Command` 与软键 |
 | PNG | 8 位非隔行颜色类型 0/2/3/4/6，zlib + Adler-32，滤波 0–4；编码用于 golden |
+| JPEG | 基线顺序模式（SOF0/SOF1）、8 位 1/3 分量、4:4:4/4:2:2/4:2:0 等采样、重启间隔；渐进式暂不支持 |
 | RMS | `RecordStore` 全 API、持久化适配器、RecordEnumeration / 过滤器 / 排序器 / RecordListener |
 | Media | `Manager` / `Player` 状态机、PlayerListener 事件队列、WAV/MIDI/SP-MIDI/TTL、音频控制器、编码音频经宿主解码；Video/Record 支持 PAL `MediaBackend` 截图/录制与输出流/虚拟盘写入 |
 | JSR-75 / 82 / 120 / 256 | FileConnection 虚拟盘 + `FileStorage`、PIM 联系人/事件/待办字段、vCard/vCalendar 与 `PimStorage`、蓝牙/传感器/WMA 本地回环或 PAL `HostServices` 注入 |
@@ -52,8 +53,9 @@ src/
 ├── Lcdui.ts        # MIDlet / Display / Canvas / Graphics / Font / Image 的类定义与原生绑定
 ├── Graphics.ts     # RGBA 绘制（裁剪、alpha、文字、图片）
 ├── Font.ts         # 内置 5×7 点阵字体
-├── Image.ts        # 可变图像与 PNG 图像
+├── Image.ts        # 可变图像与 PNG/GIF/JPEG 图像
 ├── png.ts          # PNG 解码 / 编码
+├── jpeg.ts         # JPEG 基线解码
 ├── Rms.ts          # RecordStore / 枚举器 / 过滤排序 / 监听器
 ├── Media.ts        # MMAPI 播放器、音频解码与事件队列
 ├── midi.ts         # SMF / SP-MIDI / RMID 解析

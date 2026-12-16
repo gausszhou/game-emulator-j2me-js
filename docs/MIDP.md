@@ -22,7 +22,7 @@ MIDP 2.0（JSR 118）中与「跑游戏」直接相关的 API 范围，作为类
 | `Canvas` | `paint(Graphics)`、`keyPressed/Released/Repeated`、`pointer*`、`getGameAction`、`hasPointerEvents` |
 | `Screen` 家族 | `Form` / `List` / `TextBox` / `Alert`（M3，P1；首批目标不用） |
 | `Graphics` | 见下 |
-| `Image` | 可变/不可变、`createImage`（字节 / InputStream / 资源路径）、`getRGB`、`drawRegion` 的源 |
+| `Image` | 可变/不可变、`createImage`（字节 / InputStream / 资源路径；PNG/GIF/JPEG 解码超集）、`getRGB`、`drawRegion` 的源 |
 | `Font` | 三种 face × 三种 size × bold/italic/underlined；`stringWidth` / `charWidth` / `getBaselinePosition` |
 
 ### Graphics
@@ -61,6 +61,8 @@ MIDP 2.0（JSR 118）中与「跑游戏」直接相关的 API 范围，作为类
 - `Manager.createPlayer(InputStream, String)`、`Player` 状态机（`UNREALIZED` → `REALIZED` → `PREFETCHED` → `STARTED`）；
 - `PlayerListener` 事件走宿主事件队列（不重入）：`STARTED` / `STOPPED` / `END_OF_MEDIA` /
   `VOLUME_CHANGED` / `ERROR` / `CLOSED`，关闭后生命周期操作抛 `IllegalStateException`；
+- `setLoopCount` 有限/无限循环按每次到达结尾发 `END_OF_MEDIA` 与重新 `STARTED`；视频时长可经
+  `MediaBackend.videoDurationMs` 提供，`VideoControl` 直接视频帧由宿主 `MediaBackend.videoFrame` 绘制；
 - 控制器：`ToneControl`（TTL 音序）、`VolumeControl`、`TempoControl`、`PitchControl`、
   `RateControl`、`MIDIControl`（音色库查询/通道音量/短消息状态）；
 - 支持格式：`audio/x-tone-seq`、`audio/x-wav` / `audio/wav`（8/16/24/32-bit PCM、

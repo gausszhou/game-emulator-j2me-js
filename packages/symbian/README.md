@@ -20,7 +20,7 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 | 安装 UI | `renderInstall`：确认 → 开始 → 下载进度（流式）→ 安装中 → 完成/失败的结果页状态 |
 | 应用商店 | `renderStore`：条目图标 + 安装状态；清单图标与已安装图标自动回退 |
 | 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换、`pauseApp`/`startApp` 生命周期 |
-| 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停；宿主默认保留 4 个 Runtime（`maxTasks` 可配置，超出按 LRU 销毁并提示） |
+| 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停（OK 切换、左软键清空全部、右软键取消）；宿主默认保留 4 个 Runtime（`maxTasks` 可配置，超出按 LRU 销毁并提示） |
 | 设置 | `renderSettings`：应用列表布局等可持久化设置项（分辨率由设备档案决定，不再提供独立切换） |
 | 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储 |
 | 主题 | `S60` / `METRICS`：配色与度量常量 |

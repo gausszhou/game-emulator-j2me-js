@@ -26,7 +26,7 @@
    - WMA：`MessagingGateway.send` 发送、`receive` 轮询入站并通过事件队列投递
      `MessageListener`；未注入时保持 Runtime 本地回环；
    - MMAPI：`MediaBackend.videoFrame` / `videoSnapshot` 支持源尺寸与 PNG/宿主截图，
-     `startRecording` / `stopRecording` 支持录制字节并按 `RecordControl` 写入输出流或
+     `videoDurationMs` 可选提供视频时长，`startRecording` / `stopRecording` 支持录制字节并按 `RecordControl` 写入输出流或
      `file://` 虚拟盘；无后端时录制回退为播放器源数据；
    - M3D：按公开 MBAC/MTRA 格式解析模型与动作表（骨骼链、关键帧插值、缩放/旋转/
      位移），`renderFigure` / `drawFigure` 软件光栅化，`drawCommandList` 解析命令列表

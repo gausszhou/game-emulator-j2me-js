@@ -21,8 +21,8 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
-| 观测 | 机身下方一行状态（FPS · 屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
-| OS 模式 | `?os=1` 切到 S60 外壳：待机屏、应用网格、安装 / 卸载 |
+| 观测 | FPS 叠在机身顶部，机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
+| OS 模式 | `?os=1` 切到 S60 外壳：待机屏、应用网格、安装 / 卸载；手机底部「返回 / 主页 / 任务列表」导航键 |
 
 ## 快速开始
 
@@ -41,7 +41,7 @@ pnpm typecheck    # vue-tsc
 
 | 路径 | 职责 |
 |---|---|
-| `src/App.vue` | 页面骨架：工具栏、机身、游戏库抽屉、状态行、事件绑定 |
+| `src/App.vue` | 页面骨架：工具栏、机身（顶部 FPS、底部导航）、游戏库抽屉、状态行、事件绑定 |
 | `src/emulator/useEmulator.ts` | 宿主编排：装载 JAR、驱动运行循环、上屏、输入、音频、存档、截图 |
 | `src/emulator/audio.ts` | `AudioOutput` 的 Web Audio 实现（首次播放才创建 `AudioContext`，绕开自动播放限制） |
 | `src/emulator/rms.ts` | 普通模式的存档后端：`localStorage` |

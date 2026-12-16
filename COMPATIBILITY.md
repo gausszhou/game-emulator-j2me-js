@@ -26,14 +26,14 @@
 | `rms` | `RecordStore` / `RecordEnumeration` / `RecordFilter` / `RecordComparator` / `RecordListener` |
 | `media` | `Manager` / `Player` / `PlayerListener` 事件队列 / `ToneControl` / `VolumeControl` / `TempoControl` / `PitchControl` / `RateControl` / `MIDIControl`；支持 TTL、WAV（多编码）、MIDI/SP-MIDI，以及宿主解码的 MP3/AAC/Ogg 等 |
 | `midlet` | `MIDlet` |
-| 图像解码 | PNG 基线 + **GIF87a/89a**（超出规范，为国产游戏资源做的超集） |
+| 图像解码 | PNG 基线 + **GIF87a/89a** + **JPEG 基线顺序**（超出规范，为真实游戏资源做的超集；JPEG 覆盖 8 位 1/3 分量、常见色度下采样与重启标记） |
 
 ### 仍然不做（能力缺失，不是语义缺失）
 
 | 缺失项 | 影响 | 为什么不补 |
 |---|---|---|
 | `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
-| 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图与 `USE_DIRECT_VIDEO` 实时帧覆盖绘制（按位置/尺寸/全屏）；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024 |
+| 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图、`videoDurationMs` 时长与 `USE_DIRECT_VIDEO` 实时帧覆盖绘制（按位置/尺寸/全屏）；`Player.setLoopCount` 按次数触发 `END_OF_MEDIA` / 再次 `STARTED`；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024 |
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | M3G 1.1 三档已实现：类形状、静态场景软件光栅器、关键帧动画/蒙皮/光照/拾取（ADR-0017 与阶段 10） | OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
@@ -153,6 +153,8 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
    均随 `PimStorage` 快照持久化；完整时区/重复规则、扩展属性与其他串行格式未实现。
    MMAPI `VideoControl` 在 `USE_DIRECT_VIDEO`、可见且播放器 `STARTED` 时把宿主
    `MediaBackend.videoFrame` 按显示位置/尺寸/全屏绘制到显示缓冲并持续请求重绘；
+   `MediaBackend.videoDurationMs` 可提供视频时长，`setLoopCount` 有限/无限循环按规范
+   每次到达结尾发 `END_OF_MEDIA`，回到开头时补发 `STARTED`，有限循环最终回到 `PREFETCHED`；
    WMA `MessagingGateway` 透传 MultipartMessage 的 parts/subject/contentType/header；
    M3D 已解析 MBAC 模型与 MTRA 动作表（骨骼/关键帧动画）并实现命令列表图元渲染；
    真实样本的未公开字段与部分光照/材质细节仍近似降级。

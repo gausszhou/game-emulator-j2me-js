@@ -238,6 +238,7 @@ jvm   ──▶ （零依赖）
 - [x] `Graphics`：`setColor` / `getColor` / `fillRect` / `drawRect` / `drawLine` / `drawString` / `clipRect` / `translate` / `setClip`（另有 `fillTriangle`）
 - [x] `Command` + `CommandListener`：底部软键栏；单命令直接触发，多命令 F1 展开菜单、方向键选择；右软键优先 Exit 命令，否则 `destroyApp(true)`
 - [x] `Image`：`createImage(byte[], int, int)` 与 `createImage(width, height)`；PNG baseline（颜色类型 0/2/3/4/6、8 位、非隔行），
+      并作为超集支持 GIF87a/89a 与 JPEG 基线（《浴火银河》等真实资源），
       `Graphics.drawImage` 支持整数位移、裁剪与 alpha 混合；`getGraphics()` 离屏绘制
 - [x] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`、`charWidth()`；内置 5×7 点阵字体（ASCII）
 - [x] 宿主：拖放 `.jar` / 点击选择 / `?jar=`、Canvas 渲染、键盘 → 键码、状态栏、错误信息（多个 MIDlet 暂取第一个）
@@ -501,7 +502,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       `realize` / `prefetch` / `start` / `stop` / `deallocate` 抛 `IllegalStateException`；
 - [x] `getState()` 返回 `Player` 常量值，与规范一致；
 - [x] `setLoopCount`、`getMediaTime`/`setMediaTime`、`getDuration`
-      （PCM / MIDI / SP-MIDI / TTL 可离线算时长，编码格式未知时回 `TIME_UNKNOWN = -1`）。
+      （PCM / MIDI / SP-MIDI / TTL 可离线算时长，视频可经 `MediaBackend.videoDurationMs`
+      提供时长，编码格式未知时回 `TIME_UNKNOWN = -1`）。
 
 **验收**：关闭态非法操作与隐式起播已有单测覆盖（`packages/midp/test/media.test.ts`）。
 
@@ -512,7 +514,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] 标准签名 `playerUpdate(Player, String, Object)`；回调走 `DisplayHost.dispatchEvents`
       事件队列并通过 `invokeNested` 进入 Java 层，不在原生方法中同步重入；
 - [x] `VOLUME_CHANGED` 的 `eventData` 传递新音量 `Integer`；
-      `END_OF_MEDIA` 按实际播放时长触发一次并回到 `PREFETCHED`。
+      `END_OF_MEDIA` 按实际播放时长触发；`setLoopCount` 有限/无限循环每次到结尾
+      都发 `END_OF_MEDIA`，回到开头补发 `STARTED`，有限循环完成才回到 `PREFETCHED`。
 
 **验收**：播放到结尾触发一次 `END_OF_MEDIA`；`stop()` 触发 `STOPPED`；单测已覆盖。
 
@@ -811,7 +814,7 @@ J2ME 没有 blargg 那样的公开「硬件行为测试包」，所以验收资�
 |---|---|---|
 | `packages/jvm/test/` | 解释器指令、异常、线程调度、ClassFile 解析、**分层守卫** | 构造字节码（`helpers/classfile.ts`）+ 自写 Java 类 |
 | `packages/cldc/test/` | `java.lang`/`io`/`util` 原生方法逐条往返 | 直接调 native + 构造字节码 |
-| `packages/midp/test/` | LCDUI、`lcdui.game`、RMS、media、PNG/GIF 解码、Canvas/Display 规范用例 | 构造字节码 + 像素断言 |
+| `packages/midp/test/` | LCDUI、`lcdui.game`、RMS、media、PNG/GIF/JPEG 解码、Canvas/Display 规范用例 | 构造字节码 + 像素断言 |
 | `packages/symbian/test/` | AMS 安装、屏幕合成、`RuntimeSession`、OS 外壳端到端 | 假应用 + 构造 JAR |
 | `packages/j2me/test/` | 套件装配、设备档案、真实 JAR 冒烟、黄金图、**纯 Node 宿主** | 完整 JAR |
 
