@@ -3,7 +3,7 @@ import { createRuntime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
 import type { AudioSink } from "@gausszhou/j2me-pal";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
-import { DisplayHost, installLcdui } from "../src/index.ts";
+import { DisplayHost, Font, installLcdui, type TextPainter } from "../src/index.ts";
 
 const MIDLET = "javax/microedition/midlet/MIDlet";
 const CANVAS = "javax/microedition/lcdui/Canvas";
@@ -260,9 +260,9 @@ function buildMidlet() {
   });
 }
 
-function setup(audio?: AudioSink) {
+function setup(audio?: AudioSink, width = 32, height = 32) {
   const runtime = createRuntime();
-  const host = new DisplayHost(32, 32, undefined, audio);
+  const host = new DisplayHost(width, height, undefined, audio);
   host.properties.set("MIDlet-Name", "Test Suite");
   installLcdui(runtime, host);
   runtime.defineClass(ClassFile.parse(buildCanvas().bytes));
@@ -435,6 +435,78 @@ describe("Command / 软键", () => {
     host.keyPressed(interpreter, -2);
     host.keyPressed(interpreter, -5);
     expect(interpreter.invokeVirtual(host.current, "hit", "()I")).toBe(1);
+  });
+
+  it("render 消费待处理重绘请求，避免宿主每帧重复 paint", () => {
+    const { host, interpreter, midlet } = setup();
+    interpreter.invokeVirtual(midlet, "startApp", "()V");
+    host.repaintRequested = true;
+    expect(host.render(interpreter)).toBe(true);
+    expect(host.repaintRequested).toBe(false);
+  });
+
+  it("底部命令栏与菜单按当前字体高度排版，不裁掉大字号文字", () => {
+    const painter: TextPainter = {
+      measure: (text) => text.length * 7,
+      charWidth: () => 7,
+      height: () => 14,
+      baseline: () => 13,
+      paint(buffer, _text, x, y, rgb, _font, clip) {
+        const clipX = clip?.x ?? 0;
+        const clipY = clip?.y ?? 0;
+        const clipRight = clip ? clip.x + clip.width : buffer.width;
+        const clipBottom = clip ? clip.y + clip.height : buffer.height;
+        const red = (rgb >>> 16) & 0xff;
+        const green = (rgb >>> 8) & 0xff;
+        const blue = rgb & 0xff;
+        for (let row = 0; row < 14; row += 1) {
+          const targetY = y + row;
+          if (targetY < clipY || targetY >= clipBottom || targetY >= buffer.height) continue;
+          for (let column = 0; column < 7; column += 1) {
+            const targetX = x + column;
+            if (targetX < clipX || targetX >= clipRight || targetX >= buffer.width) continue;
+            const index = (targetY * buffer.width + targetX) * 4;
+            buffer.pixels[index] = red;
+            buffer.pixels[index + 1] = green;
+            buffer.pixels[index + 2] = blue;
+            buffer.pixels[index + 3] = 255;
+          }
+        }
+      },
+    };
+    const previous = Font.getTextPainter();
+    Font.setTextPainter(painter);
+    try {
+      const { host, interpreter, midlet } = setup(undefined, 240, 320);
+      interpreter.invokeVirtual(midlet, "startApp", "()V");
+      interpreter.invokeVirtual(host.current, "setupTwoCommands", "()V");
+      host.render(interpreter);
+
+      const at = (x: number, y: number) =>
+        Array.from(host.surface.pixels.subarray((y * host.width + x) * 4, (y * host.width + x) * 4 + 4));
+      // 14px 字体 → 18px 命令栏，文字上下各留 2px；最后一行字像素仍在栏内。
+      const barTop = host.height - 18;
+      expect(at(0, barTop - 1)).toEqual([0, 0, 0, 0]);
+      expect(at(0, barTop)).toEqual([0x22, 0x22, 0x22, 255]);
+      expect(at(4, barTop + 2)).toEqual([255, 255, 255, 255]);
+      expect(at(4, barTop + 15)).toEqual([255, 255, 255, 255]);
+      expect(at(4, host.height - 1)).toEqual([0x22, 0x22, 0x22, 255]);
+
+      // 展开两项菜单：行高 16px，末项文字完整位于白色菜单框与命令栏之间。
+      host.keyPressed(interpreter, -6);
+      host.render(interpreter);
+      const itemHeight = 16;
+      const boxHeight = 2 * itemHeight + 4;
+      const boxTop = barTop - boxHeight;
+      const secondTop = boxTop + 2 + itemHeight;
+      expect(at(8, secondTop)).toEqual([255, 255, 255, 255]);
+      expect(at(8, secondTop + 1)).toEqual([0, 0, 0, 255]);
+      expect(at(8, secondTop + 14)).toEqual([0, 0, 0, 255]);
+      expect(at(8, secondTop + 15)).toEqual([255, 255, 255, 255]);
+      expect(at(200, barTop)).toEqual([0x22, 0x22, 0x22, 255]);
+    } finally {
+      Font.setTextPainter(previous);
+    }
   });
 
   it("透传的 -6/-7 按键也按 Command 语义处理（OS 外壳路径）", () => {

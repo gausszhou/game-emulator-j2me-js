@@ -340,33 +340,11 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       const midlet = appInterpreter.newInstance(midletInfo.className, "()V");
       appInterpreter.beginVirtual(midlet, "startApp", "()V");
 
-      // 游戏常用 repaint + serviceRepaints 写忙等循环等按键，这里同步刷一帧
-      // 并推进事件队列，同时限制单轮次数，避免真死循环打爆调用栈。
-      let inPump = false;
-      let lastSyncPaint = 0;
-      appHost.onServiceRepaints = () => {
-        if (inPump) return;
-        inPump = true;
-        try {
-          // 只渲染，不分发输入事件。
-          //
-          // 这个回调是在 MIDlet 自己的 Java 栈内部被调用的（游戏主循环里的
-          // serviceRepaints()）。如果在这里 dispatchEvents，q.keyPressed 就会
-          // 在游戏循环的中间状态被重入执行，游戏的输入状态机（n.a/n.b 这套
-          // 6 槽按键数组）会被打乱——表现为「按键送达了但只有第一次有效」。
-          // 输入统一由 rAF 主循环每帧分发。
-          // 忙等循环里的 serviceRepaints 一秒能被调用上千次，但一帧只该画一次。
-          // 15ms 节流 ≈ 一次动画帧，避免把 CPU 全烧在重复渲染同一幅画面上。
-          const now = performance.now();
-          if (appHost.repaintRequested && now - lastSyncPaint >= 15) {
-            lastSyncPaint = now;
-            appHost.render(appInterpreter);
-            present();
-          }
-        } finally {
-          inPump = false;
-        }
-      };
+      // 游戏用 `repaint() + serviceRepaints()` 写忙等主循环时，serviceRepaints()
+      // 只作为让出点（noteYield 在单次切片内让出次数达到上限后会交还宿主）。
+      // 真正绘制统一交给下面的 rAF 循环按 repaintRequested 做一次，避免忙等线程
+      // 在回调里渲染一次、rAF 又渲染一次造成重复 paint 与闪屏。
+      appHost.onServiceRepaints = () => undefined;
 
       appHost.interpreter = appInterpreter;
       host = appHost;

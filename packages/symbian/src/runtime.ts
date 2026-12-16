@@ -144,6 +144,9 @@ export class RuntimeSession {
       this.display.properties.set(key, value);
     }
     installLcdui(this.runtime, this.display);
+    // serviceRepaints 由外层 step() 统一在每拍末尾绘制一次，避免忙等循环
+    // 在单拍里同步重绘多次（仙剑等游戏会因此画面闪动）。
+    this.display.onServiceRepaints = () => undefined;
     // 位图字体由宿主注入；这里退回内置 5×7 字模也能跑，只是中文会缺字。
     this.display.enableEventThread();
   }

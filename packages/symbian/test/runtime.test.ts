@@ -260,6 +260,23 @@ describe("RuntimeSession：启动与帧推进", () => {
     session.destroy();
   });
 
+  it("serviceRepaints 由 step 末尾统一绘制，不在单拍内同步重绘", () => {
+    const { session } = makeSession();
+    session.start();
+    session.step();
+    const interpreter = session.interpreterInstance!;
+    const canvas = session.display.current;
+    const paintsBefore = interpreter.invokeVirtual(canvas, "paints", "()I")!;
+    interpreter.invokeVirtual(canvas, "repaint", "()V");
+    interpreter.invokeVirtual(canvas, "serviceRepaints", "()V");
+    // 回调不让出时同步 paint，绘制留给当前拍末尾的 step。
+    expect(interpreter.invokeVirtual(canvas, "paints", "()I")).toBe(paintsBefore);
+    expect(session.display.repaintRequested).toBe(true);
+    session.step();
+    expect(interpreter.invokeVirtual(canvas, "paints", "()I")).toBe(paintsBefore + 1);
+    session.destroy();
+  });
+
   it("startApp 还没执行到返回时也能 pause/resume（主线程有挂起帧）", () => {
     const { session } = makeSession();
     session.start();

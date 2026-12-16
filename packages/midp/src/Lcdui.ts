@@ -349,13 +349,18 @@ export class DisplayHost {
         interpreter.invokeNested(this.shown, "showNotify", "()V");
       }
     }
+
+    // 本次 paint 完成即消费掉待处理重绘请求；若 paint 内部又调用 repaint()，
+    // 或仍有视频覆盖层在播放，下面会重新置位。否则宿主每帧都会误以为需要重绘，
+    // 对「repaint + serviceRepaints 主循环」的游戏会造成每帧重复 paint（闪屏）。
+    this.repaintRequested = false;
     const kind = interpreter.runtime.classNameOf(this.current);
     const highLevel = [TEXTBOX, ALERT, LIST, FORM].find((base) =>
       this.isSubclassOf(interpreter, kind, base),
     );
     if (highLevel) {
       this.drawHighLevel(interpreter, highLevel);
-      this.repaintRequested = renderVideoOverlays(interpreter.runtime, this.surface) > 0;
+      if (renderVideoOverlays(interpreter.runtime, this.surface) > 0) this.repaintRequested = true;
       this.drawCommandArea(interpreter);
       this.drawTicker(interpreter);
       return true;
@@ -364,7 +369,7 @@ export class DisplayHost {
       this.graphicsHandle = interpreter.runtime.allocateNative(GRAPHICS, this.graphics);
     }
     interpreter.invokeNested(this.current, "paint", `(L${GRAPHICS};)V`, [this.graphicsHandle]);
-    this.repaintRequested = renderVideoOverlays(interpreter.runtime, this.surface) > 0;
+    if (renderVideoOverlays(interpreter.runtime, this.surface) > 0) this.repaintRequested = true;
     this.drawCommandArea(interpreter);
     return true;
   }
@@ -692,21 +697,24 @@ export class DisplayHost {
     const commands = this.commands.get(this.current) ?? [];
     if (commands.length === 0) return;
     const g = this.uiGraphics;
-    const barHeight = 12;
+    const fontHeight = Math.max(8, g.getFont().getHeight());
+    const barHeight = Math.max(12, fontHeight + 4);
     const top = this.height - barHeight;
+    const textPadding = Math.max(1, Math.floor((barHeight - fontHeight) / 2));
     g.setColor(0x222222);
     g.fillRect(0, top, this.width, barHeight);
     g.setColor(0xffffff);
-    g.drawString(this.commandLabel(interpreter, commands[0]), 4, top + 3, Graphics.TOP | Graphics.LEFT);
+    g.drawString(this.commandLabel(interpreter, commands[0]), 4, top + textPadding, Graphics.TOP | Graphics.LEFT);
     if (commands.length > 1) {
       const last = this.commandLabel(interpreter, commands[commands.length - 1]);
       if (last !== "") {
-        g.drawString(last, this.width - 4, top + 3, Graphics.TOP | Graphics.RIGHT);
+        g.drawString(last, this.width - 4, top + textPadding, Graphics.TOP | Graphics.RIGHT);
       }
     }
     if (!this.menuOpen) return;
 
-    const itemHeight = 12;
+    const itemHeight = Math.max(12, fontHeight + 2);
+    const itemPadding = Math.max(1, Math.floor((itemHeight - fontHeight) / 2));
     const boxHeight = commands.length * itemHeight + 4;
     const boxWidth = Math.min(160, this.width - 8);
     const boxLeft = 4;
@@ -727,7 +735,7 @@ export class DisplayHost {
       g.drawString(
         this.commandLabel(interpreter, commands[i]),
         boxLeft + 4,
-        itemTop + 3,
+        itemTop + itemPadding,
         Graphics.TOP | Graphics.LEFT,
       );
     }
