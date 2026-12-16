@@ -2,13 +2,9 @@ import {
   Shell,
   RuntimeSession,
   decodeIcon,
-  nextScreenSizeId,
   resolveScreenSize,
-  screenSizeId,
-  screenSizeLabel,
   type DecodedIcon,
   type ScreenSize,
-  type ScreenSizeId,
   type SessionStorage,
 } from "@gausszhou/j2me-symbian";
 import { Screen } from "@gausszhou/j2me-symbian";
@@ -26,7 +22,11 @@ import { Font, type TextPainter } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
 import { formatBytes, readResponseBytes } from "./download.ts";
-import { normalizeDeviceProfileId, resolveDeviceProfile } from "../emulator/deviceProfile.ts";
+import {
+  deviceProfileSizeId,
+  normalizeDeviceProfileId,
+  resolveDeviceProfile,
+} from "../emulator/deviceProfile.ts";
 
 /**
  * Symbian 外壳在浏览器里的驱动器（S3）。
@@ -64,8 +64,6 @@ export interface OsHostOptions {
   readonly maxTasks?: number;
   /** 后台任务数超限、按 LRU 销毁旧会话时通知名称（用于 toast 提示）。 */
   readonly onTaskEvicted?: (name: string) => void;
-  /** 初始屏幕分辨率，缺省 240×320；安装/设置加载后以 `custom:screenSize` 为准。 */
-  readonly screenSize?: ScreenSize | ScreenSizeId;
   /** 设备档案 id（platform 字符串来源），缺省 Sony Ericsson S700。 */
   readonly deviceProfile?: string;
   /** JSR-75 虚拟盘存储适配器；缺省使用浏览器 localStorage 适配器。 */
@@ -139,8 +137,10 @@ export class OsHost {
     this.onError = options.onError;
     this.onTaskEvicted = options.onTaskEvicted;
     this.maxTasks = Math.max(2, Math.floor(options.maxTasks ?? DEFAULT_MAX_TASKS));
-    this.screenSizeValue = resolveScreenSize(options.screenSize);
     this.deviceProfileValue = normalizeDeviceProfileId(options.deviceProfile);
+    this.screenSizeValue = resolveScreenSize(
+      deviceProfileSizeId(resolveDeviceProfile(this.deviceProfileValue)),
+    );
     this.fileStorage = options.fileStorage ?? localStorageFileStorage;
     this.pimStorage = options.pimStorage ?? localStoragePimStorage;
     this.services = options.services;
@@ -205,29 +205,15 @@ export class OsHost {
     const profile = resolveDeviceProfile(id);
     const profileChanged = profile.id !== this.deviceProfileValue;
     this.deviceProfileValue = profile.id;
-    const sizeChanged = this.applyScreenSize(profile);
+    const sizeChanged = this.applyScreenSize(deviceProfileSizeId(profile));
     for (const task of this.tasks) task.session.setDeviceProfile(profile);
     if (sizeChanged) {
       this.present();
-      void this.persistScreenSize();
     }
     return profileChanged || sizeChanged;
   }
 
-  /**
-   * 切换分辨率并持久化到系统设置 `custom:screenSize`。
-   *
-   * Shell、前台/后台任务与 canvas 同步调整；运行中的会话会收到 `sizeChanged`。
-   */
-  setScreenSize(size: ScreenSize | ScreenSizeId | string): boolean {
-    const changed = this.applyScreenSize(size);
-    if (!changed) return false;
-    this.present();
-    void this.persistScreenSize();
-    return true;
-  }
-
-  private applyScreenSize(size: ScreenSize | ScreenSizeId | string): boolean {
+  private applyScreenSize(size: ScreenSize | string): boolean {
     const next = resolveScreenSize(size);
     if (
       next.width === this.screenSizeValue.width &&
@@ -239,17 +225,6 @@ export class OsHost {
     this.shell.setScreenSize(next);
     for (const task of this.tasks) task.session.setScreenSize(next);
     return true;
-  }
-
-  private async persistScreenSize(): Promise<void> {
-    try {
-      await this.storage.setSetting(
-        "custom:screenSize",
-        screenSizeId(this.screenSizeValue),
-      );
-    } catch (error) {
-      console.warn("[symbian] 保存屏幕分辨率失败：", error);
-    }
   }
 
   /** 当前内存中保留的任务数（前台 + 后台暂停会话），供验收与设置显示。 */
@@ -339,8 +314,6 @@ export class OsHost {
       const saved = await this.storage.getSetting<"list" | "grid">("custom:menuLayout");
       this.settingsLayout = saved === "grid" ? "grid" : "list";
       this.shell.setMenuLayout(this.settingsLayout);
-      const savedSize = await this.storage.getSetting<string>("custom:screenSize");
-      if (savedSize) this.applyScreenSize(savedSize);
     }
     this.appIcons.clear();
     const cells = apps.map((app) => {
@@ -701,11 +674,6 @@ export class OsHost {
   private settingsItems() {
     return [
       {
-        key: "screenSize",
-        label: "屏幕尺寸",
-        value: screenSizeLabel(this.screenSizeValue),
-      },
-      {
         key: "menuLayout",
         label: "应用列表布局",
         value: this.settingsLayout === "grid" ? "宫格" : "列表",
@@ -727,14 +695,6 @@ export class OsHost {
   }
 
   private async selectSetting(key: string): Promise<void> {
-    if (key === "screenSize") {
-      const next = nextScreenSizeId(screenSizeId(this.screenSizeValue));
-      const changed = this.applyScreenSize(next);
-      if (changed) this.present();
-      this.shell.setSettings(this.settingsItems());
-      if (changed) await this.persistScreenSize();
-      return;
-    }
     if (key !== "menuLayout") return;
     this.settingsLayout = this.settingsLayout === "grid" ? "list" : "grid";
     this.shell.setMenuLayout(this.settingsLayout);

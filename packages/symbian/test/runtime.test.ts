@@ -533,8 +533,8 @@ describe("RuntimeSession：设备档案与扩展分辨率", () => {
     // 实际整屏尺寸覆盖档案原生尺寸
     expect(runtime.systemProperty("j2me.screen.width")).toBe("176");
     expect(runtime.systemProperty("j2me.screen.height")).toBe("220");
-    session.setDeviceProfile(findDeviceProfile("nokia-6230")!);
-    expect(session.platform).toContain("Nokia6230");
+    session.setDeviceProfile(findDeviceProfile("nokia-ngage")!);
+    expect(session.platform).toContain("NokiaN-Gage");
     expect(runtime.systemProperty("j2me.key.key5")).toBe("53");
     expect(runtime.systemProperty("j2me.font.large")).toBe("16");
     session.destroy();

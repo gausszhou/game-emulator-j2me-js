@@ -90,13 +90,6 @@ const STANDARD_FONTSET: DeviceFontSet = {
   large: 16,
 };
 
-const COMPACT_FONTSET: DeviceFontSet = {
-  id: "ark-pixel-compact",
-  small: 10,
-  medium: 12,
-  large: 16,
-};
-
 function profile(
   id: string,
   name: string,
@@ -119,15 +112,6 @@ function profile(
 
 export const DEVICE_PROFILES: readonly DeviceProfile[] = [
   profile("sony-ericsson-s700", "Sony Ericsson S700", "SonyEricssonS700", 240, 320),
-  profile("sony-ericsson-s700i", "Sony Ericsson S700i", "SonyEricssonS700i", 240, 320),
-  profile("sony-ericsson-w900i", "Sony Ericsson W900i", "SonyEricssonW900i", 240, 320),
-  profile(
-    "nokia-6230",
-    "Nokia 6230",
-    "Nokia6230/2.0 (04.44) Profile/MIDP-2.0 Configuration/CLDC-1.1",
-    208,
-    208,
-  ),
   profile(
     "nokia-ngage",
     "Nokia N-Gage",
@@ -141,14 +125,6 @@ export const DEVICE_PROFILES: readonly DeviceProfile[] = [
     "Nokia6600/2.0 (4.03.38) Profile/MIDP-2.0 Configuration/CLDC-1.1",
     176,
     220,
-  ),
-  profile(
-    "samsung-sgh-e700",
-    "Samsung SGH-E700",
-    "SAMSUNG-SGH-E700/1.0 Profile/MIDP-2.0 Configuration/CLDC-1.1",
-    128,
-    160,
-    COMPACT_FONTSET,
   ),
 ];
 

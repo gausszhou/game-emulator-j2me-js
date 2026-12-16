@@ -13,12 +13,10 @@ import type { AudioStyle } from "./emulator/audio.ts";
 import type { FontRenderMode } from "./emulator/fontRender.ts";
 import type { FontSize } from "./emulator/fontSize.ts";
 import type { RenderFilter } from "./emulator/renderFilter.ts";
-import type { ScreenSizeId } from "./emulator/screenSize.ts";
 import {
   deviceProfileFontSize,
   resolveDeviceProfile,
 } from "./emulator/deviceProfile.ts";
-import { screenSizeId as toScreenSizeId } from "@gausszhou/j2me-symbian";
 import { publicUrl } from "./publicUrl.ts";
 
 
@@ -84,8 +82,6 @@ const {
   setFontRenderMode,
   fontSize,
   setFontSize,
-  screenSize,
-  setScreenSize,
   deviceProfile,
   setDeviceProfile,
   keyDown,
@@ -139,16 +135,15 @@ function applyFontSize(size: FontSize): void {
   osHost?.setFontSize(size);
 }
 
-function applyScreenSize(size: ScreenSizeId): void {
-  setScreenSize(size);
-  osHost?.setScreenSize(size);
-}
-
 function applyDeviceProfile(id: string): void {
   setDeviceProfile(id);
   osHost?.setDeviceProfile(id);
   const nextFontSize = deviceProfileFontSize(resolveDeviceProfile(id));
   if (fontSize.value !== nextFontSize) applyFontSize(nextFontSize);
+}
+
+function applyZoom(value: number): void {
+  zoom.value = value;
 }
 
 function openTasks(): void {
@@ -187,12 +182,9 @@ function cycleVolume(): void {
   showToast(next === 0 ? "已静音（0%）" : `音量 ${next}%`);
 }
 
-function notifyZoom(): void {
-  showToast(`缩放 ${zoom.value}×`);
-}
-
 async function captureScreenshot(): Promise<void> {
-  showToast((await screenshot()) ? "截图已保存" : "截图失败");
+  const target = osMode.value ? osCanvas.value : canvas.value;
+  showToast((await screenshot(target)) ? "截图已保存" : "截图失败：没有可截图的画面");
 }
 
 async function requestFullscreen(): Promise<void> {
@@ -427,7 +419,6 @@ onMounted(() => {
       renderFilter: renderFilter.value,
       fontRenderMode: fontRenderMode.value,
       fontSize: fontSize.value,
-      screenSize: screenSize.value,
       deviceProfile: deviceProfile.value,
       onFps: (value) => {
         fps.value = value;
@@ -441,11 +432,6 @@ onMounted(() => {
     });
     osHost.start();
     void osHost.load().then(() => {
-      const loadedSize = osHost?.screenSize;
-      if (loadedSize) {
-        const id = toScreenSizeId(loadedSize);
-        if (id !== screenSize.value) applyScreenSize(id);
-      }
       if (startupParams.has("store")) osHost?.openStore();
     });
     // e2e 钩子：验收脚本用它在浏览器里装 JAR、启动应用、断言视图。
@@ -499,19 +485,6 @@ function onWindowDrop(event: DragEvent): void {
           >
             <ToolIcon name="settings" />
           </button>
-          <select
-            v-model.number="zoom"
-            class="toolbar__zoom"
-            aria-label="缩放"
-            title="缩放"
-            @change="notifyZoom"
-          >
-            <option :value="0.5">0.5×</option>
-            <option :value="1">1×</option>
-            <option :value="1.25">1.25×</option>
-            <option :value="1.5">1.5×</option>
-            <option :value="2">2×</option>
-          </select>
           <button type="button" aria-label="截图" title="截图" @click="captureScreenshot">
             <ToolIcon name="camera" />
           </button>
@@ -696,7 +669,7 @@ function onWindowDrop(event: DragEvent): void {
       :render-filter="renderFilter"
       :font-render-mode="fontRenderMode"
       :font-size="fontSize"
-      :screen-size="screenSize"
+      :zoom="zoom"
       :device-profile="deviceProfile"
       :open="settingsOpen"
       @close="settingsOpen = false"
@@ -704,7 +677,7 @@ function onWindowDrop(event: DragEvent): void {
       @update:render-filter="applyRenderFilter"
       @update:font-render-mode="applyFontRenderMode"
       @update:font-size="applyFontSize"
-      @update:screen-size="applyScreenSize"
+      @update:zoom="applyZoom"
       @update:device-profile="applyDeviceProfile"
     />
 

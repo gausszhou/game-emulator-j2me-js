@@ -1,6 +1,6 @@
 # ADR-0019：屏幕分辨率档案（176×208 / 240×320）
 
-- 状态：接受
+- 状态：接受（部分被 [ADR-0026](./0026-profile-resolution-settings-panel.md) 修订：分辨率不再独立切换与持久化）
 - 日期：2026-12-16
 - 关联：修订 [ADR-0015](./0015-symbian-shell-and-ams.md) §4 · [Symbian OS 方案](../symbian-os-plan.md)
 

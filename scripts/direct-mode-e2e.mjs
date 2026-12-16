@@ -212,32 +212,6 @@ try {
       };
     })()`);
 
-  async function setScreenSize(label) {
-    const opened = await evaluate(`(() => {
-      if (document.querySelector(".settings")) return true;
-      const button = document.querySelector('button[aria-label="设置"]');
-      if (!button) return false;
-      button.click();
-      return true;
-    })()`);
-    expect(opened, "找不到设置按钮");
-    await waitFor("Boolean(document.querySelector('.settings'))", "设置面板打开");
-    const picked = await evaluate(`(() => {
-      const group = document.querySelector('.settings__group[aria-label="屏幕分辨率"]');
-      if (!group) return false;
-      const button = [...group.querySelectorAll("button")].find(
-        (item) => item.textContent?.trim() === ${JSON.stringify(label)},
-      );
-      if (!button) return false;
-      button.click();
-      return true;
-    })()`);
-    expect(picked, `设置面板缺少分辨率按钮 ${label}`);
-    await delay(200);
-    await evaluate(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
-    await delay(150);
-  }
-
   async function openSettings() {
     const opened = await evaluate(`(() => {
       if (document.querySelector(".settings")) return true;
@@ -269,7 +243,7 @@ try {
     await closeSettings();
   }
 
-  async function assertActiveSize(size, sizeId, stored, label) {
+  async function assertActiveSize(size, sizeId, label) {
     const state = await readState();
     expect(!state.osMode, `${label}：不应挂载 OS 外壳`, state);
     expect(state.j2me?.running === true, `${label}：MIDlet 应在运行`, state);
@@ -285,9 +259,7 @@ try {
       `${label}：canvas 内在尺寸不对`,
       state.canvas,
     );
-    if (stored !== undefined) {
-      expect(state.stored === stored, `${label}：localStorage 未持久化`, state.stored);
-    }
+    expect(state.stored === null, `${label}：不应再写入独立分辨率持久化`, state.stored);
     expect(state.pixels?.white > 0, `${label}：画面没有绘制，缺少白色 HI`, state.pixels);
     for (const corner of ["topLeft", "topRight", "bottomLeft", "bottomRight"]) {
       expect(
@@ -313,7 +285,6 @@ try {
   const initial = await assertActiveSize(
     { width: 240, height: 320 },
     "240x320",
-    null,
     "初始画面",
   );
   console.log(
@@ -322,49 +293,34 @@ try {
   );
   await shot("01-direct-240x320");
 
-  console.log("2. 切到 176×208：运行中会话随尺寸重建并重绘");
-  await setScreenSize("176×208");
+  console.log("2. 选择设备档案 Nokia N-Gage（176×208）：分辨率随档案切换");
+  await setDeviceProfile("nokia-ngage");
   const small = await assertActiveSize(
     { width: 176, height: 208 },
     "176x208",
-    "176x208",
-    "切到 176×208",
+    "选择设备档案 Nokia N-Gage",
   );
+  expect(small.j2me?.deviceProfile === "nokia-ngage", "调试钩子设备档案未同步", small.j2me?.deviceProfile);
+  expect(small.j2me?.platform?.includes("NokiaN-Gage") === true, "平台串未切到 NokiaN-Gage", small.j2me?.platform);
+  expect(small.storedDevice === "nokia-ngage", "设备档案未持久化", small.storedDevice);
   console.log(
     `   surface=${small.j2me.surfaceSize.width}×${small.j2me.surfaceSize.height}，` +
-      `canvas=${small.canvas.width}×${small.canvas.height}，stored=${small.stored}`,
+      `canvas=${small.canvas.width}×${small.canvas.height}，deviceStored=${small.storedDevice}`,
   );
   await shot("02-direct-176x208");
 
-  console.log("3. 切回 240×320");
-  await setScreenSize("240×320");
+  console.log("3. 切回 Sony Ericsson S700（240×320）");
+  await setDeviceProfile("sony-ericsson-s700");
   const large = await assertActiveSize(
     { width: 240, height: 320 },
     "240x320",
-    "240x320",
-    "切回 240×320",
+    "切换设备档案 Sony Ericsson S700",
   );
-  console.log(
-    `   surface=${large.j2me.surfaceSize.width}×${large.j2me.surfaceSize.height}，` +
-      `canvas=${large.canvas.width}×${large.canvas.height}`,
-  );
+  expect(large.storedDevice === "sony-ericsson-s700", "设备档案未持久化", large.storedDevice);
+  await shot("03-direct-240x320");
 
-  console.log("3.1 切到 128×160（最矮屏）");
-  await setScreenSize("128×160");
-  const tiny = await assertActiveSize(
-    { width: 128, height: 160 },
-    "128x160",
-    "128x160",
-    "切到 128×160",
-  );
-  console.log(
-    `   surface=${tiny.j2me.surfaceSize.width}×${tiny.j2me.surfaceSize.height}，` +
-      `canvas=${tiny.canvas.width}×${tiny.canvas.height}`,
-  );
-  await shot("02b-direct-128x160");
-
-  console.log("4. 刷新后从 localStorage 恢复 176×208");
-  await setScreenSize("176×208");
+  console.log("4. 选择 Nokia 6600（176×220）并刷新，验证设备档案恢复分辨率");
+  await setDeviceProfile("nokia-6600");
   await send("Page.navigate", { url: URL_BASE });
   await waitFor(
     "Boolean(window.__j2me?.running && window.__j2me?.surfaceSize)",
@@ -372,77 +328,21 @@ try {
   );
   await delay(300);
   const restored = await assertActiveSize(
-    { width: 176, height: 208 },
-    "176x208",
-    "176x208",
-    "刷新恢复 176×208",
-  );
-  console.log(
-    `   恢复后 surface=${restored.j2me.surfaceSize.width}×${restored.j2me.surfaceSize.height}，` +
-      `canvas=${restored.canvas.width}×${restored.canvas.height}`,
-  );
-  await shot("03-restored-176x208");
-
-  console.log("5. 选择设备档案 Nokia 6600（176×220）：更新平台串与分辨率");
-  await setDeviceProfile("nokia-6600");
-  const profileState = await assertActiveSize(
     { width: 176, height: 220 },
     "176x220",
-    "176x220",
-    "选择设备档案 Nokia 6600",
+    "刷新恢复 Nokia 6600",
   );
-  expect(
-    profileState.j2me?.deviceProfile === "nokia-6600",
-    "调试钩子设备档案未同步",
-    profileState.j2me?.deviceProfile,
-  );
-  expect(
-    profileState.j2me?.platform?.includes("Nokia6600") === true,
-    "平台串未切到 Nokia6600",
-    profileState.j2me?.platform,
-  );
-  expect(
-    profileState.storedDevice === "nokia-6600",
-    "设备档案未持久化",
-    profileState.storedDevice,
-  );
+  expect(restored.j2me?.deviceProfile === "nokia-6600", "刷新后设备档案未恢复", restored.j2me?.deviceProfile);
+  expect(restored.storedDevice === "nokia-6600", "设备档案持久化值不对", restored.storedDevice);
+  expect(restored.j2me?.platform?.includes("Nokia6600") === true, "平台串未切到 Nokia6600", restored.j2me?.platform);
   console.log(
-    `   surface=${profileState.j2me.surfaceSize.width}×${profileState.j2me.surfaceSize.height}，` +
-      `platform=${profileState.j2me.platform}，deviceStored=${profileState.storedDevice}`,
+    `   恢复后 surface=${restored.j2me.surfaceSize.width}×${restored.j2me.surfaceSize.height}，` +
+      `canvas=${restored.canvas.width}×${restored.canvas.height}，deviceStored=${restored.storedDevice}`,
   );
-  await shot("04-direct-device-nokia-6600");
+  await shot("04-restored-nokia-6600");
 
-  console.log("5.1 选择 Samsung SGH-E700（128×160）：字体集跟随档案切到 12px");
-  await setDeviceProfile("samsung-sgh-e700");
-  const samsungState = await assertActiveSize(
-    { width: 128, height: 160 },
-    "128x160",
-    "128x160",
-    "选择设备档案 Samsung SGH-E700",
-  );
-  expect(
-    samsungState.j2me?.deviceProfile === "samsung-sgh-e700",
-    "三星档案未生效",
-    samsungState.j2me?.deviceProfile,
-  );
-  expect(
-    samsungState.j2me?.platform?.includes("SAMSUNG-SGH-E700") === true,
-    "平台串未切到三星",
-    samsungState.j2me?.platform,
-  );
-  expect(
-    samsungState.storedFontSize === "12",
-    "字体集未随设备档案切换为 12px",
-    samsungState.storedFontSize,
-  );
-  console.log(
-    `   surface=${samsungState.j2me.surfaceSize.width}×${samsungState.j2me.surfaceSize.height}，` +
-      `platform=${samsungState.j2me.platform}，fontSize=${samsungState.storedFontSize}`,
-  );
-  await shot("04b-direct-device-samsung-e700");
-
-  console.log("6. 无会话（JAR 加载失败）时占位画面也随分辨率重排");
-  await evaluate(`localStorage.removeItem("j2me:screen-size")`);
+  console.log("5. 无会话（JAR 加载失败）时占位画面也随设备档案重排");
+  await evaluate(`localStorage.removeItem("j2me:device-profile")`);
   const missing = new URL(URL_BASE);
   missing.searchParams.set("os", "0");
   // 用一个必然连接失败的地址，让 loadDemo 走 fetch 失败分支、保持占位画面。
@@ -459,7 +359,7 @@ try {
     })()`,
     "默认占位画面",
   );
-  await setScreenSize("176×208");
+  await setDeviceProfile("nokia-ngage");
   await waitFor(
     `(() => {
       const el = document.querySelector("canvas");
@@ -471,7 +371,7 @@ try {
   );
   const placeholder = await readState();
   expect(placeholder.j2me === null, "占位模式不应启动 MIDlet", placeholder);
-  expect(placeholder.stored === "176x208", "占位模式切换未持久化", placeholder.stored);
+  expect(placeholder.storedDevice === "nokia-ngage", "占位模式设备档案未持久化", placeholder.storedDevice);
   expect(placeholder.pixels?.distinct > 3, "占位画面内容过于单调", placeholder.pixels);
   expect(
     sameColor(placeholder.pixels?.topLeft, SKELETON_BORDER) &&
@@ -481,40 +381,39 @@ try {
   );
   console.log(
     `   占位 canvas=${placeholder.canvas.width}×${placeholder.canvas.height}，` +
-      `stored=${placeholder.stored}`,
+      `deviceStored=${placeholder.storedDevice}`,
   );
   await shot("05-placeholder-176x208");
 
-  console.log("7. ?device= 参数启动时覆盖档案与原生分辨率（208×208）");
+  console.log("6. ?device= 参数启动时覆盖档案与原生分辨率（Nokia 6600，176×220）");
   const deviceUrl = new URL(URL_BASE);
-  deviceUrl.searchParams.set("device", "nokia-6230");
+  deviceUrl.searchParams.set("device", "nokia-6600");
   await send("Page.navigate", { url: deviceUrl.toString() });
   await waitFor(
     "Boolean(window.__j2me?.running && window.__j2me?.surfaceSize)",
     "?device= 启动 hello-canvas",
   );
   await delay(300);
-  const nokia6230 = await assertActiveSize(
-    { width: 208, height: 208 },
-    "208x208",
-    undefined,
-    "?device=nokia-6230",
+  const nokia6600 = await assertActiveSize(
+    { width: 176, height: 220 },
+    "176x220",
+    "?device=nokia-6600",
   );
   expect(
-    nokia6230.j2me?.deviceProfile === "nokia-6230",
+    nokia6600.j2me?.deviceProfile === "nokia-6600",
     "?device= 未切换设备档案",
-    nokia6230.j2me?.deviceProfile,
+    nokia6600.j2me?.deviceProfile,
   );
   expect(
-    nokia6230.j2me?.platform?.includes("Nokia6230") === true,
+    nokia6600.j2me?.platform?.includes("Nokia6600") === true,
     "?device= 平台串未切换",
-    nokia6230.j2me?.platform,
+    nokia6600.j2me?.platform,
   );
   console.log(
-    `   surface=${nokia6230.j2me.surfaceSize.width}×${nokia6230.j2me.surfaceSize.height}，` +
-      `platform=${nokia6230.j2me.platform}`,
+    `   surface=${nokia6600.j2me.surfaceSize.width}×${nokia6600.j2me.surfaceSize.height}，` +
+      `platform=${nokia6600.j2me.platform}`,
   );
-  await shot("06-device-url-nokia-6230");
+  await shot("06-device-url-nokia-6600");
 
   expect(runtimeErrors.length === 0, "浏览器运行期出现错误", runtimeErrors);
   ws.close();

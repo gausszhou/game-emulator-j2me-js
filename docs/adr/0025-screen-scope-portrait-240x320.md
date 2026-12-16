@@ -1,6 +1,6 @@
 # ADR-0025：屏幕档案范围收敛到最大 240×320 的竖屏
 
-- 状态：接受
+- 状态：接受（设备档案集合由 [ADR-0026](./0026-profile-resolution-settings-panel.md) 进一步收敛为三档）
 - 日期：2026-12-16
 - 关联：修订 [ADR-0020](./0020-device-profiles-and-extended-screens.md) 的尺寸/档案集合
 

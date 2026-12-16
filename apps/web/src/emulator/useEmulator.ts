@@ -17,10 +17,7 @@ import {
 } from "./fontRender.ts";
 import { loadFontSize, saveFontSize, type FontSize } from "./fontSize.ts";
 import {
-  loadScreenSize,
-  normalizeScreenSizeId,
   resolveScreenSize,
-  saveScreenSize,
   type ScreenSizeId,
 } from "./screenSize.ts";
 import {
@@ -45,6 +42,7 @@ import { localStorageRms } from "./rms.ts";
 import { localStorageFileStorage } from "./fileStorage.ts";
 import { localStoragePimStorage } from "./pimStorage.ts";
 import { paintSkeleton } from "./skeleton.ts";
+import { ZOOM_LEVELS } from "./zoom.ts";
 import {
   findDeviceProfile,
   loadDeviceProfileId,
@@ -53,9 +51,6 @@ import {
   saveDeviceProfileId,
   deviceProfileSizeId,
 } from "./deviceProfile.ts";
-
-/** 缩放档位，升序；`cycleZoom` 按这个顺序循环。 */
-const ZOOM_LEVELS = [0.5, 1, 1.25, 1.5, 2] as const;
 
 interface LastBoot {
   suite: Suite;
@@ -88,8 +83,9 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const deviceProfile = ref<string>(
     startupProfile ? startupProfile.id : loadDeviceProfileId(),
   );
-  const screenSize = ref<ScreenSizeId>(
-    startupProfile ? deviceProfileSizeId(startupProfile) : loadScreenSize(),
+  /** 分辨率由设备档案派生，不再单独提供切换与持久化。 */
+  const screenSize = computed<ScreenSizeId>(() =>
+    deviceProfileSizeId(resolveDeviceProfile(deviceProfile.value)),
   );
 
   /** 所有 MIDlet 会话共用一套音频输出；切换/重置时由旧会话的 shutdown 停干净。 */
@@ -462,11 +458,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       .catch(() => undefined);
   }
 
-  /** 切换模拟器整屏分辨率；直接运行模式立即重排 DisplayHost 并刷新 canvas。 */
-  function setScreenSize(next: ScreenSizeId | string): void {
-    const normalized = normalizeScreenSizeId(next);
-    screenSize.value = normalized;
-    saveScreenSize(normalized);
+  /** 按设备档案的原生分辨率重排直接运行模式的 DisplayHost 与 canvas。 */
+  function resizeForScreenSize(normalized: ScreenSizeId): void {
     const size = resolveScreenSize(normalized);
     if (currentRuntime) {
       currentRuntime.setSystemProperty("j2me.screen.width", String(size.width));
@@ -508,10 +501,11 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   function setDeviceProfile(next: string): void {
     const id = normalizeDeviceProfileId(next);
     const profile = resolveDeviceProfile(id);
+    const previousSize = screenSize.value;
     deviceProfile.value = id;
     saveDeviceProfileId(id);
     const sizeId = deviceProfileSizeId(profile);
-    if (screenSize.value !== sizeId) setScreenSize(sizeId);
+    if (previousSize !== sizeId) resizeForScreenSize(sizeId);
     if (currentRuntime) {
       applyProfileToRuntime(currentRuntime, profile, resolveScreenSize(screenSize.value));
     }
@@ -598,12 +592,11 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
    * 某些浏览器要求下载链接先挂到 DOM 上，否则点击被静默丢弃；
    * Blob URL 也避免超长 data URL 在移动端被截断。
    */
-  async function screenshot(): Promise<boolean> {
-    const target = canvas.value;
-    if (!target) return false;
+  async function screenshot(sourceCanvas: HTMLCanvasElement | null = canvas.value): Promise<boolean> {
+    if (!sourceCanvas) return false;
     try {
       const blob = await new Promise<Blob | null>((resolve) =>
-        target.toBlob((value) => resolve(value), "image/png"),
+        sourceCanvas.toBlob((value) => resolve(value), "image/png"),
       );
       if (!blob) return false;
       const url = URL.createObjectURL(blob);
@@ -613,7 +606,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       document.body.append(link);
       link.click();
       link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
       return true;
     } catch (error) {
       status.value = `截图失败：${error instanceof Error ? error.message : String(error)}`;
@@ -859,7 +852,6 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     setRenderFilter,
     setFontRenderMode,
     setFontSize,
-    setScreenSize,
     setDeviceProfile,
     cycleZoom,
     resetZoom,

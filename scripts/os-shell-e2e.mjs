@@ -445,95 +445,44 @@ try {
     process.exitCode = 1;
   }
 
-  console.log("8. 设置页切换屏幕分辨率（176×208 ↔ 240×320）");
+  console.log("8. 设置面板：设备档案自带分辨率（Nokia 6600 176×220 → Sony Ericsson S700 240×320）");
   await evaluate(`(() => {
     document.querySelector('button[aria-label="设置"]')?.click();
     return true;
   })()`);
   await delay(250);
-  const pickedSmall = await evaluate(`(() => {
-    const button = [...document.querySelectorAll(".settings button")].find(
-      (item) => item.textContent?.trim() === "176×208",
-    );
+  const panelShape = await evaluate(`(() => ({
+    resolutionGroup: Boolean(document.querySelector('.settings__group[aria-label="屏幕分辨率"]')),
+    fontSection: [...document.querySelectorAll('.settings__section h3')].some((el) => el.textContent?.trim() === "字体设置"),
+    zoomGroup: Boolean(document.querySelector('.settings__group[aria-label="缩放"]')),
+    toolbarZoomSelect: Boolean(document.querySelector('.toolbar select[aria-label="缩放"]')),
+  }))()`);
+  console.log(`   设置面板结构：${JSON.stringify(panelShape)}`);
+  if (panelShape.resolutionGroup || panelShape.toolbarZoomSelect || !panelShape.fontSection || !panelShape.zoomGroup) {
+    console.error("设置面板结构不符合要求：分辨率独立切换应移除，字体独立分组，缩放为设置面板按钮组");
+    process.exitCode = 1;
+  }
+  const zoomPicked = await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="缩放"]');
+    const button = group ? [...group.querySelectorAll("button")].find((item) => item.textContent?.trim() === "1.5×") : undefined;
     if (!button) return false;
     button.click();
     return true;
   })()`);
-  await delay(300);
-  const smallState = await evaluate(`(() => {
-    const os = window.__os;
-    const canvas = document.querySelector("canvas");
-    const session = os?.currentSession;
-    return {
-      size: os?.screenSize ?? null,
-      shellSize: os?.shell.screenSize ?? null,
-      canvas: canvas ? [canvas.width, canvas.height] : null,
-      sessionWidth: session?.surface.width ?? null,
-      sessionHeight: session?.surface.height ?? null,
-      fullscreen: session?.isFullscreen ?? null,
-      stored: localStorage.getItem("j2me:screen-size"),
-    };
-  })()`);
-  console.log(`   176×208 切换结果：${JSON.stringify(smallState)}`);
-  const smallExpectedHeight = smallState.fullscreen ? 208 : 160;
-  if (
-    !pickedSmall ||
-    smallState.size?.width !== 176 ||
-    smallState.size?.height !== 208 ||
-    smallState.shellSize?.width !== 176 ||
-    smallState.shellSize?.height !== 208 ||
-    smallState.canvas?.[0] !== 176 ||
-    smallState.canvas?.[1] !== 208 ||
-    smallState.sessionWidth !== 176 ||
-    smallState.sessionHeight !== smallExpectedHeight ||
-    smallState.stored !== "176x208"
-  ) {
-    console.error("设置页切换到 176×208 未同步到 Shell / 会话 / canvas");
+  await delay(150);
+  const zoomValue = await evaluate(`document.querySelector('.device')?.style.zoom ?? null`);
+  if (!zoomPicked || !String(zoomValue).includes("1.5")) {
+    console.error(`设置面板缩放按钮组未生效：picked=${zoomPicked}, zoom=${zoomValue}`);
     process.exitCode = 1;
   }
-  await shot("08-resolution-176x208");
-  const pickedLarge = await evaluate(`(() => {
-    const button = [...document.querySelectorAll(".settings button")].find(
-      (item) => item.textContent?.trim() === "240×320",
-    );
-    if (!button) return false;
-    button.click();
+  await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="缩放"]');
+    const button = group ? [...group.querySelectorAll("button")].find((item) => item.textContent?.trim() === "1×") : undefined;
+    button?.click();
     return true;
   })()`);
-  await delay(300);
-  const largeState = await evaluate(`(() => {
-    const os = window.__os;
-    const canvas = document.querySelector("canvas");
-    const session = os?.currentSession;
-    return {
-      size: os?.screenSize ?? null,
-      shellSize: os?.shell.screenSize ?? null,
-      canvas: canvas ? [canvas.width, canvas.height] : null,
-      sessionWidth: session?.surface.width ?? null,
-      sessionHeight: session?.surface.height ?? null,
-      fullscreen: session?.isFullscreen ?? null,
-      stored: localStorage.getItem("j2me:screen-size"),
-    };
-  })()`);
-  console.log(`   240×320 切换结果：${JSON.stringify(largeState)}`);
-  const largeExpectedHeight = largeState.fullscreen ? 320 : 272;
-  if (
-    !pickedLarge ||
-    largeState.size?.width !== 240 ||
-    largeState.size?.height !== 320 ||
-    largeState.shellSize?.width !== 240 ||
-    largeState.shellSize?.height !== 320 ||
-    largeState.canvas?.[0] !== 240 ||
-    largeState.canvas?.[1] !== 320 ||
-    largeState.sessionWidth !== 240 ||
-    largeState.sessionHeight !== largeExpectedHeight ||
-    largeState.stored !== "240x320"
-  ) {
-    console.error("设置页切回 240×320 未同步到 Shell / 会话 / canvas");
-    process.exitCode = 1;
-  }
+  await delay(150);
 
-  console.log("8.1 设备档案切换：Nokia 6600（176×220）→ Sony Ericsson S700（240×320）");
   const pickProfile = async (profileId) => {
     const changed = await evaluate(`(() => {
       const select = document.querySelector('select[aria-label="设备档案"]');
@@ -580,9 +529,9 @@ try {
     !String(nokiaState.platform ?? "").includes("Nokia6600") ||
     nokiaState.deviceProfile !== "nokia-6600" ||
     nokiaState.storedDevice !== "nokia-6600" ||
-    nokiaState.storedSize !== "176x220"
+    nokiaState.storedSize !== null
   ) {
-    console.error("设备档案切换未同步到平台串 / 分辨率 / 会话 / canvas");
+    console.error("设备档案切换未同步到平台串 / 分辨率 / 会话 / canvas，或残留独立分辨率持久化");
     process.exitCode = 1;
   }
   await shot("08-device-nokia-6600");
@@ -603,9 +552,9 @@ try {
     !String(s700State.platform ?? "").includes("SonyEricsson") ||
     s700State.deviceProfile !== "sony-ericsson-s700" ||
     s700State.storedDevice !== "sony-ericsson-s700" ||
-    s700State.storedSize !== "240x320"
+    s700State.storedSize !== null
   ) {
-    console.error("设备档案切回 S700 未同步到平台串 / 分辨率 / 会话 / canvas");
+    console.error("设备档案切回 S700 未同步到平台串 / 分辨率 / 会话 / canvas，或残留独立分辨率持久化");
     process.exitCode = 1;
   }
   await evaluate(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);

@@ -3,9 +3,9 @@ import { onBeforeUnmount, watch } from "vue";
 import { AUDIO_STYLES, type AudioStyle } from "../emulator/audio.ts";
 import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.ts";
 import { FONT_SIZES, type FontSize } from "../emulator/fontSize.ts";
-import { SCREEN_SIZES, type ScreenSizeId } from "../emulator/screenSize.ts";
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 import { DEVICE_PROFILES } from "../emulator/deviceProfile.ts";
+import { ZOOM_LEVELS } from "../emulator/zoom.ts";
 
 const props = defineProps<{
   open: boolean;
@@ -13,7 +13,7 @@ const props = defineProps<{
   renderFilter: RenderFilter;
   fontRenderMode: FontRenderMode;
   fontSize: FontSize;
-  screenSize: ScreenSizeId;
+  zoom: number;
   deviceProfile: string;
   showHits: boolean;
 }>();
@@ -23,7 +23,7 @@ const emit = defineEmits<{
   "update:renderFilter": [value: RenderFilter];
   "update:fontRenderMode": [value: FontRenderMode];
   "update:fontSize": [value: FontSize];
-  "update:screenSize": [value: ScreenSizeId];
+  "update:zoom": [value: number];
   "update:deviceProfile": [value: string];
   "update:showHits": [value: boolean];
 }>();
@@ -60,8 +60,8 @@ function selectFontSize(size: FontSize): void {
   emit("update:fontSize", size);
 }
 
-function selectScreenSize(size: ScreenSizeId): void {
-  emit("update:screenSize", size);
+function selectZoom(level: number): void {
+  emit("update:zoom", level);
 }
 
 function selectDeviceProfile(event: Event): void {
@@ -141,6 +141,26 @@ function toggleShowHits(): void {
           </div>
         </div>
         <div class="settings__row">
+          <span>缩放</span>
+          <div class="settings__group" role="group" aria-label="缩放">
+            <button
+              v-for="level in ZOOM_LEVELS"
+              :key="level"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': props.zoom === level }"
+              :aria-pressed="props.zoom === level"
+              @click="selectZoom(level)"
+            >
+              {{ level }}×
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings__section">
+        <h3>字体设置</h3>
+        <div class="settings__row">
           <span>字体渲染</span>
           <div class="settings__group" role="group" aria-label="字体渲染">
             <button
@@ -153,22 +173,6 @@ function toggleShowHits(): void {
               @click="selectFontRenderMode(fontMode.id)"
             >
               {{ fontMode.label }}
-            </button>
-          </div>
-        </div>
-        <div class="settings__row">
-          <span>屏幕分辨率</span>
-          <div class="settings__group" role="group" aria-label="屏幕分辨率">
-            <button
-              v-for="size in SCREEN_SIZES"
-              :key="size.id"
-              type="button"
-              class="settings__group-button"
-              :class="{ 'settings__group-button--active': props.screenSize === size.id }"
-              :aria-pressed="props.screenSize === size.id"
-              @click="selectScreenSize(size.id)"
-            >
-              {{ size.label }}
             </button>
           </div>
         </div>
