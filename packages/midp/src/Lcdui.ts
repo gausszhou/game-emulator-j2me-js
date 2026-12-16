@@ -2908,17 +2908,15 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     graphicsOf(args[0]).drawRoundRect(args[1], args[2], args[3], args[4], args[5], args[6]);
     return undefined;
   });
-  runtime.registerNative(GRAPHICS, "setStrokeStyle", "(I)V", (_runtime, args) => {
-    graphicsOf(args[0]).setStrokeStyle(args[1]);
-    return undefined;
-  });
+  runtime.registerNative(GRAPHICS, "setStrokeStyle", "(I)V", (_runtime, args) =>
+    javaGuarded(() => graphicsOf(args[0]).setStrokeStyle(args[1])),
+  );
   runtime.registerNative(GRAPHICS, "getStrokeStyle", "()I", (_runtime, args) =>
     graphicsOf(args[0]).getStrokeStyle(),
   );
-  runtime.registerNative(GRAPHICS, "setAlpha", "(I)V", (_runtime, args) => {
-    graphicsOf(args[0]).setAlpha(args[1]);
-    return undefined;
-  });
+  runtime.registerNative(GRAPHICS, "setAlpha", "(I)V", (_runtime, args) =>
+    javaGuarded(() => graphicsOf(args[0]).setAlpha(args[1])),
+  );
   runtime.registerNative(GRAPHICS, "getAlpha", "()I", (_runtime, args) => graphicsOf(args[0]).getAlpha());
   runtime.registerNative(GRAPHICS, "getRedComponent", "()I", (_runtime, args) =>
     graphicsOf(args[0]).getRedComponent(),

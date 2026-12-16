@@ -316,7 +316,10 @@ export class Graphics {
   private strokeStyle = Graphics.SOLID;
 
   setStrokeStyle(style: number): void {
-    this.strokeStyle = style === Graphics.DOTTED ? Graphics.DOTTED : Graphics.SOLID;
+    if (style !== Graphics.SOLID && style !== Graphics.DOTTED) {
+      throw new ArgumentError(`setStrokeStyle 的样式非法：${style}`);
+    }
+    this.strokeStyle = style;
   }
 
   getStrokeStyle(): number {
@@ -355,7 +358,11 @@ export class Graphics {
 
   /** 透明度：MIDP 2.0 的 `setAlpha` 影响后续所有绘制。 */
   setAlpha(alpha: number): void {
-    this.alpha = Math.max(0, Math.min(255, alpha));
+    // 规范：alpha 必须在 0–255，越界抛 IllegalArgumentException（不能静默夹取）。
+    if (alpha < 0 || alpha > 255) {
+      throw new ArgumentError(`setAlpha 的透明度越界：${alpha}`);
+    }
+    this.alpha = alpha;
   }
 
   getAlpha(): number {
