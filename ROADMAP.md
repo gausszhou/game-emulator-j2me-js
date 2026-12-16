@@ -7,7 +7,7 @@
 > 四款真实游戏（仙剑 + 彩虹城堡 1/2/3）与 15/15 商店样本（含 JBenchmark 系列）通过端到端验收；
 > 同一套 MIDP 实现可跑在浏览器与 Node 两种宿主上。
 > v1.1 扩展项中，**M8（MMAPI）、M9（Nokia UI）、M10（M3G 三档）与 M3D 独立模块已落地**；
-> 阶段 12 的 WMA、Sprint/Samsung 厂商 API 与 JSR-75/82/256 基础能力已接入。
+> 阶段 12 的 WMA、Sprint/Samsung 厂商 API、JSR-75/82/256 与可选 PAL 服务注入（ADR-0023/0024）已接入。
 > 决策见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md) 与 [ADR-0017](docs/adr/0017-m3g-renderer.md)。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
@@ -400,7 +400,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] 设备档案（DeviceProfile）：名称、屏幕尺寸、`microedition.platform`、键码表、软键码、字体集（写入系统属性；宿主虚拟键位与字号选择跟随档案，实体键盘/字号仍可手动覆盖）
 - [x] 首档 **SonyEricsson S700**（240×320，`microedition.platform` = `SonyEricssonS700`），另备 S700i / W900i 档案（ADR-0020）
       首批目标由 KEmulator 以 SE S700 / S700i / W900i 配置运行，默认不要用 S40 档案
-- [x] 屏幕尺寸补齐 128×160、176×208、176×220、208×208、320×240、360×640（240×320 由 S700 覆盖）
+- [x] 屏幕尺寸补齐 128×160、176×208、176×220、208×208、240×320（最大 240×320，仅竖屏；ADR-0025）
 - [x] 宿主 UI：设备档案选择（浏览器设置面板 + `?device=`，持久化）、缩放档位与等比铺满
 
 **验收**：自写 `mini-game`（Sprite 动画 + TiledLayer 地图 + 碰撞 + 按键移动）稳定 30 FPS；
@@ -622,7 +622,9 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > **M3D（Mascot Capsule Micro3D v3）独立验收线**：不与 M3G 混用。
 > 已以独立模块 `packages/midp/src/m3d/` 接入（定点数数学、布局、纹理与绘制入口）；
 > **《浴火银河.jar》**（`com.mascotcapsule.micro3d.v3.*`）已纳入 `scripts/e2e-samples.mjs` 并通过；
-> 已补 `packages/midp/test/m3d.test.ts` 覆盖数学/布局/纹理/绘制；动画骨骼与部分命令列表细节仍为安全降级。
+> 已补 `packages/midp/test/m3d.test.ts` 覆盖数学/布局/纹理/绘制；并已实现 MBAC 模型 /
+> MTRA 动作表解析（骨骼链与关键帧插值）、Figure 软件光栅化与 drawCommandList 命令列表图元渲染；
+> 真实资源的未公开字段、部分光照/材质/点精灵细节仍安全降级。
 
 ---
 
@@ -663,9 +665,11 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 > 按命中率与实现成本排序；每项都有独立可验证的验收物，不注册空类冒充支持。
 > ADR 见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。
-> 状态：JSR-120/205 本地回环 WMA、Sprint/Samsung 最小 API、JSR-75 FileConnection
-> 虚拟盘宿主持久化（ADR-0021）、PIM 联系人字段/属性/类别存储与 VCARD 串行格式（ADR-0022）、JSR-82 无无线电降级、
-> JSR-256 Sensor 无硬件降级均已实现。
+> 状态：JSR-120/205 本地回环 WMA 与 PAL `MessagingGateway`、Sprint/Samsung 最小 API、
+> JSR-75 FileConnection 虚拟盘宿主持久化（ADR-0021）、PIM 联系人字段/属性/类别/vCard 与
+> `PimStorage` 宿主持久化（ADR-0022/0023）、JSR-82 无无线电降级与 PAL `BluetoothBackend`、
+> JSR-256 无硬件降级与 PAL `SensorProvider`、MMAPI Video/Record 的 PAL `MediaBackend`
+> 窗口均已实现（ADR-0024）。
 
 ### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 规划中
 
@@ -745,7 +749,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | ✅ 完成 |
 | M10-2 | M3G 静态场景 | XL | 静态场景 golden + `pnpm bench:m3g` ≥ 20 FPS（实测 66.0 FPS） | ✅ 完成 |
 | M10-3 | M3G 动画与光照 | XL | 动画/光照/蒙皮单测 + 《狂野飙车3/4》真实样本 e2e | ✅ 完成 |
-| M-3D | Mascot Capsule Micro3D v3 | L | 《浴火银河》e2e；部分命令保留可读降级 | 🚧 部分完成 |
+| M-3D | Mascot Capsule Micro3D v3 | L | 《浴火银河》e2e；MBAC/MTRA 动画骨骼与命令列表已实现，剩余细节近似降级 | 🚧 部分完成 |
 
 **关键路径**：M1 → M2 → M3 串行（M3 依赖 M2 的类库与线程）；M4 与 M5 可在 M3 后半段并行；
 M6 依赖真实 JAR 反馈，最后做；M7 收尾。
@@ -753,9 +757,10 @@ M6 依赖真实 JAR 反馈，最后做；M7 收尾。
 **OS 外壳（M-OS）**：独立于 M1–M7，S0–S6 分步实施，不阻塞主线；
 它复用 `j2me` 的平台装配能力，因此必须排在阶段 0.5（包拆分）之后。
 
-**v1.1 扩展（M8–M10，不阻塞 v1）**：M10 三档与 M3D 已完成；M8 剩余
-`Manager.createPlayer(String)` 的 `resource://`/`file://` 定位器与 `VideoControl`/`RecordControl` 形状；
-M9 剩余 `DirectGraphics` 像素运算、`FullCanvas` 自动全屏与 `DeviceControl`/`SoftkeyCodes`。
+**v1.1 扩展（M8–M10，不阻塞 v1）**：M10 三档与 M3D 已接入（MBAC/MTRA、骨骼动画、
+命令列表与软件光栅化）；M8 定位器与 Video/Record 形状已完成并支持 PAL `MediaBackend`
+（源尺寸/截图/录制写入）；M9 的 DirectGraphics 像素运算、FullCanvas 自动全屏与
+DeviceControl/SoftkeyCodes 均已完成。
 
 ---
 

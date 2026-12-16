@@ -117,9 +117,9 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - 键盘映射：方向键、回车（FIRE）、数字键、`Q`/`W` 软键；
 - 触屏：方向键 / FIRE / 左右软键，横屏自动并排；
 - 地址栏 `?jar=https://…/game.jar` 可直接加载远程套件（需允许 CORS）。
-- 设置面板可切换屏幕分辨率（128×160 / 176×208 / 176×220 / 208×208 / 240×320 / 320×240 / 360×640）
-  与设备档案；地址栏 `?device=nokia-n97` 等可直接以指定机型档案启动；
-  详见 [ADR-0020](./docs/adr/0020-device-profiles-and-extended-screens.md)。
+- 设置面板可切换屏幕分辨率（128×160 / 176×208 / 176×220 / 208×208 / 240×320；最大 240×320，仅竖屏）
+  与设备档案；地址栏 `?device=nokia-6600` 等可直接以指定机型档案启动；
+  详见 [ADR-0020](./docs/adr/0020-device-profiles-and-extended-screens.md) 与 [ADR-0025](./docs/adr/0025-screen-scope-portrait-240x320.md)。
 
 ## 设计要点
 
@@ -129,7 +129,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **信任 preverified**：不做字节码类型校验，只做结构校验；不支持 `jsr` / `ret`。见 [ADR-0004](./docs/adr/0004-trust-preverified-structural-check.md)。
 - **RGBA surface + 内置位图字体**：绘制结果逐像素确定，goldens 才能复现。见 [ADR-0005](./docs/adr/0005-rgba-surface-bitmap-fonts.md)。
 - **数值语义**：`int` 32 位回绕；`long` 用 JVM 的 hi/lo 双槽（[ADR-0007](./docs/adr/0007-long-representation-hi-lo.md)）；`float` 单槽 `Math.fround`、`double` 双槽 `DataView` 位模式（[ADR-0008](./docs/adr/0008-float-double-representation.md)）。
-- **设备档案**：默认 SonyEricsson S700（240×320），另含 S700i / W900i、Nokia N-Gage / 6230 / 6600 / E71 / N97、
+- **设备档案**：默认 SonyEricsson S700（240×320），另含 S700i / W900i、Nokia N-Gage / 6230 / 6600、
   Samsung SGH-E700；档案平台串通过 `microedition.platform` 注入，设置面板与 `?device=` 可切换。
 
 ## 兼容性摘要

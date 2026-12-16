@@ -26,6 +26,9 @@
 | [ADR-0020](./0020-device-profiles-and-extended-screens.md) | 设备档案与扩展屏幕尺寸：七套屏幕尺寸、S700/S700i/W900i 等档案、宿主选择与 `?device=` | 接受 |
 | [ADR-0021](./0021-virtual-file-storage.md) | JSR-75 虚拟盘宿主持久化适配器：PAL `FileStorage`、按命名空间快照落盘 | 接受 |
 | [ADR-0022](./0022-pim-contact-storage.md) | JSR-75 PIM：联系人有值存储、类别/枚举/监听器与官方 API 描述符对齐 | 接受 |
+| [ADR-0023](./0023-pim-host-persistence.md) | JSR-75 PIM 联系人通过 PAL `PimStorage` 持久化，按命名空间保存快照 | 接受 |
+| [ADR-0024](./0024-optional-host-services.md) | 可选包蓝牙/传感器/WMA/MMAPI 通过 PAL `HostServices` 注入，M3D 解析 MBAC/MTRA 与命令列表 | 接受 |
+| [ADR-0025](./0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640 | 接受 |
 
 ## 写作约定
 

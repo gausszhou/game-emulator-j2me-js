@@ -1,6 +1,6 @@
 # ADR-0020：设备档案与扩展屏幕尺寸
 
-- 状态：接受
+- 状态：接受（尺寸/档案集合部分被 [ADR-0025](./0025-screen-scope-portrait-240x320.md) 修订）
 - 日期：2026-12-16
 - 关联：修订 [ADR-0019](./0019-screen-resolution-profiles.md) · 补充 [ADR-0015](./0015-symbian-shell-and-ams.md)
 

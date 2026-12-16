@@ -27,7 +27,7 @@ apps/web / 脚本
 | 套件 | `Suite`：读 `META-INF/MANIFEST.MF`，**JAD 覆盖 manifest**，解析 `MIDlet-N` 列表与图标 |
 | 属性 | `Attributes`：大小写不敏感，支持 `Key: Value` 与 `Key: Value` 续行 |
 | 类路径 | `ClassPath`：JVM 内部名 → `ClassFile`，带缓存，缺类抛 `ClassNotFoundException` |
-| 设备档案 | `DEVICE_PROFILES`（Sony Ericsson S700 / S700i / W900i、Nokia N-Gage / 6230 / 6600 / E71 / N97、Samsung SGH-E700），每档含 keymap / softkeys / fontSet；`applyDeviceProfile` 写平台串、屏幕、键码与字体属性 |
+| 设备档案 | `DEVICE_PROFILES`（Sony Ericsson S700 / S700i / W900i、Nokia N-Gage / 6230 / 6600、Samsung SGH-E700），每档含 keymap / softkeys / fontSet；`applyDeviceProfile` 写平台串、屏幕、键码与字体属性 |
 | 透传 | `export *` 自 `midp`；`midp` 再导出 `cldc` / PAL，`cldc` 再导出 `jvm` 公共接口，因此 `j2me` 单一入口仍能看到全部下层符号 |
 
 解释器、`Runtime`、线程调度、`float` / `long` 语义都在 [`@gausszhou/j2me-jvm`](../jvm/README.md)；

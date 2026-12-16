@@ -33,12 +33,12 @@
 | 缺失项 | 影响 | 为什么不补 |
 |---|---|---|
 | `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
-| 视频解码/录制输出 | `VideoControl` / `RecordControl` 已提供规范类形状与状态方法，不包含真实视频编解码/录制媒体写入 | 按阶段 8 范围只补形状与资源定位器 |
+| 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024 |
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | 3D 游戏无法运行 | **M3G-1 已完成**：`javax.microedition.m3g.*` 30 个公共类/常量已注册，调用抛可读的「当前版本暂不支持 M3G (JSR-184) 3D」并记录诊断；M3G-2/3（静态场景、动画光照）仍规划中，见 ADR-0017 与阶段 10。OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
-| JSR-75 / JSR-82 / JSR-256 | 已补 `FileConnection` 虚拟盘读写与宿主存储持久化（ADR-0021，浏览器 localStorage 按命名空间/应用 uid 隔离）、PIM 联系人字段/属性/类别存储与官方描述符对齐（ADR-0022）、`BluetoothStateException` 无无线电降级、Sensor 空发现；真实硬件/运营商能力不伪造 | 需要宿主注入硬件/存储适配器时才扩展 |
-| JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
+| JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、`FileSystemRegistry`、PIM 联系人字段/属性/类别/vCard 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
+| JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
 
 ### 已补齐的语义（此前登记为限制）
@@ -132,19 +132,23 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 1. 字体用内置位图字体，字形与真机不同（度量对齐，字形可能不一致）。
 2. `long` 用 hi/lo 双槽与 `DataView` 组合运算，语义对齐 JVM 栈，极端密集的 long 运算比真机慢。
 3. TTL/MIDI 用 Web Audio 振荡器近似合成，与设备声音芯片音色不同；MIDI 按 GM program 族选择近似波形。
-4. 屏幕尺寸提供 128×160、176×208、176×220、208×208、240×320、320×240、360×640 七套档案，
-   可在设置页切换并持久化（浏览器 `j2me:screen-size`、OS 存储 `custom:screenSize`），
-   Symbian 外壳/应用区/多任务会话与直接运行模式同步重排；
-   设备档案（SonyEricsson S700 / S700i / W900i、Nokia N-Gage / 6230 / 6600 / E71 / N97、
+4. 屏幕尺寸提供 128×160、176×208、176×220、208×208、240×320 五套竖屏档案（最大 240×320，
+   不提供更高或横屏尺寸，见 ADR-0025），可在设置页切换并持久化（浏览器 `j2me:screen-size`、
+   OS 存储 `custom:screenSize`），Symbian 外壳/应用区/多任务会话与直接运行模式同步重排；
+   设备档案（SonyEricsson S700 / S700i / W900i、Nokia N-Gage / 6230 / 6600、
    Samsung SGH-E700）可在设置面板或 `?device=` 选择，平台串经 `microedition.platform` 注入，
    持久化到 `j2me:device-profile`。游戏自绘分辨率不做像素级「真机自适应」。
-5. JSR-75/82/120/135/256 与 Sprint/Samsung 提供离线可用的基础实现或安全降级；真实网络/运营商/蓝牙无线电/传感器硬件未接入。
-   JSR-75 FileConnection 虚拟盘可通过宿主 `FileStorage` 适配器持久化（浏览器 localStorage
-   `j2me:fs:<name>`，直接模式命名空间 `direct`、OS 模式按应用 uid 隔离）；
-   OS 外壳卸载应用（未选择保留数据）时同步清理该应用 `j2me:fs:<uid>` 快照；
+5. JSR-75/82/120/135/256 与 Sprint/Samsung 提供离线可用的基础实现或安全降级；真实网络/运营商/
+   蓝牙无线电/传感器硬件未内置，宿主可通过 PAL `HostServices`（`BluetoothBackend` /
+   `SensorProvider` / `MessagingGateway` / `MediaBackend`，ADR-0024）注入。
+   JSR-75 FileConnection 虚拟盘、PIM 联系人库分别可通过宿主 `FileStorage` / `PimStorage`
+   持久化（浏览器 localStorage `j2me:fs:<name>` / `j2me:pim:<name>`，直接模式命名空间 `direct`、
+   OS 模式按应用 uid 隔离）；OS 外壳卸载应用（未选择保留数据）时同步清理对应快照；
    PIM 提供 CONTACT_LIST 联系人有值存储（字段/属性/类别/枚举/监听器）与 VCARD 串行格式
-   （`supportedSerialFormats` / `fromSerialFormat` / `toSerialFormat`），联系人数据仅在
-   Runtime 生命周期内存在，EVENT_LIST/TODO_LIST 仍抛 PIMException，其他串行格式未实现。
+   （`supportedSerialFormats` / `fromSerialFormat` / `toSerialFormat`），
+   EVENT_LIST/TODO_LIST 仍抛 PIMException，其他串行格式未实现。
+   M3D 已解析 MBAC 模型与 MTRA 动作表（骨骼/关键帧动画）并实现命令列表图元渲染；
+   真实样本的未公开字段与部分光照/材质细节仍近似降级。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能不可用。
@@ -169,17 +173,16 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 12. 软键与退出：Symbian OS 外壳在应用视图下把左右软键（-6/-7）透传给 MIDlet，
     右软键不再强制退出游戏；挂断键走独立的 OS 动作 `Shell.hangup()`，调用
     `destroyApp` 并回到菜单，符合真机上软键与结束键的分工。
-13. 多分辨率（ADR-0019 / ADR-0020）：支持 128×160（普通模式应用区 128×112）、176×208（176×160）、
-    176×220（176×172）、208×208（208×160）、240×320（240×272）、320×240（320×192）、
-    360×640（360×592）七套整屏档案；小于 240 宽时宫格为 2 列，选项/设置/任务/安装页按可用高度自适应，
+13. 多分辨率（ADR-0019 / ADR-0020 / ADR-0025）：支持 128×160（普通模式应用区 128×112）、176×208（176×160）、
+    176×220（176×172）、208×208（208×160）、240×320（240×272）五套竖屏整屏档案（最大 240×320，
+    不支持更高或横屏尺寸）；小于 240 宽时宫格为 2 列，选项/设置/任务/安装页按可用高度自适应，
     128×160 下选项行高压缩、安装对话框夹在软键栏之上、待机时钟与运营商文字不重叠。
     切换分辨率会同步调整 Shell、所有前台/后台任务会话与直接运行 canvas；后台暂停会话只换缓冲，
     不回放 `sizeChanged`，恢复后按新尺寸绘制。
     设备档案决定 `microedition.platform` 与原生分辨率（S700 240×320、N-Gage 176×208、Nokia 6600 176×220、
-    Nokia 6230 208×208、Nokia E71 320×240、Nokia N97 360×640、SGH-E700 128×160），
-    之后可单独改分辨率覆盖；设备档案还带 keymap/softkeys/fontSet 并写入运行时属性，
-    选择档案时浏览器虚拟方向键/软键跟随 keymap/softkeys，字号跟随 fontSet.medium
-    （Samsung 128×160 为 12px，其余为 14px）；实体键盘映射与字号之后仍可手动覆盖。
+    Nokia 6230 208×208、SGH-E700 128×160），之后可单独改分辨率覆盖；设备档案还带
+    keymap/softkeys/fontSet 并写入运行时属性，选择档案时浏览器虚拟方向键/软键跟随 keymap/softkeys，
+    字号跟随 fontSet.medium（Samsung 128×160 为 12px，其余为 14px）；实体键盘映射与字号之后仍可手动覆盖。
 
 ## 自测方法
 
