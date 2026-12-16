@@ -40,10 +40,23 @@ export function registerThreadNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Thread", "toString", "()Ljava/lang/String;", (runtime_, args) => {
     const name = runtime_.getField(args[0], "__name");
     const label = name === 0 ? "main" : runtime_.stringAt(name);
-    return runtime_.internString(`Thread[${label},5,main]`);
+    const priority = runtime_.getField(args[0], "__priority") || 5;
+    return runtime_.internString(`Thread[${label},${priority},main]`);
   });
-  runtime.registerNative("java/lang/Thread", "setPriority", "(I)V", () => undefined);
-  runtime.registerNative("java/lang/Thread", "getPriority", "()I", () => 5);
+  runtime.registerNative("java/lang/Thread", "setPriority", "(I)V", (runtime_, args) => {
+    // 规范：优先级必须在 MIN_PRIORITY(1)..MAX_PRIORITY(10)。调度器不按优先级抢占，
+    // 但 getPriority() 必须读回设置值，否则游戏读取优先级做逻辑判断时会出错。
+    const priority = args[1];
+    if (priority < 1 || priority > 10) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `Thread.setPriority 优先级越界：${priority}`);
+    }
+    runtime_.setField(args[0], "__priority", priority);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Thread", "getPriority", "()I", (runtime_, args) => {
+    const priority = runtime_.getField(args[0], "__priority");
+    return priority === 0 ? 5 : priority;
+  });
   runtime.registerNative("java/lang/Thread", "sleep", "(J)V", (runtime_, args) => {
     // 规范：负值抛 IllegalArgumentException。宿主直接调原生时也要拦住，
     // 不能只依赖解释器里的 invokestatic 特例。
