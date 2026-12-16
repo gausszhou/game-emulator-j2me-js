@@ -34,7 +34,7 @@
 |---|---|---|
 | `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
 | `MIDIControl` / `VideoControl` / `RecordControl` | 部分游戏无法控制 MIDI 音色、无法播视频 | **计划补全**，见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md) 与路线图阶段 8（M8） |
-| Nokia UI 的其余部分（`DeviceControl`、`Sound`、`drawPolygon` 等） | 少量国产游戏会黑屏或无声 | **计划补全**，见 ADR-0014 与阶段 9（M9）；现有 4 个类（`DirectGraphics`/`DirectUtils`/`FullCanvas`/`UI`）只是骨架 |
+| Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | 3D 游戏无法运行 | **M3G-1 已完成**：`javax.microedition.m3g.*` 30 个公共类/常量已注册，调用抛可读的「当前版本暂不支持 M3G (JSR-184) 3D」并记录诊断；M3G-2/3（静态场景、动画光照）仍规划中，见 ADR-0017 与阶段 10。OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
 | 蓝牙 / `FileConnection` / PIM | 原生能力 | ADR-0001 范围外，未纳入 ADR-0014 |

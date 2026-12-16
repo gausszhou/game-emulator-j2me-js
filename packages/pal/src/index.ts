@@ -92,6 +92,22 @@ export interface AudioSink {
   stopTone?(): void;
 }
 
+/**
+ * 可选设备能力（振动/灯光/电量）。
+ *
+ * Nokia `DeviceControl` 等厂商 API 映射到这里；宿主不支持时省略对应方法，
+ * MIDP 侧静默降级为 no-op，不抛异常打断游戏。
+ */
+export interface DeviceSink {
+  setLights?(num: number, level: number): void;
+  flashLights?(durationMs: number): void;
+  startVibra?(frequency: number, durationMs: number): void;
+  stopVibra?(): void;
+  getBatteryLevel?(): number;
+}
+export type VibrationSink = DeviceSink;
+export type DeviceControlSink = DeviceSink;
+
 /** 一份可持久化的 RecordStore 快照。 */
 export interface PersistedStore {
   /** 快照格式版本，后续迁移用。 */

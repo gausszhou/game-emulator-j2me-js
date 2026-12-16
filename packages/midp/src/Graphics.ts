@@ -816,10 +816,18 @@ export class Graphics {
       const start = (row * surfaceWidth + left) * 4;
       for (let column = left; column < right; column += 1) {
         const index = start + (column - left) * 4;
-        pixels[index] = red;
-        pixels[index + 1] = green;
-        pixels[index + 2] = blue;
-        pixels[index + 3] = 255;
+        if (this.alpha >= 255) {
+          pixels[index] = red;
+          pixels[index + 1] = green;
+          pixels[index + 2] = blue;
+          pixels[index + 3] = 255;
+        } else if (this.alpha > 0) {
+          const ratio = this.alpha / 255;
+          pixels[index] = Math.round((pixels[index] ?? 0) * (1 - ratio) + red * ratio);
+          pixels[index + 1] = Math.round((pixels[index + 1] ?? 0) * (1 - ratio) + green * ratio);
+          pixels[index + 2] = Math.round((pixels[index + 2] ?? 0) * (1 - ratio) + blue * ratio);
+          pixels[index + 3] = Math.max(pixels[index + 3] ?? 0, this.alpha);
+        }
       }
     }
   }

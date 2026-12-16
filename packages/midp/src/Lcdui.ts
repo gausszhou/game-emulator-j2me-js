@@ -11,7 +11,7 @@ import {
 import { Font } from "./Font.ts";
 import { Graphics, JavaError } from "./Graphics.ts";
 import { Image, checkImageDimensions } from "./Image.ts";
-import { Surface } from "@gausszhou/j2me-pal";
+import { Surface, type DeviceSink } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
 import { installIo } from "./Io.ts";
 import { installVendor } from "./Vendor.ts";
@@ -164,6 +164,10 @@ export class DisplayHost {
   readonly storage: RmsStorage | undefined;
   /** 宿主音频输出；缺省时静音。 */
   readonly audio: AudioOutput | undefined;
+  /** 宿主可选设备能力（振动/灯光/电量）。 */
+  device: DeviceSink | undefined;
+  /** FullCanvas 自动请求的全屏状态，切换回普通界面时要恢复。 */
+  autoFullScreen = false;
   /** GameCanvas 的按键位图（Canvas.*_PRESSED）。 */
   readonly pressedBits = { pressed: 0 };
 
@@ -211,11 +215,18 @@ export class DisplayHost {
    */
   onFullScreenChange: ((fullscreen: boolean) => void) | undefined;
 
-  constructor(width = 240, height = 320, storage?: RmsStorage, audio?: AudioOutput) {
+  constructor(
+    width = 240,
+    height = 320,
+    storage?: RmsStorage,
+    audio?: AudioOutput,
+    device?: DeviceSink,
+  ) {
     this.width = width;
     this.height = height;
     this.storage = storage;
     this.audio = audio;
+    this.device = device;
     this.surface = new Surface(width, height);
     this.graphics = new Graphics(this.surface);
     this.uiGraphics = new Graphics(this.surface);
@@ -1108,7 +1119,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   ], PUBLIC, CANVAS_CONSTANTS.map(([name]) => constantField(name)));
   defineIfMissing(runtime, canvasClass);
   installGame(runtime, canvasClass, host.pressedBits, host);
-  installVendor(runtime, host.audio);
+  installVendor(runtime, host.audio, host.device);
   installIo(runtime);
   installM3g(runtime);
   installM3d(runtime);
@@ -2619,6 +2630,19 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       });
     }
     host.current = target;
+    // Nokia FullCanvas 固定在整屏显示：切换为它时自动请求全屏，切回普通界面时恢复。
+    let fullCanvas = false;
+    if (target !== 0) {
+      let current: string | null = runtime_.classNameOf(target);
+      while (current && !fullCanvas) {
+        if (current === "com/nokia/mid/ui/FullCanvas") fullCanvas = true;
+        current = runtime_.getClass(current)?.superName ?? null;
+      }
+    }
+    if (fullCanvas !== host.autoFullScreen) {
+      host.autoFullScreen = fullCanvas;
+      host.onFullScreenChange?.(fullCanvas);
+    }
     host.repaintRequested = true;
     host.onRepaint?.();
   };

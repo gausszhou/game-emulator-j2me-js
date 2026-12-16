@@ -6,8 +6,8 @@
 > 当前进度：**M0–M7 与阶段 5 全部完成**，包边界重构（阶段 0.5）与 Symbian OS 外壳（S0–S6）已落地。
 > 四款真实游戏（仙剑 + 彩虹城堡 1/2/3）与 15/15 商店样本（含 JBenchmark 系列）通过端到端验收；
 > 同一套 MIDP 实现可跑在浏览器与 Node 两种宿主上。
-> v1.1 扩展项中，**M10（M3G 三档）与 M3D 独立模块已落地**，M8（MMAPI）与 M9（Nokia UI）大部分完成，
-> 剩余项见阶段 8/9；阶段 12（WMA/Sprint/Samsung）尚未开工。
+> v1.1 扩展项中，**M10（M3G 三档）、M9（Nokia UI）与 M3D 独立模块已落地**，M8（MMAPI）大部分完成，
+> 剩余项见阶段 8；阶段 12（WMA/Sprint/Samsung）尚未开工。
 > 决策见 [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md) 与 [ADR-0017](docs/adr/0017-m3g-renderer.md)。
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
@@ -536,35 +536,36 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
 
-## 阶段 9：Nokia UI 补全 · 规模 M · 进行中（Sound / DirectUtils 已落地）
+## 阶段 9：Nokia UI 补全 · 规模 M · 已完成
 
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。国产游戏命中率最高的垫片，
 > 纯 JS 实现，无新子系统。
 
 ### 9.1 `DirectGraphics` 像素运算 · P0
 
-- [x] `drawImage`（基础与旋转 transform）、`setARGBColor` / `getAlphaComponent`；
-- [ ] `drawPixels`（含 `TYPE_*` 格式）、`drawPolygon` / `fillPolygon`、
-      `drawTriangle` / `fillTriangle`（当前 `fillTriangle` 仍是空实现）、
+- [x] `drawImage`（基础与旋转 transform）、`setARGBColor` / `getAlphaComponent` / `getNativePixelFormat`；
+- [x] `drawPixels`（含 `TYPE_BYTE_*`、`TYPE_USHORT_*`、`TYPE_INT_*` 格式与 90/180/270 旋转/翻转）、
+      `getPixels` 回读、`drawPolygon` / `fillPolygon` / `drawTriangle` / `fillTriangle`、
       `setPixel` / `getPixel`、`blend`（`BLEND_SRC_OVER` / `BLEND_SRC`）。
 
-**验收**：逐像素断言 `setARGBColor` + `drawPixels` 的 alpha 混合结果与 `getPixels` 回读待补。
+**验收**：`packages/midp/test/vendor.test.ts` 逐像素断言 `setARGBColor` + `drawPixels` 的 alpha 混合、
+多边形/三角形与 `getPixels` 回读。
 
 ### 9.2 `FullCanvas` 与 `DirectUtils` · P0
 
-- [x] `DirectUtils.createImage(byte[], int, int)`、`getDirectGraphics(Graphics)`；
-- [~] `FullCanvas`：已注册并继承 `Canvas`，但尚未自动触发全屏布局（240×320），当前验收未达成。
+- [x] `DirectUtils.createImage(byte[], int, int)` / `createImage(int, int, int)`、`getDirectGraphics(Graphics)`；
+- [x] `FullCanvas`：自动请求全屏（应用区回到整屏），切回普通界面时恢复。
 
-**验收**：`FullCanvas` 子类能收到按键且画面铺满 240×320（全屏联动待补）。
+**验收**：`Display.setCurrent(FullCanvas)` 触发全屏回调并恢复；`vendor.test.ts` 覆盖。
 
 ### 9.3 `DeviceControl` 与 `Sound` · P1
 
 - [x] `com.nokia.mid.sound.Sound`：`FORMAT_TONE` / `FORMAT_WAV`、`play`/`stop`/`release`/循环/增益/状态；
-- [ ] `DeviceControl`：`setLights` / `flashLights` / `startVibra` / `stopVibra` / `getBatteryLevel`
-      → 映射到 PAL 可选能力，宿主不支持时降级为 no-op；
-- [ ] `SoftkeyCodes` 常量。
+- [x] `DeviceControl`：`setLights` / `flashLights` / `startVibra` / `stopVibra` / `getBatteryLevel`
+      → 映射到 PAL `DeviceSink`，宿主不支持时降级为 no-op / 默认电量 100；
+- [x] `SoftkeyCodes` 与 `FullCanvas.KEY_*` 常量；`UI` 软键标签可读写。
 
-**验收**：`Sound` 播放触发 PAL 音频调用已通过单测；`DeviceControl` 缺失能力静默降级待补。
+**验收**：`vendor.test.ts` 覆盖设备 sink 调用、无 sink 降级与软键标签。
 
 ---
 
@@ -732,7 +733,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | M7 | 工程化与发布 | M | Pages 演示 + 文档完备 | ✅ |
 | M-OS | Symbian OS 外壳 | L | 安装 UI/图标、多任务、卸载/设置、挂断切后台（S0–S6 完成） | ✅ 完成 |
 | M8 | MMAPI 补全（JSR-135） | L | 事件队列 + 主要控制器 + 多格式音频；定位器与 Video/Record 形状待补 | 🚧 进行中 |
-| M9 | Nokia UI 补全 | M | Sound / DirectUtils 已落地；DirectGraphics 像素运算、FullCanvas 全屏、DeviceControl 待补 | 🚧 进行中 |
+| M9 | Nokia UI 补全 | M | DirectGraphics 像素运算/多边形/alpha、FullCanvas 自动全屏、DeviceControl、SoftkeyCodes | ✅ 完成 |
 | M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | ✅ 完成 |
 | M10-2 | M3G 静态场景 | XL | 静态场景 golden + `pnpm bench:m3g` ≥ 20 FPS（实测 66.0 FPS） | ✅ 完成 |
 | M10-3 | M3G 动画与光照 | XL | 动画/光照/蒙皮单测 + 《狂野飙车3/4》真实样本 e2e | ✅ 完成 |
