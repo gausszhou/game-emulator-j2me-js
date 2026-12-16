@@ -30,6 +30,22 @@ const RECORD_COMPARATOR = "javax/microedition/rms/RecordComparator";
 const RECORD_LISTENER = "javax/microedition/rms/RecordListener";
 const RECORD_ENUMERATION_IMPL = "javax/microedition/rms/BasicRecordEnumeration";
 
+interface EnumerationState {
+  ids: number[];
+  index: number;
+  store: StoreData;
+  destroyed: boolean;
+  /** 记录所属 store 的对象句柄，`rebuild` 需要用它重新建枚举器。 */
+  storeHandle: number;
+  keepUpdated: boolean;
+  /** keepUpdated 时，store 写入后置真，下次访问再惰性重算。 */
+  dirty: boolean;
+  /** `RecordFilter` 句柄，0 表示不过滤。 */
+  filter: number;
+  /** `RecordComparator` 句柄，0 表示保持记录号顺序。 */
+  comparator: number;
+}
+
 interface StoreData {
   readonly name: string;
   records: Map<number, Uint8Array>;
@@ -39,9 +55,14 @@ interface StoreData {
   version: number;
   /** 注册在档上的监听器句柄；写入/删除后要回调它们。 */
   listeners: number[];
+  /** 由该档创建且开启 keepUpdated 的枚举器，用于写入后自动刷新。 */
+  enumerations: EnumerationState[];
   /** `closeRecordStore()` 之后置真；再操作要抛 `RecordStoreException`。 */
   closed: boolean;
 }
+
+/** 单个 RecordStore 的容量上限；超出时按规范抛 RecordStoreFullException。 */
+const MAX_STORE_BYTES = 1024 * 1024;
 
 /** 可 JSON 序列化的一份存档，宿主存储适配器只处理这个形状。 */
 /** 快照形状由 PAL 定义，类库不再持有平台契约。 */
@@ -81,6 +102,7 @@ function restore(name: string, persisted: PersistedStore | undefined): StoreData
       lastModified: Date.now(),
       version: 0,
       listeners: [],
+      enumerations: [],
       closed: false,
     };
   }
@@ -91,6 +113,7 @@ function restore(name: string, persisted: PersistedStore | undefined): StoreData
     lastModified: persisted.lastModified,
     version: persisted.version ?? 0,
     listeners: [],
+    enumerations: [],
     closed: false,
   };
 }
@@ -264,8 +287,19 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     "(Ljava/lang/String;)V",
     (runtime_, args) => {
       const name = runtime_.stringAt(args[0]);
-      storesOf(runtime_).delete(name);
-      storageByRuntime.get(runtime_)?.remove(name);
+      const stores = storesOf(runtime_);
+      const adapter = storageByRuntime.get(runtime_);
+      const persisted = adapter?.list() ?? [];
+      if (!stores.has(name) && !persisted.includes(name)) {
+        throwRms(runtime_, RS_NOT_FOUND, `RecordStore 不存在：${name}`);
+      }
+      const existing = stores.get(name);
+      if (existing) {
+        existing.listeners = [];
+        existing.enumerations = [];
+      }
+      stores.delete(name);
+      adapter?.remove(name);
       return undefined;
     },
   );
@@ -273,6 +307,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.registerNative(RECORD_STORE, "listRecordStores", "()[Ljava/lang/String;", (runtime_) => {
     const names = new Set([...storesOf(runtime_).keys(), ...(storageByRuntime.get(runtime_)?.list() ?? [])]);
     names.delete("");
+    if (names.size === 0) return 0;
     const array = runtime_.allocateArray("Ljava/lang/String;", names.size);
     const values = runtime_.arrayAt(array).values;
     let i = 0;
@@ -306,14 +341,20 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return undefined;
   });
   runtime.registerNative(RECORD_STORE, "getName", "()Ljava/lang/String;", (runtime_, args) =>
-    runtime_.internString(storeOf(args[0]).name),
+    runtime_.internString(requireOpen(runtime_, args[0]).name),
   );
   // 版本号：每次写入递增；规范用它做「记录是否过期」的判据
-  runtime.registerNative(RECORD_STORE, "getVersion", "()I", (_runtime, args) =>
-    storeOf(args[0]).version,
+  runtime.registerNative(RECORD_STORE, "getVersion", "()I", (runtime_, args) =>
+    requireOpen(runtime_, args[0]).version,
   );
-  runtime.registerNative(RECORD_STORE, "setMode", "(I)V", () => undefined);
-  runtime.registerNative(RECORD_STORE, "rebuild", "()V", () => undefined);
+  runtime.registerNative(RECORD_STORE, "setMode", "(I)V", (runtime_, args) => {
+    requireOpen(runtime_, args[0]);
+    return undefined;
+  });
+  runtime.registerNative(RECORD_STORE, "rebuild", "()V", (runtime_, args) => {
+    requireOpen(runtime_, args[0]);
+    return undefined;
+  });
   runtime.registerNative(RECORD_STORE, "getNumRecords", "()I", (runtime_, args) =>
     requireOpen(runtime_, args[0]).records.size,
   );
@@ -335,6 +376,26 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
         "java/lang/ArrayIndexOutOfBoundsException",
         `${what} 区间非法 [${offset}, ${offset + length}) / ${data.length}`,
       );
+    }
+  };
+  const storeSize = (store: StoreData): number => {
+    let size = 0;
+    for (const data of store.records.values()) size += data.length;
+    return size;
+  };
+  const requireCapacity = (
+    runtime_: Runtime,
+    store: StoreData,
+    incoming: number,
+    replaced = 0,
+  ): void => {
+    if (storeSize(store) - replaced + incoming > MAX_STORE_BYTES) {
+      throwRms(runtime_, RS_FULL, `RecordStore 空间不足：${store.name}`);
+    }
+  };
+  const markEnumerationsDirty = (store: StoreData): void => {
+    for (const enumeration of store.enumerations) {
+      if (!enumeration.destroyed && enumeration.keepUpdated) enumeration.dirty = true;
     }
   };
   /** 规范：写入/删除后回调已注册的 `RecordListener`。 */
@@ -373,11 +434,13 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     const length = args[3];
     requireRange(runtime_, source, offset, length, "addRecord");
     const data = Uint8Array.from(source.slice(offset, offset + length), (v) => v & 0xff);
+    requireCapacity(runtime_, store, data.length);
     const id = store.nextId;
     store.nextId += 1;
     store.records.set(id, data);
     store.lastModified = Date.now();
     store.version += 1;
+    markEnumerationsDirty(store);
     persist(storageByRuntime.get(runtime_), store);
     diagnostics.info("rms", "写入记录", { store: store.name, id, bytes: length });
     notify(runtime_, store, "recordAdded", args[0], id);
@@ -390,9 +453,11 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     const source = runtime_.arrayAt(args[2]).values;
     requireRange(runtime_, source, args[3], args[4], "setRecord");
     const data = Uint8Array.from(source.slice(args[3], args[3] + args[4]), (v) => v & 0xff);
+    requireCapacity(runtime_, store, data.length, store.records.get(id)!.length);
     store.records.set(id, data);
     store.lastModified = Date.now();
     store.version += 1;
+    markEnumerationsDirty(store);
     persist(storageByRuntime.get(runtime_), store);
     notify(runtime_, store, "recordChanged", args[0], id);
     return undefined;
@@ -405,6 +470,7 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     }
     store.lastModified = Date.now();
     store.version += 1;
+    markEnumerationsDirty(store);
     persist(storageByRuntime.get(runtime_), store);
     notify(runtime_, store, "recordDeleted", args[0], deletedId);
     return undefined;
@@ -414,32 +480,15 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     if (!data) throwRms(runtime_, RS_BAD_ID, `记录不存在：${args[1]}`);
     return data.length;
   });
-  runtime.registerNative(RECORD_STORE, "getSize", "()I", (_runtime, args) => {
-    let size = 0;
-    for (const data of storeOf(args[0]).records.values()) size += data.length;
-    return size;
-  });
-  runtime.registerNative(RECORD_STORE, "getSizeAvailable", "()I", (_runtime, args) => {
-    let size = 0;
-    for (const data of storeOf(args[0]).records.values()) size += data.length;
-    return 1024 * 1024 - size;
-  });
-  runtime.registerNative(RECORD_STORE, "getNextRecordID", "()I", (_runtime, args) =>
-    storeOf(args[0]).nextId,
+  runtime.registerNative(RECORD_STORE, "getSize", "()I", (runtime_, args) =>
+    storeSize(requireOpen(runtime_, args[0])),
   );
-  interface EnumerationState {
-    ids: number[];
-    index: number;
-    store: StoreData;
-    destroyed: boolean;
-    /** 记录所属 store 的对象句柄，`rebuild` 需要用它重新建枚举器。 */
-    storeHandle: number;
-    keepUpdated: boolean;
-    /** `RecordFilter` 句柄，0 表示不过滤。 */
-    filter: number;
-    /** `RecordComparator` 句柄，0 表示保持记录号顺序。 */
-    comparator: number;
-  }
+  runtime.registerNative(RECORD_STORE, "getSizeAvailable", "()I", (runtime_, args) =>
+    MAX_STORE_BYTES - storeSize(requireOpen(runtime_, args[0])),
+  );
+  runtime.registerNative(RECORD_STORE, "getNextRecordID", "()I", (runtime_, args) =>
+    requireOpen(runtime_, args[0]).nextId,
+  );
   const enumOf = (runtime_: Runtime, handle: number): EnumerationState =>
     runtime_.hostAt<EnumerationState>(handle);
   /** 把记录字节做成 Java `byte[]` 句柄，供回调 `RecordFilter` / `RecordComparator` 用。 */
@@ -457,14 +506,12 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
    * 按 `RecordComparator.compare()` 排序；之前两者都被忽略，导致游戏读存档
    * 时拿到全部记录、顺序也不对。
    */
-  const createEnumeration = (
+  const computeIds = (
     runtime_: Runtime,
-    storeHandle: number,
-    filterHandle = 0,
-    comparatorHandle = 0,
-    keepUpdated = 0,
-  ): number => {
-    const store = storeOf(storeHandle);
+    store: StoreData,
+    filterHandle: number,
+    comparatorHandle: number,
+  ): number[] => {
     let ids = [...store.records.keys()].sort((a, b) => a - b);
 
     if (filterHandle !== 0) {
@@ -496,19 +543,40 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
         return result;
       });
     }
-
-    const handle = runtime_.allocateObject(RECORD_ENUMERATION_IMPL);
-    runtime_.setHost(handle, {
+    return ids;
+  };
+  const createEnumeration = (
+    runtime_: Runtime,
+    storeHandle: number,
+    filterHandle = 0,
+    comparatorHandle = 0,
+    keepUpdated = 0,
+  ): number => {
+    const store = requireOpen(runtime_, storeHandle);
+    const ids = computeIds(runtime_, store, filterHandle, comparatorHandle);
+    const state: EnumerationState = {
       ids,
       index: 0,
       store,
       storeHandle,
       destroyed: false,
       keepUpdated: keepUpdated !== 0,
+      dirty: false,
       filter: filterHandle,
       comparator: comparatorHandle,
-    } satisfies EnumerationState);
+    };
+    const handle = runtime_.allocateObject(RECORD_ENUMERATION_IMPL);
+    runtime_.setHost(handle, state);
+    store.enumerations.push(state);
     return handle;
+  };
+  /** keepUpdated 枚举器在访问前按需重算，避免每次写入都同步回调 Java。 */
+  const touchEnumeration = (runtime_: Runtime, state: EnumerationState): void => {
+    if (state.destroyed || !state.keepUpdated || !state.dirty) return;
+    state.dirty = false;
+    const fresh = computeIds(runtime_, state.store, state.filter, state.comparator);
+    state.ids = fresh;
+    state.index = Math.max(0, Math.min(state.index, fresh.length));
   };
   runtime.registerNative(
     RECORD_STORE,
@@ -525,33 +593,38 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.registerNative(RECORD_STORE, "enumerateRecords", `()L${RECORD_ENUMERATION};`, (runtime_, args) =>
     createEnumeration(runtime_, args[0]),
   );
-  runtime.registerNative(RECORD_STORE, "addRecordListener", `(L${RECORD_LISTENER};)V`, (_runtime, args) => {
-    const store = storeOf(args[0]);
+  runtime.registerNative(RECORD_STORE, "addRecordListener", `(L${RECORD_LISTENER};)V`, (runtime_, args) => {
+    const store = requireOpen(runtime_, args[0]);
     if (args[1] !== 0 && !store.listeners.includes(args[1])) store.listeners.push(args[1]);
     return undefined;
   });
-  runtime.registerNative(RECORD_STORE, "removeRecordListener", `(L${RECORD_LISTENER};)V`, (_runtime, args) => {
-    const store = storeOf(args[0]);
+  runtime.registerNative(RECORD_STORE, "removeRecordListener", `(L${RECORD_LISTENER};)V`, (runtime_, args) => {
+    const store = requireOpen(runtime_, args[0]);
     store.listeners = store.listeners.filter((handle) => handle !== args[1]);
     return undefined;
   });
 
-  runtime.registerNative(RECORD_ENUMERATION_IMPL, "numRecords", "()I", (runtime_, args) =>
-    enumOf(runtime_, args[0]).ids.length,
-  );
+  runtime.registerNative(RECORD_ENUMERATION_IMPL, "numRecords", "()I", (runtime_, args) => {
+    const state = enumOf(runtime_, args[0]);
+    touchEnumeration(runtime_, state);
+    return state.destroyed ? 0 : state.ids.length;
+  });
   const hasNext = (runtime_: Runtime, args: readonly number[]): number => {
     const state = enumOf(runtime_, args[0]);
+    touchEnumeration(runtime_, state);
     return !state.destroyed && state.index < state.ids.length ? 1 : 0;
   };
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "hasNextRecord", "()Z", hasNext);
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "hasNextElement", "()Z", hasNext);
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "nextRecordId", "()I", (runtime_, args) => {
     const state = enumOf(runtime_, args[0]);
+    touchEnumeration(runtime_, state);
     if (state.index >= state.ids.length) throwRms(runtime_, RS_BAD_ID, "没有更多记录");
     return state.ids[state.index];
   });
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "nextRecord", "()[B", (runtime_, args) => {
     const state = enumOf(runtime_, args[0]);
+    touchEnumeration(runtime_, state);
     if (state.index >= state.ids.length) throwRms(runtime_, RS_BAD_ID, "没有更多记录");
     const data = state.store.records.get(state.ids[state.index++]);
     const array = runtime_.allocateArray("B", data?.length ?? 0);
@@ -559,16 +632,22 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     return array;
   });
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "reset", "()V", (runtime_, args) => {
-    enumOf(runtime_, args[0]).index = 0;
+    const state = enumOf(runtime_, args[0]);
+    touchEnumeration(runtime_, state);
+    state.index = 0;
     return undefined;
   });
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "destroy", "()V", (runtime_, args) => {
-    enumOf(runtime_, args[0]).destroyed = true;
+    const state = enumOf(runtime_, args[0]);
+    state.destroyed = true;
+    state.store.enumerations = state.store.enumerations.filter((candidate) => candidate !== state);
     return undefined;
   });
-  runtime.registerNative(RECORD_ENUMERATION_IMPL, "isKeptUpdated", "()Z", () => 0);
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "keepUpdated", "(Z)V", (runtime_, args) => {
-    enumOf(runtime_, args[0]).keepUpdated = args[1] !== 0;
+    const state = enumOf(runtime_, args[0]);
+    const next = args[1] !== 0;
+    if (next && !state.keepUpdated) state.dirty = true;
+    state.keepUpdated = next;
     return undefined;
   });
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "isKeptUpdated", "()Z", (runtime_, args) =>
@@ -577,20 +656,13 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
   runtime.registerNative(RECORD_ENUMERATION_IMPL, "rebuild", "()V", (runtime_, args) => {
     const state = enumOf(runtime_, args[0]);
     // 重建时要把过滤与排序重新跑一遍，否则 rebuild 之后顺序会退回记录号序。
-    const rebuilt = createEnumeration(
-      runtime_,
-      state.storeHandle,
-      state.filter,
-      state.comparator,
-      state.keepUpdated ? 1 : 0,
-    );
-    const fresh = enumOf(runtime_, rebuilt);
-    state.ids = fresh.ids;
+    state.ids = computeIds(runtime_, state.store, state.filter, state.comparator);
     state.index = 0;
+    state.dirty = false;
     return undefined;
   });
 
-  runtime.registerNative(RECORD_STORE, "getLastModified", "()J", (_runtime, args) =>
-    storeOf(args[0]).lastModified | 0,
+  runtime.registerNative(RECORD_STORE, "getLastModified", "()J", (runtime_, args) =>
+    requireOpen(runtime_, args[0]).lastModified,
   );
 }

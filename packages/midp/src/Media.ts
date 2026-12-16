@@ -2,6 +2,8 @@ import {
   ClassFile,
   ConstantPool,
   diagnostics,
+  JavaException,
+  type Interpreter,
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/j2me-jvm";
@@ -133,16 +135,24 @@ interface PlayerState {
   state: number;
   type: string;
   data: Uint8Array;
+  /** Player 对象句柄；事件回调需要把它作为第一个参数传回 Java。 */
+  handle?: number;
   /** ToneControl.setSequence 保存的 Java byte[] 句柄，供 getSequence 原样取回。 */
   sequenceHandle?: number;
   volume: number;
   muted: boolean;
   loop: boolean;
-  /** 监听器句柄；状态变化时回调 `playerUpdate`。 */
+  /** 监听器句柄；状态变化时排入事件队列，由宿主调用 dispatchMediaEvents 回调。 */
   listeners?: number[];
   /** 媒体时间（毫秒）。我们按「从 start 起算的播放时长」估算。 */
   mediaTime?: number;
   duration?: number;
+  /** 本次开始播放的时间戳（Date.now），用于估算媒体时间与 END_OF_MEDIA。 */
+  startedAt?: number;
+  /** 本次播放的预计总时长（毫秒）；未知为 -1。 */
+  playDurationMs?: number;
+  /** 是否已派发过 END_OF_MEDIA，避免重复触发。 */
+  endEmitted?: boolean;
   /** 控制器状态（MMAPI 扩展）。 */
   tempo?: number;
   pitch?: number;
@@ -155,6 +165,103 @@ interface WavData {
   samples: Float32Array;
   sampleRate: number;
   channels: number;
+}
+
+interface MediaEvent {
+  readonly player: number;
+  readonly listeners: number[];
+  readonly event: number;
+  readonly data: number;
+}
+
+interface MediaRuntimeState {
+  readonly queue: MediaEvent[];
+  readonly players: Map<number, PlayerState>;
+}
+
+const mediaStates = new WeakMap<Runtime, MediaRuntimeState>();
+
+function mediaStateOf(runtime: Runtime): MediaRuntimeState {
+  let state = mediaStates.get(runtime);
+  if (!state) {
+    state = { queue: [], players: new Map() };
+    mediaStates.set(runtime, state);
+  }
+  return state;
+}
+
+/** 把 PlayerListener 事件排入队列；实际回调留给宿主事件循环，避免原生方法重入 Java。 */
+function postPlayerEvent(
+  runtime: Runtime,
+  handle: number,
+  player: PlayerState,
+  event: string,
+  data = 0,
+): void {
+  if (!player.listeners || player.listeners.length === 0) return;
+  mediaStateOf(runtime).queue.push({
+    player: handle,
+    listeners: [...player.listeners],
+    event: runtime.internString(event),
+    data,
+  });
+}
+
+/**
+ * 派发 Media 层的异步事件：先检查播放结束（END_OF_MEDIA），再回调 PlayerListener。
+ *
+ * 由 DisplayHost.dispatchEvents 每拍调用；回调使用 `invokeNested` 进入 Java，
+ * 但不在 start()/stop() 等原生方法内部直接调用，保证不重入。
+ */
+export function dispatchMediaEvents(interpreter: Interpreter): number {
+  const runtime = interpreter.runtime;
+  const state = mediaStates.get(runtime);
+  if (!state) return 0;
+  const now = Date.now();
+  for (const [handle, player] of state.players) {
+    if (
+      player.state === PLAYER_STARTED &&
+      !player.loop &&
+      !player.endEmitted &&
+      player.playDurationMs !== undefined &&
+      player.playDurationMs >= 0 &&
+      player.startedAt !== undefined &&
+      now >= player.startedAt + player.playDurationMs
+    ) {
+      player.state = PLAYER_PREFETCHED;
+      player.mediaTime = player.playDurationMs;
+      player.endEmitted = true;
+      postPlayerEvent(runtime, handle, player, "endOfMedia");
+    }
+  }
+  let count = 0;
+  const threeArg = "(Ljavax/microedition/media/Player;Ljava/lang/String;Ljava/lang/Object;)V";
+  const twoArg = "(Ljavax/microedition/media/Player;Ljava/lang/String;)V";
+  while (state.queue.length > 0 && count < 64) {
+    const event = state.queue.shift()!;
+    for (const listener of event.listeners) {
+      if (listener === 0) continue;
+      if (interpreter.hasVirtual(listener, "playerUpdate", threeArg)) {
+        interpreter.invokeNested(listener, "playerUpdate", threeArg, [
+          event.player,
+          event.event,
+          event.data,
+        ]);
+      } else if (interpreter.hasVirtual(listener, "playerUpdate", twoArg)) {
+        interpreter.invokeNested(listener, "playerUpdate", twoArg, [event.player, event.event]);
+      }
+    }
+    count += 1;
+  }
+  return count;
+}
+
+/** 宿主销毁 MIDlet 时清空排队事件与播放器登记表。 */
+export function clearMediaEvents(runtime: Runtime): void {
+  const state = mediaStates.get(runtime);
+  if (!state) return;
+  state.queue.length = 0;
+  state.players.clear();
 }
 
 const IMA_INDEX_TABLE = [
@@ -491,6 +598,7 @@ function classDef(
   superName: string,
   methods: MethodInfo[],
   fields: string[] = [],
+  stringFields: string[] = [],
 ): ClassFile {
   return new ClassFile(name, new Uint8Array(0), {
     minor: 0,
@@ -498,16 +606,30 @@ function classDef(
     accessFlags: PUBLIC,
     superName,
     interfaces: [],
-    fields: fields.map((field) => ({
-      access: PUBLIC | STATIC | 0x0010 | 0x0008,
-      name: field,
-      descriptor: "I",
-      attributes: [],
-    })),
+    fields: [
+      ...fields.map((field) => ({
+        access: PUBLIC | STATIC | 0x0010 | 0x0008,
+        name: field,
+        descriptor: "I",
+        attributes: [],
+      })),
+      ...stringFields.map((field) => ({
+        access: PUBLIC | STATIC | 0x0010 | 0x0008,
+        name: field,
+        descriptor: "Ljava/lang/String;",
+        attributes: [],
+      })),
+    ],
     methods,
     attributes: [],
     constantPool: new ConstantPool([]),
   });
+}
+
+function throwMediaState(runtime: Runtime, method: string): never {
+  const handle = runtime.allocateObject("java/lang/IllegalStateException");
+  runtime.setField(handle, "__message", runtime.internString(`Player 已关闭，不能调用 ${method}`));
+  throw new JavaException(handle);
 }
 
 /** 从 InputStream（ByteArrayInputStream / DataInputStream）读出全部剩余字节。 */
@@ -546,10 +668,13 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     runtime_.setField(args[0], "__message", args[1]);
     return undefined;
   });
-  // PlayerListener 是接口：只有抽象方法，由游戏的实现类覆盖。
+  // PlayerListener 是接口：标准签名为 playerUpdate(Player, String, Object)，由游戏覆盖。
   runtime.defineCoreClass(
     classDef(PLAYER_LISTENER, "java/lang/Object", [
-      abstractMethod("playerUpdate", "(Ljavax/microedition/media/Player;Ljava/lang/String;)V"),
+      abstractMethod(
+        "playerUpdate",
+        "(Ljavax/microedition/media/Player;Ljava/lang/String;Ljava/lang/Object;)V",
+      ),
     ]),
   );
   runtime.defineCoreClass(
@@ -641,6 +766,16 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       "PREFETCHED",
       "STARTED",
       "CLOSED",
+    ], [
+      "STARTED",
+      "STOPPED",
+      "END_OF_MEDIA",
+      "VOLUME_CHANGED",
+      "ERROR",
+      "CLOSED",
+      "DEVICE_AVAILABLE",
+      "DEVICE_UNAVAILABLE",
+      "DURATION_UPDATED",
     ]),
   );
   runtime.defineCoreClass(
@@ -667,6 +802,22 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     runtime.setStatic(runtime.staticKey(PLAYER, name, "I"), value);
   }
   for (const [name, value] of [
+    ["STARTED", "started"],
+    ["STOPPED", "stopped"],
+    ["END_OF_MEDIA", "endOfMedia"],
+    ["VOLUME_CHANGED", "volumeChanged"],
+    ["ERROR", "error"],
+    ["CLOSED", "closed"],
+    ["DEVICE_AVAILABLE", "deviceAvailable"],
+    ["DEVICE_UNAVAILABLE", "deviceUnavailable"],
+    ["DURATION_UPDATED", "durationUpdated"],
+  ] as const) {
+    runtime.setStatic(
+      runtime.staticKey(PLAYER, name, "Ljava/lang/String;"),
+      runtime.internString(value),
+    );
+  }
+  for (const [name, value] of [
     ["VERSION", -2],
     ["TEMPO", -3],
     ["RESOLUTION", -4],
@@ -685,15 +836,28 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
 
   const playerOf = (runtime_: Runtime, handle: number): PlayerState =>
     runtime_.hostAt<PlayerState>(handle);
-  const createPlayer = (runtime_: Runtime, data: Uint8Array, type: string): number =>
-    runtime_.allocateNative(PLAYER, {
+  const createPlayer = (runtime_: Runtime, data: Uint8Array, type: string): number => {
+    const state: PlayerState = {
       state: PLAYER_UNREALIZED,
       type,
       data,
       volume: 50,
       muted: false,
       loop: false,
-    } satisfies PlayerState);
+    };
+    const handle = runtime_.allocateNative(PLAYER, state);
+    state.handle = handle;
+    mediaStateOf(runtime_).players.set(handle, state);
+    return handle;
+  };
+  const postError = (
+    runtime_: Runtime,
+    handle: number,
+    player: PlayerState,
+    message: string,
+  ): void => {
+    postPlayerEvent(runtime_, handle, player, "error", runtime_.internString(message));
+  };
 
   runtime.registerNative(MANAGER, "playTone", "(III)Z", (_runtime, args) => {
     // 音符 → 频率：MIDI 音高 60 = C5 = 261.63Hz
@@ -730,6 +894,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         "audio/amr",
         "audio/3gpp",
         "audio/spmidi",
+        "audio/sp-midi",
         "audio/basic",
       ];
       const supported = [...core];
@@ -765,15 +930,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     MANAGER,
     "createPlayer",
     "(Ljava/lang/String;)Ljavax/microedition/media/Player;",
-    (runtime_) =>
-      runtime_.allocateNative(PLAYER, {
-        state: PLAYER_UNREALIZED,
-        type: "audio/x-wav",
-        data: new Uint8Array(0),
-        volume: 50,
-        muted: false,
-        loop: false,
-      } satisfies PlayerState),
+    (runtime_) => createPlayer(runtime_, new Uint8Array(0), "audio/x-wav"),
   );
 
   runtime.registerNative(PLAYER, "<init>", "()V", () => undefined);
@@ -782,39 +939,66 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
   );
   runtime.registerNative(PLAYER, "realize", "()V", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
+    if (player.state === PLAYER_CLOSED) throwMediaState(runtime_, "realize");
     if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
     return undefined;
   });
   runtime.registerNative(PLAYER, "prefetch", "()V", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
+    if (player.state === PLAYER_CLOSED) throwMediaState(runtime_, "prefetch");
     if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
     if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
     return undefined;
   });
+  const currentMediaTime = (player: PlayerState): number => {
+    if (player.state === PLAYER_STARTED && player.startedAt !== undefined) {
+      const elapsed = Math.max(0, Date.now() - player.startedAt);
+      const duration = player.playDurationMs;
+      return Math.floor(duration !== undefined && duration >= 0 ? Math.min(duration, elapsed) : elapsed);
+    }
+    return Math.floor(player.mediaTime ?? 0);
+  };
+
   runtime.registerNative(PLAYER, "start", "()V", (runtime_, args) => {
-    const player = playerOf(runtime_, args[0]);
-    if (player.state === PLAYER_CLOSED) return undefined;
+    const handle = args[0];
+    const player = playerOf(runtime_, handle);
+    if (player.state === PLAYER_CLOSED) throwMediaState(runtime_, "start");
     // 真机/规范允许 start() 隐式完成 realize + prefetch，而且这很常见：
     // 只判断 PREFETCHED 会让「直接 start()」的游戏音效完全静音。
     const wasStarted = player.state === PLAYER_STARTED;
     if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
     if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
     player.state = PLAYER_STARTED;
+    player.startedAt = Date.now() - Math.max(0, player.mediaTime ?? 0);
+    player.endEmitted = false;
+    player.playDurationMs = -1;
     const kind = sniffAudioType(player.data, player.type);
     if (kind === "audio/x-tone-seq" || player.type.toLowerCase().includes("tone")) {
       // ToneControl.setSequence 会更新 player.data；旧实现只读构造时的空流。
       // 复用的播放器再次 start 时先停旧音效再重播，避免第二次起播静音。
       if (wasStarted && output?.stopTone) output.stopTone();
       output?.playTone(player.data);
+      const total = decodeTtl(player.data).reduce((sum, event) => sum + event.durationMs, 0);
+      player.playDurationMs = total;
+      player.duration = Math.round(total);
     } else if (kind === "audio/x-wav") {
       const wav = decodeWav(player.data);
-      if (wav) output?.playPcm(wav.samples, wav.sampleRate, player.loop);
-      else diagnostics.warn("media", "WAV 解码失败", { bytes: player.data.length });
+      if (wav) {
+        output?.playPcm(wav.samples, wav.sampleRate, player.loop);
+        const durationMs = (wav.samples.length / wav.sampleRate) * 1000;
+        player.playDurationMs = durationMs;
+        player.duration = Math.round(durationMs);
+      } else {
+        diagnostics.warn("media", "WAV 解码失败", { bytes: player.data.length });
+        postError(runtime_, handle, player, "WAV 解码失败");
+      }
     } else if (kind === "audio/midi") {
       // 解析失败要打出来，不要静默无声——很多游戏只在 createPlayer 时判断类型。
       try {
         const song = parseMidi(player.data);
         output?.playMidi?.(song, player.loop);
+        player.playDurationMs = song.duration;
+        player.duration = Math.round(song.duration);
         diagnostics.info("media", "开始播放 MIDI", {
           notes: song.notes.length,
           seconds: Math.round(song.duration / 1000),
@@ -824,6 +1008,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         const message = error instanceof Error ? error.message : String(error);
         diagnostics.error("media", "MIDI 解析失败", { message, bytes: player.data.length });
         console.error(`[j2me] MIDI 解析失败：${message}`);
+        postError(runtime_, handle, player, message);
       }
     } else if (output?.playEncoded) {
       output.playEncoded(player.data, kind, player.loop);
@@ -833,7 +1018,9 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         detected: kind,
         bytes: player.data.length,
       });
+      postError(runtime_, handle, player, `不支持的音频格式：${player.type}`);
     }
+    if (!wasStarted) postPlayerEvent(runtime_, handle, player, "started");
     return undefined;
   });
   /**
@@ -854,25 +1041,39 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     else output.stop();
   };
   runtime.registerNative(PLAYER, "stop", "()V", (runtime_, args) => {
-    const player = playerOf(runtime_, args[0]);
+    const handle = args[0];
+    const player = playerOf(runtime_, handle);
+    if (player.state === PLAYER_CLOSED) throwMediaState(runtime_, "stop");
     if (player.state === PLAYER_STARTED) {
       player.state = PLAYER_PREFETCHED;
+      player.mediaTime = currentMediaTime(player);
       stopPlayerChannel(player);
+      postPlayerEvent(runtime_, handle, player, "stopped");
     }
     return undefined;
   });
   runtime.registerNative(PLAYER, "deallocate", "()V", (runtime_, args) => {
-    const player = playerOf(runtime_, args[0]);
+    const handle = args[0];
+    const player = playerOf(runtime_, handle);
+    if (player.state === PLAYER_CLOSED) throwMediaState(runtime_, "deallocate");
+    const wasStarted = player.state === PLAYER_STARTED;
     stopPlayerChannel(player);
+    if (wasStarted) {
+      player.mediaTime = currentMediaTime(player);
+      postPlayerEvent(runtime_, handle, player, "stopped");
+    }
     if (player.state === PLAYER_REALIZED || player.state === PLAYER_PREFETCHED || player.state === PLAYER_STARTED) {
       player.state = PLAYER_UNREALIZED;
     }
     return undefined;
   });
   runtime.registerNative(PLAYER, "close", "()V", (runtime_, args) => {
-    const player = playerOf(runtime_, args[0]);
+    const handle = args[0];
+    const player = playerOf(runtime_, handle);
+    const wasClosed = player.state === PLAYER_CLOSED;
     stopPlayerChannel(player);
     player.state = PLAYER_CLOSED;
+    if (!wasClosed) postPlayerEvent(runtime_, handle, player, "closed");
     return undefined;
   });
   const controlHandle = (
@@ -964,13 +1165,21 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     return player.duration;
   });
   runtime.registerNative(PLAYER, "getMediaTime", "()J", (runtime_, args) =>
-    playerOf(runtime_, args[0]).mediaTime ?? 0,
+    currentMediaTime(playerOf(runtime_, args[0])),
   );
   runtime.registerNative(PLAYER, "setMediaTime", "(J)J", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
     // 参数是 long（hi/lo 两槽），返回设置后的时间
-    player.mediaTime = args[1] * 4294967296 + (args[2] >>> 0);
-    return player.mediaTime;
+    const requested = args[1] * 4294967296 + (args[2] >>> 0);
+    const duration = player.playDurationMs ?? player.duration;
+    const target = Math.max(
+      0,
+      duration !== undefined && duration >= 0 ? Math.min(duration, requested) : requested,
+    );
+    player.mediaTime = target;
+    if (player.state === PLAYER_STARTED) player.startedAt = Date.now() - target;
+    player.endEmitted = false;
+    return target;
   });
 
   runtime.registerNative(PLAYER, "setLoopCount", "(I)V", (runtime_, args) => {
@@ -978,23 +1187,45 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     return undefined;
   });
 
+  const postVolumeChanged = (
+    runtime_: Runtime,
+    player: PlayerState,
+  ): void => {
+    if (!player.listeners || player.listeners.length === 0) return;
+    const data = runtime_.allocateObject("java/lang/Integer");
+    runtime_.setField(data, "__value", player.muted ? 0 : player.volume);
+    postPlayerEvent(runtime_, player.handle ?? 0, player, "volumeChanged", data);
+  };
   runtime.registerNative(VOLUME, "setLevel", "(I)I", (runtime_, args) => {
     const target = runtime_.hostAt<{ player: PlayerState }>(args[0]);
     const previous = target.player.volume;
-    target.player.volume = Math.max(0, Math.min(100, args[1]));
+    const next = Math.max(0, Math.min(100, args[1]));
+    if (next !== previous) {
+      target.player.volume = next;
+      postVolumeChanged(runtime_, target.player);
+    }
     return previous;
   });
   runtime.registerNative(VOLUME, "getLevel", "()I", (runtime_, args) =>
     runtime_.hostAt<{ player: PlayerState }>(args[0]).player.volume,
   );
   runtime.registerNative(VOLUME, "setMute", "(Z)V", (runtime_, args) => {
-    runtime_.hostAt<{ player: PlayerState }>(args[0]).player.muted = args[1] !== 0;
+    const player = runtime_.hostAt<{ player: PlayerState }>(args[0]).player;
+    const next = args[1] !== 0;
+    if (next !== player.muted) {
+      player.muted = next;
+      postVolumeChanged(runtime_, player);
+    }
     return undefined;
   });
   runtime.registerNative(VOLUME, "setMute", "(Z)Z", (runtime_, args) => {
     const player = runtime_.hostAt<{ player: PlayerState }>(args[0]).player;
     const previous = player.muted;
-    player.muted = args[1] !== 0;
+    const next = args[1] !== 0;
+    if (next !== previous) {
+      player.muted = next;
+      postVolumeChanged(runtime_, player);
+    }
     return previous ? 1 : 0;
   });
   runtime.registerNative(VOLUME, "isMuted", "()Z", (runtime_, args) =>

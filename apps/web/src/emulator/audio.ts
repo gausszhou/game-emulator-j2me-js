@@ -122,8 +122,8 @@ interface EncodedTrack {
 }
 
 interface AudioStyleProfile {
-  /** MIDI 音符按音高选择振荡器波形。 */
-  midiWave(pitch: number): string;
+  /** MIDI 音符按音高与 GM 音色（program）选择振荡器波形。 */
+  midiWave(pitch: number, program: number): string;
   /** MIDI 起音时长（秒）。 */
   midiAttack: number;
   /** MIDI 峰值缩放。 */
@@ -154,9 +154,38 @@ interface AudioStyleProfile {
  *   PCM 降到 22.05kHz / 12bit；
  * - 8Bit：芯片音乐，全部方波 + 线性衰减包络，PCM 降到 11.025kHz / 4bit。
  */
+/** 现代风格的 GM 音色族 → 振荡器近似；让 program change 听得出变化。 */
+function modernMidiWave(pitch: number, program: number): string {
+  const family = Math.floor((program & 0x7f) / 8);
+  switch (family) {
+    case 0: // piano
+      return "triangle";
+    case 1: // chromatic percussion
+    case 9: // pipe
+      return "sine";
+    case 2: // organ
+    case 4: // bass
+    case 7: // brass
+    case 10: // synth lead
+    case 14: // percussive
+      return "square";
+    case 3: // guitar
+    case 6: // ensemble
+    case 8: // reed
+    case 12: // synth effects
+      return "sawtooth";
+    case 5: // strings
+    case 11: // synth pad
+    case 13: // ethnic
+      return "triangle";
+    default:
+      return pitch < 48 ? "square" : pitch < 72 ? "triangle" : "sawtooth";
+  }
+}
+
 const STYLE_PROFILES: Record<AudioStyle, AudioStyleProfile> = {
   modern: {
-    midiWave: (pitch) => (pitch < 48 ? "square" : pitch < 72 ? "triangle" : "sawtooth"),
+    midiWave: modernMidiWave,
     midiAttack: 0.01,
     midiPeak: 0.12,
     midiLinearDecay: false,
@@ -165,7 +194,7 @@ const STYLE_PROFILES: Record<AudioStyle, AudioStyleProfile> = {
     sfxDecay: false,
   },
   retro: {
-    midiWave: (pitch) => (pitch < 48 ? "triangle" : "square"),
+    midiWave: (pitch, _program) => (pitch < 48 ? "triangle" : "square"),
     midiAttack: 0.005,
     midiPeak: 0.1,
     midiLinearDecay: false,
@@ -177,7 +206,7 @@ const STYLE_PROFILES: Record<AudioStyle, AudioStyleProfile> = {
     pcmSmooth: true,
   },
   "8bit": {
-    midiWave: () => "square",
+    midiWave: (_pitch, _program) => "square",
     midiAttack: 0.002,
     midiPeak: 0.09,
     midiLinearDecay: true,
@@ -531,7 +560,7 @@ export class BrowserAudio implements AudioOutput {
       const end = begin + Math.max(0.02, note.duration / 1000);
       const oscillator = context.createOscillator();
       const gain = context.createGain();
-      oscillator.type = profile.midiWave(note.pitch);
+      oscillator.type = profile.midiWave(note.pitch, note.program ?? 0);
       oscillator.frequency.value = 440 * Math.pow(2, (note.pitch - 69) / 12);
       const channelVolume = (song.channelVolume[note.channel] ?? 100) / 127;
       const peak = Math.max(0.01, (note.velocity / 127) * profile.midiPeak * channelVolume);

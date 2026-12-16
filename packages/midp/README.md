@@ -1,7 +1,7 @@
 # @gausszhou/j2me-midp
 
 J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canvas` / `Graphics` /
-`Image` / `Font` / `Command`）、PNG 编解码与内存版 RMS。和核心包一样不依赖 DOM，
+`Image` / `Font` / `Command`）、PNG 编解码、RMS、media 与厂商垫片。和核心包一样不依赖 DOM，
 渲染只写一块 RGBA `Surface`，输入、缩放和音频由浏览器宿主负责。
 
 ## 能力
@@ -11,8 +11,9 @@ J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canv
 | MIDlet | `MIDlet` 生命周期、`Display.getDisplay` / `setCurrent`、`notifyDestroyed`、JAD/manifest 属性 |
 | LCDUI | `Displayable`、`Canvas`（`paint` / 按键 / `showNotify` / `hideNotify`）、`Graphics`（矩形、线、三角形、文字、图片、裁剪、alpha）、`Font`（内置 5×7 点阵）、`Image`（可变 / PNG / 离屏 `getGraphics`）、`Command` 与软键 |
 | PNG | 8 位非隔行颜色类型 0/2/3/4/6，zlib + Adler-32，滤波 0–4；编码用于 golden |
-| RMS | 内存版 `RecordStore`（open / add / get / set / delete / size / list），缺失时抛规范异常 |
-| 事件 | `Display.callSerially` 队列；`keyPressed` / `keyReleased` 由宿主注入 |
+| RMS | `RecordStore` 全 API、持久化适配器、RecordEnumeration / 过滤器 / 排序器 / RecordListener |
+| Media | `Manager` / `Player` 状态机、PlayerListener 事件队列、WAV/MIDI/SP-MIDI/TTL、音频控制器、编码音频经宿主解码 |
+| 事件 | `Display.callSerially` 与媒体事件队列；`keyPressed` / `keyReleased` 由宿主注入 |
 
 ## 快速使用
 
@@ -52,7 +53,9 @@ src/
 ├── Image.ts        # 可变图像与 PNG 图像
 ├── png.ts          # PNG 解码 / 编码
 ├── Surface.ts      # 宿主渲染目标
-├── Rms.ts          # 内存版 RecordStore
+├── Rms.ts          # RecordStore / 枚举器 / 过滤排序 / 监听器
+├── Media.ts        # MMAPI 播放器、音频解码与事件队列
+├── midi.ts         # SMF / SP-MIDI / RMID 解析
 ├── Displayable.ts / Canvas.ts / Display.ts   # 宿主侧骨架
 └── font/           # 点阵字形表
 ```
@@ -85,9 +88,9 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 
 - 图形只支持整数平移/裁剪与 alpha 混合，没有旋转、缩放、`drawRegion` 的变换矩阵；
 - 字体只有 5×7 ASCII（拉丁字母、数字与常用符号），中文会显示为占位；
-- RMS 只在内存中，刷新页面丢失；`RecordStore` 同步 API，没有监听器；
-- `javax.microedition.lcdui.game`、`media`、`io`（Connector）尚未实现；
-- `TextBox` / `List` / `Alert` / `Form` 等高层 UI 与 `Command` 菜单渲染还未补齐。
+- RMS 容量上限 1MB；`RecordStore` 按同步 API 语义实现，监听器同步回调；
+- `Connector`（网络）仅保留接口形状并立即失败；
+- 视频播放与录音控制仅保留接口形状。
 
 ## 相关文档
 

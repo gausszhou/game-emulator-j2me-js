@@ -100,6 +100,27 @@ function parseTrack(bytes: Uint8Array, start: number, end: number): TrackEvent[]
 const DEFAULT_TEMPO = 500_000; // 微秒/四分音符 = 120 BPM
 
 export function parseMidi(bytes: Uint8Array): MidiSong {
+  // RIFF RMID 封装：取出其中的 data 块再按标准 SMF 解析。
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x52 &&
+    bytes[9] === 0x4d &&
+    bytes[10] === 0x49 &&
+    bytes[11] === 0x44
+  ) {
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const size = u32(bytes, offset + 4);
+      if (bytes[offset] === 0x64 && bytes[offset + 1] === 0x61 && bytes[offset + 2] === 0x74 && bytes[offset + 3] === 0x61) {
+        return parseMidi(bytes.subarray(offset + 8, Math.min(bytes.length, offset + 8 + size)));
+      }
+      offset += 8 + size + (size & 1);
+    }
+  }
   if (bytes.length < 14 || bytes[0] !== 0x4d || bytes[1] !== 0x54 || bytes[2] !== 0x68 || bytes[3] !== 0x64) {
     throw new MidiError("不是 MIDI 文件（缺少 MThd）");
   }

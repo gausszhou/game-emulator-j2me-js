@@ -17,7 +17,7 @@ import { installIo } from "./Io.ts";
 import { installVendor } from "./Vendor.ts";
 import { installM3g } from "./m3g/index.ts";
 import { installM3d } from "./m3d/index.ts";
-import { installMedia, type AudioOutput } from "./Media.ts";
+import { clearMediaEvents, dispatchMediaEvents, installMedia, type AudioOutput } from "./Media.ts";
 import { installRms, type RmsStorage } from "./Rms.ts";
 
 /**
@@ -271,6 +271,7 @@ export class DisplayHost {
       count += 1;
     }
     count += this.dispatchSerial(interpreter);
+    count += dispatchMediaEvents(interpreter);
     return count;
   }
 
@@ -532,6 +533,7 @@ export class DisplayHost {
    */
   markSelfDestroyed(): void {
     this.stopAudio();
+    if (this.interpreter) clearMediaEvents(this.interpreter.runtime);
     this.destroyed = true;
     this.eventQueue.length = 0;
     this.serialQueue.length = 0;
@@ -561,6 +563,7 @@ export class DisplayHost {
       }
     }
     this.stopAudio();
+    if (target) clearMediaEvents(target.runtime);
     this.destroyed = true;
     this.eventQueue.length = 0;
     this.serialQueue.length = 0;

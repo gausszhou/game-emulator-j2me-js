@@ -49,13 +49,18 @@ MIDP 2.0（JSR 118）中与「跑游戏」直接相关的 API 范围，作为类
 - `RecordStore.openRecordStore` / `closeRecordStore`、`addRecord` / `getRecord` / `setRecord` / `deleteRecord`、
   `getNumRecords` / `getSize` / `getSizeAvailable` / `getLastModified`、`listRecordStores`、`deleteRecordStore`
 - `RecordEnumeration` / `RecordFilter` / `RecordComparator` / `RecordListener`
-- 语义：record id 从 1 起、不复用；关闭后再打开数据仍在
+- 语义：record id 从 1 起、不复用；过滤/排序回调实际执行，`keepUpdated` 自动刷新；
+  关闭后操作抛 `RecordStoreException`，缺失抛 `RecordStoreNotFoundException` /
+  `InvalidRecordIDException`，超出 1MB 容量抛 `RecordStoreFullException`
+- 持久化：宿主 `RecordStorage` 适配器（浏览器 localStorage / IndexedDB，Node 内存或文件）
 
 ## 音频
 
 `javax.microedition.media`（M5）
 
 - `Manager.createPlayer(InputStream, String)`、`Player` 状态机（`UNREALIZED` → `REALIZED` → `PREFETCHED` → `STARTED`）；
+- `PlayerListener` 事件走宿主事件队列（不重入）：`STARTED` / `STOPPED` / `END_OF_MEDIA` /
+  `VOLUME_CHANGED` / `ERROR` / `CLOSED`，关闭后生命周期操作抛 `IllegalStateException`；
 - 控制器：`ToneControl`（TTL 音序）、`VolumeControl`、`TempoControl`、`PitchControl`、
   `RateControl`、`MIDIControl`（音色库查询/通道音量/短消息状态）；
 - 支持格式：`audio/x-tone-seq`、`audio/x-wav` / `audio/wav`（8/16/24/32-bit PCM、

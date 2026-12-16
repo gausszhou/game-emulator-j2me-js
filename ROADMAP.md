@@ -415,11 +415,12 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ### 5.1 RMS · P0
 
-- [ ] `RecordStore` 全 API：`open` / `close` / `addRecord` / `getRecord` / `setRecord` / `deleteRecord` / `getNumRecords` /
+- [x] `RecordStore` 全 API：`open` / `close` / `addRecord` / `getRecord` / `setRecord` / `deleteRecord` / `getNumRecords` /
       `getSize` / `getSizeAvailable` / `getLastModified` / `listRecordStores` / `deleteRecordStore` / `RecordListener`
 - [x] `RecordEnumeration`：numRecords / nextRecord / nextRecordId / hasNextRecord / reset / destroy / rebuild
-- [ ] `RecordFilter` / `RecordComparator` 回调过滤与排序（当前忽略，按 id 顺序）
-- [ ] 语义：record id 从 1 起、不复用；`InvalidRecordIDException` / `RecordStoreFullException` / `RecordStoreNotFoundException`
+- [x] `RecordFilter` / `RecordComparator` 回调过滤与排序；`keepUpdated` 自动刷新与 `rebuild` 重新计算
+- [x] 语义：record id 从 1 起、不复用；`InvalidRecordIDException` / `RecordStoreFullException`（1MB 容量上限）/
+      `RecordStoreNotFoundException` / `RecordStoreNotOpenException`（关闭后操作校验）
 - [x] 宿主适配器：内存 / `localStorage`；写后同步落盘（防抖 + IndexedDB 留待优化）
 - [x] 存储快照格式（`version` + 记录表），跨版本可迁移
 
@@ -429,19 +430,23 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - [x] `WAV`：8/16-bit PCM、单/双声道解码为 Float32；`Manager.createPlayer(InputStream, "audio/x-wav")`
 - [x] `Player` 状态机：`UNREALIZED` / `REALIZED` / `PREFETCHED` / `STARTED`；`realize` / `prefetch` / `start` / `stop` / `deallocate` / `close`
 - [x] `VolumeControl.setLevel` / `getLevel`（0..100，共享 Player 音量）；宿主用 Web Audio 输出，核心只产 PCM（ADR-0010）
-- [ ] `PlayerListener` 回调走事件队列，不重入
+- [x] `PlayerListener` 回调走事件队列，不重入（`STARTED` / `STOPPED` / `END_OF_MEDIA` /
+      `VOLUME_CHANGED` / `ERROR` / `CLOSED`；`eventData` 按规范传递）
 
 ### 5.3 MIDI · P1
 
 > 首批三个目标各带 16–21 个 `audio/*.mid`（SMF type 1，4–7 轨，division 480），没有 MIDI 就等于全程静音，
 > 因此从 P2 升到 P1：不阻塞 M5 验收，但 M6 前必须有。
 
-- [ ] SP-MIDI 解析（SMF 0/1，音色选择、音量、速度）
-- [ ] 最小合成器（振荡器近似），差异记录；不支持 RMX/AMR/MP3
+- [x] SP-MIDI 解析（SMF 0/1，program change 音色选择、通道音量、tempo 变化、SP-MIDI MIP SysEx 跳过、RIFF RMID 封装）
+- [x] 最小合成器（振荡器近似，按 GM program 族选择音色），差异记录；编码格式 MP3/AAC/Ogg 等经宿主 `decodeAudioData` 播放
 
 **验收**：`rms-acid`（40+ 条记录语义断言）、`tone-acid`（音序 → 事件序列）、`wav-acid`（WAV 头解析与采样流）；
 刷新页面后 RecordStore 数据完整；Player 状态机单测覆盖非法状态迁移；
 首批目标至少一个能循环播放 BGM（MIDI，近似音色即可）。
+
+> 状态：✅ 已完成（2026-12-16）。RMS 监听器/过滤/排序/容量与关闭语义、
+> PlayerListener 事件队列（含 END_OF_MEDIA）、SP-MIDI 解析与 program 近似音色均已补齐并有单测覆盖。
 
 ---
 

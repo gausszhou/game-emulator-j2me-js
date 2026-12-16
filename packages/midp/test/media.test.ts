@@ -1,8 +1,9 @@
-import { Interpreter, Runtime } from "@gausszhou/j2me-jvm";
+import { ClassFile, ConstantPool, Interpreter, Runtime, type MethodInfo } from "@gausszhou/j2me-jvm";
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import type { AudioSink } from "@gausszhou/j2me-pal";
 import { DisplayHost, decodeTtl, decodeWav, installLcdui, sniffAudioType } from "../src/index.ts";
+import { PLAYER_PREFETCHED } from "../src/Media.ts";
 
 /**
  * 播放器停止时只能停自己那条声道。
@@ -43,10 +44,10 @@ function harness(output: AudioSink) {
     runtime.arrayAt(handle).values.splice(0, bytes.length, ...bytes);
     return handle;
   };
-  /** `Manager.createPlayer(InputStream, String)`：造一个空的字节流播放器。 */
-  const createPlayer = (contentType: string) => {
+  /** `Manager.createPlayer(InputStream, String)`：默认空字节流，可传任意音频字节。 */
+  const createPlayer = (contentType: string, bytes: number[] = []) => {
     const input = runtime.allocateObject("java/io/ByteArrayInputStream");
-    runtime.callVirtual(input, "<init>", "([B)V", [byteArray([])]);
+    runtime.callVirtual(input, "<init>", "([B)V", [byteArray(bytes)]);
     return interpreter.invokeStatic(
       "javax/microedition/media/Manager",
       "createPlayer",
@@ -54,7 +55,7 @@ function harness(output: AudioSink) {
       [input, runtime.internString(contentType)],
     )!;
   };
-  return { runtime, interpreter, createPlayer };
+  return { runtime, interpreter, host, createPlayer };
 }
 
 describe("MP3 之外的播放器声道（MIDP-MEDIA-001）", () => {
@@ -367,5 +368,168 @@ describe("MMAPI 控制器（MIDP-MEDIA-004）", () => {
     const controls = h.runtime.callVirtual(player, "getControls", "()[Ljavax/microedition/media/Control;")!;
     expect(h.runtime.arrayAt(controls).values.length).toBeGreaterThanOrEqual(6);
     expect(calls).toEqual([]);
+  });
+});
+
+
+/** 构造一段 8-bit 8kHz 单声道 WAV，用于测试时长与 END_OF_MEDIA。 */
+function wav8(sampleCount: number, sampleRate = 8000): number[] {
+  const fmt = [1, 0, 1, 0, sampleRate & 0xff, (sampleRate >> 8) & 0xff, 0, 0, 0, 0, 0, 0, 1, 0, 8, 0];
+  const data = Array.from({ length: sampleCount }, () => 128);
+  const total = 44 + data.length;
+  return [
+    0x52, 0x49, 0x46, 0x46, (total - 8) & 0xff, ((total - 8) >> 8) & 0xff, 0, 0,
+    0x57, 0x41, 0x56, 0x45,
+    0x66, 0x6d, 0x74, 0x20, 16, 0, 0, 0, ...fmt,
+    0x64, 0x61, 0x74, 0x61, data.length & 0xff, (data.length >> 8) & 0xff, 0, 0, ...data,
+  ];
+}
+
+const PLAYER_LISTENER_IMPL = "test/RecordingPlayerListener";
+
+function definePlayerListener(runtime: Runtime): void {
+  const nativeMethod: MethodInfo = {
+    access: 0x0001 | 0x0100,
+    name: "playerUpdate",
+    descriptor: "(Ljavax/microedition/media/Player;Ljava/lang/String;Ljava/lang/Object;)V",
+    attributes: [],
+    code: null,
+  };
+  runtime.defineCoreClass(
+    new ClassFile(PLAYER_LISTENER_IMPL, new Uint8Array(0), {
+      minor: 0,
+      major: 48,
+      accessFlags: 0x0021,
+      superName: "java/lang/Object",
+      interfaces: ["javax/microedition/media/PlayerListener"],
+      fields: [],
+      methods: [nativeMethod],
+      attributes: [],
+      constantPool: new ConstantPool([]),
+    }),
+  );
+  runtime.registerNative(
+    PLAYER_LISTENER_IMPL,
+    "playerUpdate",
+    "(Ljavax/microedition/media/Player;Ljava/lang/String;Ljava/lang/Object;)V",
+    (runtime_, args) => {
+      const host = runtime_.hostAt<{ events: string[]; data: number[] }>(args[0]);
+      host.events.push(runtime_.stringAt(args[2]));
+      host.data.push(args[3]);
+      return undefined;
+    },
+  );
+}
+
+describe("PlayerListener 事件队列（MIDP-MEDIA-005）", () => {
+  it("started / stopped 走事件队列，不在原生调用中同步重入", () => {
+    const { output } = recordingOutput();
+    const h = harness(output);
+    definePlayerListener(h.runtime);
+    const listener = h.runtime.allocateObject(PLAYER_LISTENER_IMPL);
+    const record = { events: [] as string[], data: [] as number[] };
+    h.runtime.setHost(listener, record);
+    const player = h.createPlayer("audio/x-tone-seq", [0x15, 60, 4, 0]);
+    h.runtime.callVirtual(player, "addPlayerListener", "(Ljavax/microedition/media/PlayerListener;)V", [listener]);
+
+    h.runtime.callVirtual(player, "start", "()V");
+    expect(record.events).toEqual([]);
+    expect(h.host.dispatchEvents(h.interpreter)).toBeGreaterThan(0);
+    expect(record.events).toEqual(["started"]);
+
+    h.runtime.callVirtual(player, "stop", "()V");
+    expect(record.events).toEqual(["started"]);
+    h.host.dispatchEvents(h.interpreter);
+    expect(record.events).toEqual(["started", "stopped"]);
+
+    // 移除监听器后不再收到事件。
+    h.runtime.callVirtual(player, "removePlayerListener", "(Ljavax/microedition/media/PlayerListener;)V", [listener]);
+    h.runtime.callVirtual(player, "start", "()V");
+    h.host.dispatchEvents(h.interpreter);
+    expect(record.events).toEqual(["started", "stopped"]);
+  });
+
+  it("setLevel 触发 volumeChanged，eventData 是新的音量 Integer", () => {
+    const { output } = recordingOutput();
+    const h = harness(output);
+    definePlayerListener(h.runtime);
+    const listener = h.runtime.allocateObject(PLAYER_LISTENER_IMPL);
+    const record = { events: [] as string[], data: [] as number[] };
+    h.runtime.setHost(listener, record);
+    const player = h.createPlayer("audio/x-tone-seq", [0x15, 60, 4, 0]);
+    h.runtime.callVirtual(player, "addPlayerListener", "(Ljavax/microedition/media/PlayerListener;)V", [listener]);
+    const control = h.runtime.callVirtual(
+      player,
+      "getControl",
+      "(Ljava/lang/String;)Ljavax/microedition/media/Control;",
+      [h.runtime.internString("VolumeControl")],
+    )!;
+    h.runtime.callVirtual(control, "setLevel", "(I)I", [80]);
+    expect(record.events).toEqual([]);
+    h.host.dispatchEvents(h.interpreter);
+    expect(record.events).toEqual(["volumeChanged"]);
+    expect(h.runtime.getField(record.data[0]!, "__value")).toBe(80);
+  });
+
+  it("非循环播放到结尾触发一次 END_OF_MEDIA 并回到 PREFETCHED", () => {
+    const { output } = recordingOutput();
+    const h = harness(output);
+    definePlayerListener(h.runtime);
+    const listener = h.runtime.allocateObject(PLAYER_LISTENER_IMPL);
+    const record = { events: [] as string[], data: [] as number[] };
+    h.runtime.setHost(listener, record);
+    // 80 个 8kHz 样本 = 10ms。
+    const player = h.createPlayer("audio/x-wav", wav8(80));
+    h.runtime.callVirtual(player, "addPlayerListener", "(Ljavax/microedition/media/PlayerListener;)V", [listener]);
+    const now = Date.now;
+    let clock = 1_000;
+    Date.now = () => clock;
+    try {
+      h.runtime.callVirtual(player, "start", "()V");
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual(["started"]);
+      clock = 1_011;
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual(["started", "endOfMedia"]);
+      expect(h.runtime.callVirtual(player, "getState", "()I")).toBe(PLAYER_PREFETCHED);
+      h.host.dispatchEvents(h.interpreter);
+      expect(record.events).toEqual(["started", "endOfMedia"]);
+    } finally {
+      Date.now = now;
+    }
+  });
+
+  it("无效 MIDI 触发 error 事件，不静默吞掉", () => {
+    const { output } = recordingOutput();
+    const h = harness(output);
+    definePlayerListener(h.runtime);
+    const listener = h.runtime.allocateObject(PLAYER_LISTENER_IMPL);
+    const record = { events: [] as string[], data: [] as number[] };
+    h.runtime.setHost(listener, record);
+    const player = h.createPlayer("audio/midi", [1, 2, 3]);
+    h.runtime.callVirtual(player, "addPlayerListener", "(Ljavax/microedition/media/PlayerListener;)V", [listener]);
+    h.runtime.callVirtual(player, "start", "()V");
+    h.host.dispatchEvents(h.interpreter);
+    expect(record.events).toContain("error");
+    expect(h.runtime.stringAt(record.data[record.events.indexOf("error")]!)).toContain("MIDI");
+  });
+});
+
+describe("Player 状态机关闭语义（MIDP-MEDIA-006）", () => {
+  it("close 后再 start/stop/realize/prefetch 抛 IllegalStateException", () => {
+    const { output } = recordingOutput();
+    const h = harness(output);
+    const player = h.createPlayer("audio/x-tone-seq", [0x15, 60, 4, 0]);
+    h.runtime.callVirtual(player, "close", "()V");
+    expect(h.runtime.callVirtual(player, "getState", "()I")).toBe(0);
+    for (const method of ["realize", "prefetch", "start", "stop", "deallocate"]) {
+      try {
+        h.runtime.callVirtual(player, method, "()V");
+        throw new Error(`${method} 没有抛异常`);
+      } catch (error) {
+        const handle = (error as { handle?: number }).handle ?? 0;
+        expect(h.runtime.classNameOf(handle)).toBe("java/lang/IllegalStateException");
+      }
+    }
   });
 });

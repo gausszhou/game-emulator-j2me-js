@@ -24,7 +24,7 @@
 | `lcdui` 表单 | `Form` / `List` / `Alert` / `TextBox` / `TextField` / `ChoiceGroup` / `ImageItem` / `StringItem` / `Gauge` / `DateField` / `Spacer` / `Item` / `Choice` |
 | `lcdui.game` | `GameCanvas` / `Layer` / `LayerManager` / `Sprite` / `TiledLayer`（碰撞为包围盒） |
 | `rms` | `RecordStore` / `RecordEnumeration` / `RecordFilter` / `RecordComparator` / `RecordListener` |
-| `media` | `Manager` / `Player` / `Control` / `ToneControl` / `VolumeControl`，格式只支持 TTL 音调与 WAV |
+| `media` | `Manager` / `Player` / `PlayerListener` 事件队列 / `ToneControl` / `VolumeControl` / `TempoControl` / `PitchControl` / `RateControl` / `MIDIControl`；支持 TTL、WAV（多编码）、MIDI/SP-MIDI，以及宿主解码的 MP3/AAC/Ogg 等 |
 | `midlet` | `MIDlet` |
 | 图像解码 | PNG 基线 + **GIF87a/89a**（超出规范，为国产游戏资源做的超集） |
 
@@ -97,7 +97,7 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 
 1. 字体用内置位图字体，字形与真机不同（度量对齐，字形可能不一致）。
 2. `long` 用 hi/lo 双槽与 `DataView` 组合运算，语义对齐 JVM 栈，极端密集的 long 运算比真机慢。
-3. TTL 用 Web Audio 方波合成，与设备声音芯片音色不同；MIDI 未实现。
+3. TTL/MIDI 用 Web Audio 振荡器近似合成，与设备声音芯片音色不同；MIDI 按 GM program 族选择近似波形。
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
 5. 无 JSR-75/82/120/135 完整能力，`Connector` 只保留形状、调用立即失败。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
@@ -157,8 +157,8 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 
 ## 已知偏差（当前实现）
 
-- RMS 记录只存在内存中，刷新页面即丢失（持久化按 M5 实现）；记录库/记录缺失时会按规范
-  抛 `RecordStoreNotFoundException` / `InvalidRecordIDException`（原生方法已能抛 Java 异常）；
+- RMS 通过宿主存储适配器持久化（浏览器 localStorage/IndexedDB），记录库/记录缺失或超容量时
+  按规范抛 `RecordStoreNotFoundException` / `InvalidRecordIDException` / `RecordStoreFullException`；
 - 真实 JAR 在首次启动时没有存档记录：彩虹城堡 2 打开 `config` / `member` 记录库失败后，
   `ad.c` 捕获并返回 null，随后 `DataInputStream.readUTF` 抛 `NullPointerException`；
   原生流已改为抛 **Java NPE**（而不是 JS 错误），游戏能捕获并结束线程。要继续进入游戏需要初始存档（M5）；

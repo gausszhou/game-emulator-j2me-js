@@ -362,3 +362,156 @@ describe("RMS：关闭语义（MIDP-RMS-011）", () => {
     expect(h.readBytes(h.call(reopened, "getRecord", "(I)[B", [id])!)).toEqual([7, 8]);
   });
 });
+
+const EVEN_FILTER = "test/EvenFilter";
+const DESC_COMPARATOR = "test/DescComparator";
+
+function defineFilterAndComparator(runtime: Runtime): void {
+  const native = (name: string, descriptor: string): MethodInfo => ({
+    access: 0x0001 | 0x0100,
+    name,
+    descriptor,
+    attributes: [],
+    code: null,
+  });
+  runtime.defineCoreClass(
+    new ClassFile(EVEN_FILTER, new Uint8Array(0), {
+      minor: 0,
+      major: 48,
+      accessFlags: 0x0021,
+      superName: "java/lang/Object",
+      interfaces: ["javax/microedition/rms/RecordFilter"],
+      fields: [],
+      methods: [native("matches", "([B)Z")],
+      attributes: [],
+      constantPool: new ConstantPool([]),
+    }),
+  );
+  runtime.registerNative(EVEN_FILTER, "matches", "([B)Z", (runtime_, args) => {
+    const values = runtime_.arrayAt(args[1]).values;
+    return (values[0] ?? 0) % 2 === 0 ? 1 : 0;
+  });
+  runtime.defineCoreClass(
+    new ClassFile(DESC_COMPARATOR, new Uint8Array(0), {
+      minor: 0,
+      major: 48,
+      accessFlags: 0x0021,
+      superName: "java/lang/Object",
+      interfaces: ["javax/microedition/rms/RecordComparator"],
+      fields: [],
+      methods: [native("compare", "([B[B)I")],
+      attributes: [],
+      constantPool: new ConstantPool([]),
+    }),
+  );
+  runtime.registerNative(DESC_COMPARATOR, "compare", "([B[B)I", (runtime_, args) => {
+    const left = runtime_.arrayAt(args[1]).values[0] ?? 0;
+    const right = runtime_.arrayAt(args[2]).values[0] ?? 0;
+    return right - left;
+  });
+}
+
+describe("RMS：RecordFilter / RecordComparator / keepUpdated（MIDP-RMS-012）", () => {
+  const openStore = (h: ReturnType<typeof harness>) =>
+    h.callStatic("openRecordStore", "(Ljava/lang/String;Z)Ljavax/microedition/rms/RecordStore;", [
+      h.intern("save"),
+      1,
+    ])!;
+
+  it("enumerateRecords 真的按 matches 过滤并按 compare 排序", () => {
+    const h = harness();
+    defineFilterAndComparator(h.runtime);
+    const store = openStore(h);
+    const ids: Record<number, number> = {};
+    for (const value of [1, 4, 2, 3]) {
+      ids[value] = h.call(store, "addRecord", "([BII)I", [h.byteArray([value]), 0, 1])!;
+    }
+    const filter = h.runtime.allocateObject(EVEN_FILTER);
+    const comparator = h.runtime.allocateObject(DESC_COMPARATOR);
+    const enumeration = h.call(
+      store,
+      "enumerateRecords",
+      "(Ljavax/microedition/rms/RecordFilter;Ljavax/microedition/rms/RecordComparator;Z)Ljavax/microedition/rms/RecordEnumeration;",
+      [filter, comparator, 0],
+    )!;
+    expect(h.call(enumeration, "numRecords", "()I")).toBe(2);
+    expect(h.call(enumeration, "nextRecordId", "()I")).toBe(ids[4]);
+    expect(h.readBytes(h.call(enumeration, "nextRecord", "()[B")!)).toEqual([4]);
+    expect(h.readBytes(h.call(enumeration, "nextRecord", "()[B")!)).toEqual([2]);
+  });
+
+  it("keepUpdated=true 时写入后自动刷新，无需手动 rebuild", () => {
+    const h = harness();
+    const store = openStore(h);
+    h.call(store, "addRecord", "([BII)I", [h.byteArray([1]), 0, 1]);
+    const enumeration = h.call(
+      store,
+      "enumerateRecords",
+      "(Ljavax/microedition/rms/RecordFilter;Ljavax/microedition/rms/RecordComparator;Z)Ljavax/microedition/rms/RecordEnumeration;",
+      [0, 0, 1],
+    )!;
+    expect(h.call(enumeration, "numRecords", "()I")).toBe(1);
+    h.call(store, "addRecord", "([BII)I", [h.byteArray([2]), 0, 1]);
+    expect(h.call(enumeration, "numRecords", "()I")).toBe(2);
+    expect(h.readBytes(h.call(enumeration, "nextRecord", "()[B")!)).toEqual([1]);
+    expect(h.readBytes(h.call(enumeration, "nextRecord", "()[B")!)).toEqual([2]);
+  });
+
+  it("keepUpdated=false 时保持创建时的快照，rebuild 后才更新", () => {
+    const h = harness();
+    const store = openStore(h);
+    h.call(store, "addRecord", "([BII)I", [h.byteArray([1]), 0, 1]);
+    const enumeration = h.call(
+      store,
+      "enumerateRecords",
+      "(Ljavax/microedition/rms/RecordFilter;Ljavax/microedition/rms/RecordComparator;Z)Ljavax/microedition/rms/RecordEnumeration;",
+      [0, 0, 0],
+    )!;
+    h.call(store, "addRecord", "([BII)I", [h.byteArray([2]), 0, 1]);
+    expect(h.call(enumeration, "numRecords", "()I")).toBe(1);
+    h.call(enumeration, "rebuild", "()V");
+    expect(h.call(enumeration, "numRecords", "()I")).toBe(2);
+  });
+});
+
+describe("RMS：异常与容量语义（MIDP-RMS-013）", () => {
+  const classOf = (h: ReturnType<typeof harness>, run: () => void) => {
+    try {
+      run();
+      return "没有抛出";
+    } catch (error) {
+      const handle = (error as { handle?: number }).handle ?? 0;
+      return handle ? h.runtime.classNameOf(handle) : "宿主错误";
+    }
+  };
+
+  it("listRecordStores 无存档时返回 null；deleteRecordStore 删除不存在的库抛 NotFound", () => {
+    const h = harness();
+    expect(h.callStatic("listRecordStores", "()[Ljava/lang/String;")).toBe(0);
+    expect(
+      classOf(h, () =>
+        h.callStatic("deleteRecordStore", "(Ljava/lang/String;)V", [h.intern("missing")]),
+      ),
+    ).toBe("javax/microedition/rms/RecordStoreNotFoundException");
+  });
+
+  it("超出容量时抛 RecordStoreFullException 且不破坏已有记录", () => {
+    const h = harness();
+    const store = h.callStatic("openRecordStore", "(Ljava/lang/String;Z)Ljavax/microedition/rms/RecordStore;", [
+      h.intern("save"),
+      1,
+    ])!;
+    const first = h.call(store, "addRecord", "([BII)I", [h.byteArray([7, 7]), 0, 2])!;
+    const big = h.runtime.allocateArray("B", 600_000);
+    // 第一条大记录可以写入，第二条会超过 1MB 上限。
+    h.call(store, "addRecord", "([BII)I", [big, 0, 600_000]);
+    expect(classOf(h, () => h.call(store, "addRecord", "([BII)I", [big, 0, 600_000]))).toBe(
+      "javax/microedition/rms/RecordStoreFullException",
+    );
+    expect(h.call(store, "getNumRecords", "()I")).toBe(2);
+    expect(classOf(h, () => h.call(store, "setRecord", "(I[BII)V", [first, big, 0, 600_000]))).toBe(
+      "javax/microedition/rms/RecordStoreFullException",
+    );
+    expect(h.readBytes(h.call(store, "getRecord", "(I)[B", [first])!)).toEqual([7, 7]);
+  });
+});

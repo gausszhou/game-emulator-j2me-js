@@ -422,3 +422,24 @@ describe("BrowserAudio 的编码音频解码（MP3/AAC/Ogg 等）", () => {
     warn.mockRestore();
   });
 });
+
+describe("BrowserAudio 的 MIDI 音色选择", () => {
+  it("现代风格按 GM program 族选择不同的近似波形", () => {
+    const context = new FakeContext();
+    const audio = new BrowserAudio(() => context, "modern");
+    const tune = {
+      notes: [
+        { at: 0, duration: 100, pitch: 60, velocity: 100, program: 0, channel: 0 },
+        { at: 100, duration: 100, pitch: 60, velocity: 100, program: 64, channel: 0 },
+      ],
+      duration: 200,
+      channelVolume: [100],
+    } as unknown as MidiSong;
+    audio.playMidi(tune, false);
+    // program 0 = Piano 族（triangle），program 64 = Reed 族（sawtooth）。
+    expect(context.oscillators.map((oscillator) => oscillator.type)).toEqual([
+      "triangle",
+      "sawtooth",
+    ]);
+  });
+});
