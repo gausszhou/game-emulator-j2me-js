@@ -321,3 +321,44 @@ describe("Shell 渲染", () => {
     expect(Buffer.compare(Buffer.from(before), Buffer.from(after))).not.toBe(0);
   });
 });
+
+describe("应用商店图标与安装阶段", () => {
+  it("商店条目画出图标；缺图标时仍画占位框", () => {
+    const shell = new Shell({ clock: () => FIXED, storeEnabled: true });
+    shell.openStore([
+      {
+        name: "带图标",
+        icon: { width: 2, height: 2, argb: new Uint32Array([0xffff0000, 0xffff0000, 0xffff0000, 0xffff0000]) },
+      },
+      { name: "无图标" },
+    ]);
+    shell.render();
+    expect(pixelAt(shell, 24, 65)).toBe("255,0,0");
+    // 第二行也能正常渲染，不抛异常。
+    expect(() => shell.handleKey(KEY.down)).not.toThrow();
+    expect(shell.selectedStoreIndex).toBe(1);
+    expect(() => shell.render()).not.toThrow();
+  });
+
+  it("安装流程包含开始、下载进度、安装中与完成阶段", () => {
+    const shell = new Shell({ clock: () => FIXED });
+    shell.startInstall("Demo", "正在连接下载…");
+    expect(shell.currentView).toBe("install");
+    expect(shell.currentInstall?.phase).toBe("starting");
+    expect(shell.currentInstall?.message).toBe("正在连接下载…");
+    shell.render();
+
+    shell.downloadInstall("Demo", 0.45, "正在下载 45%");
+    expect(shell.currentInstall?.phase).toBe("downloading");
+    expect(shell.currentInstall?.progress).toBeCloseTo(0.45);
+    shell.render();
+
+    shell.installProgress("Demo", "正在安装…", 0.8);
+    expect(shell.currentInstall?.phase).toBe("progress");
+    shell.render();
+
+    shell.finishInstall(true, "已安装");
+    expect(shell.currentInstall?.phase).toBe("done");
+    shell.render();
+  });
+});

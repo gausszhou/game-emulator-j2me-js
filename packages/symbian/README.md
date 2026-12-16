@@ -16,7 +16,8 @@ J2ME 模拟器的 **Symbian S60 OS 外壳**：待机界面、应用网格、软�
 | 输入映射 | `KEY` / `keyToAction` / `actionToKey`：S60 设备键 ↔ OS 动作（上/下/左/右/选择/左右软键/退出） |
 | 应用身份 | `appUid(jar)`：`sha1(jar)` 的前 8 字节，16 位十六进制，用作稳定 UID |
 | AMS | 安装 / 卸载 / 枚举：校验 ZIP、解析 JAD 清单、检查 MIDlet 类是否存在、拒绝版本降级、升级失败回滚、卸载可保留存档 |
-| 安装 UI | `renderInstall`：确认 → 进度 → 完成/失败的结果页状态 |
+| 安装 UI | `renderInstall`：确认 → 开始 → 下载进度（流式）→ 安装中 → 完成/失败的结果页状态 |
+| 应用商店 | `renderStore`：条目图标 + 安装状态；清单图标与已安装图标自动回退 |
 | 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换、`pauseApp`/`startApp` 生命周期 |
 | 多任务 | `renderTasks` + `Shell`：任务列表、前后台切换与暂停；宿主默认保留 4 个 Runtime（`maxTasks` 可配置，超出按 LRU 销毁并提示） |
 | 设置 | `renderSettings`：应用列表布局等可持久化设置项 |

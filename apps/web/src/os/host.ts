@@ -1,4 +1,10 @@
-import { Shell, RuntimeSession, decodeIcon, type SessionStorage } from "@gausszhou/j2me-symbian";
+import {
+  Shell,
+  RuntimeSession,
+  decodeIcon,
+  type DecodedIcon,
+  type SessionStorage,
+} from "@gausszhou/j2me-symbian";
 import { Screen } from "@gausszhou/j2me-symbian";
 import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
@@ -11,6 +17,7 @@ import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
 import { Font, type TextPainter } from "@gausszhou/j2me-midp";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
+import { formatBytes, readResponseBytes } from "./download.ts";
 
 /**
  * Symbian 外壳在浏览器里的驱动器（S3）。
@@ -87,6 +94,12 @@ export class OsHost {
   private storeUnavailable = false;
   private storeBusyUrl: string | undefined;
   private storeMessage: string | undefined;
+  /** 商店清单图标缓存：key 为清单里的 icon 地址；null 表示加载失败。 */
+  private storeIcons = new Map<string, DecodedIcon | null>();
+  /** 已安装应用图标缓存（按 uid），用于商店已安装条目回退显示。 */
+  private appIcons = new Map<string, DecodedIcon>();
+  /** 目录更新代数：过期图标加载结果不覆盖新目录。 */
+  private storeCatalogGeneration = 0;
   /** 字体模式切换序号：丢弃过期的异步点阵字体重绘。 */
   private fontGeneration = 0;
   /** 预装 JAR 只尝试一次；写入 custom:preinstalled 标记后不再重复安装。 */
@@ -277,13 +290,14 @@ export class OsHost {
       this.settingsLayout = saved === "grid" ? "grid" : "list";
       this.shell.setMenuLayout(this.settingsLayout);
     }
-    this.shell.setApps(
-      apps.map((app) => ({
-        label: app.midletName,
-        // 菜单要的是解好的图标；原始 PNG/GIF 字节在这里解码一次。
-        icon: app.icon ? decodeIcon(app.icon) : undefined,
-      })),
-    );
+    this.appIcons.clear();
+    const cells = apps.map((app) => {
+      // 菜单要的是解好的图标；原始 PNG/GIF 字节在这里解码一次。
+      const icon = app.icon ? decodeIcon(app.icon) : undefined;
+      if (icon) this.appIcons.set(app.uid, icon);
+      return { label: app.midletName, icon };
+    });
+    this.shell.setApps(cells);
     this.refreshStoreState();
   }
 
@@ -311,7 +325,12 @@ export class OsHost {
    */
   async install(
     bytes: Uint8Array,
-    options: { readonly confirm?: boolean; readonly returnTo?: "menu" | "store" } = {},
+    options: {
+      readonly confirm?: boolean;
+      readonly returnTo?: "menu" | "store";
+      /** 商店流程已经展示过「开始/下载」阶段，不再重复回退到开始页。 */
+      readonly preDownloaded?: boolean;
+    } = {},
   ): Promise<"installed" | "upgraded" | "unchanged" | "cancelled" | "failed"> {
     const { inspectJar, install, InstallError } = await import("@gausszhou/j2me-symbian");
     const leaveInstall = (message?: string): void => {
@@ -344,7 +363,15 @@ export class OsHost {
       }
     }
 
-    this.shell.installProgress(preview.name, "正在安装…", 0.35);
+    if (!options.preDownloaded) {
+      this.shell.startInstall(preview.name, "正在准备安装…");
+      await this.nextPaint();
+      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    }
+    this.shell.installProgress(preview.name, "正在安装…", 0.8);
+    // 让「正在安装」阶段真实上屏可辨，避免写入很快时只剩完成页。
+    await this.nextPaint();
+    await new Promise<void>((resolve) => setTimeout(resolve, 40));
     try {
       const result = await install(this.storage, bytes);
       await this.load();
@@ -358,6 +385,20 @@ export class OsHost {
       leaveInstall(`安装失败：${message}`);
       return "failed";
     }
+  }
+
+  /** 让浏览器把刚更新的安装对话框画上一帧；无 rAF/后台标签页最多等一个超时。 */
+  private nextPaint(): Promise<void> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (): void => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(done);
+      setTimeout(done, 60);
+    });
   }
 
   private errorText(error: unknown, fallback: string): string {
@@ -753,10 +794,62 @@ export class OsHost {
 
   /** 应用商店清单由浏览器宿主读取 samples.json 后注入。 */
   setStoreCatalog(samples: readonly SampleGame[], unavailable = false): void {
+    const generation = ++this.storeCatalogGeneration;
     this.storeCatalog = [...samples];
     this.storeCatalogLoaded = true;
     this.storeUnavailable = unavailable;
+    this.storeIcons.clear();
     this.refreshStoreState();
+    if (!unavailable) void this.loadStoreIcons(generation);
+  }
+
+  /** 传入图标的相对/绝对地址，统一解成 DecodedIcon；失败返回 undefined。 */
+  private async fetchStoreIcon(location: string): Promise<DecodedIcon | undefined> {
+    try {
+      const url = /^(?:data:|blob:|https?:)/i.test(location)
+        ? location
+        : publicUrl(location);
+      const response = await fetch(url);
+      if (!response.ok) return undefined;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return bytes.length > 0 ? decodeIcon(bytes) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async loadStoreIcons(generation: number): Promise<void> {
+    const locations = new Set<string>();
+    for (const sample of this.storeCatalog) {
+      if (sample.icon) locations.add(sample.icon);
+    }
+    if (locations.size === 0) return;
+    await Promise.all(
+      [...locations].map(async (location) => {
+        if (this.storeIcons.has(location)) return;
+        const icon = await this.fetchStoreIcon(location);
+        if (generation !== this.storeCatalogGeneration) return;
+        this.storeIcons.set(location, icon ?? null);
+      }),
+    );
+    if (generation !== this.storeCatalogGeneration) return;
+    this.refreshStoreState();
+    this.present();
+  }
+
+  private resolveStoreIcon(sample: SampleGame): DecodedIcon | undefined {
+    if (sample.icon) {
+      const cached = this.storeIcons.get(sample.icon);
+      if (cached) return cached;
+    }
+    if (sample.uid) {
+      const installedIcon = this.appIcons.get(sample.uid);
+      if (installedIcon) return installedIcon;
+    }
+    const installedApp = this.apps.find((app) =>
+      isSampleInstalled(sample, [{ id: app.uid, name: app.midletName }]),
+    );
+    return installedApp ? this.appIcons.get(installedApp.uid) : undefined;
   }
 
   /** 进入 Symbian 内建应用商店视图。 */
@@ -771,6 +864,7 @@ export class OsHost {
       name: sample.name,
       installed: isSampleInstalled(sample, installed),
       busy: sample.url === this.storeBusyUrl,
+      icon: this.resolveStoreIcon(sample),
     }));
     const message =
       this.storeMessage ??
@@ -793,13 +887,25 @@ export class OsHost {
     this.storeBusyUrl = sample.url;
     this.storeMessage = undefined;
     this.refreshStoreState();
+    // 先展示「开始安装」；随后流式下载实时更新下载进度。
+    this.shell.startInstall(sample.name, "正在连接下载…");
+    await this.nextPaint();
     try {
       const response = await fetch(encodeURI(sample.url));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      this.shell.downloadInstall(sample.name, 0, "正在下载…");
+      await this.nextPaint();
+      const bytes = await readResponseBytes(response, ({ loaded, total }) => {
+        const ratio = total && total > 0 ? Math.min(1, loaded / total) : undefined;
+        const message =
+          total && total > 0
+            ? `${formatBytes(loaded)} / ${formatBytes(total)}`
+            : `已下载 ${formatBytes(loaded)}`;
+        this.shell.downloadInstall(sample.name, ratio, message);
+      });
       if (bytes.length === 0) throw new Error("下载到的是空文件");
       this.storeBusyUrl = undefined;
-      await this.install(bytes, { confirm: false, returnTo: "store" });
+      await this.install(bytes, { confirm: false, returnTo: "store", preDownloaded: true });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.storeMessage = `「${sample.name}」载入失败：${reason}`;

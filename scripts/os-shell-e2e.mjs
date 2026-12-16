@@ -264,8 +264,144 @@ try {
     process.exitCode = 1;
   }
 
+  console.log("7. 应用商店图标与安装中间过程（开始 → 下载进度 → 安装中 → 完成）");
+  await evaluate("window.__os?.goHome?.()");
+  await delay(300);
+  const storeCatalog = await evaluate(`(() => {
+    const os = window.__os;
+    if (!os) return "no-hook";
+    os.setStoreCatalog([
+      {
+        name: "商店样本",
+        url: "hello-canvas.jar",
+        uid: "e2e-store-sample",
+        icon: "store-icons/1c17e4eca9969db4.png",
+      },
+    ]);
+    os.openStore();
+    return os.shell.currentView;
+  })()`);
+  console.log(`   打开商店后视图：${storeCatalog}`);
+  if (storeCatalog !== "store") {
+    console.error("未能打开应用商店");
+    process.exitCode = 1;
+  }
+  let storeIconReady = false;
+  for (let i = 0; i < 60; i += 1) {
+    await delay(50);
+    storeIconReady = await evaluate("Boolean(window.__os?.shell.currentStoreItems?.[0]?.icon)");
+    if (storeIconReady) break;
+  }
+  console.log(`   商店条目图标已载入：${storeIconReady}`);
+  if (!storeIconReady) {
+    console.error("应用商店条目未载入图标");
+    process.exitCode = 1;
+  }
+  await shot("06-store-icons");
+
+  // 让 hello-canvas.jar 以慢速分块流返回，确保下载进度阶段可观察。
+  await evaluate(`(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.__storeOriginalFetch = originalFetch;
+    window.fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input?.url ?? "";
+      if (url.includes("hello-canvas.jar")) {
+        const response = await originalFetch(input, init);
+        if (!response.ok) return response;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const chunkSize = Math.max(1, Math.ceil(bytes.length / 4));
+        let sent = 0;
+        const stream = new ReadableStream({
+          async pull(controller) {
+            if (sent >= bytes.length) {
+              controller.close();
+              return;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            const end = Math.min(bytes.length, sent + chunkSize);
+            controller.enqueue(bytes.slice(sent, end));
+            sent = end;
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-length": String(bytes.length) },
+        });
+      }
+      return originalFetch(input, init);
+    };
+  })()`);
+  // 在页面内按固定间隔记录阶段，CDP 截图期间也不丢中间状态。
+  await evaluate(`(() => {
+    window.__storePhases = [];
+    window.__storeProgress = [];
+    window.__storePhaseTimer = setInterval(() => {
+      const install = window.__os?.shell.currentInstall;
+      if (!install) return;
+      if (window.__storePhases[window.__storePhases.length - 1] !== install.phase) {
+        window.__storePhases.push(install.phase);
+      }
+      if (install.phase === "downloading" && typeof install.progress === "number") {
+        window.__storeProgress.push(install.progress);
+      }
+    }, 8);
+  })()`);
+  await evaluate("window.__os.shell.handleKey(-5)");
+  let shotStart = false;
+  let shotDownload = false;
+  let phaseState = null;
+  for (let i = 0; i < 600; i += 1) {
+    await delay(15);
+    phaseState = await evaluate(`(() => {
+      const install = window.__os?.shell.currentInstall;
+      const phases = window.__storePhases ?? [];
+      return install ? { phase: install.phase, seenStart: phases.includes("starting"), seenDownload: phases.includes("downloading") } : { phase: null, seenStart: false, seenDownload: false };
+    })()`);
+    if (phaseState.seenStart && !shotStart) {
+      shotStart = true;
+      await shot("07-install-start");
+    }
+    if (phaseState.seenDownload && !shotDownload) {
+      shotDownload = true;
+      await shot("07-install-download");
+    }
+    if (phaseState.phase === "done" || phaseState.phase === "error") break;
+  }
+  const phaseReport = await evaluate(`(() => {
+    clearInterval(window.__storePhaseTimer);
+    const phases = [...(window.__storePhases ?? [])];
+    const current = window.__os?.shell.currentInstall?.phase;
+    if (current && phases[phases.length - 1] !== current) phases.push(current);
+    return { phases, progress: window.__storeProgress ?? [] };
+  })()`);
+  const seenPhases = new Set(phaseReport.phases);
+  const downloadProgress = phaseReport.progress.filter((value) => typeof value === "number");
+  console.log(`   安装阶段：${phaseReport.phases.join(" → ")}`);
+  console.log(`   下载进度采样：${downloadProgress.map((value) => Math.round(value * 100)).join(", ")}`);
+  await shot("07-install-done");
+  for (const phase of ["starting", "downloading", "progress", "done"]) {
+    if (!seenPhases.has(phase)) {
+      console.error(`安装过程缺少阶段：${phase}`);
+      process.exitCode = 1;
+    }
+  }
+  if (!downloadProgress.some((value) => value > 0 && value < 1)) {
+    console.error("下载进度没有出现 0 到 1 之间的中间值");
+    process.exitCode = 1;
+  }
+  await evaluate("window.fetch = window.__storeOriginalFetch");
+  // 完成页按确定返回商店
+  await evaluate("window.__os.shell.handleKey(-5)");
+  await delay(500);
+  const afterStoreInstall = await evaluate("window.__os?.shell.currentView ?? null");
+  console.log(`   完成页关闭后视图：${afterStoreInstall}`);
+  if (afterStoreInstall !== "store") {
+    console.error("安装完成后应回到应用商店");
+    process.exitCode = 1;
+  }
+
   const errors = await evaluate("window.__osErrors ? window.__osErrors.length : 0");
-  console.log(`7. 控制台错误数：${errors}`);
+  console.log(`8. 控制台错误数：${errors}`);
 
   ws.close();
   if (errors > 0) {

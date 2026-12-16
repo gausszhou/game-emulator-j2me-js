@@ -3,57 +3,68 @@
     {
       "name": "彩虹城堡1-七彩宝石篇",
       "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡1-七彩宝石篇.jar",
-      "uid": "1c17e4eca9969db4"
+      "uid": "1c17e4eca9969db4",
+      "icon": "store-icons/1c17e4eca9969db4.png"
     },
     {
       "name": "彩虹城堡2-魔界双星篇",
       "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡2-魔界双星篇.jar",
-      "uid": "779c6ed6fc7f5cc0"
+      "uid": "779c6ed6fc7f5cc0",
+      "icon": "store-icons/779c6ed6fc7f5cc0.png"
     },
     {
       "name": "彩虹城堡3-命运的征程",
       "url": "https://www.gausszhou.top/static/data/roms/彩虹城堡3-命运的征程.jar",
-      "uid": "2fb2551c588f9f60"
+      "uid": "2fb2551c588f9f60",
+      "icon": "store-icons/2fb2551c588f9f60.png"
     },
     {
       "name": "仙剑奇侠传",
       "url": "https://www.gausszhou.top/static/data/roms/仙剑奇侠传.jar",
-      "uid": "6d4cf64c4c3c16ae"
+      "uid": "6d4cf64c4c3c16ae",
+      "icon": "store-icons/6d4cf64c4c3c16ae.png"
     },
     {
       "name": "仙战奇侠-龙之刃",
       "url": "https://www.gausszhou.top/static/data/roms/仙战奇侠-龙之刃.jar",
-      "uid": "a67943d3cce75118"
+      "uid": "a67943d3cce75118",
+      "icon": "store-icons/a67943d3cce75118.png"
     },
     {
       "name": "浴火银河",
       "url": "https://www.gausszhou.top/static/data/roms/浴火银河.jar",
-      "uid": "f5c6c30fb273e9ba"
+      "uid": "f5c6c30fb273e9ba",
+      "icon": "store-icons/f5c6c30fb273e9ba.png"
     },
     {
       "name": "浴火银河2",
       "url": "https://www.gausszhou.top/static/data/roms/浴火银河2.jar",
-      "uid": "2f5389ee499a5776"
+      "uid": "2f5389ee499a5776",
+      "icon": "store-icons/2f5389ee499a5776.png"
     },
     {
       "name": "火焰-圣火徽章",
       "url": "https://www.gausszhou.top/static/data/roms/火焰-圣火徽章.jar",
-      "uid": "ce228890ae3a761d"
+      "uid": "ce228890ae3a761d",
+      "icon": "store-icons/ce228890ae3a761d.png"
     },
     {
       "name": "火焰-纹章之谜",
       "url": "https://www.gausszhou.top/static/data/roms/火焰-纹章之谜.jar",
-      "uid": "307e37ad9ff7adf1"
+      "uid": "307e37ad9ff7adf1",
+      "icon": "store-icons/307e37ad9ff7adf1.png"
     },
     {
       "name": "狂野飙车3-街头规则",
       "url": "https://www.gausszhou.top/static/data/roms/狂野飙车3-街头规则.jar",
-      "uid": "3d2a4d840c08d5f8"
+      "uid": "3d2a4d840c08d5f8",
+      "icon": "store-icons/3d2a4d840c08d5f8.png"
     },
     {
       "name": "狂野飙车4-亡命都市",
       "url": "https://www.gausszhou.top/static/data/roms/狂野飙车4-亡命都市.jar",
-      "uid": "0940bb8d1d49b7d0"
+      "uid": "0940bb8d1d49b7d0",
+      "icon": "store-icons/0940bb8d1d49b7d0.png"
     }
   ]
 }

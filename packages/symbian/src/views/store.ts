@@ -1,6 +1,7 @@
 import { METRICS, S60 } from "../theme.ts";
 import { SCREEN, SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT } from "../types.ts";
 import { drawSoftkeyBar } from "../ui/softkeyBar.ts";
+import { drawIcon, type DecodedIcon } from "../ui/icon.ts";
 import type { Screen } from "../screen.ts";
 
 /** 应用商店条目；与宿主清单里的安装状态一一对应。 */
@@ -8,6 +9,8 @@ export interface StoreItem {
   readonly name: string;
   readonly installed?: boolean;
   readonly busy?: boolean;
+  /** 商店条目图标（来自清单/已安装记录）；缺失时画占位框。 */
+  readonly icon?: DecodedIcon;
 }
 
 export interface StoreState {
@@ -83,13 +86,28 @@ export function renderStore(screen: Screen, state: StoreState): void {
       graphics.fillRect(10, y, SCREEN.width - 20, 1);
     }
 
+    const iconSize = METRICS.listIcon;
+    const iconX = 8;
+    const iconY = y + ((rowHeight - iconSize) >> 1);
+    if (item.icon) {
+      drawIcon(graphics, item.icon, iconX, iconY, iconSize);
+    } else {
+      graphics.setColor(isSelected ? S60.cellSelectedBorder : S60.hintText);
+      graphics.drawRoundRect(iconX + 3, iconY + 3, iconSize - 6, iconSize - 6, 5, 5);
+    }
+
     const status = item.busy ? "安装中…" : item.installed ? "已安装" : "安装";
     const statusWidth = font.stringWidth(status);
+    const textX = iconX + iconSize + 8;
     const textY = y + ((rowHeight - font.getHeight()) >> 1) + 1;
     graphics.setColor(isSelected ? S60.cellSelectedText : S60.cellText);
     graphics.drawString(
-      fitText(font, item.name, Math.max(24, SCREEN.width - 24 - statusWidth - 12)),
-      12,
+      fitText(
+        font,
+        item.name,
+        Math.max(24, SCREEN.width - textX - statusWidth - 20),
+      ),
+      textX,
       textY,
       20,
     );

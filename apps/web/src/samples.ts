@@ -11,6 +11,8 @@ export interface SampleGame {
   readonly url: string;
   /** 套件身份（与 `PackageRecord.uid` 相同）。声明后只按 uid 判定。 */
   readonly uid?: string;
+  /** 商店图标地址：站内相对路径、绝对 URL 或 data URI。 */
+  readonly icon?: string;
 }
 
 /** 判定只依赖已安装套件的 id 与显示名。 */

@@ -258,6 +258,18 @@ export class Shell {
     this.view = "install";
   }
 
+  /** 显示安装开始页（校验/连接/准备阶段）。 */
+  startInstall(name: string, message = "正在开始安装…"): void {
+    this.installState = { phase: "starting", name, message };
+    this.view = "install";
+  }
+
+  /** 更新下载进度页；progress 为 undefined 表示总大小未知。 */
+  downloadInstall(name: string, progress?: number, message = "正在下载…"): void {
+    this.installState = { phase: "downloading", name, message, progress };
+    this.view = "install";
+  }
+
   /** 显示安装进度页。 */
   installProgress(name: string, message = "正在安装…", progress = 0.6): void {
     this.installState = { phase: "progress", name, message, progress };
