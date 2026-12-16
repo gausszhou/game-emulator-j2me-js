@@ -14,13 +14,14 @@ import {
 import { Screen } from "@gausszhou/j2me-symbian";
 import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
-import { diagnostics, type FileStorage, type PersistedStore } from "@gausszhou/j2me";
+import { diagnostics, type FileStorage, type HostServices, type PersistedStore, type PimStorage } from "@gausszhou/j2me";
 import { isSampleInstalled, type SampleGame } from "../samples.ts";
 import { BrowserAudio, loadAudioStyle, loadVolume, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
 import { localStorageFileStorage } from "../emulator/fileStorage.ts";
+import { localStoragePimStorage } from "../emulator/pimStorage.ts";
 import { Font, type TextPainter } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
@@ -69,6 +70,10 @@ export interface OsHostOptions {
   readonly deviceProfile?: string;
   /** JSR-75 虚拟盘存储适配器；缺省使用浏览器 localStorage 适配器。 */
   readonly fileStorage?: FileStorage;
+  /** JSR-75 PIM 联系人存储适配器；缺省使用浏览器 localStorage 适配器。 */
+  readonly pimStorage?: PimStorage;
+  /** 可选硬件/服务注入（蓝牙/传感器/消息网关/媒体后端）。 */
+  readonly services?: HostServices;
 }
 
 export class OsHost {
@@ -93,6 +98,8 @@ export class OsHost {
   private screenSizeValue: ScreenSize;
   private deviceProfileValue: string;
   private readonly fileStorage: FileStorage;
+  private readonly pimStorage: PimStorage;
+  private readonly services: HostServices | undefined;
   private frame: number | undefined;
   private lastPaint = 0;
   private lastTick = 0;
@@ -135,6 +142,8 @@ export class OsHost {
     this.screenSizeValue = resolveScreenSize(options.screenSize);
     this.deviceProfileValue = normalizeDeviceProfileId(options.deviceProfile);
     this.fileStorage = options.fileStorage ?? localStorageFileStorage;
+    this.pimStorage = options.pimStorage ?? localStoragePimStorage;
+    this.services = options.services;
     this.audioStyle = loadAudioStyle();
     this.audioVolume = loadVolume();
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
@@ -355,7 +364,10 @@ export class OsHost {
       }
       const { uninstall } = await import("@gausszhou/j2me-symbian");
       await uninstall(this.storage, app.uid, { keepRms });
-      if (!keepRms) this.fileStorage.remove(app.uid);
+      if (!keepRms) {
+        this.fileStorage.remove(app.uid);
+        this.pimStorage.remove(app.uid);
+      }
       await this.load();
       this.shell.show("menu");
     } catch (error) {
@@ -505,6 +517,8 @@ export class OsHost {
         screenSize: this.screenSizeValue,
         deviceProfile: resolveDeviceProfile(this.deviceProfileValue),
         fileStorage: this.fileStorage,
+        pimStorage: this.pimStorage,
+        services: this.services,
       });
       session.start();
       const now = Date.now();

@@ -8,7 +8,8 @@ import {
 import { installFileConnection, openFileConnection } from "./FileConnection.ts";
 import { attachVirtualFileStorage } from "./FileSystem.ts";
 import { installWirelessMessaging, openMessageConnection } from "./WirelessMessaging.ts";
-import type { FileStorage } from "@gausszhou/j2me-pal";
+import { openBluetoothConnection } from "./Bluetooth.ts";
+import type { FileStorage, MessagingGateway } from "@gausszhou/j2me-pal";
 
 /**
  * `javax.microedition.io` 的最小实现。
@@ -101,10 +102,11 @@ export function installIo(
   runtime: Runtime,
   fileStorage?: FileStorage,
   fileStorageName?: string,
+  messaging?: MessagingGateway,
 ): void {
   installFileConnection(runtime);
   if (fileStorage) attachVirtualFileStorage(runtime, fileStorage, fileStorageName);
-  installWirelessMessaging(runtime);
+  installWirelessMessaging(runtime, messaging);
   for (const [name, superName, methods] of INTERFACES) {
     if (runtime.getClass(name)) continue;
     runtime.defineCoreClass(interfaceClass(name, superName, methods));
@@ -190,14 +192,14 @@ export function installIo(
         code: null,
       },
       {
-        access: 0x0009,
+        access: 0x0109,
         name: "openInputStream",
         descriptor: "(Ljava/lang/String;)Ljava/io/InputStream;",
         attributes: [],
         code: null,
       },
       {
-        access: 0x0009,
+        access: 0x0109,
         name: "openOutputStream",
         descriptor: "(Ljava/lang/String;)Ljava/io/OutputStream;",
         attributes: [],
@@ -229,16 +231,25 @@ export function installIo(
   const dispatch = (mode: number, fallbackMode = false) =>
     (runtime_: Runtime, args: readonly number[]): number | undefined => {
       const url = args[0] === 0 ? "" : runtime_.stringAt(args[0]);
+      const actualMode = fallbackMode
+        ? mode
+        : args[1] === 1 || args[1] === 2 || args[1] === 3
+          ? args[1]
+          : mode;
       if (/^file:\/\//i.test(url)) {
-        const actualMode = fallbackMode
-          ? mode
-          : args[1] === 1 || args[1] === 2 || args[1] === 3
-            ? args[1]
-            : mode;
-        return openFileConnection(runtime_, url, actualMode);
+        if (!fallbackMode) return openFileConnection(runtime_, url, actualMode);
+        const connection = openFileConnection(runtime_, url, actualMode);
+        if (mode === 1) {
+          return runtime_.callVirtual(connection, "openInputStream", "(J)Ljava/io/InputStream;", [0, 0]) ?? 0;
+        }
+        return runtime_.callVirtual(connection, "openOutputStream", "(J)Ljava/io/OutputStream;", [0, 0]) ?? 0;
       }
       if (/^(sms|mms|cbs):\/\//i.test(url)) {
         return openMessageConnection(runtime_, url);
+      }
+      if (/^btspp:\/\//i.test(url)) {
+        const connection = openBluetoothConnection(runtime_, url, actualMode);
+        if (connection !== null) return connection;
       }
       return fail(runtime_, args);
     };
@@ -260,28 +271,64 @@ export function installIo(
     "(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection;",
     dispatch(3),
   );
+  const openFileDataInputStream = (runtime_: Runtime, args: readonly number[]): number => {
+    const url = args[0] === 0 ? "" : runtime_.stringAt(args[0]);
+    if (/^file:\/\//i.test(url)) {
+      const connection = openFileConnection(runtime_, url, 1);
+      const stream = runtime_.callVirtual(connection, "openInputStream", "(J)Ljava/io/InputStream;", [0, 0]) ?? 0;
+      const data = runtime_.allocateObject("java/io/DataInputStream");
+      runtime_.setField(data, "__in", stream);
+      return data;
+    }
+    return dispatch(1, true)(runtime_, args) ?? 0;
+  };
+  const openFileDataOutputStream = (runtime_: Runtime, args: readonly number[]): number => {
+    const url = args[0] === 0 ? "" : runtime_.stringAt(args[0]);
+    if (/^file:\/\//i.test(url)) {
+      const connection = openFileConnection(runtime_, url, 2);
+      const stream = runtime_.callVirtual(connection, "openOutputStream", "(J)Ljava/io/OutputStream;", [0, 0]) ?? 0;
+      const data = runtime_.allocateObject("java/io/DataOutputStream");
+      runtime_.setField(data, "__out", stream);
+      return data;
+    }
+    return dispatch(2, true)(runtime_, args) ?? 0;
+  };
   runtime.registerNative(
     CONNECTOR,
     "openDataInputStream",
     "(Ljava/lang/String;)Ljava/io/DataInputStream;",
-    dispatch(1, true),
+    openFileDataInputStream,
   );
   runtime.registerNative(
     CONNECTOR,
     "openDataOutputStream",
     "(Ljava/lang/String;)Ljava/io/DataOutputStream;",
-    dispatch(2, true),
+    openFileDataOutputStream,
   );
   runtime.registerNative(
     CONNECTOR,
     "openInputStream",
     "(Ljava/lang/String;)Ljava/io/InputStream;",
-    dispatch(1, true),
+    (runtime_, args) => {
+      const url = args[0] === 0 ? "" : runtime_.stringAt(args[0]);
+      if (/^file:\/\//i.test(url)) {
+        const connection = openFileConnection(runtime_, url, 1);
+        return runtime_.callVirtual(connection, "openInputStream", "(J)Ljava/io/InputStream;", [0, 0]) ?? 0;
+      }
+      return dispatch(1, true)(runtime_, args) ?? 0;
+    },
   );
   runtime.registerNative(
     CONNECTOR,
     "openOutputStream",
     "(Ljava/lang/String;)Ljava/io/OutputStream;",
-    dispatch(2, true),
+    (runtime_, args) => {
+      const url = args[0] === 0 ? "" : runtime_.stringAt(args[0]);
+      if (/^file:\/\//i.test(url)) {
+        const connection = openFileConnection(runtime_, url, 2);
+        return runtime_.callVirtual(connection, "openOutputStream", "(J)Ljava/io/OutputStream;", [0, 0]) ?? 0;
+      }
+      return dispatch(2, true)(runtime_, args) ?? 0;
+    },
   );
 }

@@ -8,6 +8,17 @@ import {
   type Runtime,
 } from "@gausszhou/j2me-cldc";
 import { Graphics } from "../Graphics.ts";
+import {
+  affineTransform,
+  emptyMbacModel,
+  parseMbac,
+  parseMtra,
+  sampleBoneMatrices,
+  sampleDynamicPattern,
+  type MbacModel,
+  type MbacPoly,
+  type MtraAction,
+} from "./formats.ts";
 
 /**
  * Mascot Capsule Micro3D v3（`com.mascotcapsule.micro3d.v3.*`）。
@@ -519,8 +530,13 @@ function textureOf(runtime: Runtime, handle: number): { width: number; height: n
 }
 
 function layoutState(runtime: Runtime, layout: number) {
+  const affineHandle = runtime.getField(layout, "__affine");
   return {
-    affine: runtime.getField(layout, "__affine"),
+    affineHandle,
+    affine: affineHandle
+      ? affineOf(runtime, affineHandle)
+      : [FIXED, 0, 0, 0, 0, FIXED, 0, 0, 0, 0, FIXED, 0],
+    affineArray: runtime.getField(layout, "__affineArray"),
     centerX: runtime.getField(layout, "__centerX"),
     centerY: runtime.getField(layout, "__centerY"),
     projection: runtime.getField(layout, "__projection"),
@@ -557,10 +573,11 @@ function project(
   u = 0,
   v = 0,
 ): Projected {
-  // M3D 使用右手坐标，+z 朝向观察者；先把固定点换成像素域。
-  const x = vertex.x / FIXED;
-  const y = vertex.y / FIXED;
-  const z = vertex.z / FIXED;
+  // M3D 使用右手坐标，+z 朝向观察者；先把局部固定点换到视图坐标，再投影。
+  const view = transformFixed(layout.affine, vertex);
+  const x = view.x / FIXED;
+  const y = view.y / FIXED;
+  const z = view.z / FIXED;
   let scale = 1;
   if (layout.projection === COMMAND_PARALLEL_SCALE) {
     scale = (layout.scaleX || FIXED) / FIXED;
@@ -679,6 +696,380 @@ function drawPrimitives(
       drawTriangle(surface, vertexAt(i), vertexAt(i + 1), vertexAt(i + 1), tint, texture, depth);
     }
   }
+}
+
+interface FigureHostState {
+  bytes: number;
+  model: MbacModel;
+  actionTable: MtraAction[];
+  activeAction: number;
+  actionFrame: number;
+  pattern: number;
+}
+
+interface ActionTableHostState {
+  actions: MtraAction[];
+}
+
+function loadActionTable(bytes: Uint8Array): MtraAction[] {
+  try {
+    return parseMtra(bytes);
+  } catch (error) {
+    diagnostics.warn("m3d", "MTRA 解析失败，使用可读降级", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return [{ keyFrames: 0, bones: [], dynamicPolys: [] }];
+  }
+}
+
+function loadMbac(bytes: Uint8Array): MbacModel {
+  try {
+    return parseMbac(bytes);
+  } catch (error) {
+    diagnostics.warn("m3d", "MBAC 解析失败，使用可读降级", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return emptyMbacModel();
+  }
+}
+
+function bytesFromArray(runtime: Runtime, handle: number): Uint8Array {
+  const values = runtime.arrayAt(handle).values;
+  return Uint8Array.from(values, (value) => value & 0xff);
+}
+
+function actionTableOf(runtime: Runtime, handle: number): ActionTableHostState {
+  requireHandle(runtime, handle, "ActionTable");
+  if (!runtime.hasHost(handle)) {
+    runtime.setHost(handle, { actions: loadActionTable(new Uint8Array(0)) } satisfies ActionTableHostState);
+  }
+  return runtime.hostAt<ActionTableHostState>(handle);
+}
+
+function figureStateOf(runtime: Runtime, handle: number): FigureHostState {
+  requireHandle(runtime, handle, "Figure");
+  if (!runtime.hasHost(handle)) {
+    runtime.setHost(handle, {
+      bytes: 0,
+      model: emptyMbacModel(),
+      actionTable: loadActionTable(new Uint8Array(0)),
+      activeAction: -1,
+      actionFrame: 0,
+      pattern: 0,
+    } satisfies FigureHostState);
+  }
+  return runtime.hostAt<FigureHostState>(handle);
+}
+
+function drawFigureModel(
+  runtime: Runtime,
+  graphics3d: number,
+  figure: number,
+  x: number,
+  y: number,
+  layoutHandle: number,
+  effectHandle: number,
+): void {
+  const graphicsHandle = runtime.getField(graphics3d, "__graphics");
+  if (!graphicsHandle) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
+  requireHandle(runtime, figure, "Figure");
+  requireHandle(runtime, layoutHandle, "FigureLayout");
+  requireHandle(runtime, effectHandle, "Effect3D");
+  const state = figureStateOf(runtime, figure);
+  const model = state.model;
+  if (model.vertices.length === 0) return;
+  const layout = layoutState(runtime, layoutHandle);
+  const graphics = runtime.hostAt<Graphics>(graphicsHandle);
+  const surface = graphics.surface;
+  const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
+  const action =
+    state.activeAction >= 0 && state.activeAction < state.actionTable.length
+      ? state.actionTable[state.activeAction]
+      : undefined;
+  const boneMatrices = sampleBoneMatrices(model, action, state.actionFrame);
+  const identity = [FIXED, 0, 0, 0, 0, FIXED, 0, 0, 0, 0, FIXED, 0];
+  const vertexBone = new Array<number[] | undefined>(model.vertices.length / 3);
+  for (let boneIndex = 0; boneIndex < model.bones.length; boneIndex += 1) {
+    const bone = model.bones[boneIndex]!;
+    for (
+      let vertexIndex = bone.startVertex;
+      vertexIndex < bone.startVertex + bone.numVertices && vertexIndex < vertexBone.length;
+      vertexIndex += 1
+    ) {
+      vertexBone[vertexIndex] = boneMatrices[boneIndex] ?? identity;
+    }
+  }
+  let textureHandle = 0;
+  const rawTextures = runtime.getField(figure, "__textures");
+  const textureIndex = runtime.getField(figure, "__textureIndex");
+  if (rawTextures && textureIndex >= 0) {
+    textureHandle = runtime.arrayAt(rawTextures).values[textureIndex] ?? 0;
+  }
+  const texture = textureOf(runtime, textureHandle);
+  const transformed = new Array<{ x: number; y: number; z: number }>(vertexBone.length);
+  for (let index = 0; index < transformed.length; index += 1) {
+    const base = index * 3;
+    const matrix = vertexBone[index] ?? identity;
+    transformed[index] = affineTransform(matrix, {
+      x: model.vertices[base] ?? 0,
+      y: model.vertices[base + 1] ?? 0,
+      z: model.vertices[base + 2] ?? 0,
+    });
+  }
+  const centerX = layout.centerX + x;
+  const centerY = layout.centerY + y;
+  const projectVertex = (index: number, u = 0, v = 0): Projected | null => {
+    const vertex = transformed[index];
+    if (!vertex) return null;
+    return project(layout, centerX, centerY, vertex, u, v);
+  };
+  const drawPoly = (poly: MbacPoly, tint: number, textured: boolean): void => {
+    const verts = poly.verts;
+    const a = projectVertex(verts[0]!, textured ? (poly.uvs?.[0] ?? 0) : 0, textured ? (poly.uvs?.[1] ?? 0) : 0);
+    const b = projectVertex(verts[1]!, textured ? (poly.uvs?.[2] ?? 0) : 0, textured ? (poly.uvs?.[3] ?? 0) : 0);
+    const c = projectVertex(verts[2]!, textured ? (poly.uvs?.[4] ?? 0) : 0, textured ? (poly.uvs?.[5] ?? 0) : 0);
+    if (!a || !b || !c) return;
+    const activeTexture = textured ? texture : null;
+    drawTriangle(surface, a, b, c, tint, activeTexture, depth);
+    if (verts.length === 4) {
+      const d = projectVertex(verts[3]!, textured ? (poly.uvs?.[6] ?? 0) : 0, textured ? (poly.uvs?.[7] ?? 0) : 0);
+      if (d) drawTriangle(surface, a, c, d, tint, activeTexture, depth);
+    }
+  };
+  for (const poly of model.polysC3) {
+    const color = (model.colors[poly.colorIndex ?? 0] ?? 0xffffff) & 0xffffff;
+    drawPoly(poly, color, false);
+  }
+  for (const poly of model.polysC4) {
+    const color = (model.colors[poly.colorIndex ?? 0] ?? 0xffffff) & 0xffffff;
+    drawPoly(poly, color, false);
+  }
+  for (const poly of model.polysT3) drawPoly(poly, 0xffffff, true);
+  for (const poly of model.polysT4) drawPoly(poly, 0xffffff, true);
+}
+
+function drawCommandListModel(
+  runtime: Runtime,
+  graphics3d: number,
+  textureHandle: number,
+  texturesArrayHandle: number,
+  x: number,
+  y: number,
+  layoutHandle: number,
+  effectHandle: number,
+  commandListHandle: number,
+): void {
+  if (!layoutHandle || !effectHandle || !commandListHandle) {
+    throwJava(runtime, "java/lang/NullPointerException", "drawCommandList 参数为 null");
+  }
+  const graphicsHandle = runtime.getField(graphics3d, "__graphics");
+  if (!graphicsHandle) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
+  const layoutHost = layoutState(runtime, layoutHandle);
+  const layout = {
+    ...layoutHost,
+    affine: [...layoutHost.affine],
+    centerX: layoutHost.centerX + x,
+    centerY: layoutHost.centerY + y,
+  };
+  const commands = runtime.arrayAt(commandListHandle).values;
+  let index = 0;
+  const next = (): number => {
+    if (index >= commands.length) throwJava(runtime, "java/lang/IllegalArgumentException", "命令列表数据截断");
+    return commands[index++]! | 0;
+  };
+  const version = next() >>> 0;
+  if (version !== 0xfe000001) {
+    throwJava(runtime, "java/lang/IllegalArgumentException", `不支持的命令列表版本：0x${version.toString(16)}`);
+  }
+  const graphics = runtime.hostAt<Graphics>(graphicsHandle);
+  const surface = graphics.surface;
+  const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
+  let currentTexture = textureHandle;
+  const textureArray = texturesArrayHandle ? runtime.arrayAt(texturesArrayHandle).values : null;
+  const drawPrimitiveList = (
+    cmdHigh: number,
+    cmd: number,
+    numPrims: number,
+    payloadStart: number,
+  ): number => {
+    const numVtx =
+      cmdHigh === 0x02000000
+        ? numPrims * 2
+        : cmdHigh === 0x03000000
+          ? numPrims * 3
+          : cmdHigh === 0x04000000
+            ? numPrims * 4
+            : numPrims;
+    const vtxOffset = payloadStart;
+    const normalType = cmd & 0x0300;
+    const normalSize = normalType === 0x0200 ? numPrims * 3 : normalType === 0x0300 ? numVtx * 3 : 0;
+    const texCoordOffset = vtxOffset + numVtx * 3 + normalSize;
+    const hasTexCoord = (cmd & 0x3000) === 0x3000;
+    const texCoordSize = hasTexCoord && cmdHigh !== 0x05000000 ? numVtx * 2 : 0;
+    const colorsOffset = texCoordOffset + texCoordSize;
+    const colorType = cmd & 0x0c00;
+    const colorsSize = colorType === 0x0400 ? 1 : colorType === 0x0800 ? numPrims : 0;
+    const end = colorsOffset + colorsSize;
+    if (end > commands.length) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "图元命令数据越界");
+    }
+    const readVertex = (vertexIndex: number, faceIndex: number): ColorProjected => {
+      const base = vtxOffset + vertexIndex * 3;
+      const u = hasTexCoord ? commands[texCoordOffset + vertexIndex * 2] ?? 0 : 0;
+      const v = hasTexCoord ? commands[texCoordOffset + vertexIndex * 2 + 1] ?? 0 : 0;
+      const projected = project(
+        layout,
+        layout.centerX,
+        layout.centerY,
+        { x: commands[base] ?? 0, y: commands[base + 1] ?? 0, z: commands[base + 2] ?? 0 },
+        u,
+        v,
+      ) as ColorProjected;
+      let color = 0xffffff;
+      if (colorType === 0x0400) color = (commands[colorsOffset] ?? 0xffffff) & 0xffffff;
+      else if (colorType === 0x0800) color = (commands[colorsOffset + faceIndex] ?? 0xffffff) & 0xffffff;
+      projected.color = color;
+      return projected;
+    };
+    const texture = textureOf(runtime, currentTexture);
+    if (cmdHigh === 0x03000000) {
+      for (let face = 0; face < numPrims; face += 1) {
+        const a = readVertex(face * 3, face);
+        const b = readVertex(face * 3 + 1, face);
+        const c = readVertex(face * 3 + 2, face);
+        drawTriangle(surface, a, b, c, a.color ?? 0xffffff, texture, depth);
+      }
+    } else if (cmdHigh === 0x04000000) {
+      for (let face = 0; face < numPrims; face += 1) {
+        const a = readVertex(face * 4, face);
+        const b = readVertex(face * 4 + 1, face);
+        const c = readVertex(face * 4 + 2, face);
+        const d = readVertex(face * 4 + 3, face);
+        drawTriangle(surface, a, b, c, a.color ?? 0xffffff, texture, depth);
+        drawTriangle(surface, a, c, d, a.color ?? 0xffffff, texture, depth);
+      }
+    } else if (cmdHigh === 0x01000000 || cmdHigh === 0x05000000) {
+      for (let prim = 0; prim < numPrims; prim += 1) {
+        const point = readVertex(prim, prim);
+        const px = Math.round(point.x);
+        const py = Math.round(point.y);
+        if (px < 0 || py < 0 || px >= surface.width || py >= surface.height) continue;
+        const target = (py * surface.width + px) * 4;
+        const color = point.color ?? 0xffffff;
+        surface.pixels[target] = (color >> 16) & 0xff;
+        surface.pixels[target + 1] = (color >> 8) & 0xff;
+        surface.pixels[target + 2] = color & 0xff;
+        surface.pixels[target + 3] = 255;
+      }
+    }
+    return end;
+  };
+
+  while (index < commands.length) {
+    const cmd = next() >>> 0;
+    const cmdHigh = (cmd & 0xff000000) >>> 0;
+    switch (cmdHigh) {
+      case 0x80000000:
+        return;
+      case 0x81000000:
+        index += cmd & 0x00ffffff;
+        break;
+      case 0x82000000:
+        break;
+      case 0x83000000: {
+        const attrs = cmd & 0x000000ff;
+        void attrs;
+        break;
+      }
+      case 0x84000000: {
+        // CLIP: 消费 x1,y1,x2,y2；裁剪在软件光栅器里以当前 surface 为边界。
+        next();
+        next();
+        next();
+        next();
+        break;
+      }
+      case 0x85000000: {
+        layout.centerX = next() + x;
+        layout.centerY = next() + y;
+        break;
+      }
+      case 0x86000000: {
+        const textureIndex = cmd & 0x00ffffff;
+        if (textureArray && textureIndex < textureArray.length) currentTexture = textureArray[textureIndex] ?? 0;
+        else currentTexture = 0;
+        break;
+      }
+      case 0x87000000: {
+        const affineIndex = cmd & 0x00ffffff;
+        const affineArray = layout.affineArray;
+        if (affineArray) {
+          const handles = runtime.arrayAt(affineArray).values;
+          const selected = handles[affineIndex];
+          layout.affine = selected ? affineOf(runtime, selected) : [FIXED, 0, 0, 0, 0, FIXED, 0, 0, 0, 0, FIXED, 0];
+        } else {
+          layout.affine = [FIXED, 0, 0, 0, 0, FIXED, 0, 0, 0, 0, FIXED, 0];
+        }
+        break;
+      }
+      case 0x90000000: {
+        layout.scaleX = next();
+        layout.scaleY = next();
+        layout.projection = 0x90000000;
+        break;
+      }
+      case 0x91000000: {
+        layout.parallelWidth = next();
+        layout.parallelHeight = next();
+        layout.projection = 0x91000000;
+        break;
+      }
+      case 0x92000000: {
+        layout.near = next();
+        layout.far = next();
+        layout.angle = next();
+        layout.projection = 0x92000000;
+        break;
+      }
+      case 0x93000000: {
+        layout.near = next();
+        layout.far = next();
+        layout.perspectiveWidth = next();
+        layout.perspectiveHeight = next();
+        layout.projection = 0x93000000;
+        break;
+      }
+      case 0xa0000000:
+        next();
+        break;
+      case 0xa1000000:
+        next();
+        next();
+        next();
+        next();
+        break;
+      case 0xaf000000:
+        next();
+        next();
+        next();
+        break;
+      case 0x01000000:
+      case 0x02000000:
+      case 0x03000000:
+      case 0x04000000:
+      case 0x05000000: {
+        const numPrims = (cmd >>> 16) & 0xff;
+        index = drawPrimitiveList(cmdHigh, cmd, numPrims, index);
+        break;
+      }
+      default:
+        throwJava(runtime, "java/lang/IllegalArgumentException", `不支持的命令：0x${cmd.toString(16)}`);
+    }
+  }
+}
+
+interface ColorProjected extends Projected {
+  color?: number;
 }
 
 /** 把 M3D 类形状与原生实现装进 runtime；重复调用幂等。 */
@@ -1193,9 +1584,19 @@ handler("Texture", "dispose", "()V", () => undefined);
 
 // ---- Figure / ActionTable -------------------------------------------------
 handler("Figure", "<init>", "([B)V", (runtime, args) => {
-  intArray(runtime, requireHandle(runtime, args[1], "Figure 数据"), "Figure 数据");
+  const bytesHandle = requireHandle(runtime, args[1], "Figure 数据");
+  const bytes = bytesFromArray(runtime, bytesHandle);
   runtime.setField(args[0], "__pattern", 0);
-  runtime.setHost(args[0], { bytes: args[1] });
+  runtime.setField(args[0], "__textures", 0);
+  runtime.setField(args[0], "__textureIndex", -1);
+  runtime.setHost(args[0], {
+    bytes: bytesHandle,
+    model: loadMbac(bytes),
+    actionTable: loadActionTable(new Uint8Array(0)),
+    activeAction: -1,
+    actionFrame: 0,
+    pattern: 0,
+  } satisfies FigureHostState);
   return undefined;
 });
 handler("Figure", "<init>", "(Ljava/lang/String;)V", (runtime, args) => {
@@ -1205,11 +1606,30 @@ handler("Figure", "<init>", "(Ljava/lang/String;)V", (runtime, args) => {
   const handle = runtime.allocateArray("B", bytes.length);
   runtime.arrayAt(handle).values.splice(0, bytes.length, ...bytes);
   runtime.setField(args[0], "__pattern", 0);
-  runtime.setHost(args[0], { bytes: handle });
+  runtime.setField(args[0], "__textures", 0);
+  runtime.setField(args[0], "__textureIndex", -1);
+  runtime.setHost(args[0], {
+    bytes: handle,
+    model: loadMbac(bytes),
+    actionTable: loadActionTable(new Uint8Array(0)),
+    activeAction: -1,
+    actionFrame: 0,
+    pattern: 0,
+  } satisfies FigureHostState);
   return undefined;
 });
-handler("Figure", "dispose", "()V", () => undefined);
-handler("Figure", "getNumPattern", "()I", () => 1);
+handler("Figure", "dispose", "()V", (runtime, args) => {
+  runtime.setHost(args[0], {
+    bytes: 0,
+    model: emptyMbacModel(),
+    actionTable: loadActionTable(new Uint8Array(0)),
+    activeAction: -1,
+    actionFrame: 0,
+    pattern: 0,
+  } satisfies FigureHostState);
+  return undefined;
+});
+handler("Figure", "getNumPattern", "()I", (runtime, args) => figureStateOf(runtime, args[0]!).model.numPatterns);
 handler("Figure", "getNumTextures", "()I", (runtime, args) => {
   const raw = runtime.getField(args[0], "__textures");
   return raw ? runtime.arrayAt(raw).values.length : 0;
@@ -1231,9 +1651,27 @@ handler("Figure", "selectTexture", "(I)V", (runtime, args) => {
 });
 handler("Figure", "setPattern", "(I)V", (runtime, args) => {
   runtime.setField(args[0], "__pattern", args[1]);
+  const state = figureStateOf(runtime, args[0]!);
+  state.pattern = args[1] ?? 0;
   return undefined;
 });
-handler("Figure", "setPosture", `(${ACTION}II)V`, () => undefined);
+handler("Figure", "setPosture", `(${ACTION}II)V`, (runtime, args) => {
+  requireHandle(runtime, args[1], "ActionTable");
+  const actionIndex = args[2] ?? 0;
+  const frame = Math.max(0, args[3] ?? 0);
+  const table = actionTableOf(runtime, args[1]!);
+  if (actionIndex < 0 || actionIndex >= table.actions.length) {
+    throwJava(runtime, "java/lang/IllegalArgumentException", "动作下标越界");
+  }
+  const state = figureStateOf(runtime, args[0]!);
+  state.actionTable = table.actions;
+  state.activeAction = actionIndex;
+  state.actionFrame = frame;
+  const action = table.actions[actionIndex];
+  state.pattern = sampleDynamicPattern(action, frame, state.pattern);
+  runtime.setField(args[0], "__pattern", state.pattern);
+  return undefined;
+});
 handler("Figure", "setTexture", `(${TEXTURE})V`, (runtime, args) => {
   requireHandle(runtime, args[1], "Texture");
   const array = runtime.allocateArray(`L${PACKAGE}/Texture;`, 1);
@@ -1243,28 +1681,42 @@ handler("Figure", "setTexture", `(${TEXTURE})V`, (runtime, args) => {
   return undefined;
 });
 handler("Figure", "setTexture", `([${TEXTURE})V`, (runtime, args) => {
-  intArray(runtime, requireHandle(runtime, args[1], "Texture[]"), "Texture[]");
-  runtime.setField(args[0], "__textures", args[1]);
+  const arrayHandle = requireHandle(runtime, args[1], "Texture[]");
+  const values = runtime.arrayAt(arrayHandle).values;
+  if (values.length === 0) throwJava(runtime, "java/lang/IllegalArgumentException", "纹理数组不能为空");
+  runtime.setField(args[0], "__textures", arrayHandle);
   runtime.setField(args[0], "__textureIndex", -1);
   return undefined;
 });
 handler("ActionTable", "<init>", "([B)V", (runtime, args) => {
-  intArray(runtime, requireHandle(runtime, args[1], "ActionTable 数据"), "ActionTable 数据");
-  runtime.setHost(args[0], {});
+  const bytesHandle = requireHandle(runtime, args[1], "ActionTable 数据");
+  const actions = loadActionTable(bytesFromArray(runtime, bytesHandle));
+  runtime.setHost(args[0], { actions } satisfies ActionTableHostState);
   return undefined;
 });
 handler("ActionTable", "<init>", "(Ljava/lang/String;)V", (runtime, args) => {
   const name = runtime.stringAt(args[1]);
   const bytes = runtime.readResource(name.startsWith("/") ? name.slice(1) : name);
   if (!bytes) throwJava(runtime, "java/io/IOException", `找不到动作资源：${name}`);
-  runtime.setHost(args[0], {});
+  runtime.setHost(args[0], { actions: loadActionTable(bytes) } satisfies ActionTableHostState);
   return undefined;
 });
-handler("ActionTable", "dispose", "()V", () => undefined);
-handler("ActionTable", "getNumAction", "()I", () => 0);
-handler("ActionTable", "getNumActions", "()I", () => 0);
-handler("ActionTable", "getNumFrame", "(I)I", () => 0);
-handler("ActionTable", "getNumFrames", "(I)I", () => 0);
+handler("ActionTable", "dispose", "()V", (runtime, args) => {
+  runtime.setHost(args[0], { actions: [] } satisfies ActionTableHostState);
+  return undefined;
+});
+handler("ActionTable", "getNumAction", "()I", (runtime, args) => actionTableOf(runtime, args[0]!).actions.length);
+handler("ActionTable", "getNumActions", "()I", (runtime, args) => actionTableOf(runtime, args[0]!).actions.length);
+const actionFrames = (runtime: Runtime, args: readonly number[]): number => {
+  const actions = actionTableOf(runtime, args[0]!).actions;
+  const index = args[1] ?? 0;
+  if (index < 0 || index >= actions.length) {
+    throwJava(runtime, "java/lang/IllegalArgumentException", "动作下标越界");
+  }
+  return (actions[index]!.keyFrames << 16) | 0;
+};
+handler("ActionTable", "getNumFrame", "(I)I", actionFrames);
+handler("ActionTable", "getNumFrames", "(I)I", actionFrames);
 
 // ---- Graphics3D -----------------------------------------------------------
 handler("Graphics3D", "<init>", "()V", () => undefined);
@@ -1283,20 +1735,11 @@ handler("Graphics3D", "dispose", "()V", (runtime, args) => {
 });
 handler("Graphics3D", "flush", "()V", () => undefined);
 handler("Graphics3D", "renderFigure", `(${FIGURE}II${LAYOUT}${EFFECT})V`, (runtime, args) => {
-  // 当前仅建立资源/布局链路；模型光栅化在 M3D-2 接入。
-  const graphics = runtime.getField(args[0], "__graphics");
-  if (!graphics) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
-  requireHandle(runtime, args[1], "Figure");
-  requireHandle(runtime, args[4], "FigureLayout");
-  requireHandle(runtime, args[5], "Effect3D");
+  drawFigureModel(runtime, args[0]!, args[1]!, args[2] ?? 0, args[3] ?? 0, args[4]!, args[5]!);
   return undefined;
 });
 handler("Graphics3D", "drawFigure", `(${FIGURE}II${LAYOUT}${EFFECT})V`, (runtime, args) => {
-  const graphics = runtime.getField(args[0], "__graphics");
-  if (!graphics) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
-  requireHandle(runtime, args[1], "Figure");
-  requireHandle(runtime, args[4], "FigureLayout");
-  requireHandle(runtime, args[5], "Effect3D");
+  drawFigureModel(runtime, args[0]!, args[1]!, args[2] ?? 0, args[3] ?? 0, args[4]!, args[5]!);
   return undefined;
 });
 handler(
@@ -1325,8 +1768,14 @@ handler(
     return undefined;
   },
 );
-handler("Graphics3D", "drawCommandList", `(${TEXTURE}II${LAYOUT}${EFFECT}[I)V`, () => undefined);
-handler("Graphics3D", "drawCommandList", `([${TEXTURE}II${LAYOUT}${EFFECT}[I)V`, () => undefined);
+handler("Graphics3D", "drawCommandList", `(${TEXTURE}II${LAYOUT}${EFFECT}[I)V`, (runtime, args) => {
+  drawCommandListModel(runtime, args[0]!, args[1] ?? 0, 0, args[2] ?? 0, args[3] ?? 0, args[4]!, args[5]!, args[6]!);
+  return undefined;
+});
+handler("Graphics3D", "drawCommandList", `([${TEXTURE}II${LAYOUT}${EFFECT}[I)V`, (runtime, args) => {
+  drawCommandListModel(runtime, args[0]!, 0, args[1] ?? 0, args[2] ?? 0, args[3] ?? 0, args[4]!, args[5]!, args[6]!);
+  return undefined;
+});
 
 // ---- Util3D ---------------------------------------------------------------
 handler("Util3D", "sqrt", "(I)I", (_runtime, args) => Math.floor(Math.sqrt(Math.max(0, args[0]))) | 0);

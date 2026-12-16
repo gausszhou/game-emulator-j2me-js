@@ -392,8 +392,20 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/DataOutputStream", "size", "()I", (runtime_, args) =>
     outputOf(runtime_, args[0]).bytes.length,
   );
-  runtime.registerNative("java/io/DataOutputStream", "flush", "()V", () => undefined);
-  runtime.registerNative("java/io/DataOutputStream", "close", "()V", () => undefined);
+  runtime.registerNative("java/io/DataOutputStream", "flush", "()V", (runtime_, args) => {
+    const target = runtime_.getField(args[0], "__out");
+    if (target !== 0 && runtime_.isAssignable(runtime_.classNameOf(target), "java/io/OutputStream")) {
+      runtime_.callVirtual(target, "flush", "()V");
+    }
+    return undefined;
+  });
+  runtime.registerNative("java/io/DataOutputStream", "close", "()V", (runtime_, args) => {
+    const target = runtime_.getField(args[0], "__out");
+    if (target !== 0 && runtime_.isAssignable(runtime_.classNameOf(target), "java/io/OutputStream")) {
+      runtime_.callVirtual(target, "close", "()V");
+    }
+    return undefined;
+  });
 
   runtime.registerNative("java/io/DataInputStream", "read", "()I", (runtime_, args) =>
     readByte(runtime_, dataInputOf(runtime_, args[0])),

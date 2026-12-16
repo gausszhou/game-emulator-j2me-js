@@ -28,15 +28,13 @@ afterEach(() => {
 });
 
 describe("屏幕分辨率设置", () => {
-  it("提供七套屏幕尺寸，默认 240×320", () => {
+  it("提供最大 240×320 的五套竖屏尺寸，默认 240×320", () => {
     expect(SCREEN_SIZES.map((item) => item.id)).toEqual([
       "128x160",
       "176x208",
       "176x220",
       "208x208",
       "240x320",
-      "320x240",
-      "360x640",
     ]);
     expect(SCREEN_SIZES.map((item) => item.label)).toEqual([
       "128×160",
@@ -44,13 +42,13 @@ describe("屏幕分辨率设置", () => {
       "176×220",
       "208×208",
       "240×320",
-      "320×240",
-      "360×640",
     ]);
     expect(DEFAULT_SCREEN_SIZE_ID).toBe("240x320");
     expect(loadScreenSize()).toBe("240x320");
     expect(resolveScreenSize("176x208")).toEqual({ width: 176, height: 208 });
-    expect(resolveScreenSize("360x640")).toEqual({ width: 360, height: 640 });
+    expect(resolveScreenSize("360x640")).toEqual({ width: 240, height: 320 });
+    expect(normalizeScreenSizeId("320x240")).toBe("240x320");
+    expect(normalizeScreenSizeId("360x640")).toBe("240x320");
   });
 
   it("缺失或非法持久化值回落到 240×320，合法值可恢复", () => {

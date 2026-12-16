@@ -18,3 +18,13 @@
    用途：Web 宿主可选的「点阵字体」渲染模式。J2ME 设备用点阵渲染中文；
         10 / 12 / 16px 三套字体分别对应 SMALL / MEDIUM / LARGE，按半角/全角整数网格
         对齐，提供与设备更接近的像素字形；默认的浏览器字体模式不依赖这些文件。
+
+3. M3D MBAC/MTRA 格式资料与参考逻辑
+   文件：packages/midp/src/m3d/formats.ts
+   参考：MascotCapsule Archaeology
+         https://github.com/j2me-preservation/MascotCapsule
+         MascotME
+         https://github.com/rmn20/MascotME
+   许可：MIT License
+   版权：Copyright (c) 2026 Roman Lahin / Yury Kharchenko
+   用途：解析 Mascot Capsule Micro3D v3 的 MBAC 模型与 MTRA 动作表格式。

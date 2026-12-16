@@ -533,8 +533,8 @@ describe("RuntimeSession：设备档案与扩展分辨率", () => {
     // 实际整屏尺寸覆盖档案原生尺寸
     expect(runtime.systemProperty("j2me.screen.width")).toBe("176");
     expect(runtime.systemProperty("j2me.screen.height")).toBe("220");
-    session.setDeviceProfile(findDeviceProfile("nokia-e71")!);
-    expect(session.platform).toContain("NokiaE71");
+    session.setDeviceProfile(findDeviceProfile("nokia-6230")!);
+    expect(session.platform).toContain("Nokia6230");
     expect(runtime.systemProperty("j2me.key.key5")).toBe("53");
     expect(runtime.systemProperty("j2me.font.large")).toBe("16");
     session.destroy();
@@ -559,15 +559,15 @@ describe("RuntimeSession：设备档案与扩展分辨率", () => {
     expect(session.platform).toBe("SonyEricssonW900i");
     expect(session.surface.width).toBe(176);
     expect(session.surface.height).toBe(220 - 48);
-    session.setScreenSize("360x640");
-    expect(runtime.systemProperty("j2me.screen.width")).toBe("360");
-    expect(runtime.systemProperty("j2me.screen.height")).toBe("640");
-    expect(session.surface.width).toBe(360);
-    expect(session.surface.height).toBe(640 - 48);
+    session.setScreenSize("208x208");
+    expect(runtime.systemProperty("j2me.screen.width")).toBe("208");
+    expect(runtime.systemProperty("j2me.screen.height")).toBe("208");
+    expect(session.surface.width).toBe(208);
+    expect(session.surface.height).toBe(208 - 48);
     session.destroy();
   });
 
-  it("128×160 应用区为 128×112，320×240 应用区为 320×192", () => {
+  it("128×160 应用区为 128×112，176×220 应用区为 176×172", () => {
     const storage = sessionStorage();
     const small = new RuntimeSession({
       record: RECORD,
@@ -577,8 +577,8 @@ describe("RuntimeSession：设备档案与扩展分辨率", () => {
       screenSize: "128x160",
     });
     expect([small.surface.width, small.surface.height]).toEqual([128, 112]);
-    small.setScreenSize("320x240");
-    expect([small.surface.width, small.surface.height]).toEqual([320, 192]);
+    small.setScreenSize("176x220");
+    expect([small.surface.width, small.surface.height]).toEqual([176, 172]);
     small.destroy();
   });
 });

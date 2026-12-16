@@ -37,7 +37,7 @@ describe("设备档案（M6）", () => {
     expect(deviceKeyCode(DEFAULT_DEVICE_PROFILE, "fire")).toBe(-5);
   });
 
-  it("覆盖 S700i / W900i 与 128×160、176×208、176×220、320×240、360×640", () => {
+  it("覆盖 S700i / W900i 与 128×160、176×208、176×220、208×208、240×320", () => {
     const ids = DEVICE_PROFILES.map((profile) => profile.id);
     expect(ids).toEqual(
       expect.arrayContaining([
@@ -46,17 +46,23 @@ describe("设备档案（M6）", () => {
         "samsung-sgh-e700",
         "nokia-ngage",
         "nokia-6600",
-        "nokia-e71",
-        "nokia-n97",
+        "nokia-6230",
       ]),
     );
     const sizes = new Set(DEVICE_PROFILES.map((profile) => `${profile.width}x${profile.height}`));
-    for (const size of ["128x160", "176x208", "176x220", "208x208", "240x320", "320x240", "360x640"]) {
+    for (const size of ["128x160", "176x208", "176x220", "208x208", "240x320"]) {
       expect(sizes.has(size)).toBe(true);
+    }
+    // 最大 240×320，不提供更高或横屏档案。
+    for (const profile of DEVICE_PROFILES) {
+      expect(profile.width).toBeLessThanOrEqual(240);
+      expect(profile.height).toBeLessThanOrEqual(320);
+      expect(profile.height).toBeGreaterThanOrEqual(profile.width);
     }
     expect(findDeviceProfile("sony-ericsson-s700i")?.platform).toBe("SonyEricssonS700i");
     expect(findDeviceProfile("sony-ericsson-w900i")?.platform).toBe("SonyEricssonW900i");
-    expect(findDeviceProfileBySize(320, 240)?.id).toBe("nokia-e71");
+    expect(findDeviceProfileBySize(320, 240)).toBeUndefined();
+    expect(findDeviceProfileBySize(176, 220)?.id).toBe("nokia-6600");
     expect(findDeviceProfileBySize(999, 999)).toBeUndefined();
   });
 

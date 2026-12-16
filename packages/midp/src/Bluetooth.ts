@@ -2,9 +2,16 @@ import {
   ClassFile,
   ConstantPool,
   JavaException,
+  type Interpreter,
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/j2me-cldc";
+import type {
+  BluetoothBackend,
+  BluetoothDeviceInfo,
+  BluetoothServiceInfo,
+  BluetoothStream,
+} from "@gausszhou/j2me-pal";
 
 /**
  * JSR-82（Bluetooth）最小实现。
@@ -31,6 +38,9 @@ const SERVICE_RECORD = "javax/bluetooth/ServiceRecord";
 const UUID = "javax/bluetooth/UUID";
 const DATA_ELEMENT = "javax/bluetooth/DataElement";
 const CONNECTION = "javax/microedition/io/Connection";
+const STREAM_CONNECTION = "javax/microedition/io/StreamConnection";
+const BT_STREAM_CONNECTION = "javax/microedition/io/BluetoothStreamConnection";
+const BT_OUTPUT = "javax/microedition/io/BluetoothOutputStream";
 
 function nativeMethod(name: string, descriptor: string, isStatic = false): MethodInfo {
   return {
@@ -109,7 +119,125 @@ const DISCOVERY_CONSTANTS = {
   LIAC: 0x9e8b00,
   PREKNOWN: 1,
   CACHED: 2,
+  INQUIRY_COMPLETED: 0,
+  INQUIRY_TERMINATED: 2,
+  INQUIRY_ERROR: 3,
+  SERVICE_SEARCH_COMPLETED: 1,
+  SERVICE_SEARCH_TERMINATED: 2,
+  SERVICE_SEARCH_ERROR: 3,
+  SERVICE_SEARCH_NO_RECORDS: 4,
+  SERVICE_SEARCH_OVERFLOW: 5,
+  SERVICE_SEARCH_DEVICE_NOT_REACHABLE: 6,
 } as const;
+
+interface PendingBluetoothEvent {
+  readonly listener: number;
+  readonly method: string;
+  readonly descriptor: string;
+  readonly args: number[];
+}
+
+interface ServiceRecordHost {
+  url: string;
+  attributes: Map<number, number>;
+  serviceClasses: number;
+  deviceAddress?: string;
+}
+
+interface BluetoothConnectionHost {
+  readonly runtime: Runtime;
+  readonly stream: BluetoothStream;
+  readonly input: Uint8Array;
+  inputPosition: number;
+  readonly output: number[];
+  readonly mode: number;
+  readonly remoteAddress?: string;
+  closed: boolean;
+}
+
+interface BluetoothOutputHost {
+  readonly bytes: number[];
+  readonly connection: BluetoothConnectionHost;
+  readonly runtime: Runtime;
+}
+
+interface BluetoothRuntimeState {
+  backend?: BluetoothBackend;
+  localDevice?: number;
+  discoveryAgent?: number;
+  readonly localRecords: Map<number, number>;
+  nextRecordId: number;
+  readonly pending: PendingBluetoothEvent[];
+  searchSerial: number;
+  readonly connections: Map<number, BluetoothConnectionHost>;
+}
+
+const bluetoothStates = new WeakMap<Runtime, BluetoothRuntimeState>();
+
+function bluetoothStateOf(runtime: Runtime): BluetoothRuntimeState {
+  let state = bluetoothStates.get(runtime);
+  if (!state) {
+    state = {
+      localRecords: new Map(),
+      nextRecordId: 1,
+      pending: [],
+      searchSerial: 1,
+      connections: new Map(),
+    };
+    bluetoothStates.set(runtime, state);
+  }
+  return state;
+}
+
+function normalizeBluetoothAddress(address: string): string {
+  return address.replace(/[^0-9a-fA-F]/g, "").toLowerCase();
+}
+
+function formatBluetoothAddress(address: string): string {
+  const normalized = normalizeBluetoothAddress(address);
+  return /^[0-9a-f]{12}$/.test(normalized) ? normalized : address;
+}
+
+function deviceClassDef(runtime: Runtime, major: number, minor: number, service: number): number {
+  const handle = runtime.allocateObject(DEVICE_CLASS);
+  runtime.setField(handle, "__major", major);
+  runtime.setField(handle, "__minor", minor);
+  runtime.setField(handle, "__service", service);
+  return handle;
+}
+
+function remoteDeviceHandle(runtime: Runtime, address: string): number {
+  const handle = runtime.allocateObject(REMOTE_DEVICE);
+  runtime.setField(handle, "__address", runtime.internString(formatBluetoothAddress(address)));
+  return handle;
+}
+
+function serviceRecordHandle(runtime: Runtime, host: ServiceRecordHost): number {
+  const handle = runtime.allocateObject(SERVICE_RECORD);
+  runtime.setHost(handle, host);
+  return handle;
+}
+
+function intArray(runtime: Runtime, values: readonly number[]): number {
+  const array = runtime.allocateArray("I", values.length);
+  runtime.arrayAt(array).values.splice(0, values.length, ...values);
+  return array;
+}
+
+/** 由 DisplayHost 事件循环每拍调用；不重入正在执行的 MIDlet 原生方法。 */
+export function dispatchBluetoothEvents(interpreter: Interpreter): number {
+  const runtime = interpreter.runtime;
+  const state = bluetoothStates.get(runtime);
+  if (!state) return 0;
+  let count = 0;
+  while (state.pending.length > 0 && count < 64) {
+    const event = state.pending.shift()!;
+    if (event.listener === 0) continue;
+    interpreter.invokeNested(event.listener, event.method, event.descriptor, event.args);
+    count += 1;
+  }
+  return count;
+}
 
 const DEVICE_CLASS_CONSTANTS: Record<string, number> = {
   MAJOR_MISCELLANEOUS: 0x0000,
@@ -145,8 +273,10 @@ const DATA_ELEMENT_CONSTANTS: Record<string, number> = {
   STRING: 16,
 };
 
-export function installBluetooth(runtime: Runtime): void {
+export function installBluetooth(runtime: Runtime, backend?: BluetoothBackend): void {
   if (runtime.getClass(LOCAL_DEVICE)) return;
+  const btState = bluetoothStateOf(runtime);
+  btState.backend = backend;
 
   // BluetoothStateException 以 Io 层已定义的同名类为准（若未定义则补上）。
   if (!runtime.getClass(BT_STATE)) {
@@ -237,21 +367,140 @@ export function installBluetooth(runtime: Runtime): void {
   );
   setInts(runtime, DISCOVERY_AGENT, DISCOVERY_CONSTANTS);
   runtime.registerNative(DISCOVERY_AGENT, "<init>", "()V", () => undefined);
-  const btUnavailable = (runtime_: Runtime): never =>
-    throwJava(runtime_, BT_STATE, "蓝牙无线电不可用");
-  for (const [method, descriptor, returnArray] of [
-    ["startInquiry", "(ILjavax/bluetooth/DiscoveryListener;)Z", false],
-    ["cancelInquiry", "(Ljavax/bluetooth/DiscoveryListener;)Z", false],
-    ["retrieveDevices", "(I)[Ljavax/bluetooth/RemoteDevice;", true],
-    ["searchServices", "([ILjavax/bluetooth/RemoteDevice;[Ljavax/bluetooth/UUID;Ljavax/bluetooth/DiscoveryListener;)I", false],
-    ["cancelServiceSearch", "(I)Z", false],
-    ["selectService", "(Ljavax/bluetooth/UUID;Ljavax/bluetooth/RemoteDevice;I)Ljavax/bluetooth/ServiceRecord;", false],
-    ["getTransmitPower", "()I", false],
-  ] as const) {
-    runtime.registerNative(DISCOVERY_AGENT, method, descriptor, (runtime_) =>
-      returnArray ? runtime_.allocateArray("Ljavax/bluetooth/RemoteDevice;", 0) : btUnavailable(runtime_),
-    );
-  }
+  const requireBackend = (runtime_: Runtime): BluetoothBackend => {
+    const backend_ = bluetoothStates.get(runtime_)?.backend;
+    if (!backend_ || backend_.powerOn === false) throwJava(runtime_, BT_STATE, "蓝牙无线电不可用");
+    return backend_;
+  };
+  const toServiceRecord = (runtime_: Runtime, service: BluetoothServiceInfo): number => {
+    const attributes = new Map<number, number>();
+    for (const attribute of service.attributes ?? []) {
+      attributes.set(attribute.id, makeDataElementFromValue(runtime_, attribute.value));
+    }
+    return serviceRecordHandle(runtime_, {
+      url: service.url,
+      attributes,
+      serviceClasses: service.serviceClasses ?? 0,
+      deviceAddress: service.deviceAddress,
+    });
+  };
+  runtime.registerNative(
+    DISCOVERY_AGENT,
+    "startInquiry",
+    "(ILjavax/bluetooth/DiscoveryListener;)Z",
+    (runtime_, args) => {
+      const backend_ = requireBackend(runtime_);
+      const listener = args[2];
+      if (listener === 0) throwJava(runtime_, "java/lang/NullPointerException", "DiscoveryListener 为 null");
+      const state = bluetoothStates.get(runtime_)!;
+      for (const device of backend_.devices ?? []) {
+        state.pending.push({
+          listener,
+          method: "deviceDiscovered",
+          descriptor: "(Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DeviceClass;)V",
+          args: [
+            remoteDeviceHandle(runtime_, device.address),
+            deviceClassDef(
+              runtime_,
+              device.majorClass ?? 0,
+              device.minorClass ?? 0,
+              device.serviceClasses ?? 0,
+            ),
+          ],
+        });
+      }
+      state.pending.push({
+        listener,
+        method: "inquiryCompleted",
+        descriptor: "(I)V",
+        args: [DISCOVERY_CONSTANTS.INQUIRY_COMPLETED],
+      });
+      return 1;
+    },
+  );
+  runtime.registerNative(DISCOVERY_AGENT, "cancelInquiry", "(Ljavax/bluetooth/DiscoveryListener;)Z", (runtime_, args) => {
+    const state = bluetoothStates.get(runtime_);
+    if (!state) return 0;
+    const before = state.pending.length;
+    for (let index = state.pending.length - 1; index >= 0; index -= 1) {
+      if (state.pending[index]!.listener === args[1]) state.pending.splice(index, 1);
+    }
+    return state.pending.length !== before ? 1 : 0;
+  });
+  runtime.registerNative(DISCOVERY_AGENT, "retrieveDevices", "(I)[Ljavax/bluetooth/RemoteDevice;", (runtime_, args) => {
+    const backend_ = requireBackend(runtime_);
+    const devices = backend_.devices ?? [];
+    const array = runtime_.allocateArray("Ljavax/bluetooth/RemoteDevice;", devices.length);
+    const values = runtime_.arrayAt(array).values;
+    for (let index = 0; index < devices.length; index += 1) {
+      values[index] = remoteDeviceHandle(runtime_, devices[index]!.address);
+    }
+    void args;
+    return array;
+  });
+  runtime.registerNative(
+    DISCOVERY_AGENT,
+    "searchServices",
+    "([ILjavax/bluetooth/RemoteDevice;[Ljavax/bluetooth/UUID;Ljavax/bluetooth/DiscoveryListener;)I",
+    (runtime_, args) => {
+      const backend_ = requireBackend(runtime_);
+      const remote = args[2];
+      const listener = args[4];
+      if (remote === 0) throwJava(runtime_, "java/lang/NullPointerException", "RemoteDevice 为 null");
+      if (listener === 0) throwJava(runtime_, "java/lang/NullPointerException", "DiscoveryListener 为 null");
+      const address = normalizeBluetoothAddress(runtime_.stringAt(runtime_.getField(remote, "__address")));
+      const state = bluetoothStates.get(runtime_)!;
+      const searchId = state.searchSerial++;
+      const matching = (backend_.services ?? []).filter((service) => {
+        if (service.deviceAddress && normalizeBluetoothAddress(service.deviceAddress) !== address) return false;
+        return true;
+      });
+      const records = runtime_.allocateArray("Ljavax/bluetooth/ServiceRecord;", matching.length);
+      const recordValues = runtime_.arrayAt(records).values;
+      for (let index = 0; index < matching.length; index += 1) {
+        recordValues[index] = toServiceRecord(runtime_, matching[index]!);
+      }
+      state.pending.push({
+        listener,
+        method: "servicesDiscovered",
+        descriptor: "(I[Ljavax/bluetooth/ServiceRecord;)V",
+        args: [searchId, records],
+      });
+      state.pending.push({
+        listener,
+        method: "serviceSearchCompleted",
+        descriptor: "(II)V",
+        args: [
+          searchId,
+          matching.length > 0
+            ? DISCOVERY_CONSTANTS.SERVICE_SEARCH_COMPLETED
+            : DISCOVERY_CONSTANTS.SERVICE_SEARCH_NO_RECORDS,
+        ],
+      });
+      return searchId;
+    },
+  );
+  runtime.registerNative(DISCOVERY_AGENT, "cancelServiceSearch", "(I)Z", () => 0);
+  runtime.registerNative(
+    DISCOVERY_AGENT,
+    "selectService",
+    "(Ljavax/bluetooth/UUID;Ljavax/bluetooth/RemoteDevice;I)Ljavax/bluetooth/ServiceRecord;",
+    (runtime_, args) => {
+      const backend_ = requireBackend(runtime_);
+      const remote = args[2];
+      if (remote === 0) return 0;
+      const address = normalizeBluetoothAddress(runtime_.stringAt(runtime_.getField(remote, "__address")));
+      const service = (backend_.services ?? []).find((candidate) => {
+        if (candidate.deviceAddress && normalizeBluetoothAddress(candidate.deviceAddress) !== address) return false;
+        return true;
+      });
+      return service ? toServiceRecord(runtime_, service) : 0;
+    },
+  );
+  runtime.registerNative(DISCOVERY_AGENT, "getTransmitPower", "()I", (runtime_) => {
+    requireBackend(runtime_);
+    return 0;
+  });
 
   runtime.defineCoreClass(
     classDef(REMOTE_DEVICE, "java/lang/Object", [
@@ -282,24 +531,39 @@ export function installBluetooth(runtime: Runtime): void {
   runtime.registerNative(REMOTE_DEVICE, "getBluetoothAddress", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.getField(args[0], "__address"),
   );
+  const findDeviceInfo = (runtime_: Runtime, handle: number): BluetoothDeviceInfo | undefined => {
+    const address = normalizeBluetoothAddress(runtime_.stringAt(runtime_.getField(handle, "__address")));
+    return bluetoothStates
+      .get(runtime_)
+      ?.backend?.devices?.find((device) => normalizeBluetoothAddress(device.address) === address);
+  };
   runtime.registerNative(REMOTE_DEVICE, "getFriendlyName", "(Z)Ljava/lang/String;", (runtime_, args) => {
     const address = runtime_.stringAt(runtime_.getField(args[0], "__address"));
-    return runtime_.internString(address);
+    const info = findDeviceInfo(runtime_, args[0]);
+    return runtime_.internString(info?.friendlyName ?? address);
   });
   runtime.registerNative(REMOTE_DEVICE, "getDeviceClass", "()Ljavax/bluetooth/DeviceClass;", (runtime_, args) => {
-    const dc = runtime_.allocateObject(DEVICE_CLASS);
-    runtime_.setField(dc, "__major", 0);
-    runtime_.setField(dc, "__minor", 0);
-    runtime_.setField(dc, "__service", 0);
-    void args;
-    return dc;
+    const info = findDeviceInfo(runtime_, args[0]);
+    return deviceClassDef(
+      runtime_,
+      info?.majorClass ?? 0,
+      info?.minorClass ?? 0,
+      info?.serviceClasses ?? 0,
+    );
   });
-  for (const method of ["isTrustedDevice", "authenticate"]) {
-    runtime.registerNative(REMOTE_DEVICE, method, "()Z", () => 1);
-  }
-  for (const method of ["isAuthenticated", "isEncrypted"]) {
-    runtime.registerNative(REMOTE_DEVICE, method, "()Z", () => 0);
-  }
+  runtime.registerNative(REMOTE_DEVICE, "isTrustedDevice", "()Z", (runtime_, args) => {
+    const info = findDeviceInfo(runtime_, args[0]);
+    return info?.trusted === false ? 0 : 1;
+  });
+  runtime.registerNative(REMOTE_DEVICE, "authenticate", "()Z", () => 1);
+  runtime.registerNative(REMOTE_DEVICE, "isAuthenticated", "()Z", (runtime_, args) => {
+    const info = findDeviceInfo(runtime_, args[0]);
+    return info?.authenticated ? 1 : 0;
+  });
+  runtime.registerNative(REMOTE_DEVICE, "isEncrypted", "()Z", (runtime_, args) => {
+    const info = findDeviceInfo(runtime_, args[0]);
+    return info?.encrypted ? 1 : 0;
+  });
   runtime.registerNative(REMOTE_DEVICE, "authorize", `(L${CONNECTION};)Z`, () => 1);
   runtime.registerNative(REMOTE_DEVICE, "encrypt", `(L${CONNECTION};Z)Z`, (_runtime, args) => args[2] ?? 0);
   runtime.registerNative(REMOTE_DEVICE, "equals", "(Ljava/lang/Object;)Z", (runtime_, args) => {
@@ -312,7 +576,14 @@ export function installBluetooth(runtime: Runtime): void {
     for (let i = 0; i < address.length; i += 1) hash = (hash * 31 + address.charCodeAt(i)) | 0;
     return hash;
   });
-  runtime.registerNative(REMOTE_DEVICE, "getRemoteDevice", `(L${CONNECTION};)L${REMOTE_DEVICE};`, () => 0);
+  runtime.registerNative(REMOTE_DEVICE, "getRemoteDevice", `(L${CONNECTION};)L${REMOTE_DEVICE};`, (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "Connection 为 null");
+    if (runtime_.classNameOf(args[1]) === BT_STREAM_CONNECTION) {
+      const connection = bluetoothStates.get(runtime_)?.connections.get(args[1]);
+      if (connection?.remoteAddress) return remoteDeviceHandle(runtime_, connection.remoteAddress);
+    }
+    return 0;
+  });
 
   runtime.defineCoreClass(
     classDef(SERVICE_RECORD, "java/lang/Object", [
@@ -324,17 +595,53 @@ export function installBluetooth(runtime: Runtime): void {
       nativeMethod("setDeviceServiceClasses", "(I)V"),
     ]),
   );
+  const serviceRecordOf = (runtime_: Runtime, handle: number): ServiceRecordHost => {
+    let record: ServiceRecordHost | undefined;
+    try {
+      record = runtime_.hostAt<ServiceRecordHost>(handle);
+    } catch {
+      record = undefined;
+    }
+    if (!record) {
+      const url = runtime_.getField(handle, "__url");
+      record = {
+        url: url ? runtime_.stringAt(url) : "",
+        attributes: new Map(),
+        serviceClasses: 0,
+      };
+      runtime_.setHost(handle, record);
+    }
+    return record;
+  };
   runtime.registerNative(SERVICE_RECORD, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__url", args[1] ?? 0);
+    runtime_.setHost(args[0], {
+      url: args[1] === 0 ? "" : runtime_.stringAt(args[1]),
+      attributes: new Map(),
+      serviceClasses: 0,
+    } satisfies ServiceRecordHost);
     return undefined;
   });
-  runtime.registerNative(SERVICE_RECORD, "getConnectionURL", "(I)Ljava/lang/String;", (runtime_, args) =>
-    runtime_.getField(args[0], "__url"),
+  runtime.registerNative(SERVICE_RECORD, "getConnectionURL", "(I)Ljava/lang/String;", (runtime_, args) => {
+    const record = serviceRecordOf(runtime_, args[0]);
+    return record.url.length > 0 ? runtime_.internString(record.url) : 0;
+  });
+  runtime.registerNative(SERVICE_RECORD, "getAttributeIDs", "()[I", (runtime_, args) => {
+    const record = serviceRecordOf(runtime_, args[0]);
+    return intArray(runtime_, [...record.attributes.keys()].sort((left, right) => left - right));
+  });
+  runtime.registerNative(SERVICE_RECORD, "getAttributeValue", "(I)Ljavax/bluetooth/DataElement;", (runtime_, args) =>
+    serviceRecordOf(runtime_, args[0]).attributes.get(args[1]) ?? 0,
   );
-  runtime.registerNative(SERVICE_RECORD, "getAttributeIDs", "()[I", (runtime_) => runtime_.allocateArray("I", 0));
-  runtime.registerNative(SERVICE_RECORD, "getAttributeValue", "(I)Ljavax/bluetooth/DataElement;", () => 0);
-  runtime.registerNative(SERVICE_RECORD, "setAttributeValue", "(ILjavax/bluetooth/DataElement;)V", () => undefined);
-  runtime.registerNative(SERVICE_RECORD, "setDeviceServiceClasses", "(I)V", () => undefined);
+  runtime.registerNative(SERVICE_RECORD, "setAttributeValue", "(ILjavax/bluetooth/DataElement;)V", (runtime_, args) => {
+    const record = serviceRecordOf(runtime_, args[0]);
+    if (args[2] === 0) record.attributes.delete(args[1]);
+    else record.attributes.set(args[1], args[2]);
+    return undefined;
+  });
+  runtime.registerNative(SERVICE_RECORD, "setDeviceServiceClasses", "(I)V", (runtime_, args) => {
+    serviceRecordOf(runtime_, args[0]).serviceClasses = args[1] ?? 0;
+    return undefined;
+  });
 
   runtime.defineCoreClass(
     classDef(UUID, "java/lang/Object", [
@@ -426,6 +733,25 @@ export function installBluetooth(runtime: Runtime): void {
     runtime_.setField(handle, "__value", value);
     return handle;
   };
+  const makeDataElementFromValue = (runtime_: Runtime, value: string | number | boolean): number => {
+    if (typeof value === "boolean") {
+      return makeDataElement(runtime_, 1, makeDataElementValue(runtime_, value));
+    }
+    if (typeof value === "number") {
+      return makeDataElement(runtime_, 9, makeDataElementValue(runtime_, value));
+    }
+    return makeDataElement(runtime_, 16, runtime_.internString(value));
+  };
+  const makeDataElementValue = (runtime_: Runtime, value: boolean | number): number => {
+    if (typeof value === "boolean") {
+      const boxed = runtime_.allocateObject("java/lang/Boolean");
+      runtime_.setField(boxed, "__value", value ? 1 : 0);
+      return boxed;
+    }
+    const boxed = runtime_.allocateObject("java/lang/Integer");
+    runtime_.setField(boxed, "__value", value | 0);
+    return boxed;
+  };
   runtime.registerNative(DATA_ELEMENT, "getNull", "()Ljavax/bluetooth/DataElement;", (runtime_) =>
     makeDataElement(runtime_, 0, 0),
   );
@@ -475,39 +801,309 @@ export function installBluetooth(runtime: Runtime): void {
       nativeMethod("setProperty", "(Ljava/lang/String;Ljava/lang/String;)Z", true),
     ]),
   );
+  const localDeviceState = (runtime_: Runtime, handle: number): void => {
+    if (!runtime_.hasHost(handle) || !bluetoothStates.get(runtime_)?.backend) {
+      throwJava(runtime_, BT_STATE, "蓝牙无线电不可用");
+    }
+  };
+  const localBackend = (runtime_: Runtime, handle: number): BluetoothBackend => {
+    const backend_ = bluetoothStates.get(runtime_)?.backend;
+    if (!backend_ || !runtime_.hasHost(handle) || backend_.powerOn === false) {
+      throwJava(runtime_, BT_STATE, "蓝牙无线电不可用");
+    }
+    return backend_;
+  };
   runtime.registerNative(LOCAL_DEVICE, "getLocalDevice", "()Ljavax/bluetooth/LocalDevice;", (runtime_) => {
-    throwJava(runtime_, BT_STATE, "蓝牙无线电不可用");
+    const backend_ = requireBackend(runtime_);
+    const state = bluetoothStates.get(runtime_)!;
+    if (state.localDevice === undefined) {
+      const handle = runtime_.allocateObject(LOCAL_DEVICE);
+      runtime_.setHost(handle, { backend: backend_ });
+      state.localDevice = handle;
+    }
+    return state.localDevice;
   });
-  runtime.registerNative(LOCAL_DEVICE, "getProperty", "(Ljava/lang/String;)Ljava/lang/String;", () => 0);
-  runtime.registerNative(LOCAL_DEVICE, "isPowerOn", "()Z", () => 0);
-  runtime.registerNative(LOCAL_DEVICE, "setProperty", "(Ljava/lang/String;Ljava/lang/String;)Z", () => 0);
-  for (const method of [
-    "getFriendlyName",
-    "getBluetoothAddress",
-    "getDeviceClass",
-    "getDiscoveryAgent",
-    "getMode",
-    "getDiscoverable",
-    "getRecord",
-  ]) {
-    runtime.registerNative(LOCAL_DEVICE, method, method === "getFriendlyName" || method === "getBluetoothAddress"
-      ? "()Ljava/lang/String;"
-      : method === "getDeviceClass"
-        ? "()Ljavax/bluetooth/DeviceClass;"
-        : method === "getDiscoveryAgent"
-          ? "()Ljavax/bluetooth/DiscoveryAgent;"
-          : method === "getRecord"
-            ? "(I)Ljavax/bluetooth/ServiceRecord;"
-            : "()I", (runtime_) => throwJava(runtime_, BT_STATE, "蓝牙无线电不可用"));
+  runtime.registerNative(LOCAL_DEVICE, "getProperty", "(Ljava/lang/String;)Ljava/lang/String;", (runtime_, args) => {
+    const backend_ = bluetoothStates.get(runtime_)?.backend;
+    if (!backend_ || backend_.powerOn === false || args[0] === 0) return 0;
+    const value = backend_.getProperty?.(runtime_.stringAt(args[0]));
+    return value === undefined ? 0 : runtime_.internString(value);
+  });
+  runtime.registerNative(LOCAL_DEVICE, "isPowerOn", "()Z", (runtime_) => {
+    const backend_ = bluetoothStates.get(runtime_)?.backend;
+    return backend_ && backend_.powerOn !== false ? 1 : 0;
+  });
+  runtime.registerNative(LOCAL_DEVICE, "setProperty", "(Ljava/lang/String;Ljava/lang/String;)Z", (runtime_, args) => {
+    const backend_ = bluetoothStates.get(runtime_)?.backend;
+    if (!backend_ || backend_.powerOn === false || args[0] === 0 || args[1] === 0) return 0;
+    return backend_.setProperty?.(runtime_.stringAt(args[0]), runtime_.stringAt(args[1])) ? 1 : 0;
+  });
+  runtime.registerNative(LOCAL_DEVICE, "getFriendlyName", "()Ljava/lang/String;", (runtime_, args) => {
+    const backend_ = localBackend(runtime_, args[0]);
+    return runtime_.internString(backend_.friendlyName);
+  });
+  runtime.registerNative(LOCAL_DEVICE, "getBluetoothAddress", "()Ljava/lang/String;", (runtime_, args) => {
+    const backend_ = localBackend(runtime_, args[0]);
+    return runtime_.internString(formatBluetoothAddress(backend_.address));
+  });
+  runtime.registerNative(LOCAL_DEVICE, "getDeviceClass", "()Ljavax/bluetooth/DeviceClass;", (runtime_, args) => {
+    const backend_ = localBackend(runtime_, args[0]);
+    return deviceClassDef(
+      runtime_,
+      backend_.deviceClass?.major ?? 0x0200,
+      backend_.deviceClass?.minor ?? 0,
+      backend_.deviceClass?.service ?? 0,
+    );
+  });
+  runtime.registerNative(LOCAL_DEVICE, "getDiscoveryAgent", "()Ljavax/bluetooth/DiscoveryAgent;", (runtime_, args) => {
+    localBackend(runtime_, args[0]);
+    const state = bluetoothStates.get(runtime_)!;
+    if (state.discoveryAgent === undefined) {
+      state.discoveryAgent = runtime_.allocateObject(DISCOVERY_AGENT);
+    }
+    return state.discoveryAgent;
+  });
+  runtime.registerNative(LOCAL_DEVICE, "getMode", "()I", (runtime_, args) => {
+    const backend_ = localBackend(runtime_, args[0]);
+    return backend_.discoverable ?? DISCOVERY_CONSTANTS.NOT_DISCOVERABLE;
+  });
+  runtime.registerNative(LOCAL_DEVICE, "getDiscoverable", "()I", (runtime_, args) => {
+    const backend_ = localBackend(runtime_, args[0]);
+    return backend_.discoverable ?? DISCOVERY_CONSTANTS.NOT_DISCOVERABLE;
+  });
+  runtime.registerNative(LOCAL_DEVICE, "setDiscoverable", "(I)Z", (runtime_, args) => {
+    const backend_ = localBackend(runtime_, args[0]);
+    return backend_.setDiscoverable ? (backend_.setDiscoverable(args[1] ?? 0) ? 1 : 0) : 1;
+  });
+  const registerRecord = (runtime_: Runtime, recordHandle: number): void => {
+    const state = bluetoothStates.get(runtime_)!;
+    const record = serviceRecordOf(runtime_, recordHandle);
+    const id = state.nextRecordId++;
+    state.localRecords.set(id, recordHandle);
+    state.backend?.registerService?.(serviceInfoOf(runtime_, record));
+  };
+  const serviceInfoOf = (runtime_: Runtime, record: ServiceRecordHost): BluetoothServiceInfo => {
+    const attributes: Array<{ id: number; value: string | number | boolean }> = [];
+    for (const [id, handle] of record.attributes) {
+      const type = runtime_.getField(handle, "__type");
+      const valueHandle = runtime_.getField(handle, "__value");
+      if (type === 16 && valueHandle !== 0) attributes.push({ id, value: runtime_.stringAt(valueHandle) });
+      else if (type === 9 || type === 4) {
+        try {
+          attributes.push({ id, value: runtime_.hostAt<{ value: number }>(valueHandle).value });
+        } catch {
+          // 无法反解的 DataElement 不登记为属性
+        }
+      } else if (type === 1) {
+        try {
+          attributes.push({ id, value: Boolean(runtime_.hostAt<{ value: number }>(valueHandle).value) });
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return {
+      url: record.url,
+      deviceAddress: record.deviceAddress,
+      serviceClasses: record.serviceClasses,
+      attributes,
+    };
+  };
+  runtime.registerNative(LOCAL_DEVICE, "setRecord", "(Ljavax/bluetooth/ServiceRecord;)V", (runtime_, args) => {
+    localBackend(runtime_, args[0]);
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "ServiceRecord 为 null");
+    serviceRecordOf(runtime_, args[1]);
+    const state = bluetoothStates.get(runtime_)!;
+    for (const [id, handle] of state.localRecords) {
+      if (handle === args[1]) {
+        state.localRecords.delete(id);
+        break;
+      }
+    }
+    registerRecord(runtime_, args[1]);
+    return undefined;
+  });
+  runtime.registerNative(LOCAL_DEVICE, "addRecord", "(Ljavax/bluetooth/ServiceRecord;)V", (runtime_, args) => {
+    localBackend(runtime_, args[0]);
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "ServiceRecord 为 null");
+    registerRecord(runtime_, args[1]);
+    return undefined;
+  });
+  runtime.registerNative(LOCAL_DEVICE, "getRecord", "(I)Ljavax/bluetooth/ServiceRecord;", (runtime_, args) => {
+    localBackend(runtime_, args[0]);
+    return bluetoothStates.get(runtime_)?.localRecords.get(args[1]) ?? 0;
+  });
+  runtime.registerNative(LOCAL_DEVICE, "updateRecord", "(Ljavax/bluetooth/ServiceRecord;)V", (runtime_, args) => {
+    localBackend(runtime_, args[0]);
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "ServiceRecord 为 null");
+    const state = bluetoothStates.get(runtime_)!;
+    for (const handle of state.localRecords.values()) {
+      if (handle === args[1]) {
+        state.backend?.registerService?.(serviceInfoOf(runtime_, serviceRecordOf(runtime_, handle)));
+        return undefined;
+      }
+    }
+    throwJava(runtime_, BT_REG, "ServiceRecord 尚未注册");
+  });
+  runtime.registerNative(LOCAL_DEVICE, "removeRecord", "(Ljavax/bluetooth/ServiceRecord;)V", (runtime_, args) => {
+    localBackend(runtime_, args[0]);
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "ServiceRecord 为 null");
+    const state = bluetoothStates.get(runtime_)!;
+    for (const [id, handle] of state.localRecords) {
+      if (handle === args[1]) {
+        state.localRecords.delete(id);
+        const record = serviceRecordOf(runtime_, handle);
+        state.backend?.unregisterService?.(record.url);
+        return undefined;
+      }
+    }
+    throwJava(runtime_, BT_REG, "ServiceRecord 尚未注册");
+  });
+  void localDeviceState;
+
+  // ---- Connector.open("btspp://...") 流连接 --------------------------------
+  runtime.defineCoreClass(
+    classDef(BT_STREAM_CONNECTION, STREAM_CONNECTION, [
+      nativeMethod("openInputStream", "()Ljava/io/InputStream;"),
+      nativeMethod("openDataInputStream", "()Ljava/io/DataInputStream;"),
+      nativeMethod("openOutputStream", "()Ljava/io/OutputStream;"),
+      nativeMethod("openDataOutputStream", "()Ljava/io/DataOutputStream;"),
+      nativeMethod("close", "()V"),
+    ]),
+  );
+  runtime.defineCoreClass(
+    classDef(BT_OUTPUT, "java/io/OutputStream", [
+      nativeMethod("write", "(I)V"),
+      nativeMethod("write", "([BII)V"),
+      nativeMethod("flush", "()V"),
+      nativeMethod("close", "()V"),
+    ]),
+  );
+  const connectionOf = (runtime_: Runtime, handle: number): BluetoothConnectionHost => {
+    const connection = runtime_.hasHost(handle)
+      ? runtime_.hostAt<BluetoothConnectionHost>(handle)
+      : bluetoothStates.get(runtime_)?.connections.get(handle);
+    if (!connection) throwJava(runtime_, "java/io/IOException", "无效的蓝牙连接");
+    if (connection.closed) throwJava(runtime_, "java/io/IOException", "蓝牙连接已关闭");
+    return connection;
+  };
+  const makeStreamInput = (runtime_: Runtime, bytes: Uint8Array, position: number): number => {
+    const handle = runtime_.allocateObject("java/io/ByteArrayInputStream");
+    const array = runtime_.allocateArray("B", bytes.length);
+    runtime_.arrayAt(array).values.splice(0, bytes.length, ...bytes);
+    runtime_.setField(handle, "__bytes", array);
+    runtime_.setField(handle, "__offset", 0);
+    runtime_.setField(handle, "__count", bytes.length);
+    runtime_.setField(handle, "__position", position);
+    return handle;
+  };
+  const openConnectionInput = (runtime_: Runtime, connectionHandle: number): number => {
+    const connection = connectionOf(runtime_, connectionHandle);
+    return makeStreamInput(runtime_, connection.input, connection.inputPosition);
+  };
+  runtime.registerNative(BT_STREAM_CONNECTION, "openInputStream", "()Ljava/io/InputStream;", (runtime_, args) =>
+    openConnectionInput(runtime_, args[0]),
+  );
+  runtime.registerNative(BT_STREAM_CONNECTION, "openDataInputStream", "()Ljava/io/DataInputStream;", (runtime_, args) => {
+    const stream = openConnectionInput(runtime_, args[0]);
+    const data = runtime_.allocateObject("java/io/DataInputStream");
+    runtime_.setField(data, "__in", stream);
+    return data;
+  });
+  const openConnectionOutput = (runtime_: Runtime, connectionHandle: number): number => {
+    const connection = connectionOf(runtime_, connectionHandle);
+    return runtime_.allocateNative(BT_OUTPUT, {
+      bytes: [],
+      connection,
+      runtime: runtime_,
+    } satisfies BluetoothOutputHost);
+  };
+  runtime.registerNative(BT_STREAM_CONNECTION, "openOutputStream", "()Ljava/io/OutputStream;", (runtime_, args) =>
+    openConnectionOutput(runtime_, args[0]),
+  );
+  runtime.registerNative(BT_STREAM_CONNECTION, "openDataOutputStream", "()Ljava/io/DataOutputStream;", (runtime_, args) => {
+    const stream = openConnectionOutput(runtime_, args[0]);
+    const data = runtime_.allocateObject("java/io/DataOutputStream");
+    runtime_.setField(data, "__out", stream);
+    return data;
+  });
+  runtime.registerNative(BT_STREAM_CONNECTION, "close", "()V", (runtime_, args) => {
+    const connection = bluetoothStates.get(runtime_)?.connections.get(args[0]);
+    if (connection) connection.closed = true;
+    return undefined;
+  });
+  const writeOutputBytes = (runtime_: Runtime, output: BluetoothOutputHost, bytes: Uint8Array): void => {
+    if (output.connection.closed) throwJava(runtime_, "java/io/IOException", "蓝牙连接已关闭");
+    for (const byte of bytes) output.connection.output.push(byte & 0xff);
+    try {
+      output.connection.stream.onWrite?.(bytes);
+    } catch {
+      // 宿主写失败不能把 Java 侧卡死
+    }
+  };
+  runtime.registerNative(BT_OUTPUT, "write", "(I)V", (runtime_, args) => {
+    const output = runtime_.hostAt<BluetoothOutputHost>(args[0]);
+    writeOutputBytes(runtime_, output, Uint8Array.of(args[1] & 0xff));
+    return undefined;
+  });
+  runtime.registerNative(BT_OUTPUT, "write", "([BII)V", (runtime_, args) => {
+    const output = runtime_.hostAt<BluetoothOutputHost>(args[0]);
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "写入缓冲区为 null");
+    const values = runtime_.arrayAt(args[1]).values;
+    const offset = args[2] ?? 0;
+    const length = args[3] ?? 0;
+    if (offset < 0 || length < 0 || offset + length > values.length) {
+      throwJava(runtime_, "java/lang/ArrayIndexOutOfBoundsException", "写入区间非法");
+    }
+    const bytes = new Uint8Array(length);
+    for (let index = 0; index < length; index += 1) bytes[index] = values[offset + index]! & 0xff;
+    writeOutputBytes(runtime_, output, bytes);
+    return undefined;
+  });
+  const flushBluetoothOutput = (runtime_: Runtime, output: BluetoothOutputHost): void => {
+    if (output.bytes.length > 0) {
+      const bytes = Uint8Array.from(output.bytes, (value) => value & 0xff);
+      output.bytes.length = 0;
+      writeOutputBytes(runtime_, output, bytes);
+    }
+  };
+  runtime.registerNative(BT_OUTPUT, "flush", "()V", (runtime_, args) => {
+    flushBluetoothOutput(runtime_, runtime_.hostAt<BluetoothOutputHost>(args[0]));
+    return undefined;
+  });
+  runtime.registerNative(BT_OUTPUT, "close", "()V", (runtime_, args) => {
+    const output = runtime_.hostAt<BluetoothOutputHost>(args[0]);
+    flushBluetoothOutput(runtime_, output);
+    output.connection.closed = true;
+    return undefined;
+  });
+}
+
+/**
+ * 供 Connector 分派 `btspp://`：无注入后端 / 后端拒绝连接时返回 null，
+ * 由 Connector 统一抛 ConnectionNotFoundException。
+ */
+export function openBluetoothConnection(runtime: Runtime, url: string, mode = 3): number | null {
+  const state = bluetoothStates.get(runtime);
+  const backend = state?.backend;
+  if (!state || !backend || backend.powerOn === false || !backend.openConnection) return null;
+  let stream: BluetoothStream | undefined;
+  try {
+    stream = backend.openConnection(url, mode);
+  } catch {
+    stream = undefined;
   }
-  for (const [method, descriptor] of [
-    ["setDiscoverable", "(I)Z"],
-    ["setRecord", "(Ljavax/bluetooth/ServiceRecord;)V"],
-    ["updateRecord", "(Ljavax/bluetooth/ServiceRecord;)V"],
-    ["addRecord", "(Ljavax/bluetooth/ServiceRecord;)V"],
-    ["removeRecord", "(Ljavax/bluetooth/ServiceRecord;)V"],
-  ] as const) {
-    runtime.registerNative(LOCAL_DEVICE, method, descriptor, (runtime_) =>
-      throwJava(runtime_, BT_STATE, "蓝牙无线电不可用"));
-  }
+  if (!stream) return null;
+  const handle = runtime.allocateNative(BT_STREAM_CONNECTION, {
+    runtime,
+    stream,
+    input: stream.input ? stream.input.slice() : new Uint8Array(0),
+    inputPosition: 0,
+    output: [],
+    mode,
+    remoteAddress: url.match(/^btspp:\/\/([^/:;]+)/i)?.[1],
+    closed: false,
+  } satisfies BluetoothConnectionHost);
+  state.connections.set(handle, runtime.hostAt<BluetoothConnectionHost>(handle));
+  return handle;
 }

@@ -11,6 +11,8 @@ import {
   type DeviceProfile,
   type PersistedStore,
   type FileStorage,
+  type PimStorage,
+  type HostServices,
   type Surface,
   createRuntime,
   diagnostics,
@@ -66,6 +68,12 @@ export interface RuntimeSessionOptions {
   readonly fileStorage?: FileStorage;
   /** 虚拟盘快照命名空间，缺省用应用 uid 隔离。 */
   readonly fileStorageName?: string;
+  /** JSR-75 PIM 联系人持久化适配器；缺省为纯内存存储。 */
+  readonly pimStorage?: PimStorage;
+  /** PIM 快照命名空间，缺省用应用 uid 隔离。 */
+  readonly pimStorageName?: string;
+  /** 宿主注入的可选硬件/服务后端。 */
+  readonly services?: HostServices;
 }
 
 /** 应用的可观测状态，供 Shell 决定画什么。 */
@@ -101,6 +109,9 @@ export class RuntimeSession {
       undefined,
       options.fileStorage,
       options.fileStorageName ?? options.record.uid,
+      options.pimStorage,
+      options.pimStorageName ?? options.record.uid,
+      options.services,
     );
 
     // 全屏切换：应用调 setFullScreenMode 时改尺寸，并让 Shell 知道要重排。

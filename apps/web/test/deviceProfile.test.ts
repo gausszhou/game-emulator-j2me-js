@@ -63,8 +63,10 @@ describe("设备档案设置", () => {
   it("缺失或非法持久化值回落到默认档案，合法值可恢复", () => {
     installStorage({ "j2me:device-profile": "bogus-device" });
     expect(loadDeviceProfileId()).toBe(DEFAULT_DEVICE_PROFILE_ID);
-    installStorage({ "j2me:device-profile": "nokia-n97" });
-    expect(loadDeviceProfileId()).toBe("nokia-n97");
+    installStorage({ "j2me:device-profile": "nokia-6600" });
+    expect(loadDeviceProfileId()).toBe("nokia-6600");
+    expect(normalizeDeviceProfileId("nokia-n97")).toBe(DEFAULT_DEVICE_PROFILE_ID);
+    expect(normalizeDeviceProfileId("nokia-e71")).toBe(DEFAULT_DEVICE_PROFILE_ID);
     expect(normalizeDeviceProfileId(undefined)).toBe(DEFAULT_DEVICE_PROFILE_ID);
     expect(normalizeDeviceProfileId(123)).toBe(DEFAULT_DEVICE_PROFILE_ID);
     expect(resolveDeviceProfile("nokia-6600").width).toBe(176);

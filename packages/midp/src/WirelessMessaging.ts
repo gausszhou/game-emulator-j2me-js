@@ -6,6 +6,7 @@ import {
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/j2me-cldc";
+import type { MessagingGateway, MessagingGatewayMessage } from "@gausszhou/j2me-pal";
 
 /**
  * JSR-120 / JSR-205 Wireless Messaging API（WMA）最小实现。
@@ -70,6 +71,7 @@ interface WmaRuntimeState {
   readonly connections: Map<number, MessageConnectionState>;
   readonly queues: Map<string, number[]>;
   readonly events: PendingEvent[];
+  gateway?: MessagingGateway;
 }
 
 const states = new WeakMap<Runtime, WmaRuntimeState>();
@@ -150,6 +152,60 @@ function normalizeAddress(address: string): string {
   return trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;
 }
 
+function deliverInboundMessage(
+  state: WmaRuntimeState,
+  handle: number,
+  message: MessageState,
+): void {
+  const key = normalizeAddress(message.address);
+  if (!state.queues.has(key)) state.queues.set(key, []);
+  state.queues.get(key)!.push(handle);
+  for (const target of state.connections.values()) {
+    if (target.closed || target.listener === 0) continue;
+    if (!target.address || target.address === "*" || target.address === key) {
+      state.events.push({ listener: target.listener, connection: target.handle });
+    }
+  }
+}
+
+function pollGateway(runtime: Runtime, state: WmaRuntimeState): void {
+  const gateway = state.gateway;
+  if (!gateway?.receive) return;
+  let incoming: readonly MessagingGatewayMessage[] | MessagingGatewayMessage | undefined;
+  try {
+    incoming = gateway.receive();
+  } catch {
+    return;
+  }
+  if (!incoming) return;
+  const list = Array.isArray(incoming) ? incoming : [incoming as MessagingGatewayMessage];
+  for (const raw of list) {
+    if (!raw || typeof raw.address !== "string") continue;
+    const kind = raw.type === "binary" ? "binary" : raw.type === "multipart" ? "multipart" : "text";
+    const className =
+      kind === "text" ? TEXT_MESSAGE : kind === "binary" ? BINARY_MESSAGE : MULTIPART_MESSAGE;
+    const handle = runtime.allocateObject(className);
+    const headers = new Map<string, string>();
+    for (const [key, value] of Object.entries(raw.headers ?? {})) {
+      headers.set(key.toLowerCase(), String(value));
+    }
+    const message: MessageState = {
+      address: normalizeAddress(raw.address),
+      timestamp: raw.timestamp ?? Date.now(),
+      kind,
+      text: raw.text ?? "",
+      bytes: raw.payload ? raw.payload.slice() : new Uint8Array(0),
+      parts: [],
+      headers,
+      subject: "",
+      contentType:
+        kind === "text" ? "text/plain" : kind === "binary" ? "application/octet-stream" : "multipart/mixed",
+    };
+    state.messages.set(handle, message);
+    deliverInboundMessage(state, handle, message);
+  }
+}
+
 function openMessageConnection(runtime: Runtime, url: string): number {
   const state = wmaStateOf(runtime);
   const handle = runtime.allocateNative(MESSAGE_CONNECTION, {
@@ -170,6 +226,7 @@ export function dispatchWirelessEvents(interpreter: Interpreter): number {
   const runtime = interpreter.runtime;
   const state = states.get(runtime);
   if (!state) return 0;
+  pollGateway(runtime, state);
   let count = 0;
   while (state.events.length > 0 && count < 64) {
     const event = state.events.shift()!;
@@ -187,8 +244,12 @@ export function dispatchWirelessEvents(interpreter: Interpreter): number {
   return count;
 }
 
-export function installWirelessMessaging(runtime: Runtime): void {
+export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGateway): void {
   if (runtime.getClass(MESSAGE_CONNECTION)) return;
+  wmaStateOf(runtime).gateway = gateway;
+  runtime.setSystemProperty("microedition.wireless.messaging.sms", "true");
+  runtime.setSystemProperty("microedition.wireless.messaging.mms", "true");
+  runtime.setSystemProperty("microedition.wireless.messaging.cbs", "true");
 
   runtime.defineCoreClass(
     classDef(MESSAGE, "java/lang/Object", [
@@ -358,22 +419,37 @@ export function installWirelessMessaging(runtime: Runtime): void {
     if (!message.address) message.address = conn.address;
     if (!message.address) throwJava(runtime_, "java/lang/IllegalArgumentException", "消息没有目标地址");
     message.timestamp = Date.now();
-    const key = normalizeAddress(message.address);
     const state = stateOf(runtime_);
-    if (!state.queues.has(key)) state.queues.set(key, []);
-    state.queues.get(key)!.push(args[1]);
-    // 通知监听该地址的连接（本地回环）。
-    for (const target of state.connections.values()) {
-      if (target.closed || target.listener === 0) continue;
-      if (!target.address || target.address === "*" || target.address === key) {
-        state.events.push({ listener: target.listener, connection: target.handle });
+    const key = normalizeAddress(message.address);
+    if (state.gateway) {
+      const gatewayMessage: MessagingGatewayMessage = {
+        address: message.address,
+        type: message.kind,
+        text: message.text,
+        payload: message.bytes.slice(),
+        timestamp: message.timestamp,
+        headers: Object.fromEntries(message.headers),
+      };
+      try {
+        state.gateway.send(gatewayMessage);
+      } catch (error) {
+        if (error instanceof JavaException) throw error;
+        throwJava(
+          runtime_,
+          "java/io/IOException",
+          error instanceof Error ? error.message : "消息网关发送失败",
+        );
       }
+      return undefined;
     }
+    deliverInboundMessage(state, args[1], message);
+    void key;
     return undefined;
   });
   runtime.registerNative(MESSAGE_CONNECTION, "receive", "()Ljavax/wireless/messaging/Message;", (runtime_, args) => {
     const conn = connOf(runtime_, args[0]);
     const state = stateOf(runtime_);
+    pollGateway(runtime_, state);
     const key = normalizeAddress(conn.address);
     const keys = conn.address ? [key] : [...state.queues.keys()];
     for (const queueKey of keys) {

@@ -43,6 +43,7 @@ import {
 import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import { localStorageRms } from "./rms.ts";
 import { localStorageFileStorage } from "./fileStorage.ts";
+import { localStoragePimStorage } from "./pimStorage.ts";
 import { paintSkeleton } from "./skeleton.ts";
 import {
   findDeviceProfile,
@@ -327,6 +328,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         audio,
         undefined,
         localStorageFileStorage,
+        "direct",
+        localStoragePimStorage,
         "direct",
       );
       appHost.enableEventThread();

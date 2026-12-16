@@ -2,7 +2,7 @@
  * OS 层的尺寸、记录与设置类型（ADR-0015 / ADR-0019）。
  *
  * 支持 128×160（早期彩屏）/ 176×208 / 176×220（S60v1/v2/N-Gage 世代）/
- * 208×208 / 240×320（S60 3rd，默认）/ 320×240（横屏 QWERTY）/ 360×640（S60 5th）；
+ * 208×208 / 240×320（S60 3rd，默认）：仅支持最大 240×320 的竖屏档案；
  * `SCREEN` 保留为默认 240×320，旧代码可按默认尺寸继续调用 `appArea()`。
  * 应用调用 `setFullScreenMode(true)` 时应用区回到整屏尺寸。
  */
@@ -19,9 +19,7 @@ export type ScreenSizeId =
   | "176x208"
   | "176x220"
   | "208x208"
-  | "240x320"
-  | "320x240"
-  | "360x640";
+  | "240x320";
 
 /** 带展示名的屏幕档案。 */
 export interface NamedScreenSize extends ScreenSize {
@@ -36,8 +34,6 @@ export const SCREEN_SIZES = [
   { id: "176x220", label: "176×220", width: 176, height: 220 },
   { id: "208x208", label: "208×208", width: 208, height: 208 },
   { id: "240x320", label: "240×320", width: 240, height: 320 },
-  { id: "320x240", label: "320×240", width: 320, height: 240 },
-  { id: "360x640", label: "360×640", width: 360, height: 640 },
 ] as const satisfies readonly NamedScreenSize[];
 
 /** 默认屏幕档案（240×320，保持既有会话尺寸不变）。 */

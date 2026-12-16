@@ -143,20 +143,6 @@ export const DEVICE_PROFILES: readonly DeviceProfile[] = [
     220,
   ),
   profile(
-    "nokia-e71",
-    "Nokia E61/E71 (320×240)",
-    "NokiaE71-1/100.07.76 Profile/MIDP-2.0 Configuration/CLDC-1.1",
-    320,
-    240,
-  ),
-  profile(
-    "nokia-n97",
-    "Nokia N97 (360×640)",
-    "NokiaN97/21.1.107 Profile/MIDP-2.0 Configuration/CLDC-1.1",
-    360,
-    640,
-  ),
-  profile(
     "samsung-sgh-e700",
     "Samsung SGH-E700",
     "SAMSUNG-SGH-E700/1.0 Profile/MIDP-2.0 Configuration/CLDC-1.1",

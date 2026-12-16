@@ -7,9 +7,10 @@ import {
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/j2me-cldc";
-import type { AudioSink } from "@gausszhou/j2me-pal";
+import type { AudioSink, MediaBackend } from "@gausszhou/j2me-pal";
 import { parseMidi } from "./midi.ts";
-import { readVirtualFile } from "./FileSystem.ts";
+import { normalizeFsPath, readVirtualFile, writeVirtualFile } from "./FileSystem.ts";
+import { encodePng } from "./png.ts";
 
 /**
  * MIDP 2.0 的最小 media 实现（M5）。
@@ -155,6 +156,8 @@ interface PlayerState {
   startedAt?: number;
   /** 本次播放的预计总时长（毫秒）；未知为 -1。 */
   playDurationMs?: number;
+  /** 创建播放器时的定位器（供宿主媒体后端回查视频帧/录制）。 */
+  locator?: string;
   /** 是否已派发过 END_OF_MEDIA，避免重复触发。 */
   endEmitted?: boolean;
   /** 控制器状态（MMAPI 扩展）。 */
@@ -182,6 +185,7 @@ interface RecordControlState {
   stream: number;
   location: string;
   sizeLimit: number;
+  captured?: Uint8Array;
 }
 
 interface WavData {
@@ -686,6 +690,13 @@ const CORE_CONTENT_TYPES = [
   "audio/sp-midi",
 ] as const;
 
+const VIDEO_CONTENT_TYPES = [
+  "video/3gpp",
+  "video/mp4",
+  "video/mpeg",
+  "video/h263",
+] as const;
+
 const ENCODED_CONTENT_TYPES = [
   "audio/mpeg",
   "audio/mp3",
@@ -700,11 +711,12 @@ const ENCODED_CONTENT_TYPES = [
   "audio/basic",
 ] as const;
 
-function supportedContentTypes(output?: AudioOutput): string[] {
+function supportedContentTypes(output?: AudioOutput, mediaBackend?: MediaBackend): string[] {
   const supported: string[] = [...CORE_CONTENT_TYPES];
   for (const type of ENCODED_CONTENT_TYPES) {
     if (!output?.supportsContentType || output.supportsContentType(type)) supported.push(type);
   }
+  if (mediaBackend) supported.push(...VIDEO_CONTENT_TYPES);
   return supported;
 }
 
@@ -712,7 +724,7 @@ function normalizeContentType(type: string): string {
   return type.split(";")[0]!.trim().toLowerCase();
 }
 
-export function installMedia(runtime: Runtime, output?: AudioOutput): void {
+export function installMedia(runtime: Runtime, output?: AudioOutput, mediaBackend?: MediaBackend): void {
   if (runtime.getClass(PLAYER)) return;
 
   runtime.defineCoreClass(
@@ -935,11 +947,18 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
 
   const playerOf = (runtime_: Runtime, handle: number): PlayerState =>
     runtime_.hostAt<PlayerState>(handle);
-  const createPlayer = (runtime_: Runtime, data: Uint8Array, type: string): number => {
+  const mediaBytes = (runtime_: Runtime, bytes: Uint8Array): number => {
+    const array = runtime_.allocateArray("B", bytes.length);
+    const values = runtime_.arrayAt(array).values;
+    for (let index = 0; index < bytes.length; index += 1) values[index] = bytes[index]! & 0xff;
+    return array;
+  };
+  const createPlayer = (runtime_: Runtime, data: Uint8Array, type: string, locator = ""): number => {
     const state: PlayerState = {
       state: PLAYER_UNREALIZED,
       type,
       data,
+      locator,
       volume: 50,
       muted: false,
       loop: false,
@@ -980,7 +999,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     (runtime_, args) => {
       const protocol = args[0] ? runtime_.stringAt(args[0]) : "";
       void protocol;
-      const types = supportedContentTypes(output);
+      const types = supportedContentTypes(output, mediaBackend);
       const array = runtime_.allocateArray("Ljava/lang/String;", types.length);
       const values = runtime_.arrayAt(array).values;
       for (let i = 0; i < types.length; i += 1) values[i] = runtime_.internString(types[i]!);
@@ -1011,7 +1030,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       }
       const type = runtime_.stringAt(args[1]);
       const normalized = normalizeContentType(type);
-      if (!supportedContentTypes(output).includes(normalized)) {
+      if (!supportedContentTypes(output, mediaBackend).includes(normalized)) {
         throwMediaJava(
           runtime_,
           "java/lang/IllegalArgumentException",
@@ -1026,6 +1045,8 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     if (path.endsWith(".mid") || path.endsWith(".midi")) return "audio/midi";
     if (path.endsWith(".wav") || path.endsWith(".wave")) return "audio/x-wav";
     if (path.endsWith(".ttl") || path.endsWith(".tone")) return "audio/x-tone-seq";
+    if (path.endsWith(".3gp") || path.endsWith(".3g2")) return "video/3gpp";
+    if (path.endsWith(".m4v")) return "video/mp4";
     if (path.endsWith(".mp3")) return "audio/mpeg";
     if (path.endsWith(".aac")) return "audio/aac";
     if (path.endsWith(".mp4") || path.endsWith(".m4a")) return "audio/mp4";
@@ -1049,7 +1070,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
       }
       const lower = rawLocator.toLowerCase();
       if (lower === "device://tone") {
-        return createPlayer(runtime_, new Uint8Array(0), "audio/x-tone-seq");
+        return createPlayer(runtime_, new Uint8Array(0), "audio/x-tone-seq", rawLocator);
       }
       if (rawLocator.startsWith("resource://")) {
         let path = rawLocator.slice("resource://".length);
@@ -1063,7 +1084,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         if (bytes === undefined) {
           throwMediaJava(runtime_, "java/io/IOException", `找不到资源：${rawLocator}`);
         }
-        return createPlayer(runtime_, bytes, inferContentType(path, bytes));
+        return createPlayer(runtime_, bytes, inferContentType(path, bytes), rawLocator);
       }
       if (rawLocator.startsWith("file://")) {
         let path = rawLocator.slice("file://".length);
@@ -1077,10 +1098,10 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
         if (bytes === undefined) {
           throwMediaJava(runtime_, "java/io/IOException", `找不到文件：${rawLocator}`);
         }
-        return createPlayer(runtime_, bytes, inferContentType(path, bytes));
+        return createPlayer(runtime_, bytes, inferContentType(path, bytes), rawLocator);
       }
       // 其余定位器保持占位语义（网络协议明确不支持，不打开连接）。
-      return createPlayer(runtime_, new Uint8Array(0), "audio/x-wav");
+      return createPlayer(runtime_, new Uint8Array(0), "audio/x-wav", rawLocator);
     },
   );
 
@@ -1350,18 +1371,44 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     videoOf(runtime_, args[0]).fullScreen = args[1] !== 0;
     return undefined;
   });
-  runtime.registerNative(VIDEO_CONTROL, "getSourceWidth", "()I", (runtime_, args) =>
-    videoOf(runtime_, args[0]).player.type.toLowerCase().startsWith("video/") ? videoOf(runtime_, args[0]).width : 0,
-  );
-  runtime.registerNative(VIDEO_CONTROL, "getSourceHeight", "()I", (runtime_, args) =>
-    videoOf(runtime_, args[0]).player.type.toLowerCase().startsWith("video/") ? videoOf(runtime_, args[0]).height : 0,
-  );
+  const videoFrameOf = (player: PlayerState) => {
+    try {
+      return mediaBackend?.videoFrame?.(player.locator ?? "", player.type);
+    } catch {
+      return undefined;
+    }
+  };
+  runtime.registerNative(VIDEO_CONTROL, "getSourceWidth", "()I", (runtime_, args) => {
+    const player = videoOf(runtime_, args[0]).player;
+    return videoFrameOf(player)?.width ?? 0;
+  });
+  runtime.registerNative(VIDEO_CONTROL, "getSourceHeight", "()I", (runtime_, args) => {
+    const player = videoOf(runtime_, args[0]).player;
+    return videoFrameOf(player)?.height ?? 0;
+  });
   runtime.registerNative(VIDEO_CONTROL, "getSnapshot", "(Ljava/lang/String;)[B", (runtime_, args) => {
+    const player = videoOf(runtime_, args[0]).player;
     const imageType = args[1] === 0 ? "" : runtime_.stringAt(args[1]).toLowerCase();
     if (imageType !== "png" && imageType !== "jpeg" && imageType !== "jpg") {
       throwMediaJava(runtime_, "javax/microedition/media/MediaException", `不支持的截图格式：${imageType}`);
     }
-    return runtime_.allocateArray("B", 0);
+    let bytes: Uint8Array | undefined;
+    try {
+      bytes = mediaBackend?.videoSnapshot?.(player.locator ?? "", player.type, imageType);
+    } catch {
+      bytes = undefined;
+    }
+    if (!bytes && imageType === "png") {
+      const frame = videoFrameOf(player);
+      if (frame) {
+        try {
+          bytes = encodePng(frame.width, frame.height, frame.pixels);
+        } catch {
+          bytes = undefined;
+        }
+      }
+    }
+    return mediaBytes(runtime_, bytes ?? new Uint8Array(0));
   });
 
   runtime.registerNative(RECORD_CONTROL, "setRecordStream", "(Ljava/io/OutputStream;)V", (runtime_, args) => {
@@ -1380,18 +1427,79 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     state.sizeLimit = limit;
     return previous;
   });
+  const recordingInfo = (state: RecordControlState) => ({
+    locator: state.player.locator ?? "",
+    contentType: state.player.type,
+  });
+  const stopRecordingState = (runtime_: Runtime, state: RecordControlState): Uint8Array => {
+    if (!state.recording && state.captured) return state.captured;
+    state.recording = false;
+    let captured: Uint8Array | undefined;
+    if (mediaBackend?.stopRecording) {
+      try {
+        captured = mediaBackend.stopRecording({
+          ...recordingInfo(state),
+          sizeLimit: state.sizeLimit,
+        });
+      } catch (error) {
+        throwMediaJava(
+          runtime_,
+          "javax/microedition/media/MediaException",
+          error instanceof Error ? error.message : "宿主录制失败",
+        );
+      }
+    }
+    if (!captured && state.player.data.length > 0) {
+      captured = state.player.data.slice();
+    }
+    state.captured = captured ?? new Uint8Array(0);
+    return state.captured;
+  };
   runtime.registerNative(RECORD_CONTROL, "startRecord", "()V", (runtime_, args) => {
     const state = recordOf(runtime_, args[0]);
     if (state.player.state === PLAYER_CLOSED) throwMediaState(runtime_, "RecordControl.startRecord");
+    if (state.recording) return undefined;
+    state.captured = undefined;
+    if (mediaBackend?.startRecording) {
+      try {
+        mediaBackend.startRecording(recordingInfo(state));
+      } catch (error) {
+        throwMediaJava(
+          runtime_,
+          "javax/microedition/media/MediaException",
+          error instanceof Error ? error.message : "宿主开始录制失败",
+        );
+      }
+    }
     state.recording = true;
     return undefined;
   });
   runtime.registerNative(RECORD_CONTROL, "stopRecord", "()V", (runtime_, args) => {
-    recordOf(runtime_, args[0]).recording = false;
+    const state = recordOf(runtime_, args[0]);
+    if (state.player.state === PLAYER_CLOSED) throwMediaState(runtime_, "RecordControl.stopRecord");
+    stopRecordingState(runtime_, state);
     return undefined;
   });
   runtime.registerNative(RECORD_CONTROL, "commit", "()V", (runtime_, args) => {
-    recordOf(runtime_, args[0]).recording = false;
+    const state = recordOf(runtime_, args[0]);
+    if (state.player.state === PLAYER_CLOSED) throwMediaState(runtime_, "RecordControl.commit");
+    if (state.recording) stopRecordingState(runtime_, state);
+    let bytes = state.captured ?? state.player.data.slice();
+    if (state.sizeLimit > 0 && bytes.length > state.sizeLimit) bytes = bytes.slice(0, state.sizeLimit);
+    if (state.stream !== 0) {
+      const array = mediaBytes(runtime_, bytes);
+      runtime_.callVirtual(state.stream, "write", "([BII)V", [array, 0, bytes.length]);
+    } else if (state.location.startsWith("file://")) {
+      let path = state.location.slice("file://".length);
+      try {
+        path = decodeURIComponent(path);
+      } catch {
+        // 保留原始路径
+      }
+      if (!path.startsWith("/")) path = `/${path}`;
+      writeVirtualFile(runtime_, normalizeFsPath(path), bytes);
+    }
+    state.captured = new Uint8Array(0);
     return undefined;
   });
   runtime.registerNative(RECORD_CONTROL, "reset", "()V", (runtime_, args) => {
@@ -1400,6 +1508,7 @@ export function installMedia(runtime: Runtime, output?: AudioOutput): void {
     state.stream = 0;
     state.location = "";
     state.sizeLimit = 0;
+    state.captured = undefined;
     return undefined;
   });
   runtime.registerNative(RECORD_CONTROL, "getContentType", "()Ljava/lang/String;", (runtime_, args) =>

@@ -35,6 +35,7 @@ const FILE_SYSTEM_LISTENER = "javax/microedition/io/file/FileSystemListener";
 const CONNECTION_CLOSED = "javax/microedition/io/ConnectionClosedException";
 const FILE_CLOSED = "javax/microedition/io/file/ConnectionClosedException";
 const FILE_OUTPUT = "javax/microedition/io/file/FileConnectionOutputStream";
+const FILE_SYSTEM_REGISTRY = "javax/microedition/io/file/FileSystemRegistry";
 const FILE_ENUMERATION = "javax/microedition/io/file/FileConnectionEnumeration";
 
 const READ = 1;
@@ -51,7 +52,7 @@ interface FileConnectionState {
 
 interface FileOutputState {
   readonly connection: FileConnectionState;
-  bytes: Uint8Array;
+  bytes: number[];
   offset: number;
   closed: boolean;
 }
@@ -161,7 +162,7 @@ function makeOutputStream(runtime: Runtime, state: FileConnectionState, offset: 
   const current = readVirtualFile(runtime, state.path) ?? new Uint8Array(0);
   const output: FileOutputState = {
     connection: state,
-    bytes: new Uint8Array(0),
+    bytes: [],
     offset: Math.max(0, offset),
     closed: false,
   };
@@ -177,14 +178,15 @@ function writeOutput(runtime: Runtime, output: FileOutputState): void {
   const target = conn.path;
   const state = virtualFileData(runtime, target);
   if (state?.readOnly) throwJava(runtime, "java/io/IOException", `文件只读：${conn.url}`);
+  const written = Uint8Array.from(output.bytes, (value) => value & 0xff);
   if (output.offset > 0) {
     const current = readVirtualFile(runtime, target) ?? new Uint8Array(0);
-    const combined = new Uint8Array(Math.max(current.length, output.offset + output.bytes.length));
+    const combined = new Uint8Array(Math.max(current.length, output.offset + written.length));
     combined.set(current, 0);
-    combined.set(output.bytes, output.offset);
+    combined.set(written, output.offset);
     writeVirtualFile(runtime, target, combined);
   } else {
-    writeVirtualFile(runtime, target, output.bytes);
+    writeVirtualFile(runtime, target, written);
   }
 }
 
@@ -280,6 +282,14 @@ export function installFileConnection(runtime: Runtime): void {
       nativeMethod("nextElement", "()Ljava/lang/Object;"),
     ]),
   );
+  runtime.defineCoreClass(
+    classDef(FILE_SYSTEM_REGISTRY, "java/lang/Object", [
+      nativeMethod("listRoots", "()Ljava/util/Enumeration;", true),
+      nativeMethod("addRootListener", "(Ljavax/microedition/io/file/FileSystemListener;)Z", true),
+      nativeMethod("removeRootListener", "(Ljavax/microedition/io/file/FileSystemListener;)Z", true),
+    ], { access: PUBLIC | 0x0010 }),
+  );
+  const rootListeners: number[] = [];
 
   const stateOf = (runtime_: Runtime, handle: number): FileConnectionState => connOf(runtime_, handle);
 
@@ -362,6 +372,8 @@ export function installFileConnection(runtime: Runtime): void {
     if (isVirtualDirectory(runtime_, state.path)) {
       throwJava(runtime_, "java/io/IOException", `不能把目录当文件打开：${state.url}`);
     }
+    const data = virtualFileData(runtime_, state.path);
+    if (data?.readOnly) throwJava(runtime_, "java/io/IOException", `文件只读：${state.url}`);
     const offset = args[1] * 4294967296 + (args[2] >>> 0);
     return makeOutputStream(runtime_, state, offset);
   });
@@ -514,7 +526,7 @@ export function installFileConnection(runtime: Runtime): void {
   runtime.registerNative(FILE_OUTPUT, "write", "(I)V", (runtime_, args) => {
     const output = runtime_.hostAt<FileOutputState>(args[0]);
     if (output.closed) throwJava(runtime_, CONNECTION_CLOSED, "输出流已关闭");
-    output.bytes = new Uint8Array([...output.bytes, args[1] ?? 0]);
+    output.bytes.push((args[1] ?? 0) & 0xff);
     return undefined;
   });
   runtime.registerNative(FILE_OUTPUT, "write", "([BII)V", (runtime_, args) => {
@@ -523,12 +535,7 @@ export function installFileConnection(runtime: Runtime): void {
     const values = runtime_.arrayAt(args[1]).values;
     const offset = args[2] ?? 0;
     const length = args[3] ?? 0;
-    const added = new Uint8Array(length);
-    for (let i = 0; i < length; i += 1) added[i] = values[offset + i] ?? 0;
-    const merged = new Uint8Array(output.bytes.length + length);
-    merged.set(output.bytes, 0);
-    merged.set(added, output.bytes.length);
-    output.bytes = merged;
+    for (let i = 0; i < length; i += 1) output.bytes.push((values[offset + i] ?? 0) & 0xff);
     return undefined;
   });
   runtime.registerNative(FILE_OUTPUT, "flush", "()V", (runtime_, args) => {
@@ -553,6 +560,31 @@ export function installFileConnection(runtime: Runtime): void {
     }
     return runtime_.internString(state.names[state.index++]!);
   });
+  runtime.registerNative(FILE_SYSTEM_REGISTRY, "listRoots", "()Ljava/util/Enumeration;", (runtime_) =>
+    runtime_.allocateNative(FILE_ENUMERATION, { names: ["file:///"], index: 0 } satisfies FileEnumerationState),
+  );
+  runtime.registerNative(
+    FILE_SYSTEM_REGISTRY,
+    "addRootListener",
+    "(Ljavax/microedition/io/file/FileSystemListener;)Z",
+    (runtime_, args) => {
+      if (args[0] === 0) throwJava(runtime_, "java/lang/NullPointerException", "FileSystemListener 为 null");
+      if (!rootListeners.includes(args[0]!)) rootListeners.push(args[0]!);
+      return 1;
+    },
+  );
+  runtime.registerNative(
+    FILE_SYSTEM_REGISTRY,
+    "removeRootListener",
+    "(Ljavax/microedition/io/file/FileSystemListener;)Z",
+    (runtime_, args) => {
+      if (args[0] === 0) throwJava(runtime_, "java/lang/NullPointerException", "FileSystemListener 为 null");
+      const index = rootListeners.indexOf(args[0]!);
+      if (index < 0) return 0;
+      rootListeners.splice(index, 1);
+      return 1;
+    },
+  );
 }
 
 export { openFileConnection, parseFileUrl };

@@ -5,6 +5,12 @@ import {
   type MethodInfo,
   type Runtime,
 } from "@gausszhou/j2me-cldc";
+import type {
+  PersistedPimItem,
+  PersistedPimStore,
+  PersistedPimValue,
+  PimStorage,
+} from "@gausszhou/j2me-pal";
 
 /**
  * JSR-75 Personal Information Management（PIM）最小可用实现。
@@ -339,6 +345,7 @@ interface PimRuntimeState {
   pimHandle?: number;
   contactList?: PimListState;
   itemSerial: number;
+  storageLoaded: boolean;
 }
 
 const states = new WeakMap<Runtime, PimRuntimeState>();
@@ -346,7 +353,7 @@ const states = new WeakMap<Runtime, PimRuntimeState>();
 function stateOf(runtime: Runtime): PimRuntimeState {
   let state = states.get(runtime);
   if (!state) {
-    state = { runtime, itemSerial: 0 };
+    state = { runtime, itemSerial: 0, storageLoaded: false };
     states.set(runtime, state);
   }
   return state;
@@ -466,6 +473,24 @@ function stringArrayArg(runtime: Runtime, arrayHandle: number, what: string): Ar
 
 function normalizeAttributes(attributes: number): number {
   return attributes === 0 ? ATTR_NONE : attributes & ATTR_MASK;
+}
+
+const pimStorageBindings = new WeakMap<Runtime, { storage: PimStorage; name: string }>();
+const pimAttachHooks = new WeakMap<Runtime, () => void>();
+
+/**
+ * 把宿主 PIM 存储适配器接到该 Runtime 并恢复上次保存的联系人库。
+ *
+ * 命名空间语义与 `FileStorage` / `RecordStorage` 一致：浏览器直接模式用
+ * `direct`，OS 模式按应用 uid 隔离；未注入时保持纯内存存储。
+ */
+export function attachPimStorage(
+  runtime: Runtime,
+  storage: PimStorage,
+  name = "default",
+): void {
+  pimStorageBindings.set(runtime, { storage, name });
+  pimAttachHooks.get(runtime)?.();
 }
 
 export function installPim(runtime: Runtime): void {
@@ -702,6 +727,107 @@ export function installPim(runtime: Runtime): void {
     return state;
   };
 
+  const snapshotValue = (value: PimScalar): PersistedPimValue["value"] => {
+    if (value instanceof Uint8Array) return [...value];
+    if (Array.isArray(value)) return [...value];
+    return value;
+  };
+
+  const persistPimSnapshot = (runtime_: Runtime): void => {
+    const binding = pimStorageBindings.get(runtime_);
+    const state = stateOf(runtime_);
+    if (!binding || !state.contactList || !state.storageLoaded) return;
+    const list = state.contactList;
+    const snapshot: PersistedPimStore = {
+      version: 1,
+      categories: [...list.categories].sort(),
+      items: list.items
+        .filter((item) => item.committed)
+        .map((item): PersistedPimItem => ({
+          fields: [...item.fields.entries()]
+            .filter(([, values]) => values.length > 0)
+            .sort(([left], [right]) => left - right)
+            .map(([field, values]) => ({
+              field,
+              values: values.map((entry) => ({
+                value: snapshotValue(entry.value),
+                attributes: entry.attributes,
+              })),
+            })),
+          categories: [...item.categories].sort(),
+          committed: true,
+        })),
+    };
+    try {
+      binding.storage.save(binding.name, snapshot);
+    } catch {
+      // 宿主存储写失败不打断 MIDlet，当前会话仍保留内存数据
+    }
+  };
+
+  const restorePimValue = (persisted: PersistedPimValue): PimScalar | undefined => {
+    const value = persisted.value;
+    if (typeof value === "number" || typeof value === "string") return value;
+    if (!Array.isArray(value)) return undefined;
+    if (value.every((entry) => typeof entry === "number")) {
+      return Uint8Array.from(value as number[], (entry) => entry & 0xff);
+    }
+    if (value.every((entry) => entry === null || typeof entry === "string")) {
+      return [...(value as Array<string | null>)];
+    }
+    return undefined;
+  };
+
+  const loadPimSnapshot = (runtime_: Runtime, list: PimListState): void => {
+    const binding = pimStorageBindings.get(runtime_);
+    const runtimeState = stateOf(runtime_);
+    if (!binding || runtimeState.storageLoaded) return;
+    runtimeState.storageLoaded = true;
+    let snapshot: PersistedPimStore | undefined;
+    try {
+      snapshot = binding.storage.load(binding.name);
+    } catch {
+      snapshot = undefined;
+    }
+    if (!snapshot) return;
+    for (const category of snapshot.categories ?? []) {
+      if (typeof category === "string" && category.length > 0) list.categories.add(category);
+    }
+    for (const persisted of snapshot.items ?? []) {
+      if (!persisted || !Array.isArray(persisted.fields)) continue;
+      const item = newItem(list);
+      for (const persistedField of persisted.fields) {
+        if (!persistedField || typeof persistedField.field !== "number") continue;
+        const def = CONTACT_FIELDS.get(persistedField.field);
+        if (!def) continue;
+        const values: PimValue[] = [];
+        for (const persistedValue of persistedField.values ?? []) {
+          if (values.length >= def.maxValues) break;
+          if (!persistedValue) continue;
+          const value = restorePimValue(persistedValue);
+          if (value === undefined) continue;
+          const matchesType =
+            def.type === STRING ? typeof value === "string"
+              : def.type === INT || def.type === BOOLEAN || def.type === DATE ? typeof value === "number"
+                : def.type === BINARY ? value instanceof Uint8Array
+                  : Array.isArray(value);
+          if (!matchesType) continue;
+          values.push({
+            value,
+            attributes: normalizeAttributes(Number(persistedValue.attributes) | 0),
+          });
+        }
+        if (values.length > 0) item.fields.set(persistedField.field, values);
+      }
+      for (const category of persisted.categories ?? []) {
+        if (typeof category === "string" && category.length > 0) item.categories.add(category);
+      }
+      item.committed = persisted.committed !== false;
+      item.modified = false;
+      if (item.committed) list.items.push(item);
+    }
+  };
+
   const notify = (list: PimListState, item: PimItemState, type: number): void => {
     for (const listener of [...list.listeners]) {
       if (listener === 0) continue;
@@ -765,6 +891,7 @@ export function installPim(runtime: Runtime): void {
       item.modified = false;
       notify(list, item, CONTACT_UPDATED);
     }
+    persistPimSnapshot(runtime_);
   };
 
   const removeItem = (runtime_: Runtime, list: PimListState, item: PimItemState): void => {
@@ -775,6 +902,7 @@ export function installPim(runtime: Runtime): void {
     item.committed = false;
     item.modified = true;
     notify(list, item, CONTACT_REMOVED);
+    persistPimSnapshot(runtime_);
   };
 
   const ensureContactList = (runtime_: Runtime, mode: number): PimListState => {
@@ -796,6 +924,7 @@ export function installPim(runtime: Runtime): void {
       state.contactList.mode = mode;
       state.contactList.closed = false;
     }
+    loadPimSnapshot(runtime_, state.contactList);
     return state.contactList;
   };
 
@@ -957,6 +1086,7 @@ export function installPim(runtime: Runtime): void {
     const category = stringArg(runtime_, args[1], "category");
     if (category.length === 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "类别不能为空");
     list.categories.add(category);
+    persistPimSnapshot(runtime_);
     return undefined;
   });
   registerListNative("removeCategory", "(Ljava/lang/String;)V", (runtime_, args) => {
@@ -965,6 +1095,7 @@ export function installPim(runtime: Runtime): void {
     const category = stringArg(runtime_, args[1], "category");
     list.categories.delete(category);
     for (const item of list.items) item.categories.delete(category);
+    persistPimSnapshot(runtime_);
     return undefined;
   });
   registerListNative("deleteCategory", "(Ljava/lang/String;Z)V", (runtime_, args) => {
@@ -981,6 +1112,7 @@ export function installPim(runtime: Runtime): void {
         notify(list, item, CONTACT_REMOVED);
       }
     }
+    persistPimSnapshot(runtime_);
     return undefined;
   });
   registerListNative("renameCategory", "(Ljava/lang/String;Ljava/lang/String;)V", (runtime_, args) => {
@@ -993,6 +1125,7 @@ export function installPim(runtime: Runtime): void {
     for (const item of list.items) {
       if (item.categories.delete(current)) item.categories.add(next);
     }
+    persistPimSnapshot(runtime_);
     return undefined;
   });
   registerListNative("getCategories", "()[Ljava/lang/String;", (runtime_, args) => {
@@ -1306,6 +1439,17 @@ export function installPim(runtime: Runtime): void {
     else item.fields.set(field, [{ value, attributes: ATTR_NONE }]);
     item.modified = true;
     return undefined;
+  });
+
+  // 运行时已经打开过列表时，后挂载的宿主存储立即替换内存内容。
+  pimAttachHooks.set(runtime, () => {
+    const state = stateOf(runtime);
+    state.storageLoaded = false;
+    if (state.contactList) {
+      state.contactList.items.length = 0;
+      state.contactList.categories.clear();
+      loadPimSnapshot(runtime, state.contactList);
+    }
   });
 
   // 无存储的 EVENT/TODO 列表：保留形状，操作抛 PIMException。

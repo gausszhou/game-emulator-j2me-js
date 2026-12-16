@@ -157,6 +157,184 @@ export interface FileStorage {
   remove(name: string): void;
 }
 
+/** 一条持久化的 PIM 字段值（字符串/字符串数组/数字/二进制字节）。 */
+export interface PersistedPimValue {
+  value: number | string | Array<string | null> | number[];
+  attributes: number;
+}
+
+/** 一条持久化的 PIM 联系人记录。 */
+export interface PersistedPimItem {
+  fields: Array<{ field: number; values: PersistedPimValue[] }>;
+  categories: string[];
+  committed: boolean;
+}
+
+/** 一个命名空间的 PIM 联系人库快照（JSR-75 CONTACT_LIST）。 */
+export interface PersistedPimStore {
+  version?: number;
+  categories: string[];
+  items: PersistedPimItem[];
+}
+
+/**
+ * JSR-75 PIM 联系人持久化适配器。
+ *
+ * 映射关系与 `FileStorage` / `RecordStorage` 一致：`name` 为应用或宿主命名空间，
+ * 默认命名空间由宿主按应用 uid 隔离。
+ */
+export interface PimStorage {
+  load(name: string): PersistedPimStore | undefined;
+  save(name: string, snapshot: PersistedPimStore): void;
+  remove(name: string): void;
+}
+
+/** 一个可被 JSR-82 发现的远端蓝牙设备。 */
+export interface BluetoothDeviceInfo {
+  /** 12 位十六进制地址（可带冒号/短横线）。 */
+  address: string;
+  friendlyName: string;
+  majorClass?: number;
+  minorClass?: number;
+  serviceClasses?: number;
+  trusted?: boolean;
+  authenticated?: boolean;
+  encrypted?: boolean;
+}
+
+/** 一条蓝牙服务记录（可用于服务发现结果与本地注册）。 */
+export interface BluetoothServiceInfo {
+  /** 例如 `btspp://001122334455:1;name=SPP`。 */
+  url: string;
+  deviceAddress?: string;
+  serviceClasses?: number;
+  attributes?: ReadonlyArray<{ id: number; value: string | number | boolean }>;
+}
+
+/** 宿主注入的蓝牙流通道（Inquiry/ServiceRecord/Connector btspp 共用）。 */
+export interface BluetoothStream {
+  /** 连接建立后可读入的数据；不提供视为空流。 */
+  input?: Uint8Array;
+  /** MIDlet 写出数据时回调。 */
+  onWrite?(bytes: Uint8Array): void;
+}
+
+/**
+ * JSR-82 蓝牙宿主后端。
+ *
+ * 浏览器/Node 默认没有无线电；宿主可注入该接口提供本地设备信息、发现结果、
+ * 服务注册和 `btspp://` 连接，核心不访问真实硬件。
+ */
+export interface BluetoothBackend {
+  readonly address: string;
+  readonly friendlyName: string;
+  readonly powerOn?: boolean;
+  readonly deviceClass?: { major: number; minor: number; service: number };
+  readonly discoverable?: number;
+  readonly devices?: readonly BluetoothDeviceInfo[];
+  readonly services?: readonly BluetoothServiceInfo[];
+  setDiscoverable?(mode: number): boolean;
+  getProperty?(name: string): string | undefined;
+  setProperty?(name: string, value: string): boolean;
+  registerService?(record: BluetoothServiceInfo): void;
+  unregisterService?(url: string): void;
+  openConnection?(url: string, mode: number): BluetoothStream | undefined;
+}
+
+/** 传感器单个通道描述。_dataType_ 使用 `ChannelInfo.TYPE_*` 数值。 */
+export interface SensorChannelDescriptor {
+  name: string;
+  unit: string;
+  dataType: number;
+  scale?: number;
+  range?: {
+    smallest: number;
+    largest: number;
+    resolution: number;
+    smallestExclusive?: boolean;
+    largestExclusive?: boolean;
+  };
+}
+
+/** 一次传感器采样：`values` 按通道名给出数值。 */
+export interface SensorSample {
+  timestamp?: number;
+  valid?: boolean;
+  values: Readonly<Record<string, number>>;
+}
+
+/** 一个可由 JSR-256 SensorManager 发现的传感器。 */
+export interface SensorDescriptor {
+  url: string;
+  description: string;
+  model?: number;
+  quantity: string;
+  context?: number;
+  connectionType?: number;
+  vendor?: string;
+  latency?: number;
+  maxRate?: number;
+  availabilityPushSupported?: boolean;
+  conditionPushSupported?: boolean;
+  channels: readonly SensorChannelDescriptor[];
+  /** 采样函数；SensorConnection.start 后由宿主事件队列周期调用。 */
+  poll?(): SensorSample | undefined;
+}
+
+/** JSR-256 传感器宿主后端。 */
+export interface SensorProvider {
+  sensors(): readonly SensorDescriptor[];
+  find?(url: string): SensorDescriptor | undefined;
+}
+
+/** WMA 网关消息（文本/二进制/多部分统一形状）。 */
+export interface MessagingGatewayMessage {
+  address: string;
+  type: "text" | "binary" | "multipart";
+  text?: string;
+  payload?: Uint8Array;
+  timestamp?: number;
+  headers?: Readonly<Record<string, string>>;
+}
+
+/** JSR-120/205 运营商消息宿主网关；默认未注入时走 Runtime 本地回环。 */
+export interface MessagingGateway {
+  send(message: MessagingGatewayMessage): void;
+  /** 每次事件队列派发时轮询待投递的入站消息。 */
+  receive?(): readonly MessagingGatewayMessage[] | MessagingGatewayMessage | undefined;
+}
+
+/** 视频帧（RGBA）。 */
+export interface MediaVideoFrame {
+  width: number;
+  height: number;
+  pixels: Uint8ClampedArray;
+}
+
+/** MMAPI 视频/录制宿主后端（可选）。 */
+export interface MediaBackend {
+  /** 返回当前视频帧（用于源尺寸与 PNG 截图）。 */
+  videoFrame?(locator: string, contentType: string): MediaVideoFrame | undefined;
+  /** 宿主可直接提供截图编码（PNG/JPEG）；不实现则用 videoFrame 编 PNG。 */
+  videoSnapshot?(locator: string, contentType: string, imageType: string): Uint8Array | undefined;
+  /** RecordControl.startRecord 时通知宿主开始录制。 */
+  startRecording?(info: { locator: string; contentType: string }): void;
+  /** RecordControl.stopRecord 时取回录制字节。 */
+  stopRecording?(info: {
+    locator: string;
+    contentType: string;
+    sizeLimit: number;
+  }): Uint8Array | undefined;
+}
+
+/** 宿主注入的可选硬件/服务能力集合（DisplayHost 构造时传入）。 */
+export interface HostServices {
+  readonly bluetooth?: BluetoothBackend;
+  readonly sensor?: SensorProvider;
+  readonly messaging?: MessagingGateway;
+  readonly media?: MediaBackend;
+}
+
 /** 诊断日志的去处。宿主可打到 console、文件或远端。 */
 export interface LogSink {
   write(level: "info" | "warn" | "error", message: string): void;

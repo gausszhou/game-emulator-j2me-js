@@ -97,6 +97,60 @@ describe("JSR-75 FileConnection 与 PIM", () => {
     void interpreter;
   });
 
+
+  it("Connector 文件流包装、只读偏移写入与 FileSystemRegistry", () => {
+    const { runtime, interpreter, openFile, byteArray, caught } = setup();
+    const out = interpreter.invokeStatic(
+      CONNECTOR,
+      "openDataOutputStream",
+      "(Ljava/lang/String;)Ljava/io/DataOutputStream;",
+      [runtime.internString("file:///data.bin")],
+    )!;
+    runtime.callVirtual(out, "writeInt", "(I)V", [0x01020304]);
+    runtime.callVirtual(out, "flush", "()V");
+    const input = interpreter.invokeStatic(
+      CONNECTOR,
+      "openDataInputStream",
+      "(Ljava/lang/String;)Ljava/io/DataInputStream;",
+      [runtime.internString("file:///data.bin")],
+    )!;
+    expect(runtime.callVirtual(input, "readInt", "()I")).toBe(0x01020304);
+    const inStream = interpreter.invokeStatic(
+      CONNECTOR,
+      "openInputStream",
+      "(Ljava/lang/String;)Ljava/io/InputStream;",
+      [runtime.internString("file:///data.bin")],
+    )!;
+    expect(runtime.callVirtual(inStream, "read", "()I")).toBe(1);
+
+    // 只读文件禁止以偏移模式打开输出流。
+    const file = openFile("file:///data.bin", 3);
+    runtime.callVirtual(file, "setReadOnly", "()V");
+    const ro = openFile("file:///data.bin", 3);
+    expect(caught(() => runtime.callVirtual(ro, "openOutputStream", "(J)Ljava/io/OutputStream;", [0, 0]))).toBe(
+      "java/io/IOException",
+    );
+
+    const roots = interpreter.invokeStatic(
+      "javax/microedition/io/file/FileSystemRegistry",
+      "listRoots",
+      "()Ljava/util/Enumeration;",
+      [],
+    )!;
+    expect(runtime.callVirtual(roots, "hasMoreElements", "()Z")).toBe(1);
+    expect(runtime.stringAt(runtime.callVirtual(roots, "nextElement", "()Ljava/lang/Object;")!)).toBe("file:///");
+    expect(
+      caught(() =>
+        interpreter.invokeStatic(
+          "javax/microedition/io/file/FileSystemRegistry",
+          "addRootListener",
+          "(Ljavax/microedition/io/file/FileSystemListener;)Z",
+          [0],
+        ),
+      ),
+    ).toBe("java/lang/NullPointerException");
+    void byteArray;
+  });
   it("Connector 常量与模式权限语义", () => {
     const { runtime, openFile, caught, host } = setup();
     void host;

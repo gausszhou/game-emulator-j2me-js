@@ -210,4 +210,198 @@ describe("Mascot Capsule Micro3D v3（M3D）", () => {
       ),
     ).toBe("java/lang/IllegalStateException");
   });
+
+  it("解析真实 MBAC/MTRA 格式并按骨骼动画渲染 Figure", () => {
+    const { runtime, interpreter, obj } = setup();
+    const pushU8 = (out: number[], value: number) => out.push(value & 0xff);
+    const pushU16 = (out: number[], value: number) => out.push(value & 0xff, (value >> 8) & 0xff);
+    const pushI16 = (out: number[], value: number) => pushU16(out, value & 0xffff);
+    const pushI32 = (out: number[], value: number) => out.push(value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff);
+
+    // 2×2 全红 BMP 纹理。
+    const bmp = new Uint8Array(54 + 16);
+    const view = new DataView(bmp.buffer);
+    bmp[0] = 0x42;
+    bmp[1] = 0x4d;
+    view.setUint32(10, 54, true);
+    view.setUint32(14, 40, true);
+    view.setInt32(18, 2, true);
+    view.setInt32(22, 2, true);
+    view.setUint16(26, 1, true);
+    view.setUint16(28, 24, true);
+    bmp.set([0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0], 54);
+    const byteArray = (bytes: ArrayLike<number>) => {
+      const handle = runtime.allocateArray("B", bytes.length);
+      runtime.arrayAt(handle).values.splice(0, bytes.length, ...Array.from(bytes, (value) => value & 0xff));
+      return handle;
+    };
+
+    // MBAC v2：3 顶点单三角形 + 1 个根骨骼（单位矩阵）。
+    const mbac: number[] = [];
+    pushU8(mbac, 0x4d);
+    pushU8(mbac, 0x42);
+    pushU8(mbac, 2);
+    pushU8(mbac, 0);
+    pushU16(mbac, 3); // vertices
+    pushU16(mbac, 1); // T3 polygons
+    pushU16(mbac, 0);
+    pushU16(mbac, 1); // bones
+    for (const value of [-8192, -8192, 0, 8192, -8192, 0, 0, 8192, 0]) pushI16(mbac, value);
+    pushU16(mbac, 0); // material
+    pushU16(mbac, 0);
+    pushU16(mbac, 1);
+    pushU16(mbac, 2);
+    for (const uv of [0, 0, 1, 0, 0, 1]) pushU8(mbac, uv);
+    pushU16(mbac, 3); // 骨骼顶点数
+    pushI16(mbac, -1); // parent
+    for (const value of [4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0]) pushI16(mbac, value);
+
+    // MTRA v2：单个动作 2 帧，骨骼在第 2 帧沿 x 平移 4 像素。
+    const mtra: number[] = [];
+    pushU8(mtra, 0x4d);
+    pushU8(mtra, 0x54);
+    pushU8(mtra, 2);
+    pushU8(mtra, 0);
+    pushU16(mtra, 1); // actions
+    pushU16(mtra, 1); // bones
+    for (let i = 0; i < 8; i += 1) pushU16(mtra, 0);
+    pushI32(mtra, 0); // data size
+    pushU16(mtra, 2); // key frames
+    pushU8(mtra, 2); // bone anim type = translate + scale + rotate + roll
+    pushU16(mtra, 2); // translate key count
+    pushI16(mtra, 0);
+    pushI16(mtra, 0);
+    pushI16(mtra, 0);
+    pushI16(mtra, 0);
+    pushI16(mtra, 2);
+    pushI16(mtra, 4 * 4096);
+    pushI16(mtra, 0);
+    pushI16(mtra, 0);
+    pushU16(mtra, 1); // scale key count
+    pushI16(mtra, 0);
+    pushI16(mtra, 4096);
+    pushI16(mtra, 4096);
+    pushI16(mtra, 4096);
+    pushU16(mtra, 1); // rotate key count
+    pushI16(mtra, 0);
+    pushI16(mtra, 0);
+    pushI16(mtra, 0);
+    pushI16(mtra, 4096);
+    pushU16(mtra, 1); // roll key count
+    pushI16(mtra, 0);
+    pushI16(mtra, 0);
+
+    const surface = new Surface(64, 64);
+    const graphics = runtime.allocateNative("javax/microedition/lcdui/Graphics", new Graphics(surface));
+    const g3d = obj("Graphics3D");
+    interpreter.invokeVirtual(g3d, "<init>", "()V", []);
+    interpreter.invokeVirtual(g3d, "bind", "(Ljavax/microedition/lcdui/Graphics;)V", [graphics]);
+    const layout = obj("FigureLayout");
+    interpreter.invokeVirtual(layout, "<init>", "()V", []);
+    interpreter.invokeVirtual(layout, "setCenter", "(II)V", [32, 32]);
+    interpreter.invokeVirtual(layout, "setScale", "(II)V", [4096, 4096]);
+    const effect = obj("Effect3D");
+    interpreter.invokeVirtual(effect, "<init>", "()V", []);
+    const texture = obj("Texture");
+    interpreter.invokeVirtual(texture, "<init>", "([BZ)V", [byteArray(bmp), 1]);
+    const figure = obj("Figure");
+    interpreter.invokeVirtual(figure, "<init>", "([B)V", [byteArray(mbac)]);
+    interpreter.invokeVirtual(figure, "setTexture", "(Lcom/mascotcapsule/micro3d/v3/Texture;)V", [texture]);
+    expect(interpreter.invokeVirtual(figure, "getNumPattern", "()I")).toBe(1);
+    const action = obj("ActionTable");
+    interpreter.invokeVirtual(action, "<init>", "([B)V", [byteArray(mtra)]);
+    expect(interpreter.invokeVirtual(action, "getNumActions", "()I")).toBe(1);
+    expect(interpreter.invokeVirtual(action, "getNumFrames", "(I)I", [0])).toBe(2 << 16);
+    interpreter.invokeVirtual(figure, "setPosture", "(Lcom/mascotcapsule/micro3d/v3/ActionTable;II)V", [action, 0, 0]);
+    interpreter.invokeVirtual(g3d, "renderFigure", "(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V", [
+      figure, 0, 0, layout, effect,
+    ]);
+    const at = (x: number, y: number) => {
+      const i = (y * 64 + x) * 4;
+      return [surface.pixels[i], surface.pixels[i + 1], surface.pixels[i + 2], surface.pixels[i + 3]];
+    };
+    expect(at(32, 32)).toEqual([255, 0, 0, 255]);
+
+    surface.pixels.fill(0);
+    interpreter.invokeVirtual(figure, "setPosture", "(Lcom/mascotcapsule/micro3d/v3/ActionTable;II)V", [action, 0, 2 << 16]);
+    interpreter.invokeVirtual(g3d, "renderFigure", "(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V", [
+      figure, 0, 0, layout, effect,
+    ]);
+    expect(at(32, 32)).toEqual([0, 0, 0, 0]);
+    expect(at(36, 32)).toEqual([255, 0, 0, 255]);
+    const caught = (run: () => unknown): string => {
+      try {
+        run();
+        return "none";
+      } catch (error) {
+        const handle = (error as { handle?: number }).handle ?? 0;
+        return handle ? runtime.classNameOf(handle) : String(error);
+      }
+    };
+    expect(caught(() => interpreter.invokeVirtual(action, "getNumFrames", "(I)I", [5]))).toBe("java/lang/IllegalArgumentException");
+    expect(caught(() => interpreter.invokeVirtual(figure, "setPosture", "(Lcom/mascotcapsule/micro3d/v3/ActionTable;II)V", [action, 9, 0]))).toBe("java/lang/IllegalArgumentException");
+  });
+
+  it("drawCommandList 解析命令列表并渲染图元/颜色/中心/缩放", () => {
+    const { runtime, interpreter, obj } = setup();
+    const surface = new Surface(64, 64);
+    const graphics = runtime.allocateNative("javax/microedition/lcdui/Graphics", new Graphics(surface));
+    const g3d = obj("Graphics3D");
+    interpreter.invokeVirtual(g3d, "<init>", "()V", []);
+    interpreter.invokeVirtual(g3d, "bind", "(Ljavax/microedition/lcdui/Graphics;)V", [graphics]);
+    const layout = obj("FigureLayout");
+    interpreter.invokeVirtual(layout, "<init>", "()V", []);
+    interpreter.invokeVirtual(layout, "setCenter", "(II)V", [32, 32]);
+    const effect = obj("Effect3D");
+    interpreter.invokeVirtual(effect, "<init>", "()V", []);
+    const array = (values: number[]) => {
+      const handle = runtime.allocateArray("I", values.length);
+      runtime.arrayAt(handle).values.splice(0, values.length, ...values);
+      return handle;
+    };
+    const commands = array([
+      0xfe000001,
+      0x81000001, 0, // NOP 跳过 1 个 int
+      0x90000000, 4096, 4096, // PARALLEL_SCALE
+      0x85000000, 32, 32, // CENTER
+      0x03010400, // 1 个三角形，颜色按命令给出
+      -4096, -4096, 0,
+      4096, -4096, 0,
+      0, 4096, 0,
+      0x0000ff00, // 绿色
+      0x80000000, // END
+    ]);
+    interpreter.invokeVirtual(
+      g3d,
+      "drawCommandList",
+      "(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V",
+      [0, 0, 0, layout, effect, commands],
+    );
+    const at = (x: number, y: number) => {
+      const i = (y * 64 + x) * 4;
+      return [surface.pixels[i], surface.pixels[i + 1], surface.pixels[i + 2], surface.pixels[i + 3]];
+    };
+    expect(at(32, 32)).toEqual([0, 255, 0, 255]);
+    expect(at(0, 63)).toEqual([0, 0, 0, 0]);
+    const bad = array([0x12345678, 0x80000000]);
+    const caught = (run: () => unknown): string => {
+      try {
+        run();
+        return "none";
+      } catch (error) {
+        const handle = (error as { handle?: number }).handle ?? 0;
+        return handle ? runtime.classNameOf(handle) : String(error);
+      }
+    };
+    expect(
+      caught(() =>
+        interpreter.invokeVirtual(
+          g3d,
+          "drawCommandList",
+          "(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V",
+          [0, 0, 0, layout, effect, bad],
+        ),
+      ),
+    ).toBe("java/lang/IllegalArgumentException");
+  });
 });

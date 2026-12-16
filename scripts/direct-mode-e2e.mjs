@@ -485,36 +485,36 @@ try {
   );
   await shot("05-placeholder-176x208");
 
-  console.log("7. ?device= 参数启动时覆盖档案与原生分辨率（360×640）");
+  console.log("7. ?device= 参数启动时覆盖档案与原生分辨率（208×208）");
   const deviceUrl = new URL(URL_BASE);
-  deviceUrl.searchParams.set("device", "nokia-n97");
+  deviceUrl.searchParams.set("device", "nokia-6230");
   await send("Page.navigate", { url: deviceUrl.toString() });
   await waitFor(
     "Boolean(window.__j2me?.running && window.__j2me?.surfaceSize)",
     "?device= 启动 hello-canvas",
   );
   await delay(300);
-  const n97 = await assertActiveSize(
-    { width: 360, height: 640 },
-    "360x640",
+  const nokia6230 = await assertActiveSize(
+    { width: 208, height: 208 },
+    "208x208",
     undefined,
-    "?device=nokia-n97",
+    "?device=nokia-6230",
   );
   expect(
-    n97.j2me?.deviceProfile === "nokia-n97",
+    nokia6230.j2me?.deviceProfile === "nokia-6230",
     "?device= 未切换设备档案",
-    n97.j2me?.deviceProfile,
+    nokia6230.j2me?.deviceProfile,
   );
   expect(
-    n97.j2me?.platform?.includes("NokiaN97") === true,
+    nokia6230.j2me?.platform?.includes("Nokia6230") === true,
     "?device= 平台串未切换",
-    n97.j2me?.platform,
+    nokia6230.j2me?.platform,
   );
   console.log(
-    `   surface=${n97.j2me.surfaceSize.width}×${n97.j2me.surfaceSize.height}，` +
-      `platform=${n97.j2me.platform}`,
+    `   surface=${nokia6230.j2me.surfaceSize.width}×${nokia6230.j2me.surfaceSize.height}，` +
+      `platform=${nokia6230.j2me.platform}`,
   );
-  await shot("06-device-url-nokia-n97");
+  await shot("06-device-url-nokia-6230");
 
   expect(runtimeErrors.length === 0, "浏览器运行期出现错误", runtimeErrors);
   ws.close();
