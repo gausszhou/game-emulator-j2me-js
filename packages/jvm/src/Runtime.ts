@@ -80,6 +80,7 @@ export class Runtime {
   private resources: ResourceSource | null = null;
   private threadStarts: number[] = [];
   private readonly timerEntries: { timer: number; task: number; due: number; period: number }[] = [];
+  private readonly timerScheduled = new Map<number, number>();
   private readonly statics = new Map<string, number>();
   private readonly heap: Array<HeapObject | HeapArray | HeapString | null> = [
     null,
@@ -178,12 +179,32 @@ export class Runtime {
   }
 
   scheduleTimer(timer: number, task: number, delayMs: number, periodMs: number): void {
+    const due = this.clock() + Math.max(0, delayMs);
     this.timerEntries.push({
       timer,
       task,
-      due: this.clock() + Math.max(0, delayMs),
+      due,
       period: periodMs,
     });
+    this.timerScheduled.set(task, due);
+  }
+
+  /** 取消某个 TimerTask 的全部调度；返回是否确实取消过。 */
+  cancelTimerTask(task: number): boolean {
+    let removed = false;
+    for (let i = this.timerEntries.length - 1; i >= 0; i -= 1) {
+      if (this.timerEntries[i]!.task === task) {
+        this.timerEntries.splice(i, 1);
+        removed = true;
+      }
+    }
+    this.timerScheduled.delete(task);
+    return removed;
+  }
+
+  /** 最近一次调度该任务的到期时间；未调度过返回 0。 */
+  scheduledExecutionTime(task: number): number {
+    return this.timerScheduled.get(task) ?? 0;
   }
 
   cancelTimer(timer: number): void {
@@ -201,8 +222,10 @@ export class Runtime {
       due.push({ task: entry.task, due: entry.due });
       if (entry.period > 0) {
         entry.due += entry.period * Math.max(1, Math.floor((now - entry.due) / entry.period) + 1);
+        this.timerScheduled.set(entry.task, entry.due);
       } else {
         this.timerEntries.splice(i, 1);
+        this.timerScheduled.set(entry.task, entry.due);
       }
     }
     return due.sort((a, b) => a.due - b.due).map((entry) => entry.task);
@@ -545,6 +568,11 @@ export class Runtime {
 
   setStatic(key: string, value: number): void {
     this.statics.set(key, value | 0);
+  }
+
+  /** 写入原始数值（不截断为 int32），供 float 静态常量与宿主直接注入使用。 */
+  setStaticRaw(key: string, value: number): void {
+    this.statics.set(key, value);
   }
 }
 

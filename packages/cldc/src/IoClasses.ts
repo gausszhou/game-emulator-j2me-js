@@ -163,6 +163,11 @@ export function createIoClasses(): ClassFile[] {
       abstractMethod("writeUTF", "(Ljava/lang/String;)V"),
     ], PUBLIC | 0x0200 | ABSTRACT),
 
+    coreClass("java/io/InterruptedIOException", "java/io/IOException", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+    ]),
+
     coreClass("java/io/IOException", "java/lang/Exception", [
       nativeMethod("<init>", "()V"),
       nativeMethod("<init>", "(Ljava/lang/String;)V"),

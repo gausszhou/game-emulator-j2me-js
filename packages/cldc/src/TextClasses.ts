@@ -6,14 +6,20 @@ export function createTextClasses(): ClassFile[] {
   return [
     coreClass("java/io/Reader", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/Object;)V"),
+      nativeMethod("read", "()I"),
       nativeMethod("read", "([C)I"),
       nativeMethod("read", "([CII)I"),
       nativeMethod("skip", "(J)J"),
       nativeMethod("ready", "()Z"),
+      nativeMethod("markSupported", "()Z"),
+      nativeMethod("mark", "(I)V"),
+      nativeMethod("reset", "()V"),
       nativeMethod("close", "()V"),
     ]),
     coreClass("java/io/Writer", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/Object;)V"),
       nativeMethod("write", "(I)V"),
       nativeMethod("write", "([C)V"),
       nativeMethod("write", "([CII)V"),
@@ -25,8 +31,13 @@ export function createTextClasses(): ClassFile[] {
     coreClass("java/io/InputStreamReader", "java/io/Reader", [
       nativeMethod("<init>", "(Ljava/io/InputStream;)V"),
       nativeMethod("<init>", "(Ljava/io/InputStream;Ljava/lang/String;)V"),
+      nativeMethod("read", "()I"),
       nativeMethod("read", "([CII)I"),
+      nativeMethod("skip", "(J)J"),
       nativeMethod("ready", "()Z"),
+      nativeMethod("markSupported", "()Z"),
+      nativeMethod("mark", "(I)V"),
+      nativeMethod("reset", "()V"),
       nativeMethod("close", "()V"),
     ]),
     coreClass("java/io/OutputStreamWriter", "java/io/Writer", [

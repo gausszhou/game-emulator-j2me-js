@@ -150,6 +150,7 @@ export function registerCoreNatives(runtime: Runtime): void {
     ["notifyAll", "()V"],
     ["wait", "()V"],
     ["wait", "(J)V"],
+    ["wait", "(JI)V"],
   ] as const) {
     runtime.registerNative("java/lang/Object", name, descriptor, () => undefined);
   }
@@ -245,6 +246,13 @@ export function registerCoreNatives(runtime: Runtime): void {
   );
 
   const bits = new DataView(new ArrayBuffer(8));
+  const setStaticDouble = (key: string, value: number): void => {
+    bits.setFloat64(0, value);
+    runtime.setStatic(key, bits.getUint32(0) | 0);
+    runtime.setStatic(`${key}$lo`, bits.getUint32(4) | 0);
+  };
+  setStaticDouble(runtime.staticKey("java/lang/Math", "E", "D"), Math.E);
+  setStaticDouble(runtime.staticKey("java/lang/Math", "PI", "D"), Math.PI);
   const doubleAt = (args: readonly number[], index: number): number => {
     bits.setUint32(0, args[index] >>> 0);
     bits.setUint32(4, args[index + 1] >>> 0);
@@ -383,7 +391,9 @@ export function registerStringNatives(runtime: Runtime): void {
   });
   runtime.registerNative("java/lang/String", "toString", "()Ljava/lang/String;", (_runtime, args) => args[0]);
   runtime.registerNative("java/lang/String", "indexOf", "(I)I", (_runtime, args) =>
-    stringAt(args[0]).indexOf(String.fromCharCode(args[1])),
+    args[1] < 0 || args[1] > 0xffff
+      ? -1
+      : stringAt(args[0]).indexOf(String.fromCharCode(args[1])),
   );
   runtime.registerNative(
     "java/lang/String",
@@ -484,6 +494,7 @@ export function registerStringNatives(runtime: Runtime): void {
 
   runtime.registerNative("java/lang/StringBuffer", "<init>", "()V", (runtime_, args) => {
     runtime_.setField(args[0], "__value", runtime_.internString(""));
+    runtime_.setField(args[0], "__capacity", 16);
     return undefined;
   });
   runtime.registerNative(
@@ -491,45 +502,47 @@ export function registerStringNatives(runtime: Runtime): void {
     "<init>",
     "(Ljava/lang/String;)V",
     (runtime_, args) => {
-      runtime_.setField(args[0], "__value", runtime_.internString(stringAt(args[1])));
+      const value = args[1] === 0 ? "" : stringAt(args[1]);
+      runtime_.setField(args[0], "__value", runtime_.internString(value));
+      runtime_.setField(args[0], "__capacity", value.length + 16);
       return undefined;
     },
   );
+  const growBufferCapacity = (runtime_: Runtime, handle: number, needed: number): void => {
+    let capacity = runtime_.getField(handle, "__capacity");
+    if (capacity < needed) {
+      capacity = Math.max(needed, capacity + Math.max(1, capacity));
+      runtime_.setField(handle, "__capacity", capacity);
+    }
+  };
+  const appendEarly = (runtime_: Runtime, handle: number, appended: string): number => {
+    const current = runtime_.stringAt(runtime_.getField(handle, "__value"));
+    const next = current + appended;
+    growBufferCapacity(runtime_, handle, next.length);
+    runtime_.setField(handle, "__value", runtime_.allocateString(next));
+    return handle;
+  };
   runtime.registerNative(
     "java/lang/StringBuffer",
     "append",
     "(Ljava/lang/String;)Ljava/lang/StringBuffer;",
     (runtime_, args) => {
-      const current = runtime_.stringAt(runtime_.getField(args[0], "__value"));
       // 规范：append 一个 null 打印 "null"，不是空串、更不能崩
       const appended = args[1] === 0 ? "null" : stringAt(args[1]);
-      runtime_.setField(args[0], "__value", runtime_.allocateString(current + appended));
-      return args[0];
+      return appendEarly(runtime_, args[0], appended);
     },
   );
   runtime.registerNative(
     "java/lang/StringBuffer",
     "append",
     "(I)Ljava/lang/StringBuffer;",
-    (runtime_, args) => {
-      const current = runtime_.stringAt(runtime_.getField(args[0], "__value"));
-      runtime_.setField(args[0], "__value", runtime_.allocateString(current + String(args[1] | 0)));
-      return args[0];
-    },
+    (runtime_, args) => appendEarly(runtime_, args[0], String(args[1] | 0)),
   );
   runtime.registerNative(
     "java/lang/StringBuffer",
     "append",
     "(C)Ljava/lang/StringBuffer;",
-    (runtime_, args) => {
-      const current = runtime_.stringAt(runtime_.getField(args[0], "__value"));
-      runtime_.setField(
-        args[0],
-        "__value",
-        runtime_.allocateString(current + String.fromCharCode(args[1])),
-      );
-      return args[0];
-    },
+    (runtime_, args) => appendEarly(runtime_, args[0], String.fromCharCode(args[1])),
   );
   runtime.registerNative(
     "java/lang/StringBuffer",
@@ -650,12 +663,36 @@ export function registerStringNatives(runtime: Runtime): void {
       return undefined;
     },
   );
+  const requireArrayRange = (
+    runtime_: Runtime,
+    arrayHandle: number,
+    offset: number,
+    length: number,
+    what: string,
+    exception: string,
+  ): number[] => {
+    if (arrayHandle === 0) {
+      throwJava(runtime_, "java/lang/NullPointerException", `${what} 的数组为 null`);
+    }
+    const values = runtime_.arrayAt(arrayHandle).values;
+    if (offset < 0 || length < 0 || offset > values.length - length) {
+      throwJava(
+        runtime_,
+        exception,
+        `${what} 区间越界：[${offset}, +${length}) / ${values.length}`,
+      );
+    }
+    return values;
+  };
   runtime.registerNative("java/lang/String", "<init>", "([B)V", (runtime_, args) => {
-    runtime_.setStringValue(args[0], decodeBytes(runtime_.arrayAt(args[1]).values));
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "String(byte[]) 的数组为 null");
+    const values = runtime_.arrayAt(args[1]).values;
+    runtime_.setStringValue(args[0], decodeBytes(values));
     return undefined;
   });
   runtime.registerNative("java/lang/String", "<init>", "([BII)V", (runtime_, args) => {
-    const values = runtime_.arrayAt(args[1]).values.slice(args[2], args[2] + args[3]);
+    const all = requireArrayRange(runtime_, args[1], args[2], args[3], "String(byte[],int,int)", "java/lang/IndexOutOfBoundsException");
+    const values = all.slice(args[2], args[2] + args[3]);
     runtime_.setStringValue(args[0], decodeBytes(values));
     return undefined;
   });
@@ -665,9 +702,11 @@ export function registerStringNatives(runtime: Runtime): void {
     "([BLjava/lang/String;)V",
     (runtime_, args) => {
       // 编码参数不能丢：按 ISO-8859-1 写入的定长记录用 UTF-8 解会错位
+      if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "String(byte[],String) 的数组为 null");
+      const values = runtime_.arrayAt(args[1]).values;
       runtime_.setStringValue(
         args[0],
-        decodeWith(runtime_, runtime_.arrayAt(args[1]).values, runtime_.stringAt(args[2])),
+        decodeWith(runtime_, values, runtime_.stringAt(args[2])),
       );
       return undefined;
     },
@@ -677,17 +716,34 @@ export function registerStringNatives(runtime: Runtime): void {
     "<init>",
     "([BIILjava/lang/String;)V",
     (runtime_, args) => {
-      const values = runtime_.arrayAt(args[1]).values.slice(args[2], args[2] + args[3]);
-      runtime_.setStringValue(args[0], decodeWith(runtime_, values, runtime_.stringAt(args[2 + 2])));
+      const all = requireArrayRange(
+        runtime_,
+        args[1],
+        args[2],
+        args[3],
+        "String(byte[],int,int,String)",
+        "java/lang/IndexOutOfBoundsException",
+      );
+      const values = all.slice(args[2], args[2] + args[3]);
+      runtime_.setStringValue(args[0], decodeWith(runtime_, values, runtime_.stringAt(args[4])));
       return undefined;
     },
   );
   runtime.registerNative("java/lang/String", "<init>", "([C)V", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "String(char[]) 的数组为 null");
     runtime_.setStringValue(args[0], charsOf(runtime_, args[1]));
     return undefined;
   });
   runtime.registerNative("java/lang/String", "<init>", "([CII)V", (runtime_, args) => {
-    const values = runtime_.arrayAt(args[1]).values.slice(args[2], args[2] + args[3]);
+    const all = requireArrayRange(
+      runtime_,
+      args[1],
+      args[2],
+      args[3],
+      "String(char[],int,int)",
+      "java/lang/StringIndexOutOfBoundsException",
+    );
+    const values = all.slice(args[2], args[2] + args[3]);
     runtime_.setStringValue(
       args[0],
       values.map((value) => String.fromCharCode(value & 0xffff)).join(""),
@@ -700,7 +756,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "equalsIgnoreCase",
     "(Ljava/lang/String;)Z",
     (_runtime, args) =>
-      stringAt(args[0]).toLowerCase() === stringAt(args[1]).toLowerCase() ? 1 : 0,
+      args[1] !== 0 && stringAt(args[0]).toLowerCase() === stringAt(args[1]).toLowerCase() ? 1 : 0,
   );
   /**
    * `regionMatches`：区间越界一律返回 false（规范如此，不抛异常）。
@@ -745,22 +801,44 @@ export function registerStringNatives(runtime: Runtime): void {
     runtime_.internString(stringAt(args[0])),
   );
   runtime.registerNative("java/lang/String", "indexOf", "(II)I", (_runtime, args) =>
-    stringAt(args[0]).indexOf(String.fromCharCode(args[1]), args[2]),
+    args[1] < 0 || args[1] > 0xffff
+      ? -1
+      : stringAt(args[0]).indexOf(String.fromCharCode(args[1]), Math.max(0, args[2])),
   );
   runtime.registerNative("java/lang/String", "indexOf", "(Ljava/lang/String;I)I", (_runtime, args) =>
     stringAt(args[0]).indexOf(stringAt(args[1]), args[2]),
   );
+  /**
+   * Java 的 lastIndexOf：fromIndex < 0 必须返回 -1（JS 的 lastIndexOf 会把负起点
+   * 钳到 0，从而错误命中开头）；空子串在合法起点下返回 min(fromIndex, length)。
+   */
+  const javaLastIndexOfString = (text: string, needle: string, fromIndex: number): number => {
+    if (fromIndex < 0) return -1;
+    const from = Math.min(fromIndex, text.length);
+    if (needle.length === 0) return from;
+    if (needle.length > text.length) return -1;
+    const lastStart = Math.min(from, text.length - needle.length);
+    for (let i = lastStart; i >= 0; i -= 1) {
+      if (text.startsWith(needle, i)) return i;
+    }
+    return -1;
+  };
+  const javaLastIndexOfChar = (text: string, code: number, fromIndex: number): number => {
+    if (fromIndex < 0) return -1;
+    const needle = String.fromCharCode(code & 0xffff);
+    return javaLastIndexOfString(text, needle, fromIndex);
+  };
   runtime.registerNative("java/lang/String", "lastIndexOf", "(I)I", (_runtime, args) =>
-    stringAt(args[0]).lastIndexOf(String.fromCharCode(args[1])),
+    javaLastIndexOfChar(stringAt(args[0]), args[1], stringAt(args[0]).length),
   );
   runtime.registerNative("java/lang/String", "lastIndexOf", "(Ljava/lang/String;)I", (_runtime, args) =>
-    stringAt(args[0]).lastIndexOf(stringAt(args[1])),
+    javaLastIndexOfString(stringAt(args[0]), stringAt(args[1]), stringAt(args[0]).length),
   );
   runtime.registerNative("java/lang/String", "lastIndexOf", "(II)I", (_runtime, args) =>
-    stringAt(args[0]).lastIndexOf(String.fromCharCode(args[1]), args[2]),
+    javaLastIndexOfChar(stringAt(args[0]), args[1], args[2]),
   );
   runtime.registerNative("java/lang/String", "lastIndexOf", "(Ljava/lang/String;I)I", (_runtime, args) =>
-    stringAt(args[0]).lastIndexOf(stringAt(args[1]), args[2]),
+    javaLastIndexOfString(stringAt(args[0]), stringAt(args[1]), args[2]),
   );
   runtime.registerNative(
     "java/lang/String",
@@ -841,12 +919,14 @@ export function registerStringNatives(runtime: Runtime): void {
       return stringAt(args[0]).startsWith(stringAt(args[1]), offset) ? 1 : 0;
     },
   );
+  const longText = (high: number, low: number): string =>
+    ((BigInt(high | 0) << 32n) + BigInt(low >>> 0)).toString();
   runtime.registerNative(
     "java/lang/String",
     "valueOf",
     "(J)Ljava/lang/String;",
     (runtime_, args) =>
-      runtime_.allocateString(String(args[0] * 4294967296 + (args[1] >>> 0))),
+      runtime_.allocateString(longText(args[0], args[1])),
   );
   /**
    * 把一个对象转成文本：`null` → `"null"`，字符串原样，其余**调用它的 `toString()`**。
@@ -893,9 +973,10 @@ export function registerStringNatives(runtime: Runtime): void {
 
   // valueOf(char[])：整段转字符串；带 offset/count 的版本只取一段。
   // 这两个重载原先缺失，扫描器只比方法名所以没发现。
-  runtime.registerNative("java/lang/String", "valueOf", "([C)Ljava/lang/String;", (runtime_, args) =>
-    runtime_.allocateString(charsOf(runtime_, args[0])),
-  );
+  runtime.registerNative("java/lang/String", "valueOf", "([C)Ljava/lang/String;", (runtime_, args) => {
+    if (args[0] === 0) throwJava(runtime_, "java/lang/NullPointerException", "String.valueOf(char[]) 的数组为 null");
+    return runtime_.allocateString(charsOf(runtime_, args[0]));
+  });
   runtime.registerNative("java/lang/String", "valueOf", "([CII)Ljava/lang/String;", (runtime_, args) => {
     const text = charsOf(runtime_, args[0]);
     const offset = args[1];
@@ -918,11 +999,24 @@ export function registerStringNatives(runtime: Runtime): void {
   };
 
   runtime.registerNative("java/lang/StringBuffer", "<init>", "(I)V", (runtime_, args) => {
+    if (args[1] < 0) {
+      throwJava(runtime_, "java/lang/NegativeArraySizeException", `StringBuffer 容量为负：${args[1]}`);
+    }
     runtime_.setField(args[0], "__value", runtime_.internString(""));
+    runtime_.setField(args[0], "__capacity", args[1]);
     return undefined;
   });
+  const ensureBufferCapacity = (runtime_: Runtime, handle: number, needed: number): void => {
+    let capacity = runtime_.getField(handle, "__capacity");
+    if (capacity < needed) {
+      capacity = Math.max(needed, capacity + Math.max(1, capacity));
+      runtime_.setField(handle, "__capacity", capacity);
+    }
+  };
   const appendText = (runtime_: Runtime, handle: number, text: string): number => {
-    setBufferText(runtime_, handle, bufferText(runtime_, handle) + text);
+    const next = bufferText(runtime_, handle) + text;
+    ensureBufferCapacity(runtime_, handle, next.length);
+    setBufferText(runtime_, handle, next);
     return handle;
   };
   runtime.registerNative(
@@ -930,7 +1024,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "append",
     "(J)Ljava/lang/StringBuffer;",
     (runtime_, args) =>
-      appendText(runtime_, args[0], String(args[1] * 4294967296 + (args[2] >>> 0))),
+      appendText(runtime_, args[0], longText(args[1], args[2])),
   );
   runtime.registerNative(
     "java/lang/StringBuffer",
@@ -984,7 +1078,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "java/lang/StringBuilder",
     "append",
     "(J)Ljava/lang/StringBuilder;",
-    (runtime_, args) => sbAppend(runtime_, args, String(args[1] * 4294967296 + (args[2] >>> 0))),
+    (runtime_, args) => sbAppend(runtime_, args, longText(args[1], args[2])),
   );
   runtime.registerNative("java/lang/StringBuilder", "append", "(F)Ljava/lang/StringBuilder;", (runtime_, args) =>
     sbAppend(runtime_, args, javaFloatString(args[1])),
@@ -1109,7 +1203,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "reverse",
     "()Ljava/lang/StringBuffer;",
     (runtime_, args) => {
-      setBufferText(runtime_, args[0], [...bufferText(runtime_, args[0])].reverse().join(""));
+      setBufferText(runtime_, args[0], bufferText(runtime_, args[0]).split("").reverse().join(""));
       return args[0];
     },
   );
@@ -1158,7 +1252,9 @@ export function registerStringNatives(runtime: Runtime): void {
         `StringBuffer.insert：下标越界 ${offset} / ${text.length}`,
       );
     }
-    setBufferText(runtime_, handle, text.slice(0, offset) + value + text.slice(offset));
+    const next = text.slice(0, offset) + value + text.slice(offset);
+    ensureBufferCapacity(runtime_, handle, next.length);
+    setBufferText(runtime_, handle, next);
     return handle;
   };
   runtime.registerNative(
@@ -1209,7 +1305,7 @@ export function registerStringNatives(runtime: Runtime): void {
     "insert",
     "(IJ)Ljava/lang/StringBuffer;",
     (runtime_, args) =>
-      insertText(runtime_, args[0], args[1], String(args[2] * 4294967296 + (args[3] >>> 0))),
+      insertText(runtime_, args[0], args[1], longText(args[2], args[3])),
   );
   runtime.registerNative(
     "java/lang/StringBuffer",
@@ -1249,13 +1345,18 @@ export function registerStringNatives(runtime: Runtime): void {
       );
     }
     const text = bufferText(runtime_, args[0]);
-    const length = Math.max(0, args[1]);
-    setBufferText(runtime_, args[0], text.slice(0, length) + " ".repeat(Math.max(0, length - text.length)));
+    const length = args[1];
+    ensureBufferCapacity(runtime_, args[0], length);
+    // Java 的加长用 NUL（\u0000）填充，不是空格。
+    setBufferText(runtime_, args[0], text.slice(0, length) + "\u0000".repeat(Math.max(0, length - text.length)));
     return undefined;
   });
   runtime.registerNative("java/lang/StringBuffer", "capacity", "()I", (runtime_, args) =>
-    bufferText(runtime_, args[0]).length,
+    runtime_.getField(args[0], "__capacity"),
   );
-  runtime.registerNative("java/lang/StringBuffer", "ensureCapacity", "(I)V", () => undefined);
+  runtime.registerNative("java/lang/StringBuffer", "ensureCapacity", "(I)V", (runtime_, args) => {
+    ensureBufferCapacity(runtime_, args[0], args[1]);
+    return undefined;
+  });
 
 }

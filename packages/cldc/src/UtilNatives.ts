@@ -14,6 +14,22 @@ function randomOf(runtime: Runtime, handle: number): RandomState {
   return runtime.hostAt<RandomState>(handle);
 }
 
+/** 对象句柄的 Java `toString()` 文本（null → "null"，String 直接取值）。 */
+function javaText(runtime: Runtime, handle: number): string {
+  if (handle === 0) return "null";
+  if (runtime.isStringHandle(handle)) return runtime.stringAt(handle);
+  const result = runtime.callVirtualValue(handle, "toString", "()Ljava/lang/String;");
+  return result === 0 ? "null" : runtime.stringAt(result);
+}
+
+/** Date 对象保存的毫秒值（与 DateNatives 的 __hi/__lo 布局一致）。 */
+function dateMillis(runtime: Runtime, handle: number): number {
+  return (
+    runtime.getField(handle, "__hi") * 4294967296 +
+    (runtime.getField(handle, "__lo") >>> 0)
+  );
+}
+
 /**
  * `java.util.Random` 的规范算法：48 位线性同余。
  *
@@ -113,20 +129,96 @@ function enumerationOf(runtime: Runtime, items: number[]): number {
 
 export function registerUtilNatives(runtime: Runtime): void {
   runtime.registerNative("java/util/TimerTask", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/util/Timer", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;J)V", (runtime_, args) => {
+    const delay = longArgAt(args, 2);
+    if (delay < 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Timer.schedule 延迟为负：${delay}`);
+    runtime_.scheduleTimer(args[0], args[1], delay, 0);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;JJ)V", (runtime_, args) => {
+    const delay = longArgAt(args, 2);
+    const period = longArgAt(args, 4);
+    if (delay < 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Timer.schedule 延迟为负：${delay}`);
+    if (period <= 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Timer.schedule 周期必须为正：${period}`);
+    runtime_.scheduleTimer(args[0], args[1], delay, period);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;Ljava/util/Date;)V", (runtime_, args) => {
+    const delay = dateMillis(runtime_, args[2]) - runtime_.now();
+    if (delay < 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "Timer.schedule 的 Date 已经过去");
+    runtime_.scheduleTimer(args[0], args[1], delay, 0);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Timer", "schedule", "(Ljava/util/TimerTask;Ljava/util/Date;J)V", (runtime_, args) => {
+    const delay = dateMillis(runtime_, args[2]) - runtime_.now();
+    const period = longArgAt(args, 3);
+    if (delay < 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "Timer.schedule 的 Date 已经过去");
+    if (period <= 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Timer.schedule 周期必须为正：${period}`);
+    runtime_.scheduleTimer(args[0], args[1], delay, period);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Timer", "scheduleAtFixedRate", "(Ljava/util/TimerTask;JJ)V", (runtime_, args) => {
+    const delay = longArgAt(args, 2);
+    const period = longArgAt(args, 4);
+    if (delay < 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Timer.scheduleAtFixedRate 延迟为负：${delay}`);
+    if (period <= 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Timer.scheduleAtFixedRate 周期必须为正：${period}`);
+    runtime_.scheduleTimer(args[0], args[1], delay, period);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Timer", "scheduleAtFixedRate", "(Ljava/util/TimerTask;Ljava/util/Date;J)V", (runtime_, args) => {
+    const delay = dateMillis(runtime_, args[2]) - runtime_.now();
+    const period = longArgAt(args, 3);
+    if (delay < 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "Timer.scheduleAtFixedRate 的 Date 已经过去");
+    if (period <= 0) throwJava(runtime_, "java/lang/IllegalArgumentException", `Timer.scheduleAtFixedRate 周期必须为正：${period}`);
+    runtime_.scheduleTimer(args[0], args[1], delay, period);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Timer", "cancel", "()V", (runtime_, args) => {
+    runtime_.cancelTimer(args[0]);
+    return undefined;
+  });
+  runtime.registerNative("java/util/TimerTask", "cancel", "()Z", (runtime_, args) =>
+    runtime_.cancelTimerTask(args[0]) ? 1 : 0,
+  );
+  runtime.registerNative("java/util/TimerTask", "scheduledExecutionTime", "()J", (runtime_, args) =>
+    runtime_.scheduledExecutionTime(args[0]),
+  );
   runtime.registerNative("java/util/Vector", "<init>", "()V", (runtime_, args) => {
     runtime_.setHost(args[0], []);
+    runtime_.setField(args[0], "__capacity", 10);
     return undefined;
   });
   runtime.registerNative("java/util/Vector", "<init>", "(I)V", (runtime_, args) => {
+    if (args[1] < 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `Vector 初始容量为负：${args[1]}`);
+    }
     runtime_.setHost(args[0], []);
+    runtime_.setField(args[0], "__capacity", args[1]);
     return undefined;
   });
   runtime.registerNative("java/util/Vector", "<init>", "(II)V", (runtime_, args) => {
+    if (args[1] < 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `Vector 初始容量为负：${args[1]}`);
+    }
     runtime_.setHost(args[0], []);
+    runtime_.setField(args[0], "__capacity", args[1]);
+    runtime_.setField(args[0], "__capacityIncrement", args[2]);
     return undefined;
   });
+  const ensureVectorCapacity = (runtime_: Runtime, handle: number, needed: number): void => {
+    let capacity = runtime_.getField(handle, "__capacity");
+    if (capacity < needed) {
+      const increment = runtime_.getField(handle, "__capacityIncrement");
+      let next = capacity + (increment > 0 ? increment : Math.max(1, capacity));
+      if (next < needed) next = needed;
+      runtime_.setField(handle, "__capacity", next);
+    }
+  };
   runtime.registerNative("java/util/Vector", "addElement", "(Ljava/lang/Object;)V", (runtime_, args) => {
-    vectorOf(runtime_, args[0]).push(args[1]);
+    const vector = vectorOf(runtime_, args[0]);
+    ensureVectorCapacity(runtime_, args[0], vector.length + 1);
+    vector.push(args[1]);
     return undefined;
   });
   runtime.registerNative("java/util/Vector", "elementAt", "(I)Ljava/lang/Object;", (runtime_, args) => {
@@ -169,6 +261,7 @@ export function registerUtilNatives(runtime: Runtime): void {
     const vector = vectorOf(runtime_, args[0]);
     // 插入允许落在 size（等价 append），再大就越界
     requireIndex(runtime_, vector, args[2], vector.length, "Vector.insertElementAt");
+    ensureVectorCapacity(runtime_, args[0], vector.length + 1);
     vector.splice(args[2], 0, args[1]);
     return undefined;
   });
@@ -277,24 +370,40 @@ export function registerUtilNatives(runtime: Runtime): void {
       const vector = vectorOf(runtime_, args[0]);
       if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "Vector.copyInto 的目标数组为 null");
       const target = runtime_.arrayAt(args[1]);
+      if (target.values.length < vector.length) {
+        throwJava(
+          runtime_,
+          "java/lang/ArrayIndexOutOfBoundsException",
+          `Vector.copyInto 目标数组过短：${target.values.length} < ${vector.length}`,
+        );
+      }
       for (let i = 0; i < vector.length; i += 1) target.values[i] = vector[i] ?? 0;
       return undefined;
     },
   );
   runtime.registerNative("java/util/Vector", "capacity", "()I", (_runtime, args) =>
-    vectorOf(_runtime, args[0]).length,
+    _runtime.getField(args[0], "__capacity"),
   );
-  // 我们不预分配容量，这三个操作在语义上是空操作；但它们必须存在，
-  // 否则调用会退化成「找不到方法」。
-  runtime.registerNative("java/util/Vector", "ensureCapacity", "(I)V", () => undefined);
-  runtime.registerNative("java/util/Vector", "trimToSize", "()V", () => undefined);
+  runtime.registerNative("java/util/Vector", "ensureCapacity", "(I)V", (runtime_, args) => {
+    if (args[1] > 0) ensureVectorCapacity(runtime_, args[0], args[1]);
+    return undefined;
+  });
+  runtime.registerNative("java/util/Vector", "trimToSize", "()V", (runtime_, args) => {
+    runtime_.setField(args[0], "__capacity", vectorOf(runtime_, args[0]).length);
+    return undefined;
+  });
   runtime.registerNative("java/util/Vector", "setSize", "(I)V", (runtime_, args) => {
     const vector = vectorOf(runtime_, args[0]);
     const size = args[1];
     if (size < 0) throwJava(runtime_, "java/lang/ArrayIndexOutOfBoundsException", `Vector.setSize：${size}`);
+    if (size > vector.length) ensureVectorCapacity(runtime_, args[0], size);
     vector.length = Math.min(vector.length, size);
     while (vector.length < size) vector.push(0);
     return undefined;
+  });
+  runtime.registerNative("java/util/Vector", "toString", "()Ljava/lang/String;", (runtime_, args) => {
+    const items = vectorOf(runtime_, args[0]).map((item) => javaText(runtime_, item));
+    return runtime_.allocateString(`[${items.join(", ")}]`);
   });
 
   runtime.registerNative("java/util/Stack", "push", "(Ljava/lang/Object;)Ljava/lang/Object;", (runtime_, args) => {
@@ -424,6 +533,17 @@ export function registerUtilNatives(runtime: Runtime): void {
     return enumerationOf(runtime_, items);
   });
 
+  runtime.registerNative("java/util/Hashtable", "toString", "()Ljava/lang/String;", (runtime_, args) => {
+    const parts: string[] = [];
+    for (const bucket of tableOf(runtime_, args[0]).buckets.values()) {
+      for (const entry of bucket) {
+        parts.push(`${javaText(runtime_, entry.key)}=${javaText(runtime_, entry.value)}`);
+      }
+    }
+    return runtime_.allocateString(`{${parts.join(", ")}}`);
+  });
+  runtime.registerNative("java/util/Hashtable", "rehash", "()V", () => undefined);
+
   runtime.registerNative("java/util/Enumeration", "hasMoreElements", "()Z", (runtime_, args) =>
     runtime_.hostAt<{ items: number[]; index: number }>(args[0]).index <
     runtime_.hostAt<{ items: number[] }>(args[0]).items.length
@@ -454,7 +574,7 @@ export function registerUtilNatives(runtime: Runtime): void {
   };
 
   runtime.registerNative("java/util/Date", "<init>", "()V", (runtime_, args) => {
-    setDateTime(runtime_, args[0], Date.now());
+    setDateTime(runtime_, args[0], runtime_.now());
     return undefined;
   });
   runtime.registerNative("java/util/Date", "<init>", "(J)V", (runtime_, args) => {
@@ -533,6 +653,24 @@ export function registerUtilNatives(runtime: Runtime): void {
     zoneOf(runtime_, args[0]).offset * 60_000,
   );
 
+  for (const [name, value] of [
+    ["YEAR", 1], ["MONTH", 2], ["DATE", 5], ["DAY_OF_MONTH", 5], ["DAY_OF_WEEK", 7],
+    ["AM_PM", 9], ["HOUR", 10], ["HOUR_OF_DAY", 11], ["MINUTE", 12], ["SECOND", 13],
+    ["MILLISECOND", 14], ["SUNDAY", 1], ["MONDAY", 2], ["TUESDAY", 3], ["WEDNESDAY", 4],
+    ["THURSDAY", 5], ["FRIDAY", 6], ["SATURDAY", 7], ["JANUARY", 0], ["FEBRUARY", 1],
+    ["MARCH", 2], ["APRIL", 3], ["MAY", 4], ["JUNE", 5], ["JULY", 6], ["AUGUST", 7],
+    ["SEPTEMBER", 8], ["OCTOBER", 9], ["NOVEMBER", 10], ["DECEMBER", 11], ["AM", 0], ["PM", 1],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey("java/util/Calendar", name, "I"), value);
+  }
+  runtime.registerNative("java/util/TimeZone", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/util/Calendar", "<init>", "()V", (runtime_, args) => {
+    runtime_.setHost(args[0], { time: runtime_.now(), offset: 0 });
+    return undefined;
+  });
+  runtime.registerNative("java/util/Calendar", "computeFields", "()V", () => undefined);
+  runtime.registerNative("java/util/Calendar", "computeTime", "()V", () => undefined);
+
   interface CalendarState {
     time: number;
     offset: number; // 分钟
@@ -541,7 +679,7 @@ export function registerUtilNatives(runtime: Runtime): void {
     runtime_.hostAt<CalendarState>(handle);
   const initialCalendar = (runtime_: Runtime, offset: number): number => {
     const handle = runtime_.allocateObject("java/util/Calendar");
-    runtime_.setHost(handle, { time: Date.now(), offset });
+    runtime_.setHost(handle, { time: runtime_.now(), offset });
     return handle;
   };
   runtime.registerNative("java/util/Calendar", "getInstance", "()Ljava/util/Calendar;", (runtime_) =>
@@ -681,6 +819,12 @@ export function registerUtilNatives(runtime: Runtime): void {
   runtime.registerNative("java/util/Calendar", "setTimeZone", "(Ljava/util/TimeZone;)V", (runtime_, args) => {
     calendarOf(runtime_, args[0]).offset = zoneOf(runtime_, args[1]).offset;
     return undefined;
+  });
+  runtime.registerNative("java/util/Calendar", "equals", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    const other = args[1];
+    if (other === 0) return 0;
+    if (runtime_.classNameOf(other) !== "java/util/Calendar") return 0;
+    return calendarOf(runtime_, args[0]).time === calendarOf(runtime_, other).time ? 1 : 0;
   });
 
   // 无参构造：规范只要求「与其它 Random 实例区分开」，用时钟与一个递增计数器混合。

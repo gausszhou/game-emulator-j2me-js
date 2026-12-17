@@ -49,6 +49,7 @@ export const WEAK_REFERENCE = "java/lang/ref/WeakReference";
 export function createRefClasses(): ClassFile[] {
   return [
     classDef(REFERENCE, "java/lang/Object", [
+      method("<init>", "(Ljava/lang/Object;)V"),
       abstractMethod("get", "()Ljava/lang/Object;"),
       abstractMethod("clear", "()V"),
     ]),

@@ -1,5 +1,5 @@
 import { type ClassFile } from "@gausszhou/j2me-jvm";
-import { ABSTRACT, PUBLIC, coreClass, nativeMethod } from "./CoreClasses.ts";
+import { ABSTRACT, PUBLIC, constantField, coreClass, nativeMethod } from "./CoreClasses.ts";
 
 /** `java.util` 的最小集合（M1.4）：Vector / Stack / Random。 */
 export function createUtilClasses(): ClassFile[] {
@@ -13,11 +13,17 @@ export function createUtilClasses(): ClassFile[] {
         attributes: [],
         code: null,
       },
+      nativeMethod("cancel", "()Z"),
+      nativeMethod("scheduledExecutionTime", "()J"),
     ], PUBLIC | ABSTRACT),
     coreClass("java/util/Timer", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("schedule", "(Ljava/util/TimerTask;J)V"),
       nativeMethod("schedule", "(Ljava/util/TimerTask;JJ)V"),
+      nativeMethod("schedule", "(Ljava/util/TimerTask;Ljava/util/Date;)V"),
+      nativeMethod("schedule", "(Ljava/util/TimerTask;Ljava/util/Date;J)V"),
+      nativeMethod("scheduleAtFixedRate", "(Ljava/util/TimerTask;JJ)V"),
+      nativeMethod("scheduleAtFixedRate", "(Ljava/util/TimerTask;Ljava/util/Date;J)V"),
       nativeMethod("cancel", "()V"),
     ]),
     coreClass("java/util/Vector", "java/lang/Object", [
@@ -46,6 +52,7 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("setSize", "(I)V"),
       nativeMethod("trimToSize", "()V"),
       nativeMethod("elements", "()Ljava/util/Enumeration;"),
+      nativeMethod("toString", "()Ljava/lang/String;"),
     ]),
     coreClass("java/util/Stack", "java/util/Vector", [
       nativeMethod("<init>", "()V"),
@@ -72,6 +79,8 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("clear", "()V"),
       nativeMethod("keys", "()Ljava/util/Enumeration;"),
       nativeMethod("elements", "()Ljava/util/Enumeration;"),
+      nativeMethod("toString", "()Ljava/lang/String;"),
+      nativeMethod("rehash", "()V", false, PUBLIC | 0x0004),
     ]),
     coreClass("java/util/Date", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
@@ -83,6 +92,7 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("toString", "()Ljava/lang/String;"),
     ]),
     coreClass("java/util/TimeZone", "java/lang/Object", [
+      nativeMethod("<init>", "()V", false, PUBLIC | 0x0004),
       nativeMethod("getDefault", "()Ljava/util/TimeZone;", true),
       nativeMethod("getTimeZone", "(Ljava/lang/String;)Ljava/util/TimeZone;", true),
       nativeMethod("getID", "()Ljava/lang/String;"),
@@ -93,6 +103,7 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("getAvailableIDs", "()[Ljava/lang/String;", true),
     ]),
     coreClass("java/util/Calendar", "java/lang/Object", [
+      nativeMethod("<init>", "()V", false, PUBLIC | 0x0004),
       nativeMethod("getInstance", "()Ljava/util/Calendar;", true),
       nativeMethod("getInstance", "(Ljava/util/TimeZone;)Ljava/util/Calendar;", true),
       nativeMethod("get", "(I)I"),
@@ -106,6 +117,27 @@ export function createUtilClasses(): ClassFile[] {
       nativeMethod("setTimeInMillis", "(J)V"),
       nativeMethod("after", "(Ljava/lang/Object;)Z"),
       nativeMethod("before", "(Ljava/lang/Object;)Z"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("computeFields", "()V", false, PUBLIC | 0x0004),
+      nativeMethod("computeTime", "()V", false, PUBLIC | 0x0004),
+    ], PUBLIC, [
+      constantField("YEAR", "I"), constantField("MONTH", "I"),
+      constantField("DATE", "I"), constantField("DAY_OF_MONTH", "I"),
+      constantField("DAY_OF_WEEK", "I"), constantField("AM_PM", "I"),
+      constantField("HOUR", "I"), constantField("HOUR_OF_DAY", "I"),
+      constantField("MINUTE", "I"), constantField("SECOND", "I"),
+      constantField("MILLISECOND", "I"),
+      constantField("SUNDAY", "I"), constantField("MONDAY", "I"),
+      constantField("TUESDAY", "I"), constantField("WEDNESDAY", "I"),
+      constantField("THURSDAY", "I"), constantField("FRIDAY", "I"),
+      constantField("SATURDAY", "I"),
+      constantField("JANUARY", "I"), constantField("FEBRUARY", "I"),
+      constantField("MARCH", "I"), constantField("APRIL", "I"),
+      constantField("MAY", "I"), constantField("JUNE", "I"),
+      constantField("JULY", "I"), constantField("AUGUST", "I"),
+      constantField("SEPTEMBER", "I"), constantField("OCTOBER", "I"),
+      constantField("NOVEMBER", "I"), constantField("DECEMBER", "I"),
+      constantField("AM", "I"), constantField("PM", "I"),
     ]),
     coreClass("java/util/Random", "java/lang/Object", [
       nativeMethod("<init>", "()V"),

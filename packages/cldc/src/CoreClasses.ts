@@ -27,6 +27,13 @@ export function nativeMethod(
   };
 }
 
+const CONSTANT = PUBLIC | 0x0008 | 0x0010;
+
+/** 公开静态常量字段（public static final）。 */
+export function constantField(name: string, descriptor: string): FieldInfo {
+  return { access: CONSTANT, name, descriptor, attributes: [] };
+}
+
 export function coreClass(
   name: string,
   superName: string | null,
@@ -62,6 +69,7 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("notifyAll", "()V", false),
       nativeMethod("wait", "()V", false),
       nativeMethod("wait", "(J)V", false),
+      nativeMethod("wait", "(JI)V", false),
     ]),
     coreClass("java/lang/System", "java/lang/Object", [
       nativeMethod(
@@ -107,6 +115,9 @@ export function createCoreClasses(): ClassFile[] {
       nativeMethod("toRadians", "(D)D", true),
       nativeMethod("toDegrees", "(D)D", true),
       nativeMethod("random", "()D", true),
+    ], PUBLIC, [
+      constantField("E", "D"),
+      constantField("PI", "D"),
     ]),
     coreClass("java/lang/String", "java/lang/Object", [
       nativeMethod("<init>", "()V", false),

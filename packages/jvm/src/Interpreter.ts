@@ -1330,6 +1330,8 @@ export class Interpreter {
           const high = stack.pop() ?? 0;
           this.runtime.setStatic(field.key, high);
           this.runtime.setStatic(`${field.key}$lo`, low);
+        } else if (field.descriptor === "F") {
+          this.runtime.setStaticRaw(field.key, Math.fround(stack.pop() ?? 0));
         } else {
           this.runtime.setStatic(field.key, stack.pop() ?? 0);
         }

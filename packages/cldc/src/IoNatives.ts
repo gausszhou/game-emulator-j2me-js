@@ -77,6 +77,14 @@ function dataInputOf(runtime: Runtime, handle: number): number {
   return input;
 }
 
+/** 从任意 InputStream 读一个字节：ByteArrayInputStream 走快路径，其余走虚分派。 */
+function readStreamByte(runtime: Runtime, input: number): number {
+  if (runtime.classNameOf(input) === "java/io/ByteArrayInputStream") {
+    return readByte(runtime, input);
+  }
+  return runtime.callVirtualValue(input, "read", "()I");
+}
+
 /** 读取 modified UTF-8（DataInput 规范）。 */
 /** 畸形 UTF-8 数据。`readUTF` 捕获后转成 `java/io/UTFDataFormatException`。 */
 class MalformedUtf8Error extends Error {}
@@ -128,10 +136,6 @@ interface ByteSink {
 
 function sinkOf(runtime: Runtime, handle: number): ByteSink {
   return runtime.hostAt<ByteSink>(handle);
-}
-
-function targetSink(runtime: Runtime, output: number): ByteSink {
-  return runtime.hostAt<ByteSink>(output);
 }
 
 function encodeModifiedUtf8(text: string): number[] {
@@ -329,6 +333,9 @@ export function registerIoNatives(runtime: Runtime): void {
   });
   // ByteArrayOutputStream(int size)：容量只是提示，这里与无参构造等价。
   runtime.registerNative("java/io/ByteArrayOutputStream", "<init>", "(I)V", (runtime_, args) => {
+    if (args[1] < 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `ByteArrayOutputStream 容量为负：${args[1]}`);
+    }
     runtime_.setHost(args[0], { bytes: [] });
     return undefined;
   });
@@ -363,70 +370,86 @@ export function registerIoNatives(runtime: Runtime): void {
     sinkOf(runtime_, args[0]).bytes.length,
   );
   runtime.registerNative("java/io/ByteArrayOutputStream", "toString", "()Ljava/lang/String;", (runtime_, args) =>
-    runtime_.allocateString(
-      sinkOf(runtime_, args[0]).bytes.map((byte) => String.fromCharCode(byte)).join(""),
-    ),
+    runtime_.allocateString(new TextDecoder().decode(Uint8Array.from(sinkOf(runtime_, args[0]).bytes))),
   );
   runtime.registerNative("java/io/ByteArrayOutputStream", "close", "()V", () => undefined);
 
   runtime.registerNative("java/io/DataOutputStream", "<init>", "(Ljava/io/OutputStream;)V", (runtime_, args) => {
+    if (args[1] === 0) throwNpe(runtime_, "DataOutputStream 的底层流为 null");
     runtime_.setField(args[0], "__out", args[1]);
+    runtime_.setField(args[0], "__written", 0);
     return undefined;
   });
-  const outputOf = (runtime_: Runtime, handle: number): ByteSink =>
-    targetSink(runtime_, runtime_.getField(handle, "__out"));
+  const writeOutputBytes = (runtime_: Runtime, handle: number, bytes: readonly number[]): void => {
+    const output = runtime_.getField(handle, "__out");
+    if (output === 0) throwNpe(runtime_, "DataOutputStream 没有底层流");
+    runtime_.setField(handle, "__written", runtime_.getField(handle, "__written") + bytes.length);
+    if (
+      runtime_.classNameOf(output) === "java/io/ByteArrayOutputStream" &&
+      runtime_.hasHost(output)
+    ) {
+      const sink = runtime_.hostAt<ByteSink>(output);
+      for (const byte of bytes) sink.bytes.push(byte & 0xff);
+      return;
+    }
+    const array = runtime_.allocateArray("B", bytes.length);
+    const values = runtime_.arrayAt(array).values;
+    for (let i = 0; i < bytes.length; i += 1) values[i] = bytes[i]! & 0xff;
+    runtime_.callVirtual(output, "write", "([BII)V", [array, 0, bytes.length]);
+  };
+  const writeOutputByte = (runtime_: Runtime, handle: number, byte: number): void => {
+    writeOutputBytes(runtime_, handle, [byte & 0xff]);
+  };
   runtime.registerNative("java/io/DataOutputStream", "write", "(I)V", (runtime_, args) => {
-    outputOf(runtime_, args[0]).bytes.push(args[1] & 0xff);
+    writeOutputByte(runtime_, args[0], args[1]);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "write", "([BII)V", (runtime_, args) => {
     const offset = args[2];
     const length = args[3];
     const values = requireByteRange(runtime_, args[1], offset, length, "DataOutputStream.write");
-    const output = outputOf(runtime_, args[0]);
-    for (let i = 0; i < length; i += 1) output.bytes.push((values[offset + i] ?? 0) & 0xff);
+    writeOutputBytes(runtime_, args[0], values.slice(offset, offset + length));
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeBoolean", "(Z)V", (runtime_, args) => {
-    outputOf(runtime_, args[0]).bytes.push(args[1] !== 0 ? 1 : 0);
+    writeOutputByte(runtime_, args[0], args[1] !== 0 ? 1 : 0);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeByte", "(I)V", (runtime_, args) => {
-    outputOf(runtime_, args[0]).bytes.push(args[1] & 0xff);
+    writeOutputByte(runtime_, args[0], args[1]);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeShort", "(I)V", (runtime_, args) => {
     const value = args[1];
-    outputOf(runtime_, args[0]).bytes.push((value >> 8) & 0xff, value & 0xff);
+    writeOutputBytes(runtime_, args[0], [(value >> 8) & 0xff, value & 0xff]);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeChar", "(I)V", (runtime_, args) => {
     const value = args[1];
-    outputOf(runtime_, args[0]).bytes.push((value >> 8) & 0xff, value & 0xff);
+    writeOutputBytes(runtime_, args[0], [(value >> 8) & 0xff, value & 0xff]);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeInt", "(I)V", (runtime_, args) => {
     const value = args[1];
-    outputOf(runtime_, args[0]).bytes.push(
+    writeOutputBytes(runtime_, args[0], [
       (value >>> 24) & 0xff,
       (value >>> 16) & 0xff,
       (value >>> 8) & 0xff,
       value & 0xff,
-    );
+    ]);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeLong", "(J)V", (runtime_, args) => {
-    const output = outputOf(runtime_, args[0]);
-    const high = args[1];
-    const low = args[2];
-    for (const word of [high, low]) {
-      output.bytes.push(
+    const bytes: number[] = [];
+    for (const word of [args[1], args[2]]) {
+      bytes.push(
         (word >>> 24) & 0xff,
         (word >>> 16) & 0xff,
         (word >>> 8) & 0xff,
         word & 0xff,
       );
     }
+    writeOutputBytes(runtime_, args[0], bytes);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeUTF", "(Ljava/lang/String;)V", (runtime_, args) => {
@@ -440,12 +463,11 @@ export function registerIoNatives(runtime: Runtime): void {
         `writeUTF：编码后 ${bytes.length} 字节，超过 65535 上限`,
       );
     }
-    const output = outputOf(runtime_, args[0]);
-    output.bytes.push((bytes.length >> 8) & 0xff, bytes.length & 0xff, ...bytes);
+    writeOutputBytes(runtime_, args[0], [(bytes.length >> 8) & 0xff, bytes.length & 0xff, ...bytes]);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "size", "()I", (runtime_, args) =>
-    outputOf(runtime_, args[0]).bytes.length,
+    runtime_.getField(args[0], "__written"),
   );
   runtime.registerNative("java/io/DataOutputStream", "flush", "()V", (runtime_, args) => {
     const target = runtime_.getField(args[0], "__out");
@@ -463,43 +485,29 @@ export function registerIoNatives(runtime: Runtime): void {
   });
 
   runtime.registerNative("java/io/DataInputStream", "read", "()I", (runtime_, args) =>
-    readByte(runtime_, dataInputOf(runtime_, args[0])),
+    readStreamByte(runtime_, dataInputOf(runtime_, args[0])),
   );
 
   runtime.registerNative("java/io/DataInputStream", "read", "([B)I", (runtime_, args) => {
     if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "DataInputStream.read 的字节数组为 null");
     const input = dataInputOf(runtime_, args[0]);
     const target = runtime_.arrayAt(args[1]);
-    const state = streamState(runtime_, input);
-    if (state.position >= state.count) return -1;
-    const available = Math.min(target.values.length, state.count - state.position);
-    for (let i = 0; i < available; i += 1) {
-      target.values[i] = state.values[state.offset + state.position + i] ?? 0;
-    }
-    setPosition(runtime_, input, state.position + available);
-    return available;
+    return runtime_.callVirtualValue(input, "read", "([BII)I", [args[1], 0, target.values.length]);
   });
 
   runtime.registerNative("java/io/DataInputStream", "read", "([BII)I", (runtime_, args) => {
     const offset = args[2];
     const length = args[3];
-    const targetValues = requireByteRange(runtime_, args[1], offset, length, "DataInputStream.read");
+    requireByteRange(runtime_, args[1], offset, length, "DataInputStream.read");
     const input = dataInputOf(runtime_, args[0]);
-    const state = streamState(runtime_, input);
     if (length === 0) return 0;
-    if (state.position >= state.count) return -1;
-    const available = Math.min(length, state.count - state.position);
-    for (let i = 0; i < available; i += 1) {
-      targetValues[offset + i] = state.values[state.offset + state.position + i] ?? 0;
-    }
-    setPosition(runtime_, input, state.position + available);
-    return available;
+    return runtime_.callVirtualValue(input, "read", "([BII)I", [args[1], offset, length]);
   });
   runtime.registerNative("java/io/DataInputStream", "readInt", "()I", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
     let value = 0;
     for (let i = 0; i < 4; i += 1) {
-      const byte = readByte(runtime_, input);
+      const byte = readStreamByte(runtime_, input);
       if (byte < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readInt：流结束");
       value = (value << 8) | byte;
     }
@@ -509,7 +517,7 @@ export function registerIoNatives(runtime: Runtime): void {
   const readBigEndian = (runtime_: Runtime, input: number, count: number, what: string): bigint => {
     let value = 0n;
     for (let i = 0; i < count; i += 1) {
-      const byte = readByte(runtime_, input);
+      const byte = readStreamByte(runtime_, input);
       if (byte < 0) throwJava(runtime_, "java/io/EOFException", `${what}：流结束`);
       value = (value << 8n) | BigInt(byte);
     }
@@ -558,8 +566,8 @@ export function registerIoNatives(runtime: Runtime): void {
 
   runtime.registerNative("java/io/DataInputStream", "readShort", "()S", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    const high = readByte(runtime_, input);
-    const low = readByte(runtime_, input);
+    const high = readStreamByte(runtime_, input);
+    const low = readStreamByte(runtime_, input);
     if (high < 0 || low < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readShort：流结束");
     return (((high << 8) | low) << 16) >> 16;
   });
@@ -576,20 +584,20 @@ export function registerIoNatives(runtime: Runtime): void {
 
   runtime.registerNative("java/io/DataInputStream", "readUnsignedShort", "()I", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    const high = readByte(runtime_, input);
-    const low = readByte(runtime_, input);
+    const high = readStreamByte(runtime_, input);
+    const low = readStreamByte(runtime_, input);
     if (high < 0 || low < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readUnsignedShort：流结束");
     return ((high << 8) | low) & 0xffff;
   });
   runtime.registerNative("java/io/DataInputStream", "readUTF", "()Ljava/lang/String;", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    const high = readByte(runtime_, input);
-    const low = readByte(runtime_, input);
+    const high = readStreamByte(runtime_, input);
+    const low = readStreamByte(runtime_, input);
     if (high < 0 || low < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readUTF：流结束");
     const length = (high << 8) | low;
     const bytes: number[] = [];
     for (let i = 0; i < length; i += 1) {
-      const value = readByte(runtime_, input);
+      const value = readStreamByte(runtime_, input);
       if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readUTF：流结束");
       bytes.push(value);
     }
@@ -607,15 +615,17 @@ export function registerIoNatives(runtime: Runtime): void {
     let text = "";
     let readAny = false;
     for (;;) {
-      const value = readByte(runtime_, input);
+      const value = readStreamByte(runtime_, input);
       if (value < 0) return readAny ? runtime_.allocateString(text) : 0;
       readAny = true;
       if (value === 0x0a) break;
       if (value === 0x0d) {
         // \r\n 视作单个行结束；\r 后若不是 \n 不回退（与 DataInputStream 约定一致）。
-        const state = streamState(runtime_, input);
-        const next = state.values[state.offset + state.position] ?? -1;
-        if (next === 0x0a) setPosition(runtime_, input, state.position + 1);
+        if (runtime_.classNameOf(input) === "java/io/ByteArrayInputStream") {
+          const state = streamState(runtime_, input);
+          const next = state.values[state.offset + state.position] ?? -1;
+          if (next === 0x0a) setPosition(runtime_, input, state.position + 1);
+        }
         break;
       }
       text += String.fromCharCode(value);
@@ -659,7 +669,7 @@ export function registerIoNatives(runtime: Runtime): void {
     const input = dataInputOf(runtime_, args[0]);
     const array = runtime_.arrayAt(args[1]);
     for (let i = 0; i < array.values.length; i += 1) {
-      const value = readByte(runtime_, input);
+      const value = readStreamByte(runtime_, input);
       if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readFully：流结束");
       array.values[i] = value;
     }
@@ -671,7 +681,7 @@ export function registerIoNatives(runtime: Runtime): void {
     const values = requireByteRange(runtime_, args[1], offset, length, "DataInputStream.readFully");
     const input = dataInputOf(runtime_, args[0]);
     for (let i = 0; i < length; i += 1) {
-      const value = readByte(runtime_, input);
+      const value = readStreamByte(runtime_, input);
       if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readFully：流结束");
       values[offset + i] = value;
     }
@@ -681,7 +691,7 @@ export function registerIoNatives(runtime: Runtime): void {
     const input = dataInputOf(runtime_, args[0]);
     let value = 0;
     for (let i = 0; i < 8; i += 1) {
-      const byte = readByte(runtime_, input);
+      const byte = readStreamByte(runtime_, input);
       if (byte < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readLong：流结束");
       value = value * 256 + byte;
     }
@@ -689,58 +699,81 @@ export function registerIoNatives(runtime: Runtime): void {
   });
   runtime.registerNative("java/io/DataInputStream", "readChar", "()C", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    const high = readByte(runtime_, input);
-    const low = readByte(runtime_, input);
+    const high = readStreamByte(runtime_, input);
+    const low = readStreamByte(runtime_, input);
     if (high < 0 || low < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readChar：流结束");
     return (high << 8) | low;
   });
   runtime.registerNative("java/io/DataInputStream", "skipBytes", "(I)I", (runtime_, args) => {
     if (args[1] <= 0) return 0;
     const input = dataInputOf(runtime_, args[0]);
-    const state = streamState(runtime_, input);
-    const skipped = Math.min(args[1], state.count - state.position);
-    setPosition(runtime_, input, state.position + skipped);
+    if (runtime_.classNameOf(input) === "java/io/ByteArrayInputStream") {
+      const state = streamState(runtime_, input);
+      const skipped = Math.min(args[1], state.count - state.position);
+      setPosition(runtime_, input, state.position + skipped);
+      return skipped;
+    }
+    let remaining = args[1];
+    let skipped = 0;
+    while (remaining > 0) {
+      const step = runtime_.callVirtualValue(input, "skip", "(J)J", [0, Math.min(remaining, 0x7fffffff)]);
+      if (step <= 0) break;
+      skipped += step;
+      remaining -= step;
+    }
     return skipped;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeFloat", "(F)V", (runtime_, args) => {
     view.setFloat32(0, floatOf(args[1]), false);
     const bits = view.getUint32(0, false);
-    outputOf(runtime_, args[0]).bytes.push(
+    writeOutputBytes(runtime_, args[0], [
       (bits >>> 24) & 0xff,
       (bits >>> 16) & 0xff,
       (bits >>> 8) & 0xff,
       bits & 0xff,
-    );
+    ]);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeDouble", "(D)V", (runtime_, args) => {
     // double 参数按 IEEE-754 位模式放进两个 32 位槽（高字在前），直接按字节写
     const [high, low] = [args[1] >>> 0, args[2] >>> 0];
+    const bytes: number[] = [];
     for (const word of [high, low]) {
-      outputOf(runtime_, args[0]).bytes.push(
+      bytes.push(
         (word >>> 24) & 0xff,
         (word >>> 16) & 0xff,
         (word >>> 8) & 0xff,
         word & 0xff,
       );
     }
+    writeOutputBytes(runtime_, args[0], bytes);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeChars", "(Ljava/lang/String;)V", (runtime_, args) => {
     const text = runtime_.stringAt(args[1]);
-    const bytes = outputOf(runtime_, args[0]).bytes;
+    const bytes: number[] = [];
     for (let i = 0; i < text.length; i += 1) {
       const code = text.charCodeAt(i);
       bytes.push((code >> 8) & 0xff, code & 0xff);
     }
+    writeOutputBytes(runtime_, args[0], bytes);
     return undefined;
   });
 
   runtime.registerNative("java/io/DataInputStream", "available", "()I", (runtime_, args) => {
-    const state = streamState(runtime_, dataInputOf(runtime_, args[0]));
-    return state.count - state.position;
+    const input = dataInputOf(runtime_, args[0]);
+    if (runtime_.classNameOf(input) === "java/io/ByteArrayInputStream") {
+      const state = streamState(runtime_, input);
+      return state.count - state.position;
+    }
+    return runtime_.callVirtualValue(input, "available", "()I");
   });
   runtime.registerNative("java/io/DataInputStream", "close", "()V", () => undefined);
+  runtime.registerNative("java/io/InterruptedIOException", "<init>", "()V", () => undefined);
+  runtime.registerNative("java/io/InterruptedIOException", "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__message", args[1]);
+    return undefined;
+  });
   runtime.registerNative("java/io/IOException", "<init>", "()V", () => undefined);
   runtime.registerNative("java/io/IOException", "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
     runtime_.setField(args[0], "__message", args[1]);

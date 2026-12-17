@@ -1047,13 +1047,15 @@ describe("CLDC-UTIL Vector 的补齐方法", () => {
     expect(h.text(values[1]!)).toBe("b");
     expect(values[2]).toBe(0);
 
-    expect(h.call(vector, "capacity", "()I")).toBe(2);
+    expect(h.call(vector, "capacity", "()I")).toBeGreaterThanOrEqual(2);
     h.call(vector, "setSize", "(I)V", [4]);
     expect(h.call(vector, "size", "()I")).toBe(4);
     h.call(vector, "setSize", "(I)V", [1]);
     expect(h.call(vector, "size", "()I")).toBe(1);
     expect(() => h.call(vector, "ensureCapacity", "(I)V", [99])).not.toThrow();
+    expect(h.call(vector, "capacity", "()I")).toBeGreaterThanOrEqual(99);
     expect(() => h.call(vector, "trimToSize", "()V")).not.toThrow();
+    expect(h.call(vector, "capacity", "()I")).toBe(1);
   });
 });
 
@@ -1573,11 +1575,11 @@ describe("CLDC-TEXT StringBuffer 的下标检查", () => {
     expect(textOf(h, buffer)).toBe("abcd");
   });
 
-  it("CLDC-TEXT-005 setLength 负值抛异常，缩短与补空格符合规范", () => {
+  it("CLDC-TEXT-005 setLength 负值抛异常，缩短与补 NUL 符合规范", () => {
     const h = harness();
     const buffer = makeBuffer(h, "abc");
     h.call(buffer, "setLength", "(I)V", [5]);
-    expect(textOf(h, buffer)).toBe("abc  ");
+    expect(textOf(h, buffer)).toBe("abc\u0000\u0000");
     h.call(buffer, "setLength", "(I)V", [2]);
     expect(textOf(h, buffer)).toBe("ab");
     let caught = "";

@@ -1,5 +1,5 @@
 import { type ClassFile, type FieldInfo } from "@gausszhou/j2me-jvm";
-import { coreClass, nativeMethod } from "./CoreClasses.ts";
+import { constantField, coreClass, nativeMethod } from "./CoreClasses.ts";
 
 const VALUE: FieldInfo = { access: 0x0002, name: "__value", descriptor: "I", attributes: [] };
 const HIGH: FieldInfo = { access: 0x0002, name: "__valueHi", descriptor: "I", attributes: [] };
@@ -16,7 +16,7 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("parseBoolean", "(Ljava/lang/String;)Z", true),
       nativeMethod("toString", "(Z)Ljava/lang/String;", true),
       nativeMethod("toString", "()Ljava/lang/String;"),
-    ], 0x0001, [VALUE]),
+    ], 0x0001, [VALUE, constantField("TRUE", "Ljava/lang/Boolean;"), constantField("FALSE", "Ljava/lang/Boolean;")]),
     coreClass("java/lang/Character", "java/lang/Object", [
       nativeMethod("valueOf", "(C)Ljava/lang/Character;", true),
       nativeMethod("<init>", "(C)V"),
@@ -31,23 +31,30 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("toLowerCase", "(C)C", true),
       nativeMethod("digit", "(CI)I", true),
       nativeMethod("toString", "(C)Ljava/lang/String;", true),
-    ], 0x0001, [VALUE]),
+      nativeMethod("toString", "()Ljava/lang/String;"),
+    ], 0x0001, [VALUE,
+      constantField("MIN_RADIX", "I"), constantField("MAX_RADIX", "I"),
+      constantField("MIN_VALUE", "C"), constantField("MAX_VALUE", "C")]),
     coreClass("java/lang/Byte", "java/lang/Object", [
       nativeMethod("<init>", "(B)V"),
       nativeMethod("byteValue", "()B"),
       nativeMethod("equals", "(Ljava/lang/Object;)Z"),
       nativeMethod("hashCode", "()I"),
       nativeMethod("parseByte", "(Ljava/lang/String;)B", true),
+      nativeMethod("parseByte", "(Ljava/lang/String;I)B", true),
       nativeMethod("toString", "(B)Ljava/lang/String;", true),
-    ], 0x0001, [VALUE]),
+      nativeMethod("toString", "()Ljava/lang/String;"),
+    ], 0x0001, [VALUE, constantField("MIN_VALUE", "B"), constantField("MAX_VALUE", "B")]),
     coreClass("java/lang/Short", "java/lang/Object", [
       nativeMethod("<init>", "(S)V"),
       nativeMethod("shortValue", "()S"),
       nativeMethod("equals", "(Ljava/lang/Object;)Z"),
       nativeMethod("hashCode", "()I"),
       nativeMethod("parseShort", "(Ljava/lang/String;)S", true),
+      nativeMethod("parseShort", "(Ljava/lang/String;I)S", true),
       nativeMethod("toString", "(S)Ljava/lang/String;", true),
-    ], 0x0001, [VALUE]),
+      nativeMethod("toString", "()Ljava/lang/String;"),
+    ], 0x0001, [VALUE, constantField("MIN_VALUE", "S"), constantField("MAX_VALUE", "S")]),
     coreClass("java/lang/Long", "java/lang/Object", [
       nativeMethod("<init>", "(J)V"),
       nativeMethod("longValue", "()J"),
@@ -69,7 +76,8 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("toOctalString", "(J)Ljava/lang/String;", true),
       nativeMethod("toBinaryString", "(J)Ljava/lang/String;", true),
       nativeMethod("valueOf", "(J)Ljava/lang/Long;", true),
-    ], 0x0001, [VALUE, HIGH]),
+      nativeMethod("toString", "()Ljava/lang/String;"),
+    ], 0x0001, [VALUE, HIGH, constantField("MIN_VALUE", "J"), constantField("MAX_VALUE", "J")]),
     coreClass("java/lang/Integer", "java/lang/Object", [
       nativeMethod("<init>", "(I)V"),
       nativeMethod("intValue", "()I"),
@@ -92,15 +100,18 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("floatValue", "()F"),
       nativeMethod("doubleValue", "()D"),
       nativeMethod("toString", "()Ljava/lang/String;"),
-    ], 0x0001, [VALUE]),
+    ], 0x0001, [VALUE, constantField("MIN_VALUE", "I"), constantField("MAX_VALUE", "I")]),
     // CLDC 1.1 的 Float：`__value` 存 floatToIntBits 的原始位。
     // 不少游戏用 Float.floatToIntBits 做快速哈希/比较，必须保留位级语义。
     coreClass("java/lang/Float", "java/lang/Object", [
       nativeMethod("<init>", "(F)V"),
+      nativeMethod("<init>", "(D)V"),
       nativeMethod("floatValue", "()F"),
       nativeMethod("byteValue", "()B"),
       nativeMethod("shortValue", "()S"),
       nativeMethod("intValue", "()I"),
+      nativeMethod("longValue", "()J"),
+      nativeMethod("doubleValue", "()D"),
       nativeMethod("isNaN", "()Z"),
       nativeMethod("isInfinite", "()Z"),
       nativeMethod("equals", "(Ljava/lang/Object;)Z"),
@@ -114,6 +125,35 @@ export function createBoxedClasses(): ClassFile[] {
       nativeMethod("toString", "(F)Ljava/lang/String;", true),
       nativeMethod("floatToIntBits", "(F)I", true),
       nativeMethod("intBitsToFloat", "(I)F", true),
-    ], 0x0001, [VALUE]),
+    ], 0x0001, [VALUE,
+      constantField("POSITIVE_INFINITY", "F"), constantField("NEGATIVE_INFINITY", "F"),
+      constantField("NaN", "F"), constantField("MAX_VALUE", "F"), constantField("MIN_VALUE", "F")]),
+    coreClass("java/lang/Double", "java/lang/Object", [
+      nativeMethod("<init>", "(D)V"),
+      nativeMethod("doubleValue", "()D"),
+      nativeMethod("floatValue", "()F"),
+      nativeMethod("longValue", "()J"),
+      nativeMethod("intValue", "()I"),
+      nativeMethod("shortValue", "()S"),
+      nativeMethod("byteValue", "()B"),
+      nativeMethod("isNaN", "()Z"),
+      nativeMethod("isInfinite", "()Z"),
+      nativeMethod("toString", "()Ljava/lang/String;"),
+      nativeMethod("hashCode", "()I"),
+      nativeMethod("equals", "(Ljava/lang/Object;)Z"),
+      nativeMethod("isNaN", "(D)Z", true),
+      nativeMethod("isInfinite", "(D)Z", true),
+      nativeMethod("valueOf", "(Ljava/lang/String;)Ljava/lang/Double;", true),
+      nativeMethod("valueOf", "(D)Ljava/lang/Double;", true),
+      nativeMethod("parseDouble", "(Ljava/lang/String;)D", true),
+      nativeMethod("toString", "(D)Ljava/lang/String;", true),
+      nativeMethod("doubleToLongBits", "(D)J", true),
+      nativeMethod("longBitsToDouble", "(J)D", true),
+    ], 0x0001, [
+      { access: 0x0002, name: "__valueHi", descriptor: "I", attributes: [] },
+      { access: 0x0002, name: "__value", descriptor: "I", attributes: [] },
+      constantField("POSITIVE_INFINITY", "D"), constantField("NEGATIVE_INFINITY", "D"),
+      constantField("NaN", "D"), constantField("MAX_VALUE", "D"), constantField("MIN_VALUE", "D"),
+    ]),
   ];
 }

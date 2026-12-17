@@ -18,6 +18,10 @@ function stateOf(runtime: Runtime, handle: number): ReferenceState {
 }
 
 export function registerRefNatives(runtime: Runtime): void {
+  runtime.registerNative(REFERENCE, "<init>", "(Ljava/lang/Object;)V", (runtime_, args) => {
+    runtime_.setHost(args[0], { referent: args[1] } satisfies ReferenceState);
+    return undefined;
+  });
   runtime.registerNative(WEAK_REFERENCE, "<init>", "(Ljava/lang/Object;)V", (runtime_, args) => {
     runtime_.setHost(args[0], { referent: args[1] } satisfies ReferenceState);
     return undefined;

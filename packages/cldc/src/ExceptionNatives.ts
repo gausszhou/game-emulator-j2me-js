@@ -24,12 +24,14 @@ export function registerExceptionNatives(runtime: Runtime): void {
     "java/lang/ClassCastException",
     "java/lang/InterruptedException",
     "java/lang/IllegalArgumentException",
+    "java/lang/IllegalThreadStateException",
     "java/lang/IllegalStateException",
     "java/lang/SecurityException",
     "java/lang/ArithmeticException",
     "java/lang/NegativeArraySizeException",
     "java/lang/NumberFormatException",
     "java/lang/ClassNotFoundException",
+    "java/lang/IllegalAccessException",
     "java/lang/InstantiationException",
     "java/lang/ArrayStoreException",
     "java/lang/IllegalMonitorStateException",
@@ -39,6 +41,13 @@ export function registerExceptionNatives(runtime: Runtime): void {
     runtime.registerNative(name, "<init>", "()V", () => undefined);
     runtime.registerNative(name, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
       runtime_.setField(args[0], "__message", args[1]);
+      return undefined;
+    });
+  }
+
+  for (const className of ["java/lang/ArrayIndexOutOfBoundsException", "java/lang/StringIndexOutOfBoundsException"]) {
+    runtime.registerNative(className, "<init>", "(I)V", (runtime_, args) => {
+      runtime_.setField(args[0], "__message", runtime_.internString(`Index out of range: ${args[1]}`));
       return undefined;
     });
   }

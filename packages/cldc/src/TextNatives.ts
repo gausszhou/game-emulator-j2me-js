@@ -1,4 +1,4 @@
-import type { Runtime } from "@gausszhou/j2me-jvm";
+import { JavaException as javaException, type Runtime } from "@gausszhou/j2me-jvm";
 
 interface ReaderState {
   text: string;
@@ -66,6 +66,18 @@ export function registerTextNatives(runtime: Runtime): void {
     runtime_.setHost(args[0], { text: "", position: 0 });
     return undefined;
   });
+  runtime.registerNative("java/io/Reader", "<init>", "(Ljava/lang/Object;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__lock", args[1]);
+    runtime_.setHost(args[0], { text: "", position: 0 });
+    return undefined;
+  });
+  runtime.registerNative("java/io/Reader", "read", "()I", (runtime_, args) => {
+    const state = readerOf(runtime_, args[0]);
+    if (state.position >= state.text.length) return -1;
+    const code = state.text.charCodeAt(state.position);
+    state.position += 1;
+    return code;
+  });
   runtime.registerNative("java/io/Reader", "read", "([C)I", (runtime_, args) => {
     const state = readerOf(runtime_, args[0]);
     if (state.position >= state.text.length) return -1;
@@ -92,15 +104,28 @@ export function registerTextNatives(runtime: Runtime): void {
   });
   runtime.registerNative("java/io/Reader", "skip", "(J)J", (runtime_, args) => {
     const state = readerOf(runtime_, args[0]);
-    const amount = Math.min(args[1], state.text.length - state.position);
-    state.position += Math.max(0, amount);
-    return Math.max(0, amount);
+    const requested = args[1] * 4294967296 + (args[2] >>> 0);
+    const amount = Math.max(0, Math.min(requested, state.text.length - state.position));
+    state.position += amount;
+    return amount;
   });
   runtime.registerNative("java/io/Reader", "ready", "()Z", () => 1);
+  runtime.registerNative("java/io/Reader", "markSupported", "()Z", () => 0);
+  runtime.registerNative("java/io/Reader", "mark", "(I)V", () => undefined);
+  runtime.registerNative("java/io/Reader", "reset", "()V", (runtime_) => {
+    const handle = runtime_.allocateObject("java/io/IOException");
+    runtime_.setField(handle, "__message", runtime_.internString("Reader 不支持 reset"));
+    throw new javaException(handle);
+  });
   runtime.registerNative("java/io/Reader", "close", "()V", () => undefined);
 
   // Writer 基类
   runtime.registerNative("java/io/Writer", "<init>", "()V", (runtime_, args) => {
+    runtime_.setHost(args[0], { text: "" });
+    return undefined;
+  });
+  runtime.registerNative("java/io/Writer", "<init>", "(Ljava/lang/Object;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__lock", args[1]);
     runtime_.setHost(args[0], { text: "" });
     return undefined;
   });
@@ -130,7 +155,15 @@ export function registerTextNatives(runtime: Runtime): void {
     return undefined;
   });
   runtime.registerNative("java/io/Writer", "write", "(Ljava/lang/String;II)V", (runtime_, args) => {
-    writeText(runtime_, args[0], runtime_.stringAt(args[1]).slice(args[2], args[2] + args[3]));
+    const text = runtime_.stringAt(args[1]);
+    const offset = args[2];
+    const length = args[3];
+    if (offset < 0 || length < 0 || offset > text.length - length) {
+      const handle = runtime_.allocateObject("java/lang/IndexOutOfBoundsException");
+      runtime_.setField(handle, "__message", runtime_.internString("Writer.write 区间越界"));
+      throw new javaException(handle);
+    }
+    writeText(runtime_, args[0], text.slice(offset, offset + length));
     return undefined;
   });
   runtime.registerNative("java/io/Writer", "flush", "()V", () => undefined);
@@ -155,6 +188,13 @@ export function registerTextNatives(runtime: Runtime): void {
       return undefined;
     },
   );
+  runtime.registerNative("java/io/InputStreamReader", "read", "()I", (runtime_, args) => {
+    const state = readerOf(runtime_, args[0]);
+    if (state.position >= state.text.length) return -1;
+    const code = state.text.charCodeAt(state.position);
+    state.position += 1;
+    return code;
+  });
   runtime.registerNative("java/io/InputStreamReader", "read", "([CII)I", (runtime_, args) => {
     const state = readerOf(runtime_, args[0]);
     if (state.position >= state.text.length) return -1;
@@ -166,7 +206,21 @@ export function registerTextNatives(runtime: Runtime): void {
     state.position += count;
     return count;
   });
+  runtime.registerNative("java/io/InputStreamReader", "skip", "(J)J", (runtime_, args) => {
+    const state = readerOf(runtime_, args[0]);
+    const requested = args[1] * 4294967296 + (args[2] >>> 0);
+    const amount = Math.min(requested, state.text.length - state.position);
+    state.position += Math.max(0, amount);
+    return Math.max(0, amount);
+  });
   runtime.registerNative("java/io/InputStreamReader", "ready", "()Z", () => 1);
+  runtime.registerNative("java/io/InputStreamReader", "markSupported", "()Z", () => 0);
+  runtime.registerNative("java/io/InputStreamReader", "mark", "(I)V", () => undefined);
+  runtime.registerNative("java/io/InputStreamReader", "reset", "()V", (runtime_) => {
+    const handle = runtime_.allocateObject("java/io/IOException");
+    runtime_.setField(handle, "__message", runtime_.internString("InputStreamReader 不支持 reset"));
+    throw new javaException(handle);
+  });
   runtime.registerNative("java/io/InputStreamReader", "close", "()V", () => undefined);
 
   // OutputStreamWriter：每次写入追加到 host 文本，并同步编码到底层流
@@ -230,7 +284,15 @@ export function registerTextNatives(runtime: Runtime): void {
     "write",
     "(Ljava/lang/String;II)V",
     (runtime_, args) => {
-      writeText(runtime_, args[0], runtime_.stringAt(args[1]).slice(args[2], args[2] + args[3]));
+      const text = runtime_.stringAt(args[1]);
+      const offset = args[2];
+      const length = args[3];
+      if (offset < 0 || length < 0 || offset > text.length - length) {
+        const handle = runtime_.allocateObject("java/lang/IndexOutOfBoundsException");
+        runtime_.setField(handle, "__message", runtime_.internString("OutputStreamWriter.write 区间越界"));
+        throw new javaException(handle);
+      }
+      writeText(runtime_, args[0], text.slice(offset, offset + length));
       return undefined;
     },
   );

@@ -1,6 +1,6 @@
 import type { Runtime } from "@gausszhou/j2me-jvm";
 import { throwJava } from "./errors.ts";
-import { javaFloatString } from "./format.ts";
+import { javaDoubleString, javaFloatString } from "./format.ts";
 
 const LONG_BASE = 4294967296;
 
@@ -36,6 +36,38 @@ function parseJavaFloat(runtime: Runtime, text: string): number {
     throwJava(runtime, "java/lang/NumberFormatException", `不是合法浮点数：“${text}”`);
   }
   return Math.fround(value);
+}
+
+const DOUBLE_BYTES = new DataView(new ArrayBuffer(8));
+
+/** double → 规范位型（NaN 归一化为 0x7ff8000000000000）。 */
+function doubleBits(value: number): [number, number] {
+  if (Number.isNaN(value)) return [0x7ff80000 | 0, 0];
+  DOUBLE_BYTES.setFloat64(0, value, false);
+  return [DOUBLE_BYTES.getUint32(0, false) | 0, DOUBLE_BYTES.getUint32(4, false) | 0];
+}
+
+function bitsToDouble(high: number, low: number): number {
+  DOUBLE_BYTES.setUint32(0, high >>> 0, false);
+  DOUBLE_BYTES.setUint32(4, low >>> 0, false);
+  return DOUBLE_BYTES.getFloat64(0, false);
+}
+
+/** `Double.parseDouble`：允许首尾空白与结尾的 d/D/f/F，非法输入抛 NumberFormatException。 */
+function parseJavaDouble(runtime: Runtime, text: string): number {
+  let source = text.trim();
+  const end = source.charCodeAt(source.length - 1);
+  if (end === 0x66 || end === 0x46 || end === 0x64 || end === 0x44) {
+    source = source.slice(0, -1);
+  }
+  if (source.length === 0) {
+    throwJava(runtime, "java/lang/NumberFormatException", `不是合法浮点数：“${text}”`);
+  }
+  const value = Number(source);
+  if (Number.isNaN(value) && source !== "NaN") {
+    throwJava(runtime, "java/lang/NumberFormatException", `不是合法浮点数：“${text}”`);
+  }
+  return value;
 }
 
 function longValueOf(runtime: Runtime, handle: number): number {
@@ -132,6 +164,54 @@ function sameClass(runtime: Runtime, handle: number, className: string): boolean
 }
 
 export function registerBoxedNatives(runtime: Runtime): void {
+  const keyOf = (className: string, name: string, descriptor: string) =>
+    runtime.staticKey(className, name, descriptor);
+  const setDoubleConstant = (className: string, name: string, value: number): void => {
+    const [high, low] = doubleBits(value);
+    runtime.setStatic(keyOf(className, name, "D"), high);
+    runtime.setStatic(`${keyOf(className, name, "D")}$lo`, low);
+  };
+  const setFloatConstant = (className: string, name: string, value: number): void => {
+    runtime.setStaticRaw(keyOf(className, name, "F"), Math.fround(value));
+  };
+  const setLongConstant = (className: string, name: string, high: number, low: number): void => {
+    const key = keyOf(className, name, "J");
+    runtime.setStatic(key, high);
+    runtime.setStatic(`${key}$lo`, low);
+  };
+
+  // 数值类型的公开常量 ------------------------------------------------------
+  runtime.setStatic(keyOf("java/lang/Integer", "MIN_VALUE", "I"), -2147483648);
+  runtime.setStatic(keyOf("java/lang/Integer", "MAX_VALUE", "I"), 2147483647);
+  setLongConstant("java/lang/Long", "MIN_VALUE", -2147483648, 0);
+  setLongConstant("java/lang/Long", "MAX_VALUE", 2147483647, 0xffffffff);
+  runtime.setStatic(keyOf("java/lang/Byte", "MIN_VALUE", "B"), -128);
+  runtime.setStatic(keyOf("java/lang/Byte", "MAX_VALUE", "B"), 127);
+  runtime.setStatic(keyOf("java/lang/Short", "MIN_VALUE", "S"), -32768);
+  runtime.setStatic(keyOf("java/lang/Short", "MAX_VALUE", "S"), 32767);
+  runtime.setStatic(keyOf("java/lang/Character", "MIN_RADIX", "I"), 2);
+  runtime.setStatic(keyOf("java/lang/Character", "MAX_RADIX", "I"), 36);
+  runtime.setStatic(keyOf("java/lang/Character", "MIN_VALUE", "C"), 0);
+  runtime.setStatic(keyOf("java/lang/Character", "MAX_VALUE", "C"), 0xffff);
+  setFloatConstant("java/lang/Float", "POSITIVE_INFINITY", Infinity);
+  setFloatConstant("java/lang/Float", "NEGATIVE_INFINITY", -Infinity);
+  setFloatConstant("java/lang/Float", "NaN", NaN);
+  setFloatConstant("java/lang/Float", "MAX_VALUE", 3.4028234663852886e38);
+  setFloatConstant("java/lang/Float", "MIN_VALUE", 1.401298464324817e-45);
+  setDoubleConstant("java/lang/Double", "POSITIVE_INFINITY", Infinity);
+  setDoubleConstant("java/lang/Double", "NEGATIVE_INFINITY", -Infinity);
+  setDoubleConstant("java/lang/Double", "NaN", NaN);
+  setDoubleConstant("java/lang/Double", "MAX_VALUE", 1.7976931348623157e308);
+  setDoubleConstant("java/lang/Double", "MIN_VALUE", 5e-324);
+
+  // Boolean 单例 -------------------------------------------------------------
+  const booleanTrue = runtime.allocateObject("java/lang/Boolean");
+  runtime.setField(booleanTrue, "__value", 1);
+  const booleanFalse = runtime.allocateObject("java/lang/Boolean");
+  runtime.setField(booleanFalse, "__value", 0);
+  runtime.setStatic(keyOf("java/lang/Boolean", "TRUE", "Ljava/lang/Boolean;"), booleanTrue);
+  runtime.setStatic(keyOf("java/lang/Boolean", "FALSE", "Ljava/lang/Boolean;"), booleanFalse);
+
   // Boolean ---------------------------------------------------------------
   runtime.registerNative("java/lang/Boolean", "<init>", "(Z)V", (runtime_, args) => {
     runtime_.setField(args[0], "__value", args[1] !== 0 ? 1 : 0);
@@ -140,11 +220,9 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Boolean", "booleanValue", "()Z", (runtime_, args) =>
     runtime_.getField(args[0], "__value") !== 0 ? 1 : 0,
   );
-  runtime.registerNative("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", (runtime_, args) => {
-    const handle = runtime_.allocateObject("java/lang/Boolean");
-    runtime_.setField(handle, "__value", args[0] !== 0 ? 1 : 0);
-    return handle;
-  });
+  runtime.registerNative("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", (_runtime, args) =>
+    args[0] !== 0 ? booleanTrue : booleanFalse,
+  );
   runtime.registerNative("java/lang/Boolean", "parseBoolean", "(Ljava/lang/String;)Z", (runtime_, args) => {
     // 规范：大小写不敏感地等于 "true" 才为 true；null 返回 false；
     // 不做 trim（" true " 是 false）。
@@ -194,6 +272,9 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Character", "toString", "(C)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String.fromCharCode(args[0])),
   );
+  runtime.registerNative("java/lang/Character", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String.fromCharCode(runtime_.getField(args[0], "__value"))),
+  );
 
   // Byte / Short ----------------------------------------------------------
   runtime.registerNative("java/lang/Byte", "<init>", "(B)V", (runtime_, args) => {
@@ -206,8 +287,14 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Byte", "parseByte", "(Ljava/lang/String;)B", (runtime_, args) =>
     (Number(parseJavaInteger(runtime_, runtime_.stringAt(args[0]), 10, 8)) << 24) >> 24,
   );
+  runtime.registerNative("java/lang/Byte", "parseByte", "(Ljava/lang/String;I)B", (runtime_, args) =>
+    (Number(parseJavaInteger(runtime_, runtime_.stringAt(args[0]), args[1], 8)) << 24) >> 24,
+  );
   runtime.registerNative("java/lang/Byte", "toString", "(B)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String((args[0] << 24) >> 24)),
+  );
+  runtime.registerNative("java/lang/Byte", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String((runtime_.getField(args[0], "__value") << 24) >> 24)),
   );
 
   runtime.registerNative("java/lang/Short", "<init>", "(S)V", (runtime_, args) => {
@@ -220,8 +307,14 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Short", "parseShort", "(Ljava/lang/String;)S", (runtime_, args) =>
     (Number(parseJavaInteger(runtime_, runtime_.stringAt(args[0]), 10, 16)) << 16) >> 16,
   );
+  runtime.registerNative("java/lang/Short", "parseShort", "(Ljava/lang/String;I)S", (runtime_, args) =>
+    (Number(parseJavaInteger(runtime_, runtime_.stringAt(args[0]), args[1], 16)) << 16) >> 16,
+  );
   runtime.registerNative("java/lang/Short", "toString", "(S)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String((args[0] << 16) >> 16)),
+  );
+  runtime.registerNative("java/lang/Short", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(String((runtime_.getField(args[0], "__value") << 16) >> 16)),
   );
 
   // Long ------------------------------------------------------------------
@@ -255,10 +348,11 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Long", "parseLong", "(Ljava/lang/String;I)J", (runtime_, args) =>
     parseLong(runtime_, runtime_.stringAt(args[0]), args[1]),
   );
-  runtime.registerNative("java/lang/Long", "toString", "(J)Ljava/lang/String;", (runtime_, args) => {
-    const value = args[0] * LONG_BASE + (args[1] >>> 0);
-    return runtime_.allocateString(String(value));
-  });
+  const longBig = (high: number, low: number): bigint =>
+    (BigInt(high | 0) << 32n) + BigInt(low >>> 0);
+  runtime.registerNative("java/lang/Long", "toString", "(J)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(longBig(args[0], args[1]).toString()),
+  );
   /** 把 hi/lo 两个槽拼成精确的 64 位数；超过 2^53 也不会丢低位。 */
   const longOf = (high: number, low: number): bigint =>
     (BigInt(high | 0) << 32n) + BigInt(low >>> 0);
@@ -370,6 +464,14 @@ export function registerBoxedNatives(runtime: Runtime): void {
     runtime_.setField(handle, "__value", args[1]);
     return handle;
   });
+  runtime.registerNative("java/lang/Long", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(
+      longBig(
+        runtime_.getField(args[0], "__valueHi"),
+        runtime_.getField(args[0], "__value"),
+      ).toString(),
+    ),
+  );
 
   // Integer ---------------------------------------------------------------
   runtime.registerNative("java/lang/Integer", "<init>", "(I)V", (runtime_, args) => {
@@ -443,6 +545,10 @@ export function registerBoxedNatives(runtime: Runtime): void {
     runtime_.setField(args[0], "__value", floatToBits(args[1]));
     return undefined;
   });
+  runtime.registerNative("java/lang/Float", "<init>", "(D)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__value", floatToBits(bitsToDouble(args[1], args[2])));
+    return undefined;
+  });
   runtime.registerNative("java/lang/Float", "floatValue", "()F", (runtime_, args) =>
     floatOf(runtime_, args[0]),
   );
@@ -461,6 +567,16 @@ export function registerBoxedNatives(runtime: Runtime): void {
   );
   runtime.registerNative("java/lang/Float", "intValue", "()I", (runtime_, args) =>
     floatToInt(floatOf(runtime_, args[0])),
+  );
+  runtime.registerNative("java/lang/Float", "longValue", "()J", (runtime_, args) => {
+    const value = floatOf(runtime_, args[0]);
+    if (Number.isNaN(value)) return 0;
+    if (value >= 9223372036854775807) return 9223372036854775807;
+    if (value <= -9223372036854775808) return -9223372036854775808;
+    return Math.trunc(value);
+  });
+  runtime.registerNative("java/lang/Float", "doubleValue", "()D", (runtime_, args) =>
+    floatOf(runtime_, args[0]),
   );
   runtime.registerNative("java/lang/Float", "isNaN", "()Z", (runtime_, args) =>
     Number.isNaN(floatOf(runtime_, args[0])) ? 1 : 0,
@@ -512,5 +628,106 @@ export function registerBoxedNatives(runtime: Runtime): void {
   );
   runtime.registerNative("java/lang/Float", "intBitsToFloat", "(I)F", (_runtime, args) =>
     bitsToFloat(args[0]),
+  );
+
+  // ---- Double -------------------------------------------------------------
+  const doubleOf = (runtime_: Runtime, handle: number): number =>
+    bitsToDouble(
+      runtime_.getField(handle, "__valueHi"),
+      runtime_.getField(handle, "__value"),
+    );
+  const doubleToInt = (value: number): number => {
+    if (Number.isNaN(value)) return 0;
+    if (value >= 2147483647) return 2147483647;
+    if (value <= -2147483648) return -2147483648;
+    return Math.trunc(value) | 0;
+  };
+  runtime.registerNative("java/lang/Double", "<init>", "(D)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__valueHi", args[1]);
+    runtime_.setField(args[0], "__value", args[2]);
+    return undefined;
+  });
+  runtime.registerNative("java/lang/Double", "doubleValue", "()D", (runtime_, args) =>
+    doubleOf(runtime_, args[0]),
+  );
+  runtime.registerNative("java/lang/Double", "floatValue", "()F", (runtime_, args) =>
+    Math.fround(doubleOf(runtime_, args[0])),
+  );
+  runtime.registerNative("java/lang/Double", "intValue", "()I", (runtime_, args) =>
+    doubleToInt(doubleOf(runtime_, args[0])),
+  );
+  runtime.registerNative("java/lang/Double", "byteValue", "()B", (runtime_, args) =>
+    (doubleToInt(doubleOf(runtime_, args[0])) << 24) >> 24,
+  );
+  runtime.registerNative("java/lang/Double", "shortValue", "()S", (runtime_, args) =>
+    (doubleToInt(doubleOf(runtime_, args[0])) << 16) >> 16,
+  );
+  runtime.registerNative("java/lang/Double", "longValue", "()J", (runtime_, args) => {
+    const value = doubleOf(runtime_, args[0]);
+    if (Number.isNaN(value)) return 0;
+    if (value >= 9223372036854775807) return 9223372036854775807;
+    if (value <= -9223372036854775808) return -9223372036854775808;
+    return Math.trunc(value);
+  });
+  runtime.registerNative("java/lang/Double", "isNaN", "()Z", (runtime_, args) =>
+    Number.isNaN(doubleOf(runtime_, args[0])) ? 1 : 0,
+  );
+  runtime.registerNative("java/lang/Double", "isInfinite", "()Z", (runtime_, args) => {
+    const value = doubleOf(runtime_, args[0]);
+    return value === Infinity || value === -Infinity ? 1 : 0;
+  });
+  runtime.registerNative("java/lang/Double", "toString", "()Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(javaDoubleString(doubleOf(runtime_, args[0]))),
+  );
+  runtime.registerNative("java/lang/Double", "hashCode", "()I", (runtime_, args) => {
+    const [high, low] = doubleBits(doubleOf(runtime_, args[0]));
+    return (high ^ low) | 0;
+  });
+  runtime.registerNative("java/lang/Double", "equals", "(Ljava/lang/Object;)Z", (runtime_, args) => {
+    const other = args[1];
+    if (!sameClass(runtime_, other, "java/lang/Double")) return 0;
+    const [ah, al] = doubleBits(doubleOf(runtime_, args[0]));
+    const [bh, bl] = doubleBits(doubleOf(runtime_, other));
+    return ah === bh && al === bl ? 1 : 0;
+  });
+  runtime.registerNative("java/lang/Double", "isNaN", "(D)Z", (_runtime, args) => {
+    const value = bitsToDouble(args[0], args[1]);
+    return Number.isNaN(value) ? 1 : 0;
+  });
+  runtime.registerNative("java/lang/Double", "isInfinite", "(D)Z", (_runtime, args) => {
+    const value = bitsToDouble(args[0], args[1]);
+    return value === Infinity || value === -Infinity ? 1 : 0;
+  });
+  runtime.registerNative("java/lang/Double", "valueOf", "(D)Ljava/lang/Double;", (runtime_, args) => {
+    const handle = runtime_.allocateObject("java/lang/Double");
+    const [high, low] = doubleBits(bitsToDouble(args[0], args[1]));
+    runtime_.setField(handle, "__valueHi", high);
+    runtime_.setField(handle, "__value", low);
+    return handle;
+  });
+  runtime.registerNative(
+    "java/lang/Double",
+    "valueOf",
+    "(Ljava/lang/String;)Ljava/lang/Double;",
+    (runtime_, args) => {
+      const handle = runtime_.allocateObject("java/lang/Double");
+      const [high, low] = doubleBits(parseJavaDouble(runtime_, runtime_.stringAt(args[0])));
+      runtime_.setField(handle, "__valueHi", high);
+      runtime_.setField(handle, "__value", low);
+      return handle;
+    },
+  );
+  runtime.registerNative("java/lang/Double", "parseDouble", "(Ljava/lang/String;)D", (runtime_, args) =>
+    parseJavaDouble(runtime_, runtime_.stringAt(args[0])),
+  );
+  runtime.registerNative("java/lang/Double", "toString", "(D)Ljava/lang/String;", (runtime_, args) =>
+    runtime_.allocateString(javaDoubleString(bitsToDouble(args[0], args[1]))),
+  );
+  runtime.registerNative("java/lang/Double", "doubleToLongBits", "(D)J", (_runtime, args) => {
+    const [high, low] = doubleBits(bitsToDouble(args[0], args[1]));
+    return high * 4294967296 + (low >>> 0);
+  });
+  runtime.registerNative("java/lang/Double", "longBitsToDouble", "(J)D", (_runtime, args) =>
+    bitsToDouble(args[0], args[1]),
   );
 }

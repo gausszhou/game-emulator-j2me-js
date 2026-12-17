@@ -42,11 +42,20 @@ export function createExceptionClasses(): ClassFile[] {
     exceptionClass("java/lang/UnsupportedOperationException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/NullPointerException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/IndexOutOfBoundsException", "java/lang/RuntimeException"),
-    exceptionClass("java/lang/ArrayIndexOutOfBoundsException", "java/lang/IndexOutOfBoundsException"),
-    exceptionClass("java/lang/StringIndexOutOfBoundsException", "java/lang/IndexOutOfBoundsException"),
+    coreClass("java/lang/ArrayIndexOutOfBoundsException", "java/lang/IndexOutOfBoundsException", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+      nativeMethod("<init>", "(I)V"),
+    ]),
+    coreClass("java/lang/StringIndexOutOfBoundsException", "java/lang/IndexOutOfBoundsException", [
+      nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V"),
+      nativeMethod("<init>", "(I)V"),
+    ]),
     exceptionClass("java/lang/ClassCastException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/InterruptedException", "java/lang/Exception"),
     exceptionClass("java/lang/IllegalArgumentException", "java/lang/RuntimeException"),
+    exceptionClass("java/lang/IllegalThreadStateException", "java/lang/IllegalArgumentException"),
     exceptionClass("java/lang/IllegalStateException", "java/lang/RuntimeException"),
     // 权限检查失败；JAR 在受限环境里访问受保护资源时会抛它。
     exceptionClass("java/lang/SecurityException", "java/lang/RuntimeException"),
@@ -56,6 +65,7 @@ export function createExceptionClasses(): ClassFile[] {
     exceptionClass("java/lang/NumberFormatException", "java/lang/IllegalArgumentException"),
     // Class.forName / Class.newInstance 的规范错误类型
     exceptionClass("java/lang/ClassNotFoundException", "java/lang/Exception"),
+    exceptionClass("java/lang/IllegalAccessException", "java/lang/Exception"),
     exceptionClass("java/lang/InstantiationException", "java/lang/Exception"),
     exceptionClass("java/lang/ArrayStoreException", "java/lang/RuntimeException"),
     exceptionClass("java/lang/IllegalMonitorStateException", "java/lang/RuntimeException"),
