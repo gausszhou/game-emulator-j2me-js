@@ -34,14 +34,17 @@ const ALLOWED: Record<string, readonly string[]> = {
   j2me: ["midp"],
   // OS 外壳：只依赖平台入口，不认识任何类库/内核
   symbian: ["j2me"],
+  // 浏览器渲染器：只消费 OS 快照/布局，不认识模拟器内核
+  "symbian-ui": ["symbian"],
   // 组装根：只依赖平台入口与可选的 OS 外壳（平台细节都由 j2me 透传）
-  web: ["j2me", "symbian"],
+  web: ["j2me", "symbian", "symbian-ui"],
 };
 
 /** 包目录 → 作用域包名。 */
 const PACKAGES: Record<string, string> = {
   pal: "@gausszhou/j2me-pal",
   symbian: "@gausszhou/j2me-symbian",
+  "symbian-ui": "@gausszhou/j2me-symbian-ui",
   jvm: "@gausszhou/j2me-jvm",
   cldc: "@gausszhou/j2me-cldc",
   midp: "@gausszhou/j2me-midp",
@@ -162,9 +165,17 @@ describe("依赖方向守卫（ADR-0018）", () => {
       },
       j2me: { manifest: "packages/j2me/package.json", deps: ["@gausszhou/j2me-midp"] },
       symbian: { manifest: "packages/symbian/package.json", deps: ["@gausszhou/j2me"] },
+      "symbian-ui": {
+        manifest: "packages/symbian-ui/package.json",
+        deps: ["@gausszhou/j2me-symbian"],
+      },
       web: {
         manifest: "apps/web/package.json",
-        deps: ["@gausszhou/j2me", "@gausszhou/j2me-symbian"],
+        deps: [
+          "@gausszhou/j2me",
+          "@gausszhou/j2me-symbian",
+          "@gausszhou/j2me-symbian-ui",
+        ],
       },
     };
     for (const [packageName, { manifest: manifestPath, deps }] of Object.entries(expected)) {

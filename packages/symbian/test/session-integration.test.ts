@@ -170,12 +170,6 @@ function storage(): SessionStorage {
   };
 }
 
-const pixel = (shell: Shell, x: number, y: number): [number, number, number] => {
-  const pixels = shell.screen.surface.pixels;
-  const at = (y * SCREEN.width + x) * 4;
-  return [pixels[at]!, pixels[at + 1]!, pixels[at + 2]!];
-};
-
 /** 装配一个「OS 外壳 + 一个待启动应用」的完整环境。 */
 function machine() {
   let shell: Shell | undefined;
@@ -212,24 +206,32 @@ describe("S3 端到端：菜单 → 启动 → 合成 → 全屏 → 退出", ()
     expect(shell.foreground).toBeDefined();
   });
 
-  it("应用帧被合成到状态栏下方的应用区，且像素是应用画的颜色", () => {
+  it("应用快照透传应用区与真实 surface，surface 像素是应用画的颜色", () => {
     const shell = machine();
     shell.handleKey(KEY.softLeft);
     shell.handleKey(KEY.select);
 
     const session = shell.foreground as RuntimeSession;
     session.step();
-    shell.render();
 
     const area = appArea(false);
-    expect(pixel(shell, 120, area.y + 40)).toEqual([255, 0, 255]);
-    // 状态栏仍在最上方，不被应用覆盖。
-    expect(pixel(shell, 120, 2)).not.toEqual([255, 0, 255]);
-    // 底部软键栏也在。
-    expect(pixel(shell, 120, SCREEN.height - SOFTKEY_BAR_HEIGHT + 4)).not.toEqual([255, 0, 255]);
+    const snapshot = shell.snapshot();
+    expect(snapshot.view).toBe("app");
+    if (snapshot.view !== "app") return;
+    expect(snapshot.app?.area).toEqual({
+      x: 0,
+      y: area.y,
+      width: SCREEN.width,
+      height: area.height,
+    });
+    expect(snapshot.app?.surface).toBe(session.surface);
+    expect(snapshot.softkeys).toEqual({ left: "选项", right: "退出" });
+    const pixels = snapshot.app!.surface.pixels;
+    const at = (40 * SCREEN.width + 120) * 4;
+    expect([pixels[at], pixels[at + 1], pixels[at + 2]]).toEqual([255, 0, 255]);
   });
 
-  it("应用请求全屏后占满整屏，状态栏与软键栏都让位", () => {
+  it("应用请求全屏后快照占满整屏，软键清空", () => {
     const shell = machine();
     shell.handleKey(KEY.softLeft);
     shell.handleKey(KEY.select);
@@ -239,11 +241,19 @@ describe("S3 端到端：菜单 → 启动 → 合成 → 全屏 → 退出", ()
     // 应用主动调 setFullScreenMode(true)。
     session.display.onFullScreenChange?.(true);
     session.step();
-    shell.render();
 
     expect(session.isFullscreen).toBe(true);
-    expect(pixel(shell, 120, 2)).toEqual([255, 0, 255]);
-    expect(pixel(shell, 120, SCREEN.height - 4)).toEqual([255, 0, 255]);
+    const snapshot = shell.snapshot();
+    expect(snapshot.view).toBe("app");
+    if (snapshot.view !== "app") return;
+    expect(snapshot.app?.fullscreen).toBe(true);
+    expect(snapshot.app?.area).toEqual({
+      x: 0,
+      y: 0,
+      width: SCREEN.width,
+      height: SCREEN.height,
+    });
+    expect(snapshot.softkeys).toEqual({ left: "", right: "" });
   });
 
   it("挂断键暂停应用并切到后台回菜单，会话保留可恢复", () => {

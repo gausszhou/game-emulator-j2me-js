@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { decodeIcon } from "../src/ui/icon.ts";
+import { decodeIcon } from "../src/icon.ts";
 
 const PUBLIC_ROOT = join(import.meta.dirname, "..", "..", "..", "apps", "web", "public");
 const ROM_BASE = "https://www.gausszhou.top/static/data/roms/j2me/";

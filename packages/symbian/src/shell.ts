@@ -1,31 +1,23 @@
-import { Screen } from "./screen.ts";
 import { keyToAction, type OsAction } from "./input.ts";
-import { gridColumns, type GridCell } from "./ui/grid.ts";
-import { drawStatusBar, type StatusInfo } from "./ui/statusBar.ts";
-import { drawSoftkeyBar } from "./ui/softkeyBar.ts";
-import { renderMenu, type MenuLayout } from "./views/menu.ts";
-import { OPTION_ITEMS, renderOptions } from "./views/options.ts";
-import { renderInstall, type InstallState } from "./views/install.ts";
-import { renderSettings, type SettingsItem } from "./views/settings.ts";
-import { renderTasks } from "./views/tasks.ts";
-import { renderStandby } from "./views/standby.ts";
-import { renderStore, type StoreItem } from "./views/store.ts";
+import type { SoftkeyLabels, StatusInfo } from "./layout/chrome.ts";
+import type { InstallState } from "./layout/install.ts";
+import {
+  gridColumns,
+  normalizeMenuTop,
+  type GridCell,
+  type MenuLayout,
+} from "./layout/menu.ts";
+import { OPTION_ITEMS, type OptionsSource } from "./layout/options.ts";
+import type { SettingsItem } from "./layout/settings.ts";
+import { storeSoftkeyLeft, type StoreItem } from "./layout/store.ts";
+import type { AppData, ShellSnapshot, ShellSurface, ShellView } from "./snapshot.ts";
 import { appArea, resolveScreenSize, type ScreenSize, type ScreenSizeId } from "./types.ts";
 
-/** 当前显示哪个界面。`app` 表示前台有应用在跑，其余是 S60 系统页面。 */
-export type ShellView =
-  | "standby"
-  | "menu"
-  | "app"
-  | "options"
-  | "install"
-  | "tasks"
-  | "settings"
-  | "store";
+export type { ShellView } from "./snapshot.ts";
 
 /** 前台应用需要向 OS 提供的最小接口，便于测试注入假实现。 */
 export interface ShellApp {
-  readonly surface: { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray };
+  readonly surface: ShellSurface;
   readonly isFullscreen: boolean;
   readonly status: string;
   /** 是否仍然存活；应用自己 notifyDestroyed 之后变 false。 */
@@ -65,6 +57,8 @@ export interface ShellOptions {
   /** 打开应用商店 / 在商店内确认安装 / 离开商店。 */
   onOpenStore?: () => void;
   onStoreSelect?: (index: number) => void;
+  /** 商店选项页「卸载应用/卸载并保留存档」回调。 */
+  onStoreUninstall?: (index: number, keepRms: boolean) => void;
   onStoreClose?: () => void;
   /** 主菜单末尾是否显示内建「应用商店」入口（默认关闭，测试不受影响）。 */
   storeEnabled?: boolean;
@@ -81,14 +75,14 @@ function pad(value: number): string {
 }
 
 /**
- * OS 外壳：持有屏幕与界面状态，接收按键，产出可上屏的一帧。
+ * OS 外壳：持有界面状态，接收按键与点击意图，产出只读快照。
  *
- * 完全 DOM-free（ADR-0015）：宿主把它当纯函数对象用——喂键、取 pixels。
+ * 完全 DOM-free（ADR-0015 / ADR-0028）：不依赖 DOM、zrender 或任何绘制库。
+ * 宿主把它当状态机用——喂键/点击，取快照，再交给浏览器渲染器。
  */
 export class Shell {
-  readonly screen: Screen;
-
   private view: ShellView = "standby";
+  private screenSizeValue: ScreenSize;
   private cells: GridCell[] = [];
   private selected = 0;
   private topIndex = 0;
@@ -110,10 +104,13 @@ export class Shell {
   private readonly onAppBackground: (() => void) | undefined;
   private readonly onOpenStore: (() => void) | undefined;
   private readonly onStoreSelect: ((index: number) => void) | undefined;
+  private readonly onStoreUninstall: ((index: number, keepRms: boolean) => void) | undefined;
   private readonly onStoreClose: (() => void) | undefined;
   private storeEnabled: boolean;
   private menuLayout: MenuLayout;
   private optionSelected = 0;
+  private optionSource: OptionsSource = "menu";
+  private optionIndex = 0;
   private installState: InstallState | undefined;
   private taskCells: GridCell[] = [];
   private taskSelected = 0;
@@ -126,7 +123,7 @@ export class Shell {
   private app: ShellApp | undefined;
 
   constructor(options: ShellOptions = {}) {
-    this.screen = new Screen(resolveScreenSize(options.screenSize));
+    this.screenSizeValue = resolveScreenSize(options.screenSize);
     this.clock = options.clock ?? (() => new Date());
     this.signal = options.signal ?? 4;
     this.battery = options.battery ?? 100;
@@ -145,6 +142,7 @@ export class Shell {
     this.onAppBackground = options.onAppBackground;
     this.onOpenStore = options.onOpenStore;
     this.onStoreSelect = options.onStoreSelect;
+    this.onStoreUninstall = options.onStoreUninstall;
     this.onStoreClose = options.onStoreClose;
     this.storeEnabled = options.storeEnabled ?? false;
     this.menuLayout = options.menuLayout ?? "list";
@@ -157,14 +155,20 @@ export class Shell {
 
   /** 当前整屏尺寸。 */
   get screenSize(): ScreenSize {
-    return { width: this.screen.width, height: this.screen.height };
+    return { ...this.screenSizeValue };
   }
 
-  /** 切换整屏尺寸；布局在下一次 render 时按新尺寸绘制。返回尺寸是否真的变化。 */
+  /** 切换整屏尺寸；返回尺寸是否真的变化。 */
   setScreenSize(size: ScreenSize | ScreenSizeId | string): boolean {
     const next = resolveScreenSize(size);
-    if (next.width === this.screen.width && next.height === this.screen.height) return false;
-    this.screen.resize(next);
+    if (
+      next.width === this.screenSizeValue.width &&
+      next.height === this.screenSizeValue.height
+    ) {
+      return false;
+    }
+    this.screenSizeValue = next;
+    this.settleMenuTop();
     return true;
   }
 
@@ -232,11 +236,13 @@ export class Shell {
   /** 动态切换应用列表布局（设置页修改后立即生效）。 */
   setMenuLayout(layout: MenuLayout): void {
     this.menuLayout = layout;
+    this.settleMenuTop();
   }
 
   setStoreEnabled(enabled: boolean): void {
     this.storeEnabled = enabled;
     this.selected = Math.max(0, Math.min(this.selected, this.menuCells().length - 1));
+    this.settleMenuTop();
   }
 
   /** 进入应用商店视图；宿主可先传当前目录条目。 */
@@ -375,6 +381,7 @@ export class Shell {
     const count = this.menuCells().length;
     this.selected = Math.max(0, Math.min(this.selected, Math.max(0, count - 1)));
     if (cells.length === 0) this.topIndex = 0;
+    this.settleMenuTop();
   }
 
   show(view: ShellView): void {
@@ -494,8 +501,12 @@ export class Shell {
     const count = this.storeItems.length;
     if (action === "up" && count > 0) this.storeSelected = (this.storeSelected + count - 1) % count;
     else if (action === "down" && count > 0) this.storeSelected = (this.storeSelected + 1) % count;
-    else if ((action === "select" || action === "soft-left") && count > 0) {
+    else if (action === "select" && count > 0) {
       this.onStoreSelect?.(this.storeSelected);
+    } else if (action === "soft-left" && count > 0) {
+      // 已安装条目进入商店内的选项页；未安装条目仍然执行安装。
+      if (this.storeItems[this.storeSelected]?.installed) this.openStoreOptions();
+      else this.onStoreSelect?.(this.storeSelected);
     } else if (action === "soft-right") {
       this.view = "menu";
       this.onStoreClose?.();
@@ -503,7 +514,8 @@ export class Shell {
   }
 
   private performMenu(action: OsAction): void {
-    const columns = this.menuLayout === "grid" ? gridColumns(this.screen.width) : 1;
+    const columns =
+      this.menuLayout === "grid" ? gridColumns(this.screenSizeValue.width) : 1;
     const cells = this.menuCells();
     const count = cells.length;
     const onStoreCell = this.storeEnabled && this.selected === this.cells.length;
@@ -540,6 +552,16 @@ export class Shell {
 
   /** 打开当前选中应用的选项页。 */
   private openOptions(): void {
+    this.optionSource = "menu";
+    this.optionIndex = this.selected;
+    this.optionSelected = 0;
+    this.view = "options";
+  }
+
+  /** 打开商店里当前已安装条目的选项页。 */
+  private openStoreOptions(): void {
+    this.optionSource = "store";
+    this.optionIndex = this.storeSelected;
     this.optionSelected = 0;
     this.view = "options";
   }
@@ -558,7 +580,7 @@ export class Shell {
         this.chooseOption();
         break;
       case "soft-right":
-        this.view = "menu";
+        this.view = this.optionSource === "store" ? "store" : "menu";
         break;
       default:
         break;
@@ -566,10 +588,24 @@ export class Shell {
   }
 
   private chooseOption(): void {
-    const index = this.selected;
     const option = this.optionSelected;
-    this.view = "menu";
+    const index = this.optionIndex;
+    const source = this.optionSource;
     this.optionSelected = 0;
+
+    if (source === "store") {
+      this.view = "store";
+      if (option === 0) {
+        if (this.storeItems[index]?.installed) this.onStoreSelect?.(index);
+      } else if (option === 1) {
+        this.onStoreUninstall?.(index, false);
+      } else if (option === 2) {
+        this.onStoreUninstall?.(index, true);
+      }
+      return;
+    }
+
+    this.view = "menu";
     if (this.storeEnabled && index === this.cells.length) {
       if (option === 0) {
         this.openStore();
@@ -587,6 +623,23 @@ export class Shell {
     }
   }
 
+  /** 当前选项页对应的应用名，供渲染器和测试读取。 */
+  private optionAppLabel(): string | undefined {
+    if (this.optionSource === "store") return this.storeItems[this.optionIndex]?.name;
+    return this.menuCells()[this.optionIndex]?.label;
+  }
+
+  /** 让菜单滚动位置跟随当前选中项。 */
+  private settleMenuTop(): void {
+    this.topIndex = normalizeMenuTop(
+      this.screenSizeValue,
+      this.menuLayout,
+      this.menuCells().length,
+      this.selected,
+      this.topIndex,
+    );
+  }
+
   /** 按网格移动选中项；到边就停住，不回绕（S60 也是停住）。 */
   private moveBy(delta: number, columns: number): void {
     const cells = this.menuCells();
@@ -602,80 +655,187 @@ export class Shell {
       return;
     }
     this.selected = next;
+    this.settleMenuTop();
   }
 
-  /** 画一帧，返回屏幕（供宿主取 pixels 上屏）。 */
-  render(): Screen {
+  /**
+   * 点击某个可视条目：先把选中项切到目标，再执行该视图的「确认」语义。
+   *
+   * 菜单/选项/任务/设置/商店分别有自己的作用域，索引只在对应视图有效。
+   * 渲染器只发出意图，真正改状态和触发回调都在这里。
+   */
+  activate(target: ShellActivateTarget, index: number): boolean {
+    if (!Number.isInteger(index) || index < 0) return false;
+    switch (target) {
+      case "menu": {
+        if (this.view !== "menu" || index >= this.menuCells().length) return false;
+        this.selected = index;
+        this.settleMenuTop();
+        this.performMenu("select");
+        return true;
+      }
+      case "options": {
+        if (this.view !== "options" || index >= OPTION_ITEMS.length) return false;
+        this.optionSelected = index;
+        this.chooseOption();
+        return true;
+      }
+      case "tasks": {
+        if (this.view !== "tasks" || index >= this.taskCells.length) return false;
+        this.taskSelected = index;
+        this.performTasks("select");
+        return true;
+      }
+      case "settings": {
+        if (this.view !== "settings") return false;
+        const item = this.settingsItems[index];
+        if (!item) return false;
+        this.settingSelected = index;
+        this.onSettingSelect?.(item.key);
+        return true;
+      }
+      case "store": {
+        if (this.view !== "store" || index >= this.storeItems.length) return false;
+        this.storeSelected = index;
+        this.performStore("select");
+        return true;
+      }
+    }
+  }
+
+  /** 面向前台渲染器的只读快照。 */
+  snapshot(): ShellSnapshot {
     const now = this.clock();
     const status: StatusInfo = {
       clock: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
       signal: this.signal,
       battery: this.battery,
     };
-    // 先画视图（它会 begin/清屏），最后压状态栏，否则状态栏会被视图清掉。
-    if (this.view === "app") {
-      this.renderApp();
-      if (this.app?.isFullscreen) return this.screen;
-    } else if (this.view === "install") {
-      if (this.installState) renderInstall(this.screen, this.installState);
-    } else if (this.view === "tasks") {
-      renderTasks(this.screen, {
-        labels: this.taskCells.map((cell) => cell.label),
-        selected: this.taskSelected,
-        active: this.taskActiveLabel,
-      });
-    } else if (this.view === "settings") {
-      renderSettings(this.screen, {
-        items: this.settingsItems,
-        selected: this.settingSelected,
-      });
-    } else if (this.view === "options") {
-      renderOptions(this.screen, {
-        appLabel: this.menuCells()[this.selected]?.label,
-        selected: this.optionSelected,
-      });
-    } else if (this.view === "store") {
-      renderStore(this.screen, {
-        items: this.storeItems,
-        selected: this.storeSelected,
-        message: this.storeMessage,
-      });
-    } else if (this.view === "menu") {
-      this.topIndex = renderMenu(this.screen, {
-        cells: this.menuCells(),
-        selected: this.selected,
-        topIndex: this.topIndex,
-        layout: this.menuLayout,
-      });
-    } else {
-      renderStandby(this.screen, {
-        operator: "NOKIA",
-        clock: status.clock,
-        date: `${now.getMonth() + 1}月${now.getDate()}日 ${WEEKDAYS[now.getDay()]}`,
-        hint: this.cells.length > 0 ? `已安装 ${this.cells.length} 个应用` : "拖入 JAR 以安装",
-      });
+    const base = { screen: { ...this.screenSizeValue }, status };
+
+    switch (this.view) {
+      case "standby":
+        return {
+          ...base,
+          view: "standby",
+          softkeys: { left: "菜单", right: "设置" },
+          standby: {
+            operator: "NOKIA",
+            clock: status.clock,
+            date: `${now.getMonth() + 1}月${now.getDate()}日 ${WEEKDAYS[now.getDay()]}`,
+            hint:
+              this.cells.length > 0
+                ? `已安装 ${this.cells.length} 个应用`
+                : "拖入 JAR 以安装",
+          },
+        };
+      case "menu":
+        return {
+          ...base,
+          view: "menu",
+          softkeys: { left: "选项", right: "返回" },
+          menu: {
+            title: "主菜单",
+            cells: this.menuCells(),
+            selected: this.selected,
+            topIndex: this.topIndex,
+            layout: this.menuLayout,
+          },
+        };
+      case "options":
+        return {
+          ...base,
+          view: "options",
+          softkeys: { left: "选择", right: "返回" },
+          options: {
+            appLabel: this.optionAppLabel(),
+            selected: this.optionSelected,
+            source: this.optionSource,
+            items: OPTION_ITEMS,
+          },
+        };
+      case "install": {
+        const install = this.installState;
+        return {
+          ...base,
+          view: "install",
+          softkeys: installSoftkeys(install),
+          install,
+        };
+      }
+      case "tasks":
+        return {
+          ...base,
+          view: "tasks",
+          softkeys: { left: "清空", right: "返回" },
+          tasks: {
+            labels: this.taskCells.map((cell) => cell.label),
+            selected: this.taskSelected,
+            active: this.taskActiveLabel,
+          },
+        };
+      case "settings":
+        return {
+          ...base,
+          view: "settings",
+          softkeys: { left: "修改", right: "返回" },
+          settings: {
+            items: this.settingsItems,
+            selected: this.settingSelected,
+          },
+        };
+      case "store": {
+        const data = {
+          items: this.storeItems,
+          selected: this.storeSelected,
+          message: this.storeMessage,
+        };
+        return {
+          ...base,
+          view: "store",
+          softkeys: { left: storeSoftkeyLeft(data), right: "返回" },
+          store: data,
+        };
+      }
+      case "app": {
+        const app = this.app;
+        const fullscreen = app?.isFullscreen ?? false;
+        let data: AppData | undefined;
+        if (app) {
+          const area = appArea(fullscreen, this.screenSizeValue);
+          data = {
+            fullscreen,
+            area: {
+              x: 0,
+              y: area.y,
+              width: this.screenSizeValue.width,
+              height: area.height,
+            },
+            surface: app.surface,
+          };
+        }
+        return {
+          ...base,
+          view: "app",
+          softkeys:
+            app && !fullscreen
+              ? { left: "选项", right: "退出" }
+              : { left: "", right: "" },
+          app: data,
+        };
+      }
     }
-    drawStatusBar(this.screen.pen, status);
-    return this.screen;
   }
+}
 
-  /**
-   * 应用视图的合成：清屏 → 把应用 surface 贴到应用区 → 画两条栏。
-   *
-   * 关键点是**应用区只贴应用高度那一段**：应用自己以为从 (0,0) 开始画，
-   * OS 负责把它放到状态栏下方。
-   */
-  private renderApp(): void {
-    const app = this.app;
-    this.screen.begin(0x000000);
-    if (!app) return;
+/** 渲染器可以点击的条目所属视图。 */
+export type ShellActivateTarget = "menu" | "options" | "tasks" | "settings" | "store";
 
-    const area = appArea(app.isFullscreen, this.screen);
-    // 应用 surface 高度即应用区高度；宽度与整屏一致。
-    this.screen.blit(app.surface, 0, area.y);
-
-    if (!app.isFullscreen) {
-      drawSoftkeyBar(this.screen.pen, "选项", "退出");
-    }
+function installSoftkeys(state: InstallState | undefined): SoftkeyLabels {
+  if (!state) return { left: "", right: "" };
+  if (state.phase === "confirm") return { left: "安装", right: "取消" };
+  if (state.phase === "done" || state.phase === "error") {
+    return { left: "确定", right: "" };
   }
+  return { left: "", right: "" };
 }
