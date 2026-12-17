@@ -560,6 +560,47 @@ export class Graphics {
     }
   }
 
+  /**
+   * Source Over Destination 合成单个设备像素。
+   *
+   * 规范要求：源 alpha=0 不改目标；源 alpha=255 直接覆盖；中间值必须与目标
+   * 混合，且合成后的目标像素保持完全不透明。全局 alpha（本实现的扩展）再乘
+   * 到源 alpha 上，保证 setAlpha 对图片/区域/ARGB 绘制同样生效。
+   */
+  private blendDevicePixel(
+    x: number,
+    y: number,
+    red: number,
+    green: number,
+    blue: number,
+    sourceAlpha: number,
+  ): void {
+    if (
+      x < this.clipX ||
+      y < this.clipY ||
+      x >= this.clipX + this.clipWidth ||
+      y >= this.clipY + this.clipHeight
+    ) {
+      return;
+    }
+    const effective = (sourceAlpha * this.alpha) / 255;
+    if (effective <= 0) return;
+    const index = (y * this.surface.width + x) * 4;
+    const target = this.surface.pixels;
+    if (effective >= 255) {
+      target[index] = red;
+      target[index + 1] = green;
+      target[index + 2] = blue;
+      target[index + 3] = 255;
+      return;
+    }
+    const ratio = effective / 255;
+    target[index] = Math.round(red * ratio + target[index] * (1 - ratio));
+    target[index + 1] = Math.round(green * ratio + target[index + 1] * (1 - ratio));
+    target[index + 2] = Math.round(blue * ratio + target[index + 2] * (1 - ratio));
+    target[index + 3] = 255;
+  }
+
   drawImage(
     image: Image,
     x: number,
@@ -578,41 +619,19 @@ export class Graphics {
     else if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(image.height / 2);
 
     const source = image.pixels;
-    const target = this.surface.pixels;
-    const surfaceWidth = this.surface.width;
-
     for (let sy = 0; sy < image.height; sy += 1) {
-      const ty = deviceY + sy;
-      if (ty < this.clipY || ty >= this.clipY + this.clipHeight) continue;
-
       for (let sx = 0; sx < image.width; sx += 1) {
-        const tx = deviceX + sx;
-        if (tx < this.clipX || tx >= this.clipX + this.clipWidth) continue;
-
         const sourceIndex = (sy * image.width + sx) * 4;
         const alpha = source[sourceIndex + 3];
         if (alpha === 0) continue;
-
-        const targetIndex = (ty * surfaceWidth + tx) * 4;
-        if (alpha === 255) {
-          target[targetIndex] = source[sourceIndex];
-          target[targetIndex + 1] = source[sourceIndex + 1];
-          target[targetIndex + 2] = source[sourceIndex + 2];
-          target[targetIndex + 3] = 255;
-          continue;
-        }
-
-        const ratio = alpha / 255;
-        target[targetIndex] = Math.round(
-          source[sourceIndex] * ratio + target[targetIndex] * (1 - ratio),
+        this.blendDevicePixel(
+          deviceX + sx,
+          deviceY + sy,
+          source[sourceIndex],
+          source[sourceIndex + 1],
+          source[sourceIndex + 2],
+          alpha,
         );
-        target[targetIndex + 1] = Math.round(
-          source[sourceIndex + 1] * ratio + target[targetIndex + 1] * (1 - ratio),
-        );
-        target[targetIndex + 2] = Math.round(
-          source[sourceIndex + 2] * ratio + target[targetIndex + 2] * (1 - ratio),
-        );
-        target[targetIndex + 3] = 255;
       }
     }
   }
@@ -689,7 +708,7 @@ export class Graphics {
 
     const painter = Font.getTextPainter();
     if (painter) {
-      painter.paint(this.surface, text, deviceX, deviceY, this.color, this.font, {
+      painter.paint(this.surface, text, deviceX, deviceY, this.getPaintColor(), this.font, {
         x: this.clipX,
         y: this.clipY,
         width: this.clipWidth,
@@ -717,22 +736,37 @@ export class Graphics {
     height: number,
     processAlpha: boolean,
   ): void {
-    const target = this.surface.pixels;
-    const surfaceWidth = this.surface.width;
+    if (width <= 0 || height <= 0) return;
+    // 规范：任何会越界访问 rgbData 的操作抛 ArrayIndexOutOfBoundsException。
+    let minIndex = Number.POSITIVE_INFINITY;
+    let maxIndex = Number.NEGATIVE_INFINITY;
+    for (const row of [0, height - 1]) {
+      const first = offset + row * scanlength;
+      const last = first + width - 1;
+      minIndex = Math.min(minIndex, first, last);
+      maxIndex = Math.max(maxIndex, first, last);
+    }
+    if (minIndex < 0 || maxIndex >= data.length) {
+      throw new JavaError(
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `drawRGB 的像素数组越界：[${minIndex}, ${maxIndex}] / ${data.length}`,
+      );
+    }
     for (let row = 0; row < height; row += 1) {
       const ty = y + row + this.translateY;
-      if (ty < this.clipY || ty >= this.clipY + this.clipHeight) continue;
       for (let column = 0; column < width; column += 1) {
         const tx = x + column + this.translateX;
-        if (tx < this.clipX || tx >= this.clipX + this.clipWidth) continue;
         const argb = data[offset + row * scanlength + column] ?? 0;
         const alpha = processAlpha ? (argb >>> 24) : 255;
         if (alpha === 0) continue;
-        const targetIndex = (ty * surfaceWidth + tx) * 4;
-        target[targetIndex] = (argb >>> 16) & 0xff;
-        target[targetIndex + 1] = (argb >>> 8) & 0xff;
-        target[targetIndex + 2] = argb & 0xff;
-        target[targetIndex + 3] = 255;
+        this.blendDevicePixel(
+          tx,
+          ty,
+          (argb >>> 16) & 0xff,
+          (argb >>> 8) & 0xff,
+          argb & 0xff,
+          alpha,
+        );
       }
     }
   }
@@ -752,6 +786,26 @@ export class Graphics {
     y: number,
     anchor = Graphics.TOP | Graphics.LEFT,
   ): void {
+    checkImageAnchor(anchor);
+    if (!Number.isInteger(transform) || transform < 0 || transform > 7) {
+      throw new ArgumentError(`drawRegion 的变换非法：${transform}`);
+    }
+    if (image.pixels === this.surface.pixels) {
+      throw new ArgumentError("drawRegion 的源图不能与绘制目标相同");
+    }
+    if (
+      srcX < 0 ||
+      srcY < 0 ||
+      width < 0 ||
+      height < 0 ||
+      srcX + width > image.width ||
+      srcY + height > image.height
+    ) {
+      throw new ArgumentError(
+        `drawRegion 的源区域越界：(${srcX},${srcY},${width},${height}) / ${image.width}×${image.height}`,
+      );
+    }
+    if (width === 0 || height === 0) return;
     const rotated = transform === 5 || transform === 6 || transform === 4 || transform === 7;
     const outWidth = rotated ? height : width;
     const outHeight = rotated ? width : height;
@@ -763,14 +817,8 @@ export class Graphics {
     else if ((anchor & Graphics.BOTTOM) !== 0) deviceY -= outHeight;
 
     const source = image.pixels;
-    const target = this.surface.pixels;
-    const surfaceWidth = this.surface.width;
     for (let dy = 0; dy < outHeight; dy += 1) {
-      const ty = deviceY + dy;
-      if (ty < this.clipY || ty >= this.clipY + this.clipHeight) continue;
       for (let dx = 0; dx < outWidth; dx += 1) {
-        const tx = deviceX + dx;
-        if (tx < this.clipX || tx >= this.clipX + this.clipWidth) continue;
         let sx = dx;
         let sy = dy;
         switch (transform) {
@@ -786,17 +834,17 @@ export class Graphics {
           case 4: sx = dy; sy = dx; break; // MIRROR_ROT270
           default: break;
         }
-        const sourceX = srcX + sx;
-        const sourceY = srcY + sy;
-        if (sourceX < 0 || sourceY < 0 || sourceX >= image.width || sourceY >= image.height) continue;
-        const sourceIndex = (sourceY * image.width + sourceX) * 4;
+        const sourceIndex = ((srcY + sy) * image.width + (srcX + sx)) * 4;
         const alpha = source[sourceIndex + 3];
         if (alpha === 0) continue;
-        const targetIndex = (ty * surfaceWidth + tx) * 4;
-        target[targetIndex] = source[sourceIndex];
-        target[targetIndex + 1] = source[sourceIndex + 1];
-        target[targetIndex + 2] = source[sourceIndex + 2];
-        target[targetIndex + 3] = 255;
+        this.blendDevicePixel(
+          deviceX + dx,
+          deviceY + dy,
+          source[sourceIndex],
+          source[sourceIndex + 1],
+          source[sourceIndex + 2],
+          alpha,
+        );
       }
     }
   }
@@ -836,9 +884,10 @@ export class Graphics {
     if (right <= left || bottom <= top) return;
 
     const { pixels, width: surfaceWidth } = this.surface;
-    const red = (this.color >> 16) & 0xff;
-    const green = (this.color >> 8) & 0xff;
-    const blue = this.color & 0xff;
+    const paint = this.getPaintColor();
+    const red = (paint >> 16) & 0xff;
+    const green = (paint >> 8) & 0xff;
+    const blue = paint & 0xff;
 
     for (let row = top; row < bottom; row += 1) {
       const start = (row * surfaceWidth + left) * 4;
@@ -870,9 +919,10 @@ export class Graphics {
       return;
     }
     const index = (y * this.surface.width + x) * 4;
-    const red = (this.color >> 16) & 0xff;
-    const green = (this.color >> 8) & 0xff;
-    const blue = this.color & 0xff;
+    const paint = this.getPaintColor();
+    const red = (paint >> 16) & 0xff;
+    const green = (paint >> 8) & 0xff;
+    const blue = paint & 0xff;
     if (this.alpha >= 255) {
       this.surface.pixels[index] = red;
       this.surface.pixels[index + 1] = green;

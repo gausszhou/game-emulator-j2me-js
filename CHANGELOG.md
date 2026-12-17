@@ -9,6 +9,17 @@
 
 ### Added 新增
 
+- **核心类库补齐与自检**：CLDC/MIDP 全部 native 方法均有实现（`ByteArrayInputStream.mark/reset/markSupported`、
+  `Character/Integer/Long.digit` 完整 2–36 进制、`Long.byteValue/shortValue`、`Thread.activeCount/exit` 与
+  优先级常量、`MIDlet.notifyPaused/resumeRequest/platformRequest/checkPermission` 正确签名、
+  `MIDletStateChangeException` 构造器、RMS `RecordEnumeration/RecordFilter/RecordComparator/RecordListener`
+  接口形状），并加入全量 native 自检守卫
+- **JVM 字段解析**：`getstatic/putstatic` 按 JVMS 沿继承链解析到实际声明类并触发其 `<clinit>`，
+  修复通过子类名访问父类静态字段时的槽位错位与初始化遗漏
+- **LCDUI / MIDP 语义**：`Graphics.drawImage/drawRegion/drawRGB` 统一 Source Over 半透明合成，
+  校验 `drawRegion` 变换/锚点/越界/同图绘制与 `drawRGB` 数组越界（`ArrayIndexOutOfBoundsException`）；
+  `List` 支持 MULTIPLE 选中标志、图片元素、`setSelectedIndex(int,boolean)` 与参数校验；
+  高等级屏幕子类按键分派、Canvas Ticker 渲染与灰度着色补全
 - **Web 默认硬件映射**：`browserServices.ts` 将浏览器 DeviceMotion/DeviceOrientation 映射到 JSR-256 传感器，
   `getUserMedia` 映射到 `capture://video` 采集与 `MediaRecorder` 录制，Web Bluetooth 仅暴露已授权设备并支持
   用户手势请求新设备；不伪造硬件、不默认注入消息网关（ADR-0024 修订）

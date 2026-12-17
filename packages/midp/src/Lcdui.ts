@@ -171,6 +171,14 @@ type HostInputEvent =
       readonly y: number;
     };
 
+interface ListState {
+  items: string[];
+  selected: number;
+  /** MULTIPLE 列表每项的选中状态；单选列表由 selected 决定。 */
+  flags: boolean[];
+  images: number[];
+}
+
 export class DisplayHost {
   /* 尺寸与绘制目标可变：应用调用 `Canvas.setFullScreenMode` 时应用区高度会变
      （240×272 ↔ 240×320），宿主据此重新分配 surface。 */
@@ -409,6 +417,7 @@ export class DisplayHost {
     interpreter.invokeNested(this.current, "paint", `(L${GRAPHICS};)V`, [this.graphicsHandle]);
     if (renderVideoOverlays(interpreter.runtime, this.surface) > 0) this.repaintRequested = true;
     this.drawCommandArea(interpreter);
+    this.drawTicker(interpreter);
     return true;
   }
 
@@ -476,21 +485,26 @@ export class DisplayHost {
       if (this.handleRightSoftExit(interpreter)) return;
     }
     const kind = interpreter.runtime.classNameOf(this.current);
-    if (kind === TEXTBOX) {
+    // 应用可以继承 List/Form/TextBox/Alert；按键导航按继承链判断，
+    // 不能只比较精确类名，否则子类界面会吞掉所有按键。
+    const highLevel = [TEXTBOX, ALERT, LIST, FORM].find((base) =>
+      this.isSubclassOf(interpreter, kind, base),
+    );
+    if (highLevel === TEXTBOX) {
       this.editTextBox(interpreter, code);
       return;
     }
-    if (kind === ALERT) {
+    if (highLevel === ALERT) {
       if (code === -5 || code === 10 || code === 13 || code === -3) {
         this.dismissAlert(interpreter);
       }
       return;
     }
-    if (kind === LIST) {
+    if (highLevel === LIST) {
       this.navigateList(interpreter, code);
       return;
     }
-    if (kind === FORM) {
+    if (highLevel === FORM) {
       const state = interpreter.runtime.hostAt<{ items: number[]; scroll: number; focus: number }>(
         this.current,
       );
@@ -498,8 +512,8 @@ export class DisplayHost {
         const fields = state.items
           .map((item, index) => ({ item, index }))
           .filter(({ item }) => {
-            const kind = interpreter.runtime.classNameOf(item);
-            return kind === TEXT_FIELD || kind === CHOICE_GROUP;
+            const itemKind = interpreter.runtime.classNameOf(item);
+            return itemKind === TEXT_FIELD || itemKind === CHOICE_GROUP;
           });
         if (fields.length > 0) {
           const current = Math.max(0, fields.findIndex(({ index }) => index === state.focus));
@@ -516,22 +530,12 @@ export class DisplayHost {
       this.editFormField(interpreter, state, code);
       return;
     }
-    const currentKind = interpreter.runtime.classNameOf(this.current);
-    const highLevel = [LIST, FORM, TEXTBOX, ALERT].find((base) =>
-      this.isSubclassOf(interpreter, currentKind, base),
-    );
-    if (highLevel === LIST) {
-      this.navigateList(interpreter, code);
-      return;
-    }
-    if (highLevel !== undefined) return;
-    const target = interpreter.runtime.classNameOf(this.current);
     if (interpreter.hasVirtual(this.current, "keyPressed", "(I)V")) {
-      diagnostics.info("input", "按键交给 MIDlet", { code, target });
+      diagnostics.info("input", "按键交给 MIDlet", { code, target: kind });
       interpreter.invokeNested(this.current, "keyPressed", "(I)V", [code]);
     } else {
       // 没有处理器就是按键丢失，必须可见——否则表现为「按键没反应」却查不到原因。
-      diagnostics.warn("input", "按键无人处理", { code, target });
+      diagnostics.warn("input", "按键无人处理", { code, target: kind });
     }
   }
 
@@ -1046,21 +1050,28 @@ export class DisplayHost {
     }
 
     // List
-    const state = interpreter.runtime.hostAt<{ items: string[]; selected: number }>(this.current);
+    const state = interpreter.runtime.hostAt<ListState>(this.current);
+    const type = interpreter.runtime.getField(this.current, "__type");
     const rowHeight = 14;
     const rows = Math.max(1, Math.floor((this.height - 20) / rowHeight));
     const first = Math.max(0, Math.min(state.selected - rows + 1, Math.max(0, state.items.length - rows)));
     g.setColor(0x000000);
     for (let i = first; i < Math.min(state.items.length, first + rows); i += 1) {
       const top = 18 + (i - first) * rowHeight;
-      if (i === state.selected) {
+      const highlighted = type === 3 ? (state.flags[i] ?? false) : i === state.selected;
+      if (highlighted) {
         g.setColor(0x3366cc);
         g.fillRect(0, top - 1, this.width, rowHeight);
         g.setColor(0xffffff);
       } else {
         g.setColor(0x000000);
       }
-      g.drawString(state.items[i], 4, top + 3, Graphics.TOP | Graphics.LEFT);
+      if (type === 3) {
+        g.drawString(state.flags[i] ? "[x]" : "[ ]", 4, top + 3, Graphics.TOP | Graphics.LEFT);
+        g.drawString(state.items[i], 22, top + 3, Graphics.TOP | Graphics.LEFT);
+      } else {
+        g.drawString(state.items[i], 4, top + 3, Graphics.TOP | Graphics.LEFT);
+      }
     }
   }
 
@@ -1134,10 +1145,14 @@ export class DisplayHost {
   }
 
   private navigateList(interpreter: Interpreter, code: number): void {
-    const state = interpreter.runtime.hostAt<{ items: string[]; selected: number }>(this.current);
+    const state = interpreter.runtime.hostAt<ListState>(this.current);
+    const type = interpreter.runtime.getField(this.current, "__type");
     if (code === -1) state.selected = Math.max(0, state.selected - 1);
     else if (code === -2) state.selected = Math.min(state.items.length - 1, state.selected + 1);
-    else if (code === -5 || code === -6 || code === -7) {
+    else if (code === -5 && type === 3) {
+      // MULTIPLE 列表的确认键切换当前项选中状态。
+      state.flags[state.selected] = !state.flags[state.selected];
+    } else if (code === -5 || code === -6 || code === -7) {
       const commands = this.commands.get(this.current) ?? [];
       const command = code === -6 ? commands[0] : commands[commands.length - 1];
       if (command !== undefined) this.invokeCommand(interpreter, command);
@@ -1472,6 +1487,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setString", "(ILjava/lang/String;)V"),
       nativeMethod("getSelectedIndex", "()I"),
       nativeMethod("setSelectedIndex", "(I)V"),
+      nativeMethod("setSelectedIndex", "(IZ)V"),
       nativeMethod("set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
       nativeMethod("isSelected", "(I)Z"),
       nativeMethod("getImage", "(I)Ljavax/microedition/lcdui/Image;"),
@@ -2313,10 +2329,35 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.setStatic(runtime.staticKey(ALERT, "DISMISS_COMMAND", `L${COMMAND};`), dismissCommand);
   host.alertDismissCommand = dismissCommand;
 
+  const listOf = (runtime_: Runtime, handle: number): ListState => {
+    const state = runtime_.hostAt<ListState>(handle);
+    // 兼容测试/旧宿主直接 setHost 的最小状态对象。
+    if (!Array.isArray(state.flags)) state.flags = state.items.map(() => false);
+    if (!Array.isArray(state.images)) state.images = state.items.map(() => 0);
+    return state;
+  };
+  const requireListIndex = (
+    _runtime: Runtime,
+    state: ListState,
+    index: number,
+    allowEnd: boolean,
+    what: string,
+  ): void => {
+    if (!Number.isInteger(index) || index < 0 || index > state.items.length - (allowEnd ? 0 : 1)) {
+      throwJava(
+        "java/lang/IndexOutOfBoundsException",
+        `${what} 下标越界：${index} / ${state.items.length}`,
+      );
+    }
+  };
   runtime.registerNative(LIST, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
+    const type = args[2];
+    if (type !== 1 && type !== 2 && type !== 3) {
+      throwJava("java/lang/IllegalArgumentException", `List 类型非法：${type}`);
+    }
     runtime_.setField(args[0], "__title", args[1]);
-    runtime_.setField(args[0], "__type", args[2]);
-    runtime_.setHost(args[0], { items: [] as string[], selected: 0 });
+    runtime_.setField(args[0], "__type", type);
+    runtime_.setHost(args[0], { items: [], selected: 0, flags: [], images: [] } satisfies ListState);
     return undefined;
   });
   runtime.registerNative(
@@ -2324,14 +2365,18 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "append",
     "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I",
     (runtime_, args) => {
-      const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+      const state = listOf(runtime_, args[0]);
       state.items.push(args[1] === 0 ? "" : runtime_.stringAt(args[1]));
+      state.flags.push(false);
+      state.images.push(args[2] ?? 0);
       return state.items.length - 1;
     },
   );
   runtime.registerNative(LIST, "append", "(Ljava/lang/String;)I", (runtime_, args) => {
-    const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+    const state = listOf(runtime_, args[0]);
     state.items.push(runtime_.stringAt(args[1]));
+    state.flags.push(false);
+    state.images.push(0);
     return state.items.length - 1;
   });
   runtime.registerNative(
@@ -2339,60 +2384,88 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "insert",
     "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V",
     (runtime_, args) => {
-      const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+      const state = listOf(runtime_, args[0]);
+      requireListIndex(runtime_, state, args[1], true, "List.insert");
       state.items.splice(args[1], 0, args[2] === 0 ? "" : runtime_.stringAt(args[2]));
+      state.flags.splice(args[1], 0, false);
+      state.images.splice(args[1], 0, args[3] ?? 0);
+      if (args[1] <= state.selected) state.selected += 1;
       return undefined;
     },
   );
   runtime.registerNative(LIST, "delete", "(I)V", (runtime_, args) => {
-    const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.delete");
     state.items.splice(args[1], 1);
-    state.selected = Math.min(state.selected, Math.max(0, state.items.length - 1));
+    state.flags.splice(args[1], 1);
+    state.images.splice(args[1], 1);
+    state.selected = Math.max(0, Math.min(state.selected, Math.max(0, state.items.length - 1)));
     return undefined;
   });
   runtime.registerNative(LIST, "deleteAll", "()V", (runtime_, args) => {
-    const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
+    const state = listOf(runtime_, args[0]);
     state.items.length = 0;
+    state.flags.length = 0;
+    state.images.length = 0;
     state.selected = 0;
     return undefined;
   });
-  runtime.registerNative(LIST, "size", "()I", (runtime_, args) =>
-    runtime_.hostAt<{ items: string[] }>(args[0]).items.length,
-  );
+  runtime.registerNative(LIST, "size", "()I", (runtime_, args) => listOf(runtime_, args[0]).items.length);
   runtime.registerNative(LIST, "getString", "(I)Ljava/lang/String;", (runtime_, args) => {
-    const state = runtime_.hostAt<{ items: string[] }>(args[0]);
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.getString");
     return runtime_.allocateString(state.items[args[1]] ?? "");
   });
   runtime.registerNative(LIST, "setString", "(ILjava/lang/String;)V", (runtime_, args) => {
-    const state = runtime_.hostAt<{ items: string[] }>(args[0]);
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.setString");
     state.items[args[1]] = runtime_.stringAt(args[2]);
     return undefined;
   });
-  runtime.registerNative(LIST, "getSelectedIndex", "()I", (runtime_, args) =>
-    runtime_.hostAt<{ selected: number }>(args[0]).selected,
-  );
+  runtime.registerNative(LIST, "getSelectedIndex", "()I", (runtime_, args) => {
+    const state = listOf(runtime_, args[0]);
+    if (runtime_.getField(args[0], "__type") !== 3) return state.selected;
+    const index = state.flags.findIndex(Boolean);
+    return index >= 0 ? index : -1;
+  });
   runtime.registerNative(LIST, "setSelectedIndex", "(I)V", (runtime_, args) => {
-    const state = runtime_.hostAt<{ items: string[]; selected: number }>(args[0]);
-    state.selected = Math.max(0, Math.min(args[1], Math.max(0, state.items.length - 1)));
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.setSelectedIndex");
+    state.selected = args[1];
+    // 旧式单参数 API 语义上就是「只选中这一项」，MULTIPLE 列表也按同样方式处理。
+    state.flags = state.flags.map((_, index) => index === state.selected);
+    return undefined;
+  });
+  runtime.registerNative(LIST, "setSelectedIndex", "(IZ)V", (runtime_, args) => {
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.setSelectedIndex");
+    const selected = args[2] !== 0;
+    if (runtime_.getField(args[0], "__type") === 3) {
+      state.flags[args[1]] = selected;
+      if (selected) state.selected = args[1];
+    } else if (selected) {
+      state.selected = args[1];
+      state.flags = state.flags.map((_, index) => index === state.selected);
+    }
     return undefined;
   });
   runtime.registerNative(LIST, "set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
-    const state = runtime_.hostAt<{ items: string[]; images?: number[] }>(args[0]);
-    if (args[1] < 0 || args[1] >= state.items.length) {
-      throwJava("java/lang/IndexOutOfBoundsException", `List.set 下标越界：${args[1]}`);
-    }
-    state.items[args[1]] = runtime_.stringAt(args[2]);
-    state.images ??= [];
-    state.images[args[1]] = args[3];
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.set");
+    state.items[args[1]] = args[2] === 0 ? "" : runtime_.stringAt(args[2]);
+    state.images[args[1]] = args[3] ?? 0;
     return undefined;
   });
   runtime.registerNative(LIST, "isSelected", "(I)Z", (runtime_, args) => {
-    const state = runtime_.hostAt<{ selected: number }>(args[0]);
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.isSelected");
+    if (runtime_.getField(args[0], "__type") === 3) return state.flags[args[1]] ? 1 : 0;
     return state.selected === args[1] ? 1 : 0;
   });
   runtime.registerNative(LIST, "getImage", "(I)Ljavax/microedition/lcdui/Image;", (runtime_, args) => {
-    const state = runtime_.hostAt<{ images?: number[] }>(args[0]);
-    return state.images?.[args[1]] ?? 0;
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.getImage");
+    return state.images[args[1]] ?? 0;
   });
   // FIT_POLICY 只影响排版，我们按默认值存取
   runtime.registerNative(LIST, "getFitPolicy", "()I", (runtime_, args) =>
@@ -2414,21 +2487,39 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return undefined;
   });
   runtime.registerNative(LIST, "getSelectedFlags", "([Z)I", (runtime_, args) => {
-    const state = runtime_.hostAt<{ selected: number }>(args[0]);
+    const state = listOf(runtime_, args[0]);
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "List.getSelectedFlags 数组为 null");
     const array = runtime_.arrayAt(args[1]);
-    for (let i = 0; i < array.values.length; i += 1) array.values[i] = i === state.selected ? 1 : 0;
-    return 1;
+    if (array.values.length < state.items.length) {
+      throwJava("java/lang/IllegalArgumentException", "List.getSelectedFlags 数组长度不足");
+    }
+    let count = 0;
+    const multiple = runtime_.getField(args[0], "__type") === 3;
+    for (let i = 0; i < array.values.length; i += 1) {
+      const chosen = i < state.items.length && (multiple ? state.flags[i] : i === state.selected);
+      array.values[i] = chosen ? 1 : 0;
+      if (chosen) count += 1;
+    }
+    return count;
   });
   runtime.registerNative(LIST, "setSelectedFlags", "([Z)V", (runtime_, args) => {
-    const state = runtime_.hostAt<{ selected: number }>(args[0]);
+    const state = listOf(runtime_, args[0]);
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "List.setSelectedFlags 数组为 null");
     const array = runtime_.arrayAt(args[1]);
-    for (let i = 0; i < array.values.length; i += 1) {
-      if (array.values[i] !== 0) {
-        state.selected = i;
-        return undefined;
-      }
+    if (array.values.length < state.items.length) {
+      throwJava("java/lang/IllegalArgumentException", "List.setSelectedFlags 数组长度不足");
     }
-    state.selected = 0;
+    const multiple = runtime_.getField(args[0], "__type") === 3;
+    const next = state.items.map((_, index) => (array.values[index] ?? 0) !== 0);
+    if (multiple) {
+      state.flags = next;
+      const first = next.findIndex(Boolean);
+      if (first >= 0) state.selected = first;
+    } else {
+      const first = next.findIndex(Boolean);
+      state.selected = first >= 0 ? first : 0;
+      state.flags = state.items.map((_, index) => index === state.selected);
+    }
     return undefined;
   });
   runtime.registerNative(LIST, "getType", "()I", (runtime_, args) =>
