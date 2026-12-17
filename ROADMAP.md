@@ -12,7 +12,7 @@
 
 工程约定沿用 [game-emulator-gb-js](https://github.com/gausszhou/game-emulator-gb-js)：
 
-- pnpm workspace，六个包 + 浏览器宿主，依赖方向单向且由测试守卫；
+- pnpm workspace，七个包 + 浏览器宿主，依赖方向单向且由测试守卫；
 - 核心包 tsconfig **不含 DOM lib**，`document` / `window` / `AudioContext` 一旦出现在库里就编译失败；
 - 每个里程碑在 CI 里全自动验收，不靠人工点一遍；
 - 文档与代码同批提交（`feat(xxx):` 与 `docs:` 分开），决策写进 `docs/adr/`；
@@ -634,11 +634,14 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ## 阶段 11：Symbian OS 外壳 · 规模 L · S0–S6 已完成
 
-> [ADR-0015](docs/adr/0015-symbian-shell-and-ams.md)；详细方案见 [symbian-os-plan.md](docs/symbian-os-plan.md)。
+> [ADR-0015](docs/adr/0015-symbian-shell-and-ams.md)；
+> 渲染边界见 [ADR-0028](docs/adr/0028-zrender-symbian-ui.md)；
+> 详细方案见 [symbian-os-plan.md](docs/symbian-os-plan.md)。
 > 目标：把「拖入 JAR 就直接全屏跑一个 MIDlet」改成「拖入 JAR 会**安装**进一个 S60 系统，
 > 出现在菜单里，点图标才启动；退出回菜单」。
 >
-> 归属：OS 逻辑在 `packages/symbian`（DOM-free）；只有 `apps/web` 允许碰 canvas 与 rAF。
+> 归属：OS 状态机/快照/布局在 `packages/symbian`（DOM-free）；zrender DOM 渲染在
+> `packages/symbian-ui`；`apps/web` 负责挂载 canvas、驱动 rAF 与 I/O。
 
 | 步 | 内容 | 状态 |
 |---|---|---|
@@ -649,6 +652,14 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | S4 | 安装 UI：确认 → 开始 → 流式下载进度 → 安装中 → 完成/失败；商店条目图标 | ✅ |
 | S5 | 多应用与生命周期：切后台 `pauseApp`、任务列表、LRU 内存上限（默认 4，可配置） | ✅ |
 | S6 | 卸载 / 升级 / 每应用存档隔离 + 设置页（列表/宫格布局持久化） | ✅ |
+
+**后续（暂缓，ADR-0028）**：
+
+- [ ] **MIDlet 触屏**：实现 MIDP 2.0 `Canvas`/`GameCanvas` 的
+  `pointerPressed` / `pointerDragged` / `pointerReleased` 与
+  `hasPointerEvents` / `hasPointerMotionEvents`，以及 `List` / `Form` / `TextBox` /
+  `Alert` 的单击命中（坐标映射、事件队列与 LCDUI 控件布局）。本次重构只实现
+  Symbian OS 界面的 zrender 点击；MIDlet 应用区域点击忽略、MIDP 指针能力保持现状。
 
 **关键实现约束**（后续阶段要遵守）：
 
@@ -786,7 +797,7 @@ DeviceControl/SoftkeyCodes 均已完成。
 | [0012](docs/adr/0012-split-jvm-package.md) | 拆出 `jvm` 包，`Runtime` 接受类库注入 | ✅ 已实施（依赖链由 0018 修订） |
 | [0013](docs/adr/0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件 + 组装根，不是分层栈 | ✅ 已实施（类库依赖由 0018 修订） |
 | [0014](docs/adr/0014-extend-scope-optional-packages.md) | 范围扩展：补全 MMAPI(JSR-135)、Nokia UI、M3G(JSR-184) 三档 | ✅ 已接受（M8/M9/M10 已完成） |
-| [0015](docs/adr/0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | ✅ 已接受 |
+| [0015](docs/adr/0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | ✅ 已接受（渲染边界由 0028 修订） |
 | [0016](docs/adr/0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；`stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | ✅ 已接受 |
 | [0017](docs/adr/0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | ✅ 已接受 |
 | [0018](docs/adr/0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC | ✅ 已实施 |
@@ -799,6 +810,7 @@ DeviceControl/SoftkeyCodes 均已完成。
 | [0025](docs/adr/0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640 | ✅ 已实施（档案集合由 0026 收敛为三档） |
 | [0026](docs/adr/0026-profile-resolution-settings-panel.md) | 分辨率由设备档案决定，设备档案收敛为三档，设置面板分组/缩放迁移与截图目标修正 | ✅ 已实施 |
 | [0027](docs/adr/0027-pim-calendar-events-todos.md) | JSR-75 PIM 增加 EVENT_LIST / TODO_LIST、vCalendar 串行格式与事件/待办持久化 | ✅ 已实施 |
+| [0028](docs/adr/0028-zrender-symbian-ui.md) | Symbian UI 用 zrender 重绘：OS 层只留快照与纯布局，新增浏览器渲染包；OS 界面点击、MIDlet 触屏暂缓 | ✅ 已实施 |
 
 ---
 

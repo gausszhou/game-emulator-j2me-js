@@ -4,15 +4,21 @@
 > S2（屏幕与界面）、S3（运行时接入）、S4（安装 UI）、S5（多应用生命周期）与
 > S6（卸载/升级/每应用存档隔离与设置页）均已完成。
 >
+> 渲染边界后续由 [ADR-0028](./adr/0028-zrender-symbian-ui.md) 重构：
+> `packages/symbian` 只留状态机、只读快照与纯布局，zrender 渲染器位于
+> 浏览器专用的 `packages/symbian-ui`。分辨率与设备档案以 ADR-0019 / ADR-0020 /
+> ADR-0025 / ADR-0026 为准。
+>
 > 目标：把现在的「拖入 JAR 就直接全屏跑一个 MIDlet」，改造成「拖入 JAR 会**安装**进
 > 一个 Symbian S60 系统，出现在菜单里，点图标才启动；退出回到菜单；可以卸载」。
 >
-> **已定决策**（ADR-0015）：
+> **已定决策**（ADR-0015，渲染边界由 ADR-0028 修订）：
 > - **OS 层是 `packages/symbian`（包名 `@gausszhou/j2me-symbian`）**，与模拟器同为
 >   DOM-free，逻辑不在宿主层；
-> - **渲染走 canvas**：一块 240×320 屏幕缓冲合成后整帧上屏，不用 Vue 组件画界面；
+> - **渲染走 zrender**：`packages/symbian` 产出只读快照与纯布局，
+>   `packages/symbian-ui` 用 zrender Canvas 渲染器绘制并接管 OS 界面点击；
 > - **外壳与主题完全解耦**：外壳是独立开关，任何主题下都能开/关；
-> - **只支持 240×320 一种分辨率**，不为 N-Gage 保留 176×208。
+> - **竖屏、最大 240×320**；可用分辨率由设备档案决定，不为 N-Gage 单独维护横屏。
 
 ## 1. 目标与非目标
 
@@ -60,12 +66,10 @@
 与「应用区尺寸（272 或 320，取决于全屏模式）」两个概念：
 
 ```ts
-// apps/web/src/os/types.ts
-export const SCREEN = { width: 240, height: 320 } as const;   // 恒屏，唯一分辨率
+// packages/symbian/src/types.ts / layout/chrome.ts
 export const STATUS_BAR_HEIGHT = 24;
 export const SOFTKEY_BAR_HEIGHT = 24;
-export const appAreaHeight = (fullscreen: boolean): number =>
-  fullscreen ? SCREEN.height : SCREEN.height - STATUS_BAR_HEIGHT - SOFTKEY_BAR_HEIGHT;
+// appArea(fullscreen, size) 与 layout*() 只产出几何，不碰像素。
 ```
 
 `osShell = off` 时直接 `DisplayHost(240, 320)`（今天的行为，全屏跑）；
@@ -77,20 +81,27 @@ export const appAreaHeight = (fullscreen: boolean): number =>
 ```
 ┌──────────────────────────────────────────────────────────┐
 │  宿主 apps/web（薄，只做 I/O）                              │
-│  ├ canvas 上屏（把 OS 屏幕 surface 缩放到页面）             │
-│  ├ 输入桥（键盘/手柄/触屏 → S60 键码）                      │
+│  ├ 挂载 canvas、驱动 rAF、转发按键与点击意图                │
+│  ├ 应用帧 LCD 滤镜、字体模式、设备档案与缩放                 │
 │  ├ IndexedDB 适配（OsStorage 的浏览器实现）+ 拖放接管        │
 │  └ 机身 DOM/SVG（手机壳、按键、命中区，沿用现有 SvgButtons）  │
 └───────────────┬──────────────────────────────────────────┘
-                │ OsStorage / 键事件 / surface.pixels
+                │ 只读快照 / 语义意图 / OsStorage / 键事件
+┌───────────────┴──────────────────────────────────────────┐
+│  packages/symbian-ui（浏览器渲染器）                       │
+│  ├ zrender Canvas 场景（常驻对象增量更新）                  │
+│  ├ 状态栏 / 软键栏 / 应用帧 Image / OS 界面点击命中          │
+│  └ 字体渲染、图标最近邻缩放、应用帧 LCD 滤镜                 │
+└───────────────┬──────────────────────────────────────────┘
+                │ ShellSnapshot + 纯布局
 ┌───────────────┴──────────────────────────────────────────┐
 │  packages/symbian（OS 层，DOM-free）                       │
 │  ├ ams.ts    安装 / 启动 / 切后台 / 卸载                    │
 │  ├ store.ts  OsStorage 接口 + 记录类型                     │
 │  ├ uid.ts    SHA-1 → 应用身份                              │
-│  ├ screen.ts 240×320 屏幕缓冲 + 合成                        │
-│  ├ ui/       状态栏、软键栏、九宫格、列表、对话框、进度条     │
-│  ├ views/    standby / menu / install / app                │
+│  ├ snapshot.ts 只读界面快照                                 │
+│  ├ layout/   各视图纯几何布局                               │
+│  ├ shell.ts  状态机与点击语义                               │
 │  ├ input.ts  S60 键 ↔ OS 动作 / MIDP 键码                  │
 │  └ theme.ts  S60 配色与度量                                │
 └───────────────┬──────────────────────────────────────────┘
@@ -101,9 +112,9 @@ export const appAreaHeight = (fullscreen: boolean): number =>
 └──────────────────────────────────────────────────────────┘
 ```
 
-设计原则：**OS 层与模拟器同属 DOM-free**。能用像素回答的问题不要用 DOM 回答
-（ADR-0002 的判定标准），于是安装、生命周期、布局、命中判定、界面绘制都能在
-Node 里跑单测与 golden 比对，宿主只剩 I/O。
+设计原则：**OS 层与模拟器同属 DOM-free**。安装、生命周期、快照与布局都在 Node 里
+跑单测；界面绘制、点击命中和应用帧合成由浏览器专用的 zrender 渲染器负责，视觉与
+点击回归交给真实浏览器 e2e（ADR-0028）。
 
 ## 4. 需要决策的点（每条对应一个 ADR 草案）
 
@@ -320,8 +331,9 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 
 **被否决的备选**：
 
-1. **不是重写渲染层**：不引入 canvas 之外的独立 UI 框架，OS 界面用 Vue + CSS，
-   游戏画面仍是 `<canvas>`。理由：OS 界面是静态 UI，没必要进字节码层。
+1. **不引入第二套 UI 框架**：OS 界面由浏览器专用的 zrender 渲染器绘制（ADR-0028），
+   不用 Vue 组件；游戏画面仍是宿主 canvas 中的 `Image`。理由：OS 状态必须留在
+   DOM-free 包中，Vue 模板会把状态、布局与命中判定重新割裂到宿主。
 2. **不做真文件系统**：用 IndexedDB + 路径展示即可，引入目录树只会增加复杂度而无对应收益。
 3. **不在内核里加「多应用」概念**：`packages/*` 保持「一次一个套件」的纯运行时，
    多应用完全由 AMS 在上层编排。理由：内核越纯，越容易单测与复用（Node 里跑测试就是证明）。

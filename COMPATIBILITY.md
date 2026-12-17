@@ -40,6 +40,7 @@
 | JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、目录隐藏/只读/修改时间元数据、`FileSystemRegistry`（含 `FileSystemListener.rootChanged(int,String)` 签名）、PIM 联系人/事件/待办字段、属性/类别/vCard/vCalendar 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
 | JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关（MultipartMessage 的 subject/contentType/parts 与头部完整透传）、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
+| MIDP 触屏指针事件 | `Canvas`/`GameCanvas` 的 `pointerPressed`/`pointerDragged`/`pointerReleased` 为空实现，`hasPointerEvents`/`hasPointerMotionEvents` 固定返回 false；`List`/`Form` 等高级屏幕也没有点击命中 | 已列入 ROADMAP 暂缓（ADR-0028）；本次只实现 Symbian OS 界面的点击 |
 
 ### 已补齐的语义（此前登记为限制）
 
@@ -48,9 +49,7 @@
 - `Font.getFont(face, style, size)` 按参数返回不同字体（同参数复用），
   `SMALL`/`MEDIUM`/`LARGE` 行高按比例变化，粗体/斜体/等宽 face 会传给宿主渲染器
 - PNG 支持 16 位色深（取高字节）与 Adam7 隔行，以及 1/2/4 位灰度与调色板
-- `Canvas` 的 `keyRepeated` / `pointerPressed` / `pointerReleased` /
-  `pointerDragged` / `hasPointerEvents` / `hasPointerMotionEvents` /
-  `isDoubleBuffered` / `getWidth` / `getHeight`
+- `Canvas` 的 `keyRepeated` / `isDoubleBuffered` / `getWidth` / `getHeight`
 - `ItemStateListener` / `ItemCommandListener` / `CustomItem`、
   `Form.setItemStateListener`、`Item.setItemCommandListener`
 - `AlertType`（含 5 个预定义单例）与 `Alert(..., AlertType)` 构造器

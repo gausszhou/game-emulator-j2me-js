@@ -5,7 +5,8 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 
 这一层**只做适配**，不认识字节码，也不解析 JAR——那些在
 [`packages/j2me`](../../packages/j2me) 与它下面的五个包里。
-依赖方向是单向的：`apps/web → { j2me, symbian }`、`symbian → j2me`、
+依赖方向是单向的：`apps/web → { j2me, symbian, symbian-ui }`、`symbian-ui → symbian`、
+`symbian → j2me`、
 `j2me → midp → cldc → jvm`（`midp` 另旁路依赖 `pal`），
 由 [`layering.test.ts`](../../packages/jvm/test/layering.test.ts) 守卫。宿主只从 `@gausszhou/j2me` 取平台 API，
 `midp` 只是 `j2me` 的下层实现。
@@ -16,12 +17,12 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 |---|---|
 | 装载 | 拖放 JAR / 文件选择 / `?jar=` 远程地址 / IndexedDB 游戏库；多 MIDlet 时出选择列表 |
 | 运行 | `requestAnimationFrame` 驱动解释器，固定字节码预算，事件在拍间统一派发 |
-| 上屏 | RGBA surface → `<canvas>`，`image-rendering: pixelated`，缩放 0.5×–2× |
+| 上屏 | 直接模式 RGBA surface → `<canvas>`；OS 模式由 `symbian-ui` 用 zrender 绘制，应用帧仍来自 RGBA surface；缩放 0.5×–2× |
 | 输入 | 键盘 / 触屏 / Gamepad，映射可编辑并持久化，折算成 MIDP 键码 |
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
-| 观测 | FPS 叠在机身顶部，机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
+| 观测 | FPS 叠在机身左上角，机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
 | OS 模式 | `?os=1` 切到 S60 外壳：待机屏、应用网格、安装 / 卸载；手机底部「返回 / 主页 / 任务列表」导航键 |
 
 ## 快速开始
@@ -47,9 +48,9 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/rms.ts` | 普通模式的存档后端：`localStorage` |
 | `src/emulator/textPainter.ts` | 文字渲染：默认 Ark Pixel 点阵字体、备选浏览器系统字体；应用字号由设置统一为 12/14/16px 三档（外壳紧凑档 10/12/16px），支持粗体/斜体/下划线/裁剪 |
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：browser（默认）/ pixel，持久化到 `localStorage` 的 `j2me:font-render` |
-| `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格，主 canvas 像素后处理 |
+| `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |
 | `src/emulator/skeleton.ts` | 未加载游戏时的占位画面 |
-| `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器 |
+| `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器：挂载 zrender 渲染器、转发按键/点击意图、管理任务 |
 | `src/os/idb.ts` | OS 模式的存储：IndexedDB 五张表（`packages` / `blobs` / `apps` / `rms` / `settings`） |
 | `src/library.ts`、`src/useLibrary.ts` | 游戏库：导入、列出、读取、删除、最近游玩时间 |
 | `src/layouts/` | 机型主题（CSS + 皮肤图 + SVG 按键命中层），见 [layouts/README.md](./src/layouts/README.md) |
@@ -69,6 +70,24 @@ File / URL / IndexedDB
    → requestAnimationFrame 循环：runSlice → dispatchEvents → 上屏
    → Canvas 的 RGBA surface 贴到 <canvas>（image-rendering: pixelated）
 ```
+
+OS 模式（`?os=1`）的画面链路不同：
+
+```
+Shell.snapshot()
+   → SymbianUi（packages/symbian-ui，zrender Canvas 场景）
+   → 系统界面直接绘制；MIDlet 应用帧先写入离屏 canvas 再作为 Image 合成
+   → 画布点击 / 软键 → 语义意图 → Shell.activate / perform → 下一帧快照
+```
+
+## 构建分包
+
+- `App.vue` 按需 `import("./os/host.ts")`：只有 OS 模式才加载 Symbian 宿主与
+  `symbian-ui`/zrender；直接运行模式不下载这部分代码；
+- `vite.config.ts` 的 `manualChunks` 把 `zrender`、Vue 和模拟器核心按包拆成稳定块：
+  `vendor-vue` / `vendor-zrender` / `core-j2me` / `core-midp` / `core-cldc` /
+  `core-jvm` / `core-pal` / `symbian` / `symbian-ui`，避免某个依赖或包变更时整包缓存失效，
+  也避免合并后的核心块越过 500 kB 警告线。
 
 关键约定：
 

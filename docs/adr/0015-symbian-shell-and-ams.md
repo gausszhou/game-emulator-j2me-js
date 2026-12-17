@@ -1,11 +1,16 @@
 # ADR-0015：OS 层作为 DOM-free 包，用 canvas 合成渲染
 
-- 状态：接受（§4 仅 240×320 的结论由 [ADR-0019](./0019-screen-resolution-profiles.md) 修订）
+- 状态：接受（§4 仅 240×320 的结论由 [ADR-0019](./0019-screen-resolution-profiles.md)
+  修订；渲染边界由 [ADR-0028](./0028-zrender-symbian-ui.md) 修订）
 - 日期：2026-12-14
 - 关联：[方案](../symbian-os-plan.md) · ADR-0002（TS 解释器 + 原生类库）·
   ADR-0005（RGBA surface + 位图字体）· ADR-0011（Vue 3 Web 宿主）
 
 ## 背景
+
+> 后续修订：本 ADR 关于「OS 层直接产出像素 / 渲染器放在 OS 包」的结论已由
+> [ADR-0028](./0028-zrender-symbian-ui.md) 改写。OS 层仍保持 DOM-free，但只负责
+> 状态机、快照与纯布局；zrender 渲染器位于浏览器专用的 `packages/symbian-ui`。
 
 当前 Web 宿主只有一个入口：拖入 JAR → 直接全屏运行第一个 MIDlet → 退出即结束。
 目标形态是「像一台 Symbian S60 手机」：拖入 JAR 是**安装**，装好的应用出现在主菜单，

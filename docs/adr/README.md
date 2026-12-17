@@ -18,7 +18,7 @@
 | [ADR-0012](./0012-split-jvm-package.md) | 从 `j2me` 拆出 `jvm`；`Runtime` 改为接受类库注入，CLDC 类库独立成包 | 部分被 ADR-0018 修订 |
 | [ADR-0013](./0013-kernel-and-plugins.md) | 架构形态：内核 + 三类插件（类源/类库/平台端口）+ 组装根，不是分层栈 | 部分被 ADR-0018 修订 |
 | [ADR-0014](./0014-extend-scope-optional-packages.md) | 范围扩展：MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 三档；修订 ADR-0001 | 提议 |
-| [ADR-0015](./0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | 部分被 ADR-0019 修订 |
+| [ADR-0015](./0015-symbian-shell-and-ams.md) | OS 层作为 DOM-free 包（`packages/symbian`），canvas 合成渲染；外壳与主题解耦、仅 240×320 | 部分被 ADR-0019 / ADR-0028 修订 |
 | [ADR-0016](./0016-audio-channels.md) | 音频分成音乐与音效两条独立声道；新增 `stopMusic`/`stopTone`/`playBeep`；MIDI 按整轮排布 | 接受 |
 | [ADR-0017](./0017-m3g-renderer.md) | M3G（JSR-184）渲染架构：midp 内 DOM-free 软件光栅器为基准，WebGL 可选；三档交付 | 接受 |
 | [ADR-0018](./0018-layer-chain-midp-cldc.md) | 包依赖主链：`j2me → midp → cldc → jvm`；MIDP 运行时依赖 CLDC 并做安装前置检查 | 接受 |
@@ -31,6 +31,7 @@
 | [ADR-0025](./0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640（档案集合由 ADR-0026 进一步收敛） | 接受 |
 | [ADR-0026](./0026-profile-resolution-settings-panel.md) | 分辨率由设备档案决定，设备档案收敛为三档，设置面板分组与缩放迁移，截图目标修正 | 接受 |
 | [ADR-0027](./0027-pim-calendar-events-todos.md) | JSR-75 PIM 增加 EVENT_LIST / TODO_LIST、vCalendar 串行格式与事件/待办持久化 | 接受 |
+| [ADR-0028](./0028-zrender-symbian-ui.md) | Symbian UI 改用 zrender：OS 层只留快照与纯布局，新增浏览器渲染包 `symbian-ui`；OS 界面点击由 zrender 接管，MIDlet 触屏暂缓 | 接受 |
 
 ## 写作约定
 

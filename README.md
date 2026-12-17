@@ -23,15 +23,16 @@
 | `@gausszhou/j2me-cldc` | `packages/cldc` | CLDC 1.1 类库：`java.lang` / `java.io` / `java.util` / `java.lang.ref`，并提供 `createRuntime()` |
 | `@gausszhou/j2me-midp` | `packages/midp` | MIDP 2.0 类库：MIDlet、LCDUI、`lcdui.game`、RMS、media、厂商垫片 |
 | `@gausszhou/j2me` | `packages/j2me` | 平台装配：`Jar` / `Suite` / `Manifest` / `ClassPath` / `DeviceProfile`，并透传下层 |
-| `@gausszhou/j2me-symbian` | `packages/symbian` | OS 外壳：AMS 安装管理、S60 界面、屏幕合成、`RuntimeSession`（DOM-free） |
+| `@gausszhou/j2me-symbian` | `packages/symbian` | OS 外壳：AMS 安装管理、S60 状态机、只读界面快照、纯布局、`RuntimeSession`（DOM-free） |
+| `@gausszhou/j2me-symbian-ui` | `packages/symbian-ui` | Symbian 浏览器渲染器：zrender 场景、应用帧合成与 OS 界面点击 |
 | `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：canvas 上屏、键盘/触屏/手柄、Web Audio、IndexedDB 游戏库 |
 
 依赖方向（由 `packages/jvm/test/layering.test.ts` 逐条守卫，含 `package.json` 断言）：
 
 ```
-symbian ──▶ j2me ──▶ midp ──┬─▶ cldc ──▶ jvm
-                            └─▶ pal
-apps/web ──▶ { j2me, symbian }
+symbian-ui ──▶ symbian ──▶ j2me ──▶ midp ──┬─▶ cldc ──▶ jvm
+                                           └─▶ pal
+apps/web ──▶ { j2me, symbian, symbian-ui }
 
 pal / jvm ──▶ （零依赖）
 ```
@@ -43,7 +44,8 @@ pal / jvm ──▶ （零依赖）
 
 必须守住的边：`jvm` 不认识任何类库与 JAR（靠 `ClassLibrary` / `ProgramSource` 注入）；
 `midp → cldc → jvm` 单向依赖（`midp` 不直接依赖 `jvm` 包）；
-`midp` 不持有平台契约（一律从 `pal` 引入）；`symbian` 只依赖 `j2me`。
+`midp` 不持有平台契约（一律从 `pal` 引入）；`symbian` 只依赖 `j2me`；
+`symbian-ui` 只依赖 `symbian`（浏览器专用的 zrender 渲染层，ADR-0028）。
 
 各包的详细说明与 API 示例：
 
@@ -52,6 +54,7 @@ pal / jvm ──▶ （零依赖）
 - [`packages/midp/README.md`](./packages/midp/README.md)：MIDlet、LCDUI、PNG、RMS、media
 - [`packages/pal/README.md`](./packages/pal/README.md)：宿主必须实现的平台接口
 - [`packages/symbian/README.md`](./packages/symbian/README.md)：OS 外壳与 AMS
+- [`packages/symbian-ui/README.md`](./packages/symbian-ui/README.md)：zrender 渲染器与 OS 界面点击
 - [`packages/j2me/README.md`](./packages/j2me/README.md)：JAR/class、套件装配
 - [`apps/web/README.md`](./apps/web/README.md)：浏览器宿主的结构、运行链路与 URL 参数
 
@@ -186,7 +189,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 
 - [路线图 ROADMAP](./ROADMAP.md) · [术语表 CONTEXT](./CONTEXT.md) · [兼容性 COMPATIBILITY](./COMPATIBILITY.md) · [更新日志 CHANGELOG](./CHANGELOG.md)
 - [class 文件速查](./docs/ClassFile.md) · [MIDP 速查](./docs/MIDP.md) · [ADR 索引](./docs/adr/README.md)
-- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0015](./docs/adr/0015-symbian-shell-and-ams.md)
+- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0028](./docs/adr/0028-zrender-symbian-ui.md)
 
 ## 参考
 

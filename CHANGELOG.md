@@ -9,6 +9,15 @@
 
 ### Added 新增
 
+- **Symbian UI 重构为 zrender**：`packages/symbian` 只保留状态机、只读 `ShellSnapshot`
+  与纯几何布局；新增浏览器专用的 `packages/symbian-ui` 渲染器，由 zrender 绘制
+  待机/菜单/安装/任务/设置/商店/应用视图并接管 OS 界面点击（ADR-0028）。
+  MIDlet 触屏列入 ROADMAP 暂缓
+- **应用商店** 已安装条目的左软键改为“选项”，打开现有四项目录；确认键直接启动应用
+- **Web** FPS 调试浮层从机身右上角移到左上角
+- **Web** 构建分包：OS 宿主与 zrender 只在 OS 模式按需加载；Vue、zrender 与
+  `@gausszhou` 核心按包拆成缓存块，消除主包超过 500 kB 的告警
+
 - **Web** 主题改为 **SVG 机身 + 真实按键 DOM**：不再使用参考截图贴图，
   所有按键可见、可点、可键盘聚焦；新增 `scripts/compare-boundary.py`
   按轮廓 IoU / 边界 F1 验收布局
