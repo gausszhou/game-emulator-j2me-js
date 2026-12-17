@@ -32,6 +32,37 @@ function setPosition(runtime: Runtime, handle: number, position: number): void {
   runtime.setField(handle, "__position", position);
 }
 
+/**
+ * 字节数组精细度校验：null 抛 NullPointerException，off/len 越界抛
+ * IndexOutOfBoundsException（CLDC InputStream/OutputStream 的规范错误类型）。
+ */
+function requireByteRange(
+  runtime: Runtime,
+  arrayHandle: number,
+  offset: number,
+  length: number,
+  what: string,
+): number[] {
+  if (arrayHandle === 0) {
+    throwJava(runtime, "java/lang/NullPointerException", `${what} 的字节数组为 null`);
+  }
+  const values = runtime.arrayAt(arrayHandle).values;
+  if (
+    !Number.isInteger(offset) ||
+    !Number.isInteger(length) ||
+    offset < 0 ||
+    length < 0 ||
+    offset > values.length - length
+  ) {
+    throwJava(
+      runtime,
+      "java/lang/IndexOutOfBoundsException",
+      `${what} 的数组区间越界：[${offset}, +${length}) / ${values.length}`,
+    );
+  }
+  return values;
+}
+
 function readByte(runtime: Runtime, handle: number): number {
   const state = streamState(runtime, handle);
   if (state.position >= state.count) return -1;
@@ -128,6 +159,7 @@ export function registerIoNatives(runtime: Runtime): void {
    * 报「找不到虚方法」。
    */
   runtime.registerNative("java/io/InputStream", "read", "([B)I", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "InputStream.read 的字节数组为 null");
     const array = runtime_.arrayAt(args[1]);
     if (array.values.length === 0) return 0;
     const first = runtime_.callVirtualValue(args[0], "read", "()I");
@@ -145,35 +177,37 @@ export function registerIoNatives(runtime: Runtime): void {
   });
 
   runtime.registerNative("java/io/InputStream", "read", "([BII)I", (runtime_, args) => {
-    const array = runtime_.arrayAt(args[1]);
     const offset = args[2];
     const length = args[3];
+    const values = requireByteRange(runtime_, args[1], offset, length, "InputStream.read");
     if (length === 0) return 0;
-    if (offset < 0 || length < 0 || offset + length > array.values.length) {
-      throwNpe(runtime_, "InputStream.read 的数组区间越界");
-    }
     const first = runtime_.callVirtualValue(args[0], "read", "()I");
     if (first < 0) return -1;
-    array.values[offset] = first & 0xff;
+    values[offset] = first & 0xff;
     let count = 1;
+    // 标准语义是「读到至少一个字节就返回」，这里保守地只多读一个，避免阻塞。
     while (count < length) {
       const next = runtime_.callVirtualValue(args[0], "read", "()I");
       if (next < 0) break;
-      array.values[offset + count] = next & 0xff;
+      values[offset + count] = next & 0xff;
       count += 1;
     }
     return count;
   });
 
-  runtime.registerNative("java/io/DataInputStream", "skip", "(J)J", (runtime_, args) => {
-    // long 参数占两个槽：high 在 args[1]、low 在 args[2]。
-    let remaining = args[1] * 4294967296 + (args[2] >>> 0);
+  runtime.registerNative("java/io/InputStream", "markSupported", "()Z", () => 0);
+  runtime.registerNative("java/io/InputStream", "mark", "(I)V", () => undefined);
+  runtime.registerNative("java/io/InputStream", "reset", "()V", (runtime_) => {
+    throwJava(runtime_, "java/io/IOException", "InputStream.reset：底层流不支持 mark/reset");
+  });
+  runtime.registerNative("java/io/InputStream", "skip", "(J)J", (runtime_, args) => {
+    const requested = args[1] * 4294967296 + (args[2] >>> 0);
+    if (requested <= 0) return 0;
     let skipped = 0;
-    while (remaining > 0) {
+    while (skipped < requested) {
       const value = runtime_.callVirtualValue(args[0], "read", "()I");
       if (value < 0) break;
       skipped += 1;
-      remaining -= 1;
     }
     return skipped;
   });
@@ -185,6 +219,7 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/OutputStream", "flush", "()V", () => undefined);
 
   runtime.registerNative("java/io/OutputStream", "write", "([B)V", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "OutputStream.write 的字节数组为 null");
     const values = runtime_.arrayAt(args[1]).values;
     for (const value of values) {
       runtime_.callVirtual(args[0], "write", "(I)V", [value & 0xff]);
@@ -193,9 +228,9 @@ export function registerIoNatives(runtime: Runtime): void {
   });
 
   runtime.registerNative("java/io/OutputStream", "write", "([BII)V", (runtime_, args) => {
-    const values = runtime_.arrayAt(args[1]).values;
     const offset = args[2];
     const length = args[3];
+    const values = requireByteRange(runtime_, args[1], offset, length, "OutputStream.write");
     for (let i = 0; i < length; i += 1) {
       runtime_.callVirtual(args[0], "write", "(I)V", [values[offset + i] ?? 0]);
     }
@@ -216,6 +251,7 @@ export function registerIoNatives(runtime: Runtime): void {
   });
 
   runtime.registerNative("java/io/ByteArrayInputStream", "<init>", "([BII)V", (runtime_, args) => {
+    requireByteRange(runtime_, args[1], args[2], args[3], "ByteArrayInputStream 构造器");
     runtime_.setField(args[0], "__bytes", args[1]);
     runtime_.setField(args[0], "__offset", args[2]);
     // `__count` 表示「这段流有多少字节」，`__position` 相对 `__offset` 从 0 起。
@@ -232,6 +268,7 @@ export function registerIoNatives(runtime: Runtime): void {
   );
 
   runtime.registerNative("java/io/ByteArrayInputStream", "read", "([B)I", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "ByteArrayInputStream.read 的字节数组为 null");
     const state = streamState(runtime_, args[0]);
     const array = runtime_.arrayAt(args[1]);
     if (array.values.length === 0) return 0;
@@ -245,16 +282,16 @@ export function registerIoNatives(runtime: Runtime): void {
   });
 
   runtime.registerNative("java/io/ByteArrayInputStream", "read", "([BII)I", (runtime_, args) => {
-    const state = streamState(runtime_, args[0]);
-    const array = runtime_.arrayAt(args[1]);
     const offset = args[2];
     const length = args[3];
+    const target = requireByteRange(runtime_, args[1], offset, length, "ByteArrayInputStream.read");
+    const state = streamState(runtime_, args[0]);
     if (length === 0) return 0;
     if (state.position >= state.count) return -1;
 
     const available = Math.min(length, state.count - state.position);
     for (let i = 0; i < available; i += 1) {
-      array.values[offset + i] = state.values[state.offset + state.position + i] ?? 0;
+      target[offset + i] = state.values[state.offset + state.position + i] ?? 0;
     }
     setPosition(runtime_, args[0], state.position + available);
     return available;
@@ -305,9 +342,11 @@ export function registerIoNatives(runtime: Runtime): void {
     return undefined;
   });
   runtime.registerNative("java/io/ByteArrayOutputStream", "write", "([BII)V", (runtime_, args) => {
-    const values = runtime_.arrayAt(args[1]).values;
+    const offset = args[2];
+    const length = args[3];
+    const values = requireByteRange(runtime_, args[1], offset, length, "ByteArrayOutputStream.write");
     const sink = sinkOf(runtime_, args[0]);
-    for (let i = 0; i < args[3]; i += 1) sink.bytes.push((values[args[2] + i] ?? 0) & 0xff);
+    for (let i = 0; i < length; i += 1) sink.bytes.push((values[offset + i] ?? 0) & 0xff);
     return undefined;
   });
   runtime.registerNative("java/io/ByteArrayOutputStream", "toByteArray", "()[B", (runtime_, args) => {
@@ -341,9 +380,11 @@ export function registerIoNatives(runtime: Runtime): void {
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "write", "([BII)V", (runtime_, args) => {
+    const offset = args[2];
+    const length = args[3];
+    const values = requireByteRange(runtime_, args[1], offset, length, "DataOutputStream.write");
     const output = outputOf(runtime_, args[0]);
-    const values = runtime_.arrayAt(args[1]).values;
-    for (let i = 0; i < args[3]; i += 1) output.bytes.push((values[args[2] + i] ?? 0) & 0xff);
+    for (let i = 0; i < length; i += 1) output.bytes.push((values[offset + i] ?? 0) & 0xff);
     return undefined;
   });
   runtime.registerNative("java/io/DataOutputStream", "writeBoolean", "(Z)V", (runtime_, args) => {
@@ -426,6 +467,7 @@ export function registerIoNatives(runtime: Runtime): void {
   );
 
   runtime.registerNative("java/io/DataInputStream", "read", "([B)I", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "DataInputStream.read 的字节数组为 null");
     const input = dataInputOf(runtime_, args[0]);
     const target = runtime_.arrayAt(args[1]);
     const state = streamState(runtime_, input);
@@ -439,16 +481,16 @@ export function registerIoNatives(runtime: Runtime): void {
   });
 
   runtime.registerNative("java/io/DataInputStream", "read", "([BII)I", (runtime_, args) => {
-    const input = dataInputOf(runtime_, args[0]);
-    const target = runtime_.arrayAt(args[1]);
     const offset = args[2];
     const length = args[3];
+    const targetValues = requireByteRange(runtime_, args[1], offset, length, "DataInputStream.read");
+    const input = dataInputOf(runtime_, args[0]);
     const state = streamState(runtime_, input);
     if (length === 0) return 0;
     if (state.position >= state.count) return -1;
     const available = Math.min(length, state.count - state.position);
     for (let i = 0; i < available; i += 1) {
-      target.values[offset + i] = state.values[state.offset + state.position + i] ?? 0;
+      targetValues[offset + i] = state.values[state.offset + state.position + i] ?? 0;
     }
     setPosition(runtime_, input, state.position + available);
     return available;
@@ -492,40 +534,26 @@ export function registerIoNatives(runtime: Runtime): void {
     return view.getFloat64(0, false);
   });
 
-  // 标记 / 回退 / 跳过：解析器常用「读一个字节看看，不对就回退」。
-  // 旧实现这三个方法都不存在，调用会得到「找不到方法」。
-  // 标记存成「位置 + 1」：字段默认 0，正好表示「没调用过 mark」
-  for (const className of ["java/io/InputStream", "java/io/DataInputStream"]) {
-    runtime.registerNative(className, "markSupported", "()Z", () => 1);
-    runtime.registerNative(className, "mark", "(I)V", () => undefined);
-    runtime.registerNative(className, "reset", "()V", () => {
-      throwJava(runtime, "java/io/IOException", "reset：这个流不支持回退");
-    });
-    runtime.registerNative(className, "skip", "(J)J", () => 0);
-  }
-  runtime.registerNative("java/io/DataInputStream", "markSupported", "()Z", () => 1);
+  // DataInputStream 的 mark/reset/markSupported/skip 按规范委托给底层流：
+  // 底层不支持 mark 时 markSupported 必须为 false，reset 抛 IOException；
+  // 自己私存标记会让不支持回退的流看起来「能回退」。
+  runtime.registerNative("java/io/DataInputStream", "markSupported", "()Z", (runtime_, args) => {
+    const input = dataInputOf(runtime_, args[0]);
+    return runtime_.callVirtualValue(input, "markSupported", "()Z");
+  });
   runtime.registerNative("java/io/DataInputStream", "mark", "(I)V", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    // 标记存在 DataInputStream 自己身上，避免与底层 ByteArrayInputStream 的
-    // mark 字段混用；位置存「相对起点 + 1」，0 表示尚未 mark。
-    runtime_.setField(args[0], "__mark", streamState(runtime_, input).position + 1);
+    runtime_.callVirtual(input, "mark", "(I)V", [args[1]]);
     return undefined;
   });
   runtime.registerNative("java/io/DataInputStream", "reset", "()V", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    const marker = runtime_.getField(args[0], "__mark");
-    if (marker === 0) throwJava(runtime_, "java/io/IOException", "reset：没有调用过 mark");
-    setPosition(runtime_, input, marker - 1);
+    runtime_.callVirtual(input, "reset", "()V");
     return undefined;
   });
   runtime.registerNative("java/io/DataInputStream", "skip", "(J)J", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    const state = streamState(runtime_, input);
-    // 参数是 long（hi/lo 两槽）；能跳过的不会超过剩余字节
-    const requested = args[1] > 0 ? Number.MAX_SAFE_INTEGER : args[2] >>> 0;
-    const skipped = Math.max(0, Math.min(requested, state.count - state.position));
-    setPosition(runtime_, input, state.position + skipped);
-    return skipped;
+    return runtime_.callVirtualValue(input, "skip", "(J)J", [args[1], args[2]]);
   });
 
   runtime.registerNative("java/io/DataInputStream", "readShort", "()S", (runtime_, args) => {
@@ -627,6 +655,7 @@ export function registerIoNatives(runtime: Runtime): void {
     return value !== 0 ? 1 : 0;
   });
   runtime.registerNative("java/io/DataInputStream", "readFully", "([B)V", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "DataInputStream.readFully 的数组为 null");
     const input = dataInputOf(runtime_, args[0]);
     const array = runtime_.arrayAt(args[1]);
     for (let i = 0; i < array.values.length; i += 1) {
@@ -637,12 +666,14 @@ export function registerIoNatives(runtime: Runtime): void {
     return undefined;
   });
   runtime.registerNative("java/io/DataInputStream", "readFully", "([BII)V", (runtime_, args) => {
+    const offset = args[2];
+    const length = args[3];
+    const values = requireByteRange(runtime_, args[1], offset, length, "DataInputStream.readFully");
     const input = dataInputOf(runtime_, args[0]);
-    const array = runtime_.arrayAt(args[1]);
-    for (let i = 0; i < args[3]; i += 1) {
+    for (let i = 0; i < length; i += 1) {
       const value = readByte(runtime_, input);
       if (value < 0) throwJava(runtime_, "java/io/EOFException", "DataInputStream.readFully：流结束");
-      array.values[args[2] + i] = value;
+      values[offset + i] = value;
     }
     return undefined;
   });
@@ -664,6 +695,7 @@ export function registerIoNatives(runtime: Runtime): void {
     return (high << 8) | low;
   });
   runtime.registerNative("java/io/DataInputStream", "skipBytes", "(I)I", (runtime_, args) => {
+    if (args[1] <= 0) return 0;
     const input = dataInputOf(runtime_, args[0]);
     const state = streamState(runtime_, input);
     const skipped = Math.min(args[1], state.count - state.position);

@@ -238,7 +238,7 @@ Java 用的是**修改版** UTF-8，和标准 UTF-8 差两点：`U+0000` 写成 
 | CLDC-UTIL-003 | `Vector.copyInto/capacity/setSize/ensureCapacity/trimToSize` | 复制到数组、容量查询、扩容与截断 | 已实现 |
 | CLDC-IO-004 | `DataInputStream.readFloat/readDouble` | IEEE-754 大端往返 | 已实现 |
 | CLDC-IO-005 | `DataOutputStream.writeFloat` | 字节序与 Java 一致（`1.0f` = `3F 80 00 00`） | 已实现 |
-| CLDC-IO-006 | `InputStream.mark/reset/markSupported` | 能回退到标记位置；未 mark 时 `reset` 抛 `IOException` | 已实现 |
+| CLDC-IO-006 | `InputStream.mark/reset/markSupported` | `DataInputStream` 委托底层流；`ByteArrayInputStream` 默认标记在起点；不支持 mark 的流 `reset` 抛 `IOException` | 已实现 |
 | CLDC-IO-007 | `writeChars` / `skip` | `writeChars` 写 UTF-16 大端；`skip` 不超过剩余字节 | 已实现 |
 
 顺带补上 `java.util.NoSuchElementException` 这个类（此前缺失）。

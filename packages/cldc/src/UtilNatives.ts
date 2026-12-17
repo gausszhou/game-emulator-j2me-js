@@ -256,9 +256,17 @@ export function registerUtilNatives(runtime: Runtime): void {
     "java/util/Vector",
     "lastIndexOf",
     "(Ljava/lang/Object;I)I",
-    (_runtime, args) => {
-      const vector = vectorOf(_runtime, args[0]);
-      return vector.lastIndexOf(args[1], args[2]);
+    (runtime_, args) => {
+      // 规范：从 fromIndex 向前按 equals() 找；fromIndex >= size 从末尾开始，
+      // fromIndex < 0 返回 -1。不能交给 JS Array.lastIndexOf——它按身份比较，
+      // 内容相同的两个 String/Integer 实例会找不到。
+      const vector = vectorOf(runtime_, args[0]);
+      let index = Math.min(args[2], vector.length - 1);
+      if (index < 0) return -1;
+      for (; index >= 0; index -= 1) {
+        if (elementEquals(runtime_, vector[index] ?? 0, args[1] ?? 0)) return index;
+      }
+      return -1;
     },
   );
   runtime.registerNative(
@@ -424,6 +432,9 @@ export function registerUtilNatives(runtime: Runtime): void {
   );
   runtime.registerNative("java/util/Enumeration", "nextElement", "()Ljava/lang/Object;", (runtime_, args) => {
     const enumeration = runtime_.hostAt<{ items: number[]; index: number }>(args[0]);
+    if (enumeration.index >= enumeration.items.length) {
+      throwJava(runtime_, "java/util/NoSuchElementException", "Enumeration 已耗尽");
+    }
     return enumeration.items[enumeration.index++] ?? 0;
   });
 

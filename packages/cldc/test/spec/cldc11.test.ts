@@ -1094,7 +1094,7 @@ describe("CLDC-IO 浮点读写与 mark/reset", () => {
     ]);
   });
 
-  it("CLDC-IO-006 mark / reset 能回退，未 mark 时 reset 抛 IOException", () => {
+  it("CLDC-IO-006 mark / reset 委托底层流；不支持 mark 的流 reset 抛 IOException", () => {
     const h = harness();
     const bytes = [10, 20, 30];
     const array = h.runtime.allocateArray("B", bytes.length);
@@ -1102,20 +1102,20 @@ describe("CLDC-IO 浮点读写与 mark/reset", () => {
     const raw = h.make("java/io/ByteArrayInputStream", "([B)V", [array]);
     const data = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [raw]);
 
+    expect(h.call(data, "markSupported", "()Z")).toBe(1);
     expect(h.call(data, "read", "()I")).toBe(10);
     h.call(data, "mark", "(I)V", [0]);
     expect(h.call(data, "read", "()I")).toBe(20);
     h.call(data, "reset", "()V");
     expect(h.call(data, "read", "()I")).toBe(20);
 
-    const fresh = reopen(h, (() => {
-      const b = h.make("java/io/ByteArrayOutputStream", "()V");
-      h.call(b, "write", "(I)V", [7]);
-      return b;
-    })());
+    // 裸 InputStream 不支持 mark：DataInputStream.markSupported 为 false，reset 抛 IOException。
+    const plain = h.runtime.allocateObject("java/io/InputStream");
+    const wrapped = h.make("java/io/DataInputStream", "(Ljava/io/InputStream;)V", [plain]);
+    expect(h.call(wrapped, "markSupported", "()Z")).toBe(0);
     let caught = "";
     try {
-      h.call(fresh, "reset", "()V");
+      h.call(wrapped, "reset", "()V");
     } catch (error) {
       caught = h.runtime.classNameOf((error as { handle?: number }).handle ?? 0);
     }

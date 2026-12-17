@@ -79,7 +79,7 @@ function digitOf(code: number): number {
  * 累加用 BigInt，范围判断才准确；返回时再转成 number（long 超过 2^53 会丢低位，
  * 这是全局表示限制，已在 SPEC 里登记）。
  */
-function parseJavaInteger(runtime: Runtime, text: string, radix: number, bits: 32 | 64): bigint {
+function parseJavaInteger(runtime: Runtime, text: string, radix: number, bits: 8 | 16 | 32 | 64): bigint {
   const invalid = () =>
     throwJava(runtime, "java/lang/NumberFormatException", `不是合法整数：“${text}”（进制 ${radix}）`);
   if (radix < 2 || radix > 36) invalid();
@@ -145,9 +145,12 @@ export function registerBoxedNatives(runtime: Runtime): void {
     runtime_.setField(handle, "__value", args[0] !== 0 ? 1 : 0);
     return handle;
   });
-  runtime.registerNative("java/lang/Boolean", "parseBoolean", "(Ljava/lang/String;)Z", (runtime_, args) =>
-    runtime_.stringAt(args[0]).trim().toLowerCase() === "true" ? 1 : 0,
-  );
+  runtime.registerNative("java/lang/Boolean", "parseBoolean", "(Ljava/lang/String;)Z", (runtime_, args) => {
+    // 规范：大小写不敏感地等于 "true" 才为 true；null 返回 false；
+    // 不做 trim（" true " 是 false）。
+    if (args[0] === 0) return 0;
+    return runtime_.stringAt(args[0]).toLowerCase() === "true" ? 1 : 0;
+  });
   runtime.registerNative("java/lang/Boolean", "toString", "(Z)Ljava/lang/String;", (runtime_, args) =>
     runtime_.internString(args[0] !== 0 ? "true" : "false"),
   );
@@ -201,7 +204,7 @@ export function registerBoxedNatives(runtime: Runtime): void {
     (runtime_.getField(args[0], "__value") << 24) >> 24,
   );
   runtime.registerNative("java/lang/Byte", "parseByte", "(Ljava/lang/String;)B", (runtime_, args) =>
-    (parseInteger(runtime_, runtime_.stringAt(args[0]), 10) << 24) >> 24,
+    (Number(parseJavaInteger(runtime_, runtime_.stringAt(args[0]), 10, 8)) << 24) >> 24,
   );
   runtime.registerNative("java/lang/Byte", "toString", "(B)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String((args[0] << 24) >> 24)),
@@ -215,7 +218,7 @@ export function registerBoxedNatives(runtime: Runtime): void {
     (runtime_.getField(args[0], "__value") << 16) >> 16,
   );
   runtime.registerNative("java/lang/Short", "parseShort", "(Ljava/lang/String;)S", (runtime_, args) =>
-    (parseInteger(runtime_, runtime_.stringAt(args[0]), 10) << 16) >> 16,
+    (Number(parseJavaInteger(runtime_, runtime_.stringAt(args[0]), 10, 16)) << 16) >> 16,
   );
   runtime.registerNative("java/lang/Short", "toString", "(S)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String((args[0] << 16) >> 16)),
@@ -419,13 +422,16 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Long", "equals", "(Ljava/lang/Object;)Z", (runtime_, args) => {
     const other = args[1];
     if (!sameClass(runtime_, other, "java/lang/Long")) return 0;
-    return longValueOf(runtime_, args[0]) === longValueOf(runtime_, other) ? 1 : 0;
+    // 直接比较 hi/lo 两个字段，避免 JS number 在 2^53 以上丢失低位。
+    return runtime_.getField(args[0], "__valueHi") === runtime_.getField(other, "__valueHi") &&
+      runtime_.getField(args[0], "__value") === runtime_.getField(other, "__value")
+      ? 1
+      : 0;
   });
   runtime.registerNative("java/lang/Long", "hashCode", "()I", (runtime_, args) => {
-    const value = longValueOf(runtime_, args[0]);
-    // 规范：(int)(v ^ (v >>> 32))
-    const high = Math.floor(value / 4294967296) | 0;
-    const low = value >>> 0;
+    // 规范：(int)(v ^ (v >>> 32))；同样按原始两个 32 位字计算。
+    const high = runtime_.getField(args[0], "__valueHi") | 0;
+    const low = runtime_.getField(args[0], "__value") | 0;
     return (high ^ low) | 0;
   });
 
@@ -440,20 +446,22 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Float", "floatValue", "()F", (runtime_, args) =>
     floatOf(runtime_, args[0]),
   );
-  runtime.registerNative("java/lang/Float", "byteValue", "()B", (runtime_, args) =>
-    floatOf(runtime_, args[0]) | 0,
-  );
-  runtime.registerNative("java/lang/Float", "shortValue", "()S", (runtime_, args) =>
-    floatOf(runtime_, args[0]) | 0,
-  );
-  runtime.registerNative("java/lang/Float", "intValue", "()I", (runtime_, args) => {
-    const value = floatOf(runtime_, args[0]);
+  const floatToInt = (value: number): number => {
     // Java 的 float→int 是向零截断；NaN→0，超范围饱和到边界。
     if (Number.isNaN(value)) return 0;
     if (value >= 2147483647) return 2147483647;
     if (value <= -2147483648) return -2147483648;
     return Math.trunc(value) | 0;
-  });
+  };
+  runtime.registerNative("java/lang/Float", "byteValue", "()B", (runtime_, args) =>
+    (floatToInt(floatOf(runtime_, args[0])) << 24) >> 24,
+  );
+  runtime.registerNative("java/lang/Float", "shortValue", "()S", (runtime_, args) =>
+    (floatToInt(floatOf(runtime_, args[0])) << 16) >> 16,
+  );
+  runtime.registerNative("java/lang/Float", "intValue", "()I", (runtime_, args) =>
+    floatToInt(floatOf(runtime_, args[0])),
+  );
   runtime.registerNative("java/lang/Float", "isNaN", "()Z", (runtime_, args) =>
     Number.isNaN(floatOf(runtime_, args[0])) ? 1 : 0,
   );
