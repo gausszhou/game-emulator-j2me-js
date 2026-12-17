@@ -45,6 +45,7 @@ export interface Graphics3DContext {
 interface TargetBinding {
   readonly handle: number;
   readonly pixels: Uint8ClampedArray;
+  readonly surface: Surface | null;
   readonly width: number;
   readonly height: number;
   readonly originX: number;
@@ -110,6 +111,7 @@ function renderTargetOf(runtime: Runtime, state: Graphics3DState): RenderTarget 
   if (!target) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定渲染目标");
   return {
     pixels: target.pixels,
+    surface: target.surface ?? undefined,
     width: target.width,
     height: target.height,
     depth: target.depth,
@@ -354,10 +356,7 @@ function buildClearSpec(state: Graphics3DState, background: BackgroundState | nu
   return {
     colorClear,
     depthClear,
-    red: (color >>> 16) & 0xff,
-    green: (color >>> 8) & 0xff,
-    blue: color & 0xff,
-    alpha,
+    argb: (alpha << 24) | (color & 0xffffff),
     hasBackgroundImage,
   };
 }
@@ -378,31 +377,27 @@ function renderDraws(
     sprites.sort((a, b) => a.layer - b.layer || Number(a.blended) - Number(b.blended));
   }
   const backend = state.backend;
-  if (backend) {
+  const hasGeometry = draws.length > 0 || sprites.length > 0;
+  const lighting = hasGeometry ? buildLighting(state, cameraWorld) : undefined;
+  const view = makeRenderView(runtime, state, camera, cameraWorld, lighting ?? undefined);
+  if (backend && view) {
     try {
-      const hasGeometry = draws.length > 0 || sprites.length > 0;
-      const lighting = hasGeometry ? buildLighting(state, cameraWorld) : undefined;
-      const view = makeRenderView(runtime, state, camera, cameraWorld, lighting ?? undefined);
-      if (view) {
-        const handled = backend.renderFrame({
-          target: view.target,
-          view,
-          draws,
-          sprites,
-          clear: clear ? buildClearSpec(state, background) : null,
-        });
-        if (handled) return;
-      }
+      const handled = backend.renderFrame({
+        target: view.target,
+        view,
+        draws,
+        sprites,
+        clear: clear ? buildClearSpec(state, background) : null,
+      });
+      if (handled) return;
     } catch (error) {
       // 后端异常不能中断游戏：回落到软件光栅器。
       console.warn("[m3g] GPU 后端渲染失败，回落软件光栅器", error);
     }
   }
-  if (state.target) backend?.invalidateGpuFrame?.(state.target.pixels);
+  if (state.target && !clear) backend?.invalidateGpuFrame?.(state.target.pixels);
   if (clear) clearWithBackground(runtime, state, background);
   if (draws.length === 0 && sprites.length === 0) return;
-  const lighting = buildLighting(state, cameraWorld);
-  const view = makeRenderView(runtime, state, camera, cameraWorld, lighting ?? undefined);
   if (!view) return;
   for (const draw of draws) drawSubmesh(view, draw);
   for (const sprite of sprites) drawSprite(view, sprite);
@@ -426,6 +421,7 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
     binding = {
       handle: targetHandle,
       pixels: surface.pixels,
+      surface: surface instanceof Surface ? surface : null,
       width: surface.width,
       height: surface.height,
       originX: tx,
@@ -452,6 +448,7 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
     binding = {
       handle: targetHandle,
       pixels: image.pixels,
+      surface: null,
       width: image.width,
       height: image.height,
       originX: 0,

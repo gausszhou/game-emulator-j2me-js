@@ -43,7 +43,10 @@ import {
   type FramePresenter,
   type PixelSurface,
 } from "./presenter.ts";
-import { createM3gWebGlBackend, readM3gBackendPreference } from "./m3gBackend.ts";
+import {
+  createM3gBackendSlot,
+  syncM3gBackend,
+} from "./m3gBackend.ts";
 import {
   initialRendererMode,
   saveRendererMode,
@@ -70,7 +73,8 @@ interface LastBoot {
   index: number;
 }
 
-export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
+export function useEmulator(screenHost: Ref<HTMLElement | null>) {
+  const canvas = ref<HTMLCanvasElement | null>(null);
   const status = ref("");
   const paused = ref(false);
   const fps = ref(0);
@@ -123,7 +127,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   let padStart = false;
   let presenter: FramePresenter | null = null;
   let lastPresented: { surface: PixelSurface; filter: RenderFilter } | null = null;
-  let m3gBackend: ReturnType<typeof createM3gWebGlBackend> = null;
+  const m3gSlot = createM3gBackendSlot();
 
   // 缩放由外层 .device 的 CSS zoom 统一处理，canvas 只负责填满屏幕。
   const canvasStyle = computed(() => ({}));
@@ -182,18 +186,37 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         return presenter?.kind ?? null;
       },
       get m3gRenderer() {
-        return m3gBackend?.kind ?? null;
+        return m3gSlot.active?.kind ?? null;
       },
     };
   }
 
+  /** 创建并挂载直接模式的 canvas；由宿主而非模板持有，才能接住呈现器的 2D 回落画布。 */
+  function ensureCanvas(): HTMLCanvasElement | null {
+    if (canvas.value) return canvas.value;
+    const hostElement = screenHost.value;
+    if (!hostElement) return null;
+    const element = document.createElement("canvas");
+    element.width = 240;
+    element.height = 320;
+    hostElement.replaceChildren(element);
+    canvas.value = element;
+    return element;
+  }
+
   function ensurePresenter(): FramePresenter | null {
-    if (!canvas.value) return null;
+    const target = ensureCanvas();
+    if (!target) return null;
     if (!presenter) {
       presenter = createFramePresenter(
-        canvas.value,
+        target,
         rendererMode.value === "webgl" ? "webgl" : "2d",
       );
+      if (presenter.canvas !== target) {
+        target.replaceWith(presenter.canvas);
+        canvas.value = presenter.canvas;
+      }
+      syncM3gBackend(m3gSlot, rendererMode.value, presenter);
     }
     return presenter;
   }
@@ -202,23 +225,50 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     const active = ensurePresenter();
     if (!active) return;
     lastPresented = { surface, filter };
-    const gpuFrame = m3gBackend?.getCompositedFrame(surface.pixels) ?? null;
+    const gpuFrame = m3gSlot.getCompositedFrame(surface.pixels) ?? null;
     active.present(surface, filter, gpuFrame);
   }
 
-  // 切换渲染器会替换 canvas（同一 canvas 不能从 WebGL context 切回 2D），
-  // 新元素挂载后重建呈现器并立即重放当前帧。
-  watch(canvas, (next, previous) => {
-    if (next === previous) return;
+  function disposePresenter(): void {
     if (presenter) {
       presenter.dispose();
       presenter = null;
     }
-    m3gBackend?.dispose();
-    m3gBackend = null;
-    if (!next) return;
+    m3gSlot.set(null);
+  }
+
+  // 切换渲染器会替换 canvas（同一 canvas 不能从 WebGL context 切回 2D），
+  // 新元素挂载后重建呈现器并立即重放当前帧。
+  function remountCanvas(): void {
+    const previous = canvas.value;
+    disposePresenter();
+    const hostElement = screenHost.value;
+    if (hostElement) {
+      const next = document.createElement("canvas");
+      next.width = 240;
+      next.height = 320;
+      if (previous && previous.parentNode === hostElement) {
+        hostElement.replaceChild(next, previous);
+      } else {
+        hostElement.replaceChildren(next);
+      }
+      canvas.value = next;
+    } else {
+      canvas.value = null;
+    }
+    ensurePresenter();
     if (host && !host.destroyed) present();
     else if (lastPresented) presentSurface(lastPresented.surface, lastPresented.filter);
+  }
+
+  watch(screenHost, (next, previous) => {
+    if (next === previous) return;
+    if (!next) {
+      disposePresenter();
+      canvas.value = null;
+      return;
+    }
+    if (!canvas.value) ensureCanvas();
   });
 
   /**
@@ -396,17 +446,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value, "j2mejs", fontSize.value));
       installDiagnostics();
       const size = resolveScreenSize(screenSize.value);
-      if (!m3gBackend && rendererMode.value === "webgl") {
-        const m3gPreference = readM3gBackendPreference();
-        if (m3gPreference !== "software") {
-          const activePresenter = ensurePresenter();
-          const sharedGl = activePresenter?.webgl2Context;
-          m3gBackend = createM3gWebGlBackend(
-            m3gPreference,
-            sharedGl ? { gl: sharedGl } : undefined,
-          );
-        }
-      }
+      ensurePresenter();
       const appHost = new DisplayHost(
         size.width,
         size.height,
@@ -418,7 +458,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         localStoragePimStorage,
         "direct",
         getBrowserHostServices(),
-        m3gBackend ?? undefined,
+        m3gSlot,
       );
       appHost.enableEventThread();
       installLcdui(runtime, appHost);
@@ -487,12 +527,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     if (rendererMode.value === mode) return;
     rendererMode.value = mode;
     saveRendererMode(mode);
-    if (mode === "canvas2d") {
-      // 旧运行时里的 M3G 后端也停掉并回落软件；下次启动会按新模式重建。
-      m3gBackend?.dispose();
-      m3gBackend = null;
-    }
-    // canvas 元素的 :key 会随 rendererMode 替换，ref watcher 负责重建并重放当前帧。
+    remountCanvas();
   }
 
   /** 字体切换后重画当前 Displayable（暂停/静态标题页同样立即生效）。 */
@@ -897,6 +932,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   function start(): void {
     const capture = new URLSearchParams(window.location.search).has("capture");
     installFrameHook();
+    ensureCanvas();
     if (canvas.value && !capture) {
       const size = resolveScreenSize(screenSize.value);
       const placeholder = new Surface(size.width, size.height);
@@ -916,8 +952,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     presenter?.dispose();
     presenter = null;
     lastPresented = null;
-    m3gBackend?.dispose();
-    m3gBackend = null;
+    m3gSlot.dispose();
   }
 
   return {
@@ -940,6 +975,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     screenSize,
     deviceProfile,
     canvasStyle,
+    canvas,
     start,
     dispose,
     loadJar,

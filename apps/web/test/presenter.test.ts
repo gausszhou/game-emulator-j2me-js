@@ -81,6 +81,55 @@ describe("呈现器选择", () => {
     expect(presenter.kind).toBe("2d");
     expect(calls).toEqual(["2d"]);
   });
+
+  it("显式 webgl 偏好仍会探测 WebGL 并在不可用时回落 2D", () => {
+    const { canvas, calls } = makeCanvas();
+    const presenter = createFramePresenter(canvas, "webgl");
+    expect(presenter.kind).toBe("2d");
+    expect(presenter.canvas).toBe(canvas);
+    expect(calls).toEqual(["webgl2", "webgl", "2d"]);
+  });
+
+  it("WebGL context 已占用但构造失败时换新 canvas 回落 2D", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const calls: string[] = [];
+    const context = {
+      lastImage: undefined as FakeImageData | undefined,
+      putImageData(image: FakeImageData) {
+        this.lastImage = image;
+      },
+    };
+    const fresh = {
+      width: 0,
+      height: 0,
+      getContext(kind: string) {
+        return kind === "2d" ? context : null;
+      },
+    };
+    const canvas = {
+      width: 0,
+      height: 0,
+      ownerDocument: {
+        createElement(tag: string) {
+          expect(tag).toBe("canvas");
+          return fresh;
+        },
+      },
+      getContext(kind: string) {
+        calls.push(kind);
+        if (kind === "webgl2") return {};
+        return null;
+      },
+    };
+    const presenter = createFramePresenter(
+      canvas as unknown as HTMLCanvasElement,
+      "webgl",
+    );
+    expect(presenter.kind).toBe("2d");
+    expect(presenter.canvas).toBe(fresh as unknown as HTMLCanvasElement);
+    expect(calls).toEqual(["webgl2", "2d"]);
+    warn.mockRestore();
+  });
 });
 
 describe("2D 回落呈现", () => {

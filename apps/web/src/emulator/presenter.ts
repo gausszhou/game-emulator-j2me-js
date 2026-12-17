@@ -1,4 +1,6 @@
 import { applyRenderFilter, type RenderFilter } from "./renderFilter.ts";
+import { createGlProgram, type AnyGl } from "./glShaders.ts";
+import { resolveRendererMode } from "./rendererMode.ts";
 
 /** 渲染目标的最小像素源（RGBA，行优先）。 */
 export interface PixelSurface {
@@ -40,15 +42,8 @@ export interface FramePresenter {
 /** 解析 `?renderer=` 参数；未知值回落到 Canvas2D 默认。 */
 export function resolveRendererPreference(raw: string | null | undefined): RendererPreference {
   const value = (raw ?? "").trim().toLowerCase();
-  if (value === "2d" || value === "canvas2d" || value === "canvas") return "2d";
-  if (value === "webgl" || value === "webgl2" || value === "webgl1") return "webgl";
   if (value === "auto") return "auto";
-  return "2d";
-}
-
-export function readRendererPreference(): RendererPreference {
-  if (typeof window === "undefined") return "auto";
-  return resolveRendererPreference(new URLSearchParams(window.location.search).get("renderer"));
+  return resolveRendererMode(value) === "webgl" ? "webgl" : "2d";
 }
 
 /**
@@ -90,46 +85,8 @@ class Canvas2dPresenter implements FramePresenter {
   }
 }
 
-type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
-
-function createShader(gl: AnyGl, type: number, source: string): WebGLShader {
-  const shader = gl.createShader(type);
-  if (!shader) throw new Error("WebGL 创建 shader 失败");
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader) ?? "未知错误";
-    gl.deleteShader(shader);
-    throw new Error(`WebGL shader 编译失败：${log}`);
-  }
-  return shader;
-}
-
-function createProgram(gl: AnyGl, vertexSource: string, fragmentSource: string): WebGLProgram {
-  const vertex = createShader(gl, gl.VERTEX_SHADER, vertexSource);
-  const fragment = createShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  const program = gl.createProgram();
-  if (!program) {
-    gl.deleteShader(vertex);
-    gl.deleteShader(fragment);
-    throw new Error("WebGL 创建 program 失败");
-  }
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fragment);
-  gl.linkProgram(program);
-  gl.deleteShader(vertex);
-  gl.deleteShader(fragment);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const log = gl.getProgramInfoLog(program) ?? "未知错误";
-    gl.deleteProgram(program);
-    throw new Error(`WebGL program 链接失败：${log}`);
-  }
-  return program;
-}
-
-function shaderSources(webgl2: boolean): { vertex: string; fragment: string } {
-  const filterBody = `
-    vec4 color = textureColor;
+function lcdFilterSource(): string {
+  return `
     if (uFilter == 1) {
       vec2 pixel = floor(vUv * uSize);
       float fx = mod(pixel.x, 2.0);
@@ -142,6 +99,10 @@ function shaderSources(webgl2: boolean): { vertex: string; fragment: string } {
       color = vec4(rounded, color.a);
     }
   `;
+}
+
+function shaderSources(webgl2: boolean): { vertex: string; fragment: string } {
+  const filterBody = lcdFilterSource();
   if (webgl2) {
     return {
       vertex: `#version 300 es
@@ -161,6 +122,7 @@ uniform int uFilter;
 out vec4 outColor;
 void main() {
   vec4 textureColor = texture(uTexture, vUv);
+  vec4 color = textureColor;
   ${filterBody}
   outColor = color;
 }`,
@@ -185,6 +147,7 @@ uniform vec2 uSize;
 uniform int uFilter;
 void main() {
   vec4 textureColor = texture2D(uTexture, vUv);
+  vec4 color = textureColor;
   ${filterBody}
   gl_FragColor = color;
 }`,
@@ -192,6 +155,7 @@ void main() {
 }
 
 function compositeFragmentShader(): string {
+  const filterBody = lcdFilterSource();
   return `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -205,17 +169,7 @@ void main() {
   vec4 overlay = texture(uOverlay, vUv);
   vec3 rgb = overlay.rgb * overlay.a + base.rgb * (1.0 - overlay.a);
   vec4 color = vec4(rgb, 1.0);
-  if (uFilter == 1) {
-    vec2 pixel = floor(vUv * uSize);
-    float fx = mod(pixel.x, 2.0);
-    float fy = mod(pixel.y, 2.0);
-    float factor = 1.0;
-    if (fx > 0.5 || fy > 0.5) {
-      factor = (fx > 0.5 && fy > 0.5) ? 0.7225 : 0.85;
-    }
-    vec3 rounded = floor(color.rgb * factor * 255.0 + 0.5) / 255.0;
-    color = vec4(rounded, 1.0);
-  }
+  ${filterBody}
   outColor = color;
 }`;
 }
@@ -271,6 +225,8 @@ class WebGlFramePresenter implements FramePresenter {
     this.onContextLost = (event: Event) => {
       event.preventDefault();
       this.lost = true;
+      // 共享上下文的 M3G 场景纹理在丢失后已失效，恢复时不能再重放旧帧。
+      this.lastGpuFrame = null;
     };
     this.onContextRestored = () => {
       if (this.disposed) return;
@@ -287,7 +243,7 @@ class WebGlFramePresenter implements FramePresenter {
   private initResources(): void {
     const gl = this.gl;
     const sources = shaderSources(this.webgl2);
-    this.program = createProgram(gl, sources.vertex, sources.fragment);
+    this.program = createGlProgram(gl, sources.vertex, sources.fragment);
     this.positionLocation = gl.getAttribLocation(this.program, "aPosition");
     this.texCoordLocation = gl.getAttribLocation(this.program, "aTexCoord");
     this.textureUniform = gl.getUniformLocation(this.program, "uTexture");
@@ -296,7 +252,7 @@ class WebGlFramePresenter implements FramePresenter {
 
     if (this.webgl2) {
       const gl2 = gl as WebGL2RenderingContext;
-      this.compositeProgram = createProgram(gl2, sources.vertex, compositeFragmentShader());
+      this.compositeProgram = createGlProgram(gl2, sources.vertex, compositeFragmentShader());
       this.compositePositionLocation = gl2.getAttribLocation(this.compositeProgram, "aPosition");
       this.compositeTexCoordLocation = gl2.getAttribLocation(this.compositeProgram, "aTexCoord");
       this.compositeBaseUniform = gl2.getUniformLocation(this.compositeProgram, "uBase");
@@ -535,10 +491,19 @@ export function createFramePresenter(
     }
   }
   const context = canvas.getContext("2d");
-  if (!context) {
+  if (context) return new Canvas2dPresenter(canvas, context);
+  // WebGL 上下文已经绑定到这块 canvas，无法再切回 2D：换一块新 canvas 回落，
+  // 由调用方改用呈现器暴露的 canvas（`presenter.canvas`）。
+  const documentRef = canvas.ownerDocument ?? (typeof document === "undefined" ? null : document);
+  if (!documentRef) {
     throw new Error("无法获取 canvas 2D 上下文");
   }
-  return new Canvas2dPresenter(canvas, context);
+  const fallback = documentRef.createElement("canvas");
+  const fallbackContext = fallback.getContext("2d");
+  if (!fallbackContext) {
+    throw new Error("无法获取 canvas 2D 上下文");
+  }
+  return new Canvas2dPresenter(fallback, fallbackContext);
 }
 
 /**

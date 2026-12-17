@@ -272,7 +272,7 @@ export function installGame(
       target.set(source.length === length ? source : source.subarray(0, length));
       if (target.length > length) target.fill(0, length);
     }
-    host.m3gBackend?.transferGpuFrame?.(source, target);
+    host.m3gBackend?.transferGpuFrame?.(source, target, host.surface);
     host.repaintRequested = true;
     return undefined;
   });

@@ -8,6 +8,14 @@ export class Surface {
   readonly width: number;
   readonly height: number;
   readonly pixels: Uint8ClampedArray;
+  /**
+   * 透明叠加层模式（只有宿主 GPU 直接合成路径会开启）。
+   *
+   * 开启时像素以直通 RGBA（非预乘）表示相对下层场景的叠加内容：alpha 记录
+   * 覆盖度，未绘制像素保持透明。宿主呈现器会先采样下层场景纹理，再按
+   * source-over 与该叠加层合成；普通 Surface 始终保持默认的 `false`。
+   */
+  overlay = false;
 
   constructor(width: number, height: number) {
     if (

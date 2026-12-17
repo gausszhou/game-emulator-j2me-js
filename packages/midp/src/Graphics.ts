@@ -38,6 +38,8 @@ export interface PixelBuffer {
   readonly width: number;
   readonly height: number;
   readonly pixels: Uint8ClampedArray;
+  /** 仅 Surface 支持：GPU 直接合成时的透明叠加层标记。 */
+  readonly overlay?: boolean;
 }
 
 /**
@@ -598,6 +600,10 @@ export class Graphics {
     if (effective <= 0) return;
     const index = (y * this.surface.width + x) * 4;
     const target = this.surface.pixels;
+    if (this.surface.overlay) {
+      this.blendOverlayPixel(index, red, green, blue, effective / 255);
+      return;
+    }
     if (effective >= 255) {
       target[index] = red;
       target[index + 1] = green;
@@ -610,6 +616,31 @@ export class Graphics {
     target[index + 1] = Math.round(green * ratio + target[index + 1] * (1 - ratio));
     target[index + 2] = Math.round(blue * ratio + target[index + 2] * (1 - ratio));
     target[index + 3] = 255;
+  }
+
+  /**
+   * 透明叠加层的 Source Over：输出直通 RGBA（非预乘），alpha 记录覆盖度。
+   *
+   * GPU 呈现器会按 `overlay.rgb * overlay.a + base.rgb * (1 - overlay.a)`
+   * 与下层场景合成；因此这里不能像普通不透明目标那样把 alpha 固定写成 255。
+   */
+  private blendOverlayPixel(
+    index: number,
+    red: number,
+    green: number,
+    blue: number,
+    sourceAlpha: number,
+  ): void {
+    const target = this.surface.pixels;
+    const destAlpha = (target[index + 3] ?? 0) / 255;
+    const outAlpha = sourceAlpha + destAlpha * (1 - sourceAlpha);
+    if (outAlpha <= 0) return;
+    const sourceWeight = sourceAlpha / outAlpha;
+    const destWeight = (destAlpha * (1 - sourceAlpha)) / outAlpha;
+    target[index] = Math.round(red * sourceWeight + (target[index] ?? 0) * destWeight);
+    target[index + 1] = Math.round(green * sourceWeight + (target[index + 1] ?? 0) * destWeight);
+    target[index + 2] = Math.round(blue * sourceWeight + (target[index + 2] ?? 0) * destWeight);
+    target[index + 3] = Math.round(outAlpha * 255);
   }
 
   drawImage(
@@ -892,6 +923,10 @@ export class Graphics {
           pixels[index + 3] = 255;
         } else if (this.alpha > 0) {
           const ratio = this.alpha / 255;
+          if (this.surface.overlay) {
+            this.blendOverlayPixel(index, red, green, blue, ratio);
+            continue;
+          }
           pixels[index] = Math.round((pixels[index] ?? 0) * (1 - ratio) + red * ratio);
           pixels[index + 1] = Math.round((pixels[index + 1] ?? 0) * (1 - ratio) + green * ratio);
           pixels[index + 2] = Math.round((pixels[index + 2] ?? 0) * (1 - ratio) + blue * ratio);
@@ -925,6 +960,10 @@ export class Graphics {
     if (this.alpha <= 0) return;
     // setAlpha 生效时按 alpha 混合到已有像素上。
     const ratio = this.alpha / 255;
+    if (this.surface.overlay) {
+      this.blendOverlayPixel(index, red, green, blue, ratio);
+      return;
+    }
     this.surface.pixels[index] = Math.round(this.surface.pixels[index] * (1 - ratio) + red * ratio);
     this.surface.pixels[index + 1] = Math.round(this.surface.pixels[index + 1] * (1 - ratio) + green * ratio);
     this.surface.pixels[index + 2] = Math.round(this.surface.pixels[index + 2] * (1 - ratio) + blue * ratio);

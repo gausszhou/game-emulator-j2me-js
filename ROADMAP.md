@@ -579,7 +579,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)、
 > [ADR-0017](docs/adr/0017-m3g-renderer.md)。唯一需要新渲染子系统的项。
-> **技术选型：软件光栅器为基准实现，WebGL 作为可选 `RenderBackend` 通过 PAL 注入**
+> **技术选型：软件光栅器为基准实现，WebGL 作为可选 `M3gRenderBackend` 由浏览器宿主实现并注入（ADR-0031）**
 > （Node 无 WebGL，只做 GL 会破坏「浏览器与 Node 都能跑」）。
 >
 > API 目标为 JSR-184（M3G 1.1，`javax.microedition.m3g.*` 的 30 个类）。
@@ -817,6 +817,10 @@ M9 的 DirectGraphics 像素运算、FullCanvas 自动全屏与 DeviceControl/So
 | [0027](docs/adr/0027-pim-calendar-events-todos.md) | JSR-75 PIM 增加 EVENT_LIST / TODO_LIST、vCalendar 串行格式与事件/待办持久化 | ✅ 已实施 |
 | [0028](docs/adr/0028-zrender-symbian-ui.md) | Symbian UI 用 zrender 重绘：OS 层只留快照与纯布局，新增浏览器渲染包；OS 界面点击、MIDlet 触屏暂缓 | ✅ 已实施 |
 | [0029](docs/adr/0029-browser-host-services-and-service-details.md) | 浏览器默认硬件映射；MMAPI 采集/视频生命周期、WMA 端口/MMS/CBS、M3D 光照/材质/裁剪/点精灵 | ✅ 已实施（修订 0024） |
+| [0030](docs/adr/0030-webgl-frame-presenter.md) | Web 宿主可选 WebGL 呈现器：零拷贝上传、shader LCD 滤镜、2D 回落（默认选择由 0032 修订） | ✅ 已实施 |
+| [0031](docs/adr/0031-m3g-optional-webgl-backend.md) | M3G 可选 WebGL2 后端：MIDP 接口 + 浏览器实现，CPU 顶点语义 + GPU 光栅化，失败整帧回落软件 | ✅ 已实施 |
+| [0032](docs/adr/0032-default-canvas2d-presenter.md) | Web 宿主默认 Canvas2D 呈现器：设置缺省 2D、presenter 默认不探测 WebGL，WebGL/M3G GPU 显式开启 | ✅ 已实施 |
+| [0033](docs/adr/0033-gpu-overlay-and-host-owned-canvas.md) | GPU 透明叠加层标记、M3G 后端热切换槽、context lost 回落与宿主 canvas 归属 | ✅ 已实施 |
 
 ---
 

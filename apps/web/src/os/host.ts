@@ -20,9 +20,9 @@ import {
   type FramePresenter,
 } from "../emulator/presenter.ts";
 import {
-  createM3gWebGlBackend,
-  readM3gBackendPreference,
-  type WebM3gRenderBackend,
+  createM3gBackendSlot,
+  syncM3gBackend,
+  type WebM3gBackendSlot,
 } from "../emulator/m3gBackend.ts";
 import { loadRendererMode, type RendererMode } from "../emulator/rendererMode.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
@@ -98,7 +98,7 @@ export class OsHost {
   private readonly canvas: HTMLCanvasElement;
   private readonly ui: SymbianUi;
   private appFramePresenter: FramePresenter;
-  private m3gBackend: WebM3gRenderBackend | null;
+  private readonly m3gSlot: WebM3gBackendSlot = createM3gBackendSlot();
   private rendererMode: RendererMode;
   private readonly storage: OsStorage;
   private readonly maxTasks: number;
@@ -200,16 +200,11 @@ export class OsHost {
     this.appFramePresenter = createOffscreenPresenter(
       this.rendererMode === "webgl" ? "webgl" : "2d",
     );
-    const m3gPreference = readM3gBackendPreference();
-    const sharedGl = this.appFramePresenter.webgl2Context;
-    this.m3gBackend =
-      this.rendererMode === "webgl" && m3gPreference !== "software"
-        ? createM3gWebGlBackend(m3gPreference, sharedGl ? { gl: sharedGl } : undefined)
-        : null;
+    syncM3gBackend(this.m3gSlot, this.rendererMode, this.appFramePresenter);
     this.ui = new SymbianUi(this.canvas, {
       fontMode: this.fontRenderMode,
       presentAppFrame: (surface) => {
-        const gpuFrame = this.m3gBackend?.getCompositedFrame(surface.pixels) ?? null;
+        const gpuFrame = this.m3gSlot.getCompositedFrame(surface.pixels) ?? null;
         this.appFramePresenter.present(surface, this.renderFilter, gpuFrame);
         return this.appFramePresenter.canvas;
       },
@@ -321,19 +316,8 @@ export class OsHost {
     if (mode === this.rendererMode) return;
     this.rendererMode = mode;
     this.appFramePresenter.dispose();
-    this.m3gBackend?.dispose();
-    this.m3gBackend = null;
     this.appFramePresenter = createOffscreenPresenter(mode === "webgl" ? "webgl" : "2d");
-    if (mode === "webgl") {
-      const preference = readM3gBackendPreference();
-      if (preference !== "software") {
-        const sharedGl = this.appFramePresenter.webgl2Context;
-        this.m3gBackend = createM3gWebGlBackend(
-          preference,
-          sharedGl ? { gl: sharedGl } : undefined,
-        );
-      }
-    }
+    syncM3gBackend(this.m3gSlot, mode, this.appFramePresenter);
     this.present();
   }
 
@@ -585,7 +569,7 @@ export class OsHost {
         fileStorage: this.fileStorage,
         pimStorage: this.pimStorage,
         services: this.services,
-        m3gBackend: this.m3gBackend ?? undefined,
+        m3gBackend: this.m3gSlot,
       });
       session.start();
       const now = Date.now();
@@ -935,7 +919,7 @@ export class OsHost {
   dispose(): void {
     this.stop();
     this.appFramePresenter.dispose();
-    this.m3gBackend?.dispose();
+    this.m3gSlot.dispose();
   }
 
   /** 应用商店清单由浏览器宿主读取 samples.json 后注入。 */

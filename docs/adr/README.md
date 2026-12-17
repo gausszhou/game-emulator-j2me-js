@@ -36,6 +36,7 @@
 | [ADR-0030](./0030-webgl-frame-presenter.md) | Web 宿主可选 WebGL 呈现器：零拷贝上传、shader LCD 滤镜、2D fallback；OS 模式应用帧由宿主注入 | 接受（默认选择由 ADR-0032 修订为 Canvas2D） |
 | [ADR-0031](./0031-m3g-optional-webgl-backend.md) | M3G 可选 WebGL2 后端：MIDP 接口 + 浏览器实现，CPU 顶点语义 + GPU 光栅化，失败整帧回落软件 | 接受（默认 Canvas2D 下不启用，见 ADR-0032） |
 | [ADR-0032](./0032-default-canvas2d-presenter.md) | Web 宿主默认 Canvas2D 呈现器：设置缺省 2D、presenter 默认不探测 WebGL，WebGL/M3G GPU 显式开启 | 接受 |
+| [ADR-0033](./0033-gpu-overlay-and-host-owned-canvas.md) | GPU 透明叠加层标记、M3G 后端热切换槽、context lost 回落与宿主持有 canvas 的 2D 回落 | 接受 |
 
 ## 写作约定
 

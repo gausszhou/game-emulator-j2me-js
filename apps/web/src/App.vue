@@ -21,7 +21,7 @@ import {
 import { publicUrl } from "./publicUrl.ts";
 
 
-const canvas = ref<HTMLCanvasElement | null>(null);
+const screenHost = ref<HTMLElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const settingsOpen = ref(new URLSearchParams(window.location.search).has("settings"));
 const keymapOpen = ref(new URLSearchParams(window.location.search).has("keymap"));
@@ -99,7 +99,8 @@ const {
   selectMidlet,
   loadJar,
   running,
-} = useEmulator(canvas);
+  canvas,
+} = useEmulator(screenHost);
 
 const activeProfile = computed(() => resolveDeviceProfile(deviceProfile.value));
 
@@ -340,11 +341,12 @@ function onPointerUp(event: PointerEvent): void {
   if (!target) return;
   const key = target.getAttribute("data-key") ?? undefined;
   if (key === undefined) return;
-  if (osMode.value && osHost) {
-    osHost.handleKeyUp(Number(key));
-    return;
-  }
-  keyUp(Number(key));
+  releaseKey(Number(key));
+}
+
+function releaseKey(key: number): void {
+  if (osMode.value && osHost) osHost.handleKeyUp(key);
+  else keyUp(key);
 }
 
 function onPointerCancel(event: PointerEvent): void {
@@ -358,7 +360,7 @@ function onPointerCancel(event: PointerEvent): void {
   const target = element.closest("[data-key]");
   if (!target) return;
   const key = target.getAttribute("data-key") ?? undefined;
-  if (key !== undefined) keyUp(Number(key));
+  if (key !== undefined) releaseKey(Number(key));
 }
 
 function onOsKeyDown(event: KeyboardEvent): void {
@@ -492,7 +494,12 @@ function onWindowDrop(event: DragEvent): void {
 </script>
 
 <template>
-  <main class="app" :class="{ 'app--capture': capture }">
+  <main
+    class="app"
+    :class="{ 'app--capture': capture }"
+    @contextmenu.prevent
+    @selectstart.prevent
+  >
     <div class="device-stage">
       <header class="toolbar">
         <div class="toolbar__actions">
@@ -557,12 +564,11 @@ function onWindowDrop(event: DragEvent): void {
         @pointerdown="onPointerDown"
         @pointerup="onPointerUp"
         @pointercancel="onPointerCancel"
-        @contextmenu.prevent
       >
         <p class="debug device__fps" aria-label="帧率">FPS {{ fps }}</p>
         <div class="device__screen">
           <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
-          <canvas v-else :key="rendererMode" ref="canvas" width="240" height="320" @click="pickFile" />
+          <div v-else ref="screenHost" class="device__screen__host" @click="pickFile" />
         </div>
 
       <div class="device__keypad">

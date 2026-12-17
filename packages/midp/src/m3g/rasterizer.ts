@@ -1,4 +1,5 @@
 import type { Runtime } from "@gausszhou/j2me-cldc";
+import type { Surface } from "@gausszhou/j2me-pal";
 import { matApply4, matMul, type Mat4 } from "./math.ts";
 import {
   AppearanceState,
@@ -29,6 +30,8 @@ export interface RenderTarget {
   readonly depthEnabled: boolean;
   /** 目标是宿主可直接合成的普通 Surface（非 Image2D）时可保留 GPU 纹理。 */
   readonly gpuComposable?: boolean;
+  /** 目标对应的核心 Surface；GPU 直接合成时用于标记透明叠加层。 */
+  readonly surface?: Surface;
 }
 
 export interface Rect {
@@ -715,9 +718,7 @@ function rasterizeTriangle(
   }
 }
 
-/** 处理一个子网格（一个 VertexBuffer + IndexBuffer + Appearance）。 */
-
-export interface BackendVertexState {
+interface BackendVertexState {
   readonly runtime: Runtime;
   readonly vertexCount: number;
   readonly clipPos: Float64Array;
@@ -1048,210 +1049,24 @@ export function prepareM3gBackendDraw(view: RenderView, call: DrawCall): M3gBack
   return { vertices, vertexCount: triangleCount * 3, textures: buildTextureUnits(call) };
 }
 
+/** 处理一个子网格（一个 VertexBuffer + IndexBuffer + Appearance）。 */
 export function drawSubmesh(view: RenderView, call: DrawCall): void {
-  const { runtime } = view;
-  if (!call.vertices) throwJava(runtime, "java/lang/NullPointerException", "render vertices 为空");
-  if (!call.triangles) throwJava(runtime, "java/lang/NullPointerException", "render triangles 为空");
-  if (!call.appearance) throwJava(runtime, "java/lang/NullPointerException", "render appearance 为空");
-  const vertices = call.vertices;
-  const positions = vertices.positions;
-  if (!positions) throwJava(runtime, "java/lang/NullPointerException", "VertexBuffer 缺少 positions");
-  const vertexCount = vertices.vertexCount();
-  const triangles = call.triangles.triangles;
-  if (vertexCount === 0 || triangles.length === 0) return;
-
-  // 读取每个顶点的属性（不做复杂对象分配）。
-  const clipPos = new Float64Array(vertexCount * 4);
-  const colors = new Float32Array(vertexCount * 4);
-  const baseColors = new Float32Array(vertexCount * 4);
-  const worldPositions = new Float32Array(vertexCount * 3);
-  const vertexNormals = new Float32Array(vertexCount * 3);
-  const uvs = new Float32Array(vertexCount * 4);
-  const material = call.appearance.material;
-  const tracking = material ? material.vertexColorTracking && vertices.colors !== null : false;
-  const materialColor = material ? rgbaFromArgb(material.diffuse) : null;
-  const defaultColor = rgbaFromArgb(vertices.defaultColor);
-  const posData = positions.data;
-  const posScale = vertices.positionScale;
-  const pBias = vertices.positionBias;
-  const colorArray = vertices.colors;
-  const normalArray = vertices.normals;
-  const tex0 = vertices.texCoords[0] ?? null;
-  const tex1 = vertices.texCoords[1] ?? null;
-  const lighting = view.lighting;
-  const flatShading = (call.appearance.polygonMode ?? DEFAULT_POLYGON).shading === 164;
-  const viewModel = matMul(view.viewMatrix, call.modelMatrix);
-  const clipMatrix = matMul(view.projection, viewModel);
-  const cm0 = clipMatrix[0]!;
-  const cm1 = clipMatrix[1]!;
-  const cm2 = clipMatrix[2]!;
-  const cm3 = clipMatrix[3]!;
-  const cm4 = clipMatrix[4]!;
-  const cm5 = clipMatrix[5]!;
-  const cm6 = clipMatrix[6]!;
-  const cm7 = clipMatrix[7]!;
-  const cm8 = clipMatrix[8]!;
-  const cm9 = clipMatrix[9]!;
-  const cm10 = clipMatrix[10]!;
-  const cm11 = clipMatrix[11]!;
-  const cm12 = clipMatrix[12]!;
-  const cm13 = clipMatrix[13]!;
-  const cm14 = clipMatrix[14]!;
-  const cm15 = clipMatrix[15]!;
-  const model = call.modelMatrix;
-  const mm0 = model[0]!;
-  const mm1 = model[1]!;
-  const mm2 = model[2]!;
-  const mm3 = model[3]!;
-  const mm4 = model[4]!;
-  const mm5 = model[5]!;
-  const mm6 = model[6]!;
-  const mm7 = model[7]!;
-  const mm8 = model[8]!;
-  const mm9 = model[9]!;
-  const mm10 = model[10]!;
-  const mm11 = model[11]!;
-
-  for (let i = 0; i < vertexCount; i += 1) {
-    const basePos = i * 3;
-    let rawX = posData[basePos]!;
-    let rawY = posData[basePos + 1]!;
-    let rawZ = posData[basePos + 2]!;
-    if (call.morph) {
-      const baseX = rawX;
-      const baseY = rawY;
-      const baseZ = rawZ;
-      for (let targetIndex = 0; targetIndex < call.morph.targets.length; targetIndex += 1) {
-        const weight = call.morph.weights[targetIndex] ?? 0;
-        if (weight === 0) continue;
-        const target = call.morph.targets[targetIndex]!.positions;
-        if (!target) continue;
-        const tbase = i * 3;
-        rawX += weight * (target.data[tbase]! - baseX);
-        rawY += weight * (target.data[tbase + 1]! - baseY);
-        rawZ += weight * (target.data[tbase + 2]! - baseZ);
-      }
-    }
-    let ox = rawX * posScale + pBias[0]!;
-    let oy = rawY * posScale + pBias[1]!;
-    let oz = rawZ * posScale + pBias[2]!;
-    if (call.skin) {
-      let totalWeight = 0;
-      let skinnedX = 0;
-      let skinnedY = 0;
-      let skinnedZ = 0;
-      for (const binding of call.skin.bindings) {
-        if (i < binding.firstVertex || i >= binding.firstVertex + binding.vertexCount) continue;
-        if (binding.weight === 0) continue;
-        const [dx, dy, dz] = matApply4(binding.deform, ox, oy, oz, 1);
-        totalWeight += binding.weight;
-        skinnedX += dx * binding.weight;
-        skinnedY += dy * binding.weight;
-        skinnedZ += dz * binding.weight;
-      }
-      if (totalWeight > 0) {
-        ox = skinnedX / totalWeight;
-        oy = skinnedY / totalWeight;
-        oz = skinnedZ / totalWeight;
-      }
-    }
-    const clipBase = i * 4;
-    clipPos[clipBase] = cm0 * ox + cm1 * oy + cm2 * oz + cm3;
-    clipPos[clipBase + 1] = cm4 * ox + cm5 * oy + cm6 * oz + cm7;
-    clipPos[clipBase + 2] = cm8 * ox + cm9 * oy + cm10 * oz + cm11;
-    clipPos[clipBase + 3] = cm12 * ox + cm13 * oy + cm14 * oz + cm15;
-    const wx = mm0 * ox + mm1 * oy + mm2 * oz + mm3;
-    const wy = mm4 * ox + mm5 * oy + mm6 * oz + mm7;
-    const wz = mm8 * ox + mm9 * oy + mm10 * oz + mm11;
-    worldPositions[i * 3] = wx;
-    worldPositions[i * 3 + 1] = wy;
-    worldPositions[i * 3 + 2] = wz;
-    if (normalArray) {
-      const ncomps = normalArray.numComponents;
-      const nbase = i * ncomps;
-      const signed = (value: number): number =>
-        normalArray.componentSize === 2 ? (value << 16) >> 16 : (value << 24) >> 24;
-      const nx = signed(normalArray.data[nbase] ?? 0);
-      const ny = signed(normalArray.data[nbase + 1] ?? 0);
-      const nz = signed(normalArray.data[nbase + 2] ?? 0);
-      if (ncomps >= 3) {
-        const [tx, ty, tz] = transformDirection(call.modelMatrix, nx, ny, nz);
-        const normal = normalize3(tx, ty, tz);
-        if (normal) {
-          vertexNormals[i * 3] = normal[0];
-          vertexNormals[i * 3 + 1] = normal[1];
-          vertexNormals[i * 3 + 2] = normal[2];
-        }
-      }
-    }
-    // 颜色：要么逐顶点，要么默认色
-    let vr = defaultColor[0];
-    let vg = defaultColor[1];
-    let vb = defaultColor[2];
-    let va = defaultColor[3];
-    if (colorArray) {
-      const comps = colorArray.numComponents;
-      const cbase = i * comps;
-      const r = ((colorArray.data[cbase] ?? 0) & 0xff) / 255;
-      const g = ((colorArray.data[cbase + 1] ?? 0) & 0xff) / 255;
-      const b = ((colorArray.data[cbase + 2] ?? 0) & 0xff) / 255;
-      const a = comps === 4 ? ((colorArray.data[cbase + 3] ?? 0) & 0xff) / 255 : 1;
-      if (!material) {
-        vr = r; vg = g; vb = b; va = a;
-      } else if (tracking) {
-        vr = r; vg = g; vb = b; va = a;
-      } else {
-        const mc = materialColor!;
-        vr = mc[0]; vg = mc[1]; vb = mc[2]; va = mc[3];
-      }
-    } else if (material && !tracking) {
-      const mc = materialColor!;
-      vr = mc[0]; vg = mc[1]; vb = mc[2]; va = mc[3];
-    } else if (material && tracking) {
-      // 顶点色跟踪时，默认色也被视为顶点色；使用 defaultColor
-      vr = defaultColor[0]; vg = defaultColor[1]; vb = defaultColor[2]; va = defaultColor[3];
-    }
-    baseColors[i * 4] = vr;
-    baseColors[i * 4 + 1] = vg;
-    baseColors[i * 4 + 2] = vb;
-    baseColors[i * 4 + 3] = va;
-    if (lighting && normalArray && !flatShading) {
-      const [lr, lg, lb, la] = shadeVertex(
-        material,
-        lighting,
-        [vr, vg, vb, va],
-        [vertexNormals[i * 3] ?? 0, vertexNormals[i * 3 + 1] ?? 0, vertexNormals[i * 3 + 2] ?? 0],
-        [wx, wy, wz],
-      );
-      colors[i * 4] = lr;
-      colors[i * 4 + 1] = lg;
-      colors[i * 4 + 2] = lb;
-      colors[i * 4 + 3] = la;
-    } else {
-      colors[i * 4] = vr;
-      colors[i * 4 + 1] = vg;
-      colors[i * 4 + 2] = vb;
-      colors[i * 4 + 3] = va;
-    }
-    let su0 = 0;
-    let sv0 = 0;
-    let su1 = 0;
-    let sv1 = 0;
-    if (tex0) {
-      const idx = i * tex0.array.numComponents;
-      su0 = (tex0.array.data[idx] ?? 0) * tex0.scale + tex0.bias[0];
-      sv0 = (tex0.array.data[idx + 1] ?? 0) * tex0.scale + tex0.bias[1];
-    }
-    if (tex1) {
-      const idx = i * tex1.array.numComponents;
-      su1 = (tex1.array.data[idx] ?? 0) * tex1.scale + tex1.bias[0];
-      sv1 = (tex1.array.data[idx + 1] ?? 0) * tex1.scale + tex1.bias[1];
-    }
-    uvs[i * 4] = su0;
-    uvs[i * 4 + 1] = sv0;
-    uvs[i * 4 + 2] = su1;
-    uvs[i * 4 + 3] = sv1;
-  }
+  const data = prepareBackendVertices(view, call);
+  if (!data) return;
+  const {
+    runtime,
+    vertexCount,
+    clipPos,
+    colors,
+    baseColors,
+    worldPositions,
+    uvs,
+    triangles,
+    material,
+    lighting,
+    flatShading,
+    normalArray,
+  } = data;
 
   const makeClipVertex = (
     index: number,

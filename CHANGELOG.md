@@ -13,6 +13,8 @@
   `createFramePresenter` / `createOffscreenPresenter` 缺省走 2D，`?renderer=` 缺失/未知也回落 2D；
   WebGL 呈现器与 M3G WebGL2 后端仅在用户显式选择 WebGL（或 `?renderer=webgl`）时启用；
   呈现器 API 显式传入 `auto` 时仍按 WebGL2 → WebGL1 → 2D 探测（ADR-0032）
+- **长按不触发文本选择**：Web UI 禁用按钮/手机外壳的文本选择与长按系统菜单，
+  子元素补齐 `user-select` / `-webkit-touch-callout`，导航键取消 `touch-action` pan 手势
 - **字体**：移除 `packages/midp` 内置的 5×7 点阵字形数据（`classic5x7.ts`、`Font.glyph`/`glyphHeight`
   与 `Graphics` 点阵降级路径），核心不再内置字形；Web 端统一由宿主 `TextPainter` 提供
   Ark Pixel / 系统字体字形。未注入绘制器时保留占位度量，文字绘制为空操作；单测与 goldens 使用
@@ -24,14 +26,16 @@
   `DisplayHost` / `RuntimeSession` 注入通道，Web 宿主实现 `apps/web/src/emulator/m3gBackend.ts`，
   CPU 完成变换/蒙皮/形态键/光照，WebGL2 完成裁剪、深度、双纹理单元混合与雾并回写 RGBA Surface；
   后端不支持或失败时整帧回落软件光栅器，支持 `?m3g=webgl` / `?m3g=software`，软件 GL 环境自动保持软件路径（ADR-0031）；
-  与 WebGL 呈现器共享上下文时，M3G 场景纹理直接交给呈现器与 2D 叠加层（HUD/GameCanvas flush）合成，热路径不再整帧 `readPixels`
+  与 WebGL 呈现器共享上下文时，M3G 场景纹理直接交给呈现器与透明的 2D 叠加层（HUD/GameCanvas flush）合成，
+  热路径不再整帧 `readPixels`；半透明叠加层保持直通 alpha（ADR-0033）
 - **Web 可读性**：页面与设备外壳字体栈统一为
   `system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif`
 - **Web 渲染器设置**：设置面板「画面设置」新增渲染器切换（Canvas2D / WebGL），即时替换 canvas 并重放当前画面，
   持久化到 `localStorage` 的 `j2me:renderer`；OS 模式同步切换应用帧呈现器
 - **WebGL 帧呈现器**：新增 `apps/web/src/emulator/presenter.ts`，直接模式与 OS 模式应用帧
-  优先走 WebGL2/WebGL1（零拷贝 `texSubImage2D` + shader LCD 滤镜，`NEAREST` 采样），
-  WebGL 不可用时自动回落 2D Canvas，支持 `?renderer=2d` / `?renderer=webgl`；
+  在显式选择 WebGL 时走 WebGL2/WebGL1（零拷贝 `texSubImage2D` + shader LCD 滤镜，`NEAREST` 采样），
+  WebGL 不可用或初始化/上下文丢失时安全回落 2D Canvas（构造失败且目标 canvas 已占用时改用新 canvas），
+  支持 `?renderer=2d` / `?renderer=webgl`；渲染器设置切换会即时同步 M3G 后端槽（ADR-0033）；
   `SymbianUiOptions.presentAppFrame` 让宿主接管应用帧源，去掉 OS 模式的双重复制与 JS 滤镜。
   最终像素与 2D 路径逐像素一致（ADR-0030）
 - **核心类库补齐与自检**：CLDC/MIDP 全部 native 方法均有实现（`ByteArrayInputStream.mark/reset/markSupported`、
