@@ -67,8 +67,10 @@ describe("ChoiceGroup 的完整方法面", () => {
     interpreter.invokeVirtual(choice, "setFitPolicy", "(I)V", [1]);
     expect(interpreter.invokeVirtual(choice, "getFitPolicy", "()I")).toBe(1);
 
+    const defaultFont = interpreter.invokeVirtual(choice, "getFont", "(I)Ljavax/microedition/lcdui/Font;", [0]);
+    expect(defaultFont).not.toBe(0);
     interpreter.invokeVirtual(choice, "setFont", "(ILjavax/microedition/lcdui/Font;)V", [0, 0]);
-    expect(interpreter.invokeVirtual(choice, "getFont", "(I)Ljavax/microedition/lcdui/Font;", [0])).toBe(0);
+    expect(interpreter.invokeVirtual(choice, "getFont", "(I)Ljavax/microedition/lcdui/Font;", [0])).toBe(defaultFont);
 
     interpreter.invokeVirtual(choice, "setSelectCommand", "(Ljavax/microedition/lcdui/Command;)V", [0]);
     expect(runtime.getField(choice, "__selectCommand")).toBe(0);

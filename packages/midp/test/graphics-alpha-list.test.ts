@@ -86,7 +86,7 @@ describe("List 多选与图片元素", () => {
   it("MULTIPLE 列表按 Choice 语义维护选中标志与计数", () => {
     const h = setup();
     const list = h.runtime.allocateObject("javax/microedition/lcdui/List");
-    h.call(list, "<init>", "(Ljava/lang/String;I)V", [h.intern("多选"), 3]);
+    h.call(list, "<init>", "(Ljava/lang/String;I)V", [h.intern("多选"), 2]);
     for (const label of ["A", "B", "C"]) {
       h.call(list, "append", "(Ljava/lang/String;)I", [h.intern(label)]);
     }

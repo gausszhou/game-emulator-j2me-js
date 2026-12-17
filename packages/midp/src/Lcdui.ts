@@ -65,6 +65,7 @@ const ITEM_STATE_LISTENER = "javax/microedition/lcdui/ItemStateListener";
 const ITEM_COMMAND_LISTENER = "javax/microedition/lcdui/ItemCommandListener";
 const CUSTOM_ITEM = "javax/microedition/lcdui/CustomItem";
 const MIDLET_STATE_CHANGE = "javax/microedition/midlet/MIDletStateChangeException";
+const CHOICE = "javax/microedition/lcdui/Choice";
 const LIST = "javax/microedition/lcdui/List";
 const FORM = "javax/microedition/lcdui/Form";
 const ITEM = "javax/microedition/lcdui/Item";
@@ -108,13 +109,14 @@ function classDef(
   methods: MethodInfo[],
   accessFlags = PUBLIC,
   fields: FieldInfo[] = [],
+  interfaces: string[] = [],
 ): ClassFile {
   return new ClassFile(name, new Uint8Array(0), {
     minor: 0,
     major: 48,
     accessFlags,
     superName,
-    interfaces: [],
+    interfaces,
     fields,
     methods,
     attributes: [],
@@ -151,11 +153,11 @@ const CANVAS_CONSTANTS: ReadonlyArray<[string, number]> = [
   ["KEY_POUND", 35],
 ];
 
-function constantField(name: string): FieldInfo {
+function constantField(name: string, descriptor = "I", access = PUBLIC | STATIC | 0x0010): FieldInfo {
   return {
-    access: PUBLIC | STATIC | 0x0010 | 0x0008,
+    access,
     name,
-    descriptor: "I",
+    descriptor,
     attributes: [],
   };
 }
@@ -177,6 +179,7 @@ interface ListState {
   /** MULTIPLE 列表每项的选中状态；单选列表由 selected 决定。 */
   flags: boolean[];
   images: number[];
+  fonts?: Array<number | undefined>;
 }
 
 export class DisplayHost {
@@ -1058,7 +1061,7 @@ export class DisplayHost {
     g.setColor(0x000000);
     for (let i = first; i < Math.min(state.items.length, first + rows); i += 1) {
       const top = 18 + (i - first) * rowHeight;
-      const highlighted = type === 3 ? (state.flags[i] ?? false) : i === state.selected;
+      const highlighted = type === 2 ? (state.flags[i] ?? false) : i === state.selected;
       if (highlighted) {
         g.setColor(0x3366cc);
         g.fillRect(0, top - 1, this.width, rowHeight);
@@ -1066,7 +1069,7 @@ export class DisplayHost {
       } else {
         g.setColor(0x000000);
       }
-      if (type === 3) {
+      if (type === 2) {
         g.drawString(state.flags[i] ? "[x]" : "[ ]", 4, top + 3, Graphics.TOP | Graphics.LEFT);
         g.drawString(state.items[i], 22, top + 3, Graphics.TOP | Graphics.LEFT);
       } else {
@@ -1149,9 +1152,18 @@ export class DisplayHost {
     const type = interpreter.runtime.getField(this.current, "__type");
     if (code === -1) state.selected = Math.max(0, state.selected - 1);
     else if (code === -2) state.selected = Math.min(state.items.length - 1, state.selected + 1);
-    else if (code === -5 && type === 3) {
+    else if (code === -5 && type === 2) {
       // MULTIPLE 列表的确认键切换当前项选中状态。
       state.flags[state.selected] = !state.flags[state.selected];
+    } else if (code === -5 && (type === 1 || type === 3)) {
+      let command = interpreter.runtime.getField(this.current, "__selectCommand");
+      if (command === 0) {
+        command = interpreter.runtime.getStatic(
+          interpreter.runtime.staticKey(LIST, "SELECT_COMMAND", `L${COMMAND};`),
+        );
+      }
+      if (command !== 0) this.invokeCommand(interpreter, command);
+      return;
     } else if (code === -5 || code === -6 || code === -7) {
       const commands = this.commands.get(this.current) ?? [];
       const command = code === -6 ? commands[0] : commands[commands.length - 1];
@@ -1167,6 +1179,7 @@ export class DisplayHost {
    */
   addCommand(displayable: number, command: number, priority = 0): void {
     const list = this.commands.get(displayable) ?? [];
+    if (list.includes(command)) return;
     this.commandPriorities.set(command, priority);
     let index = list.length;
     while (index > 0) {
@@ -1254,7 +1267,17 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("sizeChanged", "(II)V", false, PROTECTED),
       nativeMethod("repaint", "()V", false, PROTECTED),
       nativeMethod("invalidate", "()V", false, PROTECTED),
-    ], PUBLIC | 0x0400),
+    ], PUBLIC | 0x0400, [
+      constantField("TRAVERSE_HORIZONTAL", "I", PROTECTED | STATIC | 0x0010),
+      constantField("TRAVERSE_VERTICAL", "I", PROTECTED | STATIC | 0x0010),
+      constantField("KEY_PRESS", "I", PROTECTED | STATIC | 0x0010),
+      constantField("KEY_RELEASE", "I", PROTECTED | STATIC | 0x0010),
+      constantField("KEY_REPEAT", "I", PROTECTED | STATIC | 0x0010),
+      constantField("POINTER_PRESS", "I", PROTECTED | STATIC | 0x0010),
+      constantField("POINTER_RELEASE", "I", PROTECTED | STATIC | 0x0010),
+      constantField("POINTER_DRAG", "I", PROTECTED | STATIC | 0x0010),
+      constantField("NONE", "I", PROTECTED | STATIC | 0x0010),
+    ]),
   );
 
   defineIfMissing(
@@ -1269,6 +1292,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime,
     classDef(DISPLAYABLE, "java/lang/Object", [
       nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V", false, PROTECTED),
       nativeMethod("getWidth", "()I"),
       nativeMethod("getHeight", "()I"),
       nativeMethod("setTitle", "(Ljava/lang/String;)V"),
@@ -1287,7 +1311,9 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
 
   defineIfMissing(
     runtime,
-    classDef(SCREEN, DISPLAYABLE, [], PUBLIC | ABSTRACT),
+    classDef(SCREEN, DISPLAYABLE, [
+      nativeMethod("<init>", "(Ljava/lang/String;)V", false, PROTECTED),
+    ], PUBLIC | ABSTRACT),
   );
 
   const canvasClass = classDef(CANVAS, DISPLAYABLE, [
@@ -1340,51 +1366,94 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   ] as const) {
     runtime.setStatic(runtime.staticKey(ALERT, name, "I"), value);
   }
-  for (const [name, value] of [
-    ["EXCLUSIVE", 1],
-    ["IMPLICIT", 2],
-    ["MULTIPLE", 3],
-  ] as const) {
-    runtime.setStatic(runtime.staticKey(LIST, name, "I"), value);
-  }
-  for (const [name, value] of [
-    ["PLAIN", 0],
-    ["BUTTON", 1],
-    ["HYPERLINK", 2],
-  ] as const) {
-    runtime.setStatic(runtime.staticKey(STRING_ITEM, name, "I"), value);
-  }
-  for (const [name, value] of [
-    ["DATE", 1],
-    ["TIME", 2],
-    ["DATE_TIME", 3],
-  ] as const) {
-    runtime.setStatic(runtime.staticKey(DATE_FIELD, name, "I"), value);
-  }
-  for (const [name, value] of [
-    ["EXCLUSIVE", 1],
-    ["MULTIPLE", 2],
-    ["POPUP", 3],
-  ] as const) {
-    runtime.setStatic(runtime.staticKey(CHOICE_GROUP, name, "I"), value);
-  }
-  for (const [name, value] of [
-    ["ANY", 0],
-    ["EMAILADDR", 1],
-    ["NUMERIC", 2],
-    ["PHONENUMBER", 3],
-    ["URL", 4],
-    ["DECIMAL", 5],
-    ["PASSWORD", 0x10000],
-    ["UNEDITABLE", 0x20000],
-    ["SENSITIVE", 0x40000],
-    ["NON_PREDICTIVE", 0x80000],
-    ["INITIAL_CAPS_WORD", 0x100000],
-    ["INITIAL_CAPS_SENTENCE", 0x200000],
+  const setIntConstants = (className: string, values: readonly (readonly [string, number])[]): void => {
+    for (const [name, value] of values) {
+      runtime.setStatic(runtime.staticKey(className, name, "I"), value);
+    }
+  };
+  const CHOICE_CONSTANTS: readonly (readonly [string, number])[] = [
+    ["EXCLUSIVE", 1], ["MULTIPLE", 2], ["IMPLICIT", 3], ["POPUP", 4],
+    ["TEXT_WRAP_DEFAULT", 0], ["TEXT_WRAP_ON", 1], ["TEXT_WRAP_OFF", 2],
+  ];
+  setIntConstants(CHOICE, CHOICE_CONSTANTS);
+  setIntConstants(LIST, CHOICE_CONSTANTS);
+  setIntConstants(CHOICE_GROUP, CHOICE_CONSTANTS);
+  setIntConstants(COMMAND, [
+    ["SCREEN", 1], ["BACK", 2], ["CANCEL", 3], ["OK", 4],
+    ["HELP", 5], ["STOP", 6], ["EXIT", 7], ["ITEM", 8],
+  ]);
+  setIntConstants(ITEM, [
+    ["LAYOUT_DEFAULT", 0], ["LAYOUT_LEFT", 1], ["LAYOUT_RIGHT", 2], ["LAYOUT_CENTER", 3],
+    ["LAYOUT_TOP", 16], ["LAYOUT_BOTTOM", 32], ["LAYOUT_VCENTER", 48],
+    ["LAYOUT_NEWLINE_BEFORE", 256], ["LAYOUT_NEWLINE_AFTER", 512],
+    ["LAYOUT_SHRINK", 1024], ["LAYOUT_EXPAND", 2048],
+    ["LAYOUT_VSHRINK", 4096], ["LAYOUT_VEXPAND", 8192], ["LAYOUT_2", 16384],
+    ["PLAIN", 0], ["HYPERLINK", 1], ["BUTTON", 2],
+  ]);
+  setIntConstants(IMAGE_ITEM, [
+    ["LAYOUT_DEFAULT", 0], ["LAYOUT_LEFT", 1], ["LAYOUT_RIGHT", 2], ["LAYOUT_CENTER", 3],
+    ["LAYOUT_NEWLINE_BEFORE", 256], ["LAYOUT_NEWLINE_AFTER", 512],
+  ]);
+  setIntConstants(STRING_ITEM, [["PLAIN", 0], ["HYPERLINK", 1], ["BUTTON", 2]]);
+  setIntConstants(DATE_FIELD, [["DATE", 1], ["TIME", 2], ["DATE_TIME", 3]]);
+  setIntConstants(GAUGE, [
+    ["INDEFINITE", -1], ["CONTINUOUS_IDLE", 0], ["INCREMENTAL_IDLE", 1],
+    ["CONTINUOUS_RUNNING", 2], ["INCREMENTAL_UPDATING", 3],
+  ]);
+  setIntConstants(CUSTOM_ITEM, [
+    ["TRAVERSE_HORIZONTAL", 1], ["TRAVERSE_VERTICAL", 2],
+    ["KEY_PRESS", 4], ["KEY_RELEASE", 8], ["KEY_REPEAT", 16],
+    ["POINTER_PRESS", 32], ["POINTER_RELEASE", 64], ["POINTER_DRAG", 128], ["NONE", 0],
+  ]);
+  setIntConstants(DISPLAY, [
+    ["LIST_ELEMENT", 1], ["CHOICE_GROUP_ELEMENT", 2], ["ALERT", 3],
+    ["COLOR_BACKGROUND", 0], ["COLOR_FOREGROUND", 1],
+    ["COLOR_HIGHLIGHTED_BACKGROUND", 2], ["COLOR_HIGHLIGHTED_FOREGROUND", 3],
+    ["COLOR_BORDER", 4], ["COLOR_HIGHLIGHTED_BORDER", 5],
+  ]);
+  setIntConstants(GRAPHICS, [
+    ["HCENTER", 1], ["VCENTER", 2], ["LEFT", 4], ["RIGHT", 8],
+    ["TOP", 16], ["BOTTOM", 32], ["BASELINE", 64], ["SOLID", 0], ["DOTTED", 1],
+  ]);
+  setIntConstants(FONT, [
+    ["FACE_SYSTEM", 0], ["FACE_MONOSPACE", 32], ["FACE_PROPORTIONAL", 64],
+    ["STYLE_PLAIN", 0], ["STYLE_BOLD", 1], ["STYLE_ITALIC", 2], ["STYLE_UNDERLINED", 4],
+    ["SIZE_SMALL", 8], ["SIZE_MEDIUM", 0], ["SIZE_LARGE", 16],
+    ["FONT_STATIC_TEXT", 0], ["FONT_INPUT_TEXT", 1],
+  ]);
+  setIntConstants(TEXT_FIELD, [
+    ["ANY", 0], ["EMAILADDR", 1], ["NUMERIC", 2], ["PHONENUMBER", 3],
+    ["URL", 4], ["DECIMAL", 5], ["PASSWORD", 0x10000], ["UNEDITABLE", 0x20000],
+    ["SENSITIVE", 0x40000], ["NON_PREDICTIVE", 0x80000],
+    ["INITIAL_CAPS_WORD", 0x100000], ["INITIAL_CAPS_SENTENCE", 0x200000],
     ["CONSTRAINT_MASK", 0xffff],
-  ] as const) {
-    runtime.setStatic(runtime.staticKey(TEXT_FIELD, name, "I"), value);
-  }
+  ]);
+
+  defineIfMissing(
+    runtime,
+    classDef(CHOICE, "java/lang/Object", [
+      abstractMethod("size", "()I"),
+      abstractMethod("getString", "(I)Ljava/lang/String;"),
+      abstractMethod("getImage", "(I)Ljavax/microedition/lcdui/Image;"),
+      abstractMethod("append", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I"),
+      abstractMethod("insert", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
+      abstractMethod("delete", "(I)V"),
+      abstractMethod("deleteAll", "()V"),
+      abstractMethod("set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
+      abstractMethod("isSelected", "(I)Z"),
+      abstractMethod("getSelectedIndex", "()I"),
+      abstractMethod("getSelectedFlags", "([Z)I"),
+      abstractMethod("setSelectedIndex", "(IZ)V"),
+      abstractMethod("setSelectedFlags", "([Z)V"),
+      abstractMethod("setFitPolicy", "(I)V"),
+      abstractMethod("getFitPolicy", "()I"),
+      abstractMethod("setFont", "(ILjavax/microedition/lcdui/Font;)V"),
+      abstractMethod("getFont", "(I)Ljavax/microedition/lcdui/Font;"),
+    ], PUBLIC | 0x0200 | 0x0400, [
+      constantField("EXCLUSIVE"), constantField("MULTIPLE"), constantField("IMPLICIT"), constantField("POPUP"),
+      constantField("TEXT_WRAP_DEFAULT"), constantField("TEXT_WRAP_ON"), constantField("TEXT_WRAP_OFF"),
+    ]),
+  );
 
   defineIfMissing(
     runtime,
@@ -1404,10 +1473,12 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getCaretPosition", "()I"),
       nativeMethod("setConstraints", "(I)V"),
       nativeMethod("getConstraints", "()I"),
-      nativeMethod("setMaxSize", "(I)V"),
+      nativeMethod("setMaxSize", "(I)I"),
       nativeMethod("getMaxSize", "()I"),
       nativeMethod("size", "()I"),
       nativeMethod("setChars", "(Ljava/lang/String;II)V"),
+      nativeMethod("setChars", "([CII)V"),
+      nativeMethod("getChars", "([C)I"),
       nativeMethod("getChars", "([CII)I"),
       nativeMethod("insert", "(Ljava/lang/String;I)V"),
       nativeMethod("insert", "([CIII)V"),
@@ -1477,6 +1548,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime,
     classDef(LIST, SCREEN, [
       nativeMethod("<init>", "(Ljava/lang/String;I)V"),
+      nativeMethod("<init>", "(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;)V"),
       nativeMethod("append", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I"),
       nativeMethod("append", "(Ljava/lang/String;)I"),
       nativeMethod("insert", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V"),
@@ -1499,17 +1571,23 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getSelectedFlags", "([Z)I"),
       nativeMethod("setSelectedFlags", "([Z)V"),
       nativeMethod("getType", "()I"),
+      nativeMethod("removeCommand", "(Ljavax/microedition/lcdui/Command;)V"),
     ], PUBLIC, [
       constantField("EXCLUSIVE"),
-      constantField("IMPLICIT"),
       constantField("MULTIPLE"),
-    ]),
+      constantField("IMPLICIT"),
+      constantField("TEXT_WRAP_DEFAULT"),
+      constantField("TEXT_WRAP_ON"),
+      constantField("TEXT_WRAP_OFF"),
+      constantField("SELECT_COMMAND", "Ljavax/microedition/lcdui/Command;"),
+    ], [CHOICE]),
   );
 
   defineIfMissing(
     runtime,
     classDef(ITEM, "java/lang/Object", [
       nativeMethod("<init>", "()V"),
+      nativeMethod("<init>", "(Ljava/lang/String;)V", false, PROTECTED),
       nativeMethod("getLabel", "()Ljava/lang/String;"),
       nativeMethod("setLabel", "(Ljava/lang/String;)V"),
       nativeMethod("getLayout", "()I"),
@@ -1518,6 +1596,20 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("addCommand", `(L${COMMAND};)V`),
       nativeMethod("removeCommand", `(L${COMMAND};)V`),
       nativeMethod("notifyStateChanged", "()V", false, PROTECTED),
+      nativeMethod("setPreferredSize", "(II)V"),
+      nativeMethod("getPreferredWidth", "()I"),
+      nativeMethod("getPreferredHeight", "()I"),
+      nativeMethod("getMinimumWidth", "()I"),
+      nativeMethod("getMinimumHeight", "()I"),
+      nativeMethod("setDefaultCommand", `(L${COMMAND};)V`),
+    ], PUBLIC | 0x0400, [
+      constantField("LAYOUT_DEFAULT"), constantField("LAYOUT_LEFT"), constantField("LAYOUT_RIGHT"),
+      constantField("LAYOUT_CENTER"), constantField("LAYOUT_TOP"), constantField("LAYOUT_BOTTOM"),
+      constantField("LAYOUT_VCENTER"), constantField("LAYOUT_NEWLINE_BEFORE"),
+      constantField("LAYOUT_NEWLINE_AFTER"), constantField("LAYOUT_SHRINK"),
+      constantField("LAYOUT_EXPAND"), constantField("LAYOUT_VSHRINK"),
+      constantField("LAYOUT_VEXPAND"), constantField("LAYOUT_2"),
+      constantField("PLAIN"), constantField("HYPERLINK"), constantField("BUTTON"),
     ]),
   );
 
@@ -1529,10 +1621,12 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getText", "()Ljava/lang/String;"),
       nativeMethod("setText", "(Ljava/lang/String;)V"),
       nativeMethod("getAppearanceMode", "()I"),
+      nativeMethod("setFont", `(L${FONT};)V`),
+      nativeMethod("getFont", `()L${FONT};`),
     ], PUBLIC, [
       constantField("PLAIN"),
-      constantField("BUTTON"),
       constantField("HYPERLINK"),
+      constantField("BUTTON"),
     ]),
   );
 
@@ -1540,10 +1634,17 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime,
     classDef(IMAGE_ITEM, ITEM, [
       nativeMethod("<init>", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;)V"),
+      nativeMethod("<init>", "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;I)V"),
       nativeMethod("getImage", "()Ljavax/microedition/lcdui/Image;"),
       nativeMethod("setImage", "(Ljavax/microedition/lcdui/Image;)V"),
       nativeMethod("getAltText", "()Ljava/lang/String;"),
       nativeMethod("setAltText", "(Ljava/lang/String;)V"),
+      nativeMethod("getAppearanceMode", "()I"),
+      nativeMethod("getLayout", "()I"),
+      nativeMethod("setLayout", "(I)V"),
+    ], PUBLIC, [
+      constantField("LAYOUT_DEFAULT"), constantField("LAYOUT_LEFT"), constantField("LAYOUT_RIGHT"),
+      constantField("LAYOUT_CENTER"), constantField("LAYOUT_NEWLINE_BEFORE"), constantField("LAYOUT_NEWLINE_AFTER"),
     ]),
   );
 
@@ -1555,9 +1656,16 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("setString", "(Ljava/lang/String;)V"),
       nativeMethod("size", "()I"),
       nativeMethod("getMaxSize", "()I"),
-      nativeMethod("setMaxSize", "(I)V"),
+      nativeMethod("setMaxSize", "(I)I"),
       nativeMethod("getConstraints", "()I"),
       nativeMethod("setConstraints", "(I)V"),
+      nativeMethod("getChars", "([C)I"),
+      nativeMethod("setChars", "([CII)V"),
+      nativeMethod("insert", "(Ljava/lang/String;I)V"),
+      nativeMethod("insert", "([CIII)V"),
+      nativeMethod("delete", "(II)V"),
+      nativeMethod("getCaretPosition", "()I"),
+      nativeMethod("setInitialInputMode", "(Ljava/lang/String;)V"),
     ], PUBLIC, [
       constantField("ANY"),
       constantField("EMAILADDR"),
@@ -1605,16 +1713,23 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     ], PUBLIC, [
       constantField("EXCLUSIVE"),
       constantField("MULTIPLE"),
+      constantField("IMPLICIT"),
       constantField("POPUP"),
-    ]),
+      constantField("TEXT_WRAP_DEFAULT"),
+      constantField("TEXT_WRAP_ON"),
+      constantField("TEXT_WRAP_OFF"),
+    ], [CHOICE]),
   );
 
   defineIfMissing(
     runtime,
     classDef(DATE_FIELD, ITEM, [
       nativeMethod("<init>", "(Ljava/lang/String;I)V"),
+      nativeMethod("<init>", "(Ljava/lang/String;ILjava/util/TimeZone;)V"),
       nativeMethod("getDate", "()Ljava/util/Date;"),
       nativeMethod("setDate", "(Ljava/util/Date;)V"),
+      nativeMethod("getInputMode", "()I"),
+      nativeMethod("setInputMode", "(I)V"),
     ], PUBLIC, [
       constantField("DATE"),
       constantField("TIME"),
@@ -1631,6 +1746,12 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getMaxValue", "()I"),
       nativeMethod("setMaxValue", "(I)V"),
       nativeMethod("isInteractive", "()Z"),
+    ], PUBLIC, [
+      constantField("INDEFINITE"),
+      constantField("CONTINUOUS_IDLE"),
+      constantField("INCREMENTAL_IDLE"),
+      constantField("CONTINUOUS_RUNNING"),
+      constantField("INCREMENTAL_UPDATING"),
     ]),
   );
 
@@ -1639,6 +1760,10 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     classDef(SPACER, ITEM, [
       nativeMethod("<init>", "(II)V"),
       nativeMethod("setMinimumSize", "(II)V"),
+      nativeMethod("getMinimumWidth", "()I"),
+      nativeMethod("getMinimumHeight", "()I"),
+      nativeMethod("setLabel", "(Ljava/lang/String;)V"),
+      nativeMethod("addCommand", `(L${COMMAND};)V`),
     ]),
   );
 
@@ -1646,6 +1771,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime,
     classDef(FORM, SCREEN, [
       nativeMethod("<init>", "(Ljava/lang/String;)V"),
+      nativeMethod("<init>", "(Ljava/lang/String;[Ljavax/microedition/lcdui/Item;)V"),
       nativeMethod("append", `(L${ITEM};)I`),
       nativeMethod("append", "(Ljava/lang/String;)I"),
       nativeMethod("append", "(Ljavax/microedition/lcdui/Image;)I"),
@@ -1683,6 +1809,11 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("vibrate", "(I)Z"),
       nativeMethod("flashBacklight", "(I)Z"),
       nativeMethod("setCurrentItem", "(Ljavax/microedition/lcdui/Item;)V"),
+    ], PUBLIC, [
+      constantField("LIST_ELEMENT"), constantField("CHOICE_GROUP_ELEMENT"), constantField("ALERT"),
+      constantField("COLOR_BACKGROUND"), constantField("COLOR_FOREGROUND"),
+      constantField("COLOR_HIGHLIGHTED_BACKGROUND"), constantField("COLOR_HIGHLIGHTED_FOREGROUND"),
+      constantField("COLOR_BORDER"), constantField("COLOR_HIGHLIGHTED_BORDER"),
     ]),
   );
 
@@ -1730,6 +1861,10 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("getTranslateY", "()I"),
       nativeMethod("setFont", `(L${FONT};)V`),
       nativeMethod("getFont", `()L${FONT};`),
+    ], PUBLIC, [
+      constantField("HCENTER"), constantField("VCENTER"), constantField("LEFT"), constantField("RIGHT"),
+      constantField("TOP"), constantField("BOTTOM"), constantField("BASELINE"),
+      constantField("SOLID"), constantField("DOTTED"),
     ]),
   );
 
@@ -1774,6 +1909,11 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("isBold", "()Z"),
       nativeMethod("isItalic", "()Z"),
       nativeMethod("isUnderlined", "()Z"),
+    ], PUBLIC, [
+      constantField("FACE_SYSTEM"), constantField("FACE_MONOSPACE"), constantField("FACE_PROPORTIONAL"),
+      constantField("STYLE_PLAIN"), constantField("STYLE_BOLD"), constantField("STYLE_ITALIC"),
+      constantField("STYLE_UNDERLINED"), constantField("SIZE_SMALL"), constantField("SIZE_MEDIUM"),
+      constantField("SIZE_LARGE"), constantField("FONT_STATIC_TEXT"), constantField("FONT_INPUT_TEXT"),
     ]),
   );
 
@@ -1788,11 +1928,15 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
     runtime,
     classDef(COMMAND, "java/lang/Object", [
       nativeMethod("<init>", "(Ljava/lang/String;II)V"),
+      nativeMethod("<init>", "(Ljava/lang/String;Ljava/lang/String;II)V"),
       nativeMethod("getLabel", "()Ljava/lang/String;"),
       nativeMethod("getType", "()I"),
       nativeMethod("getPriority", "()I"),
       nativeMethod("getCommandType", "()I"),
       nativeMethod("getLongLabel", "()Ljava/lang/String;"),
+    ], PUBLIC, [
+      constantField("SCREEN"), constantField("BACK"), constantField("CANCEL"), constantField("OK"),
+      constantField("HELP"), constantField("STOP"), constantField("EXIT"), constantField("ITEM"),
     ]),
   );
 
@@ -1844,6 +1988,98 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     }
   };
   const fontOf = (handle: number): Font => runtime.hostAt<Font>(handle);
+  const defaultFontHandle = (): number => host.fontHandle;
+
+  /** MIDP Command 类型只允许 SCREEN(1)..ITEM(8) 这八个预定义值。 */
+  const validCommandType = (type: number): boolean => Number.isInteger(type) && type >= 1 && type <= 8;
+  const requireCommand = (label: number, type: number, what: string): void => {
+    if (label === 0) throwJava("java/lang/NullPointerException", `${what} 的 label 为 null`);
+    if (!validCommandType(type)) {
+      throwJava("java/lang/IllegalArgumentException", `${what} 的 commandType 非法：${type}`);
+    }
+  };
+
+  const TEXT_CONSTRAINT_MASK = 0xffff;
+  const TEXT_PASSWORD = 0x10000;
+  const TEXT_UNEDITABLE = 0x20000;
+  const TEXT_SENSITIVE = 0x40000;
+  const TEXT_NON_PREDICTIVE = 0x80000;
+  const TEXT_INITIAL_CAPS_WORD = 0x100000;
+  const TEXT_INITIAL_CAPS_SENTENCE = 0x200000;
+  const TEXT_MODIFIERS = TEXT_PASSWORD | TEXT_UNEDITABLE | TEXT_SENSITIVE |
+    TEXT_NON_PREDICTIVE | TEXT_INITIAL_CAPS_WORD | TEXT_INITIAL_CAPS_SENTENCE;
+
+  /** 校验 TextBox/TextField 的输入约束位组合。 */
+  const validateTextConstraints = (constraints: number): void => {
+    if (!Number.isInteger(constraints) || constraints < 0) {
+      throwJava("java/lang/IllegalArgumentException", `文本约束非法：${constraints}`);
+    }
+    const base = constraints & TEXT_CONSTRAINT_MASK;
+    const modifiers = constraints & ~TEXT_CONSTRAINT_MASK;
+    if (base < 0 || base > 5) {
+      throwJava("java/lang/IllegalArgumentException", `文本约束类型非法：${base}`);
+    }
+    if ((modifiers & ~TEXT_MODIFIERS) !== 0) {
+      throwJava("java/lang/IllegalArgumentException", `文本约束修饰位非法：${constraints}`);
+    }
+    if ((modifiers & TEXT_UNEDITABLE) !== 0 &&
+      (modifiers & (TEXT_PASSWORD | TEXT_SENSITIVE | TEXT_NON_PREDICTIVE |
+        TEXT_INITIAL_CAPS_WORD | TEXT_INITIAL_CAPS_SENTENCE)) !== 0) {
+      throwJava("java/lang/IllegalArgumentException", "UNEDITABLE 不能与其它输入修饰符组合");
+    }
+    if ((modifiers & TEXT_NON_PREDICTIVE) !== 0 &&
+      (modifiers & (TEXT_INITIAL_CAPS_WORD | TEXT_INITIAL_CAPS_SENTENCE)) !== 0) {
+      throwJava("java/lang/IllegalArgumentException", "NON_PREDICTIVE 与大小写提示冲突");
+    }
+    if ((modifiers & TEXT_INITIAL_CAPS_WORD) !== 0 &&
+      (modifiers & TEXT_INITIAL_CAPS_SENTENCE) !== 0) {
+      throwJava("java/lang/IllegalArgumentException", "INITIAL_CAPS_WORD 与 INITIAL_CAPS_SENTENCE 冲突");
+    }
+  };
+
+  /** 检查文本是否符合约束类型（空串始终合法）。 */
+  const textMatchesConstraints = (text: string, constraints: number): boolean => {
+    if (text.length === 0) return true;
+    const base = constraints & TEXT_CONSTRAINT_MASK;
+    switch (base) {
+      case 2: // NUMERIC
+        return /^[0-9]+$/.test(text);
+      case 5: // DECIMAL
+        return /^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(text);
+      case 3: // PHONENUMBER
+        return /^[0-9+*#()\- ]+$/.test(text);
+      case 1: // EMAILADDR
+        return !/\s/.test(text) && (text.match(/@/g)?.length ?? 0) <= 1;
+      case 4: // URL
+        return !/\s/.test(text);
+      default:
+        return true;
+    }
+  };
+
+  const requireTextInput = (
+    text: string,
+    maxSize: number,
+    constraints: number,
+    what: string,
+  ): void => {
+    if (text.length > maxSize) {
+      throwJava("java/lang/IllegalArgumentException", `${what}：文本长度 ${text.length} 超过上限 ${maxSize}`);
+    }
+    if (!textMatchesConstraints(text, constraints)) {
+      throwJava("java/lang/IllegalArgumentException", `${what}：文本不符合约束 ${constraints}`);
+    }
+  };
+
+  const readFieldString = (runtime_: Runtime, handle: number, field: string): string => {
+    const value = runtime_.getField(handle, field);
+    return value === 0 ? "" : runtime_.stringAt(value);
+  };
+  const writeFieldString = (runtime_: Runtime, handle: number, field: string, value: string): void => {
+    runtime_.setField(handle, field, runtime_.allocateString(value));
+  };
+  const textBoxTextOf = (runtime_: Runtime, handle: number): string =>
+    readFieldString(runtime_, handle, "__text");
 
   // ---- MIDlet -------------------------------------------------------------
   runtime.registerNative(MIDLET, "<init>", "()V", () => undefined);
@@ -1906,6 +2142,14 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
 
   // ---- Displayable / Canvas ----------------------------------------------
   runtime.registerNative(DISPLAYABLE, "<init>", "()V", () => undefined);
+  runtime.registerNative(DISPLAYABLE, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__title", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(SCREEN, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__title", args[1]);
+    return undefined;
+  });
   runtime.registerNative(DISPLAYABLE, "getWidth", "()I", () => host.width);
   runtime.registerNative(DISPLAYABLE, "getHeight", "()I", () => host.height);
   runtime.registerNative(DISPLAYABLE, "showNotify", "()V", () => undefined);
@@ -1940,10 +2184,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.current === args[0] ? 1 : 0,
   );
   runtime.registerNative(DISPLAYABLE, "addCommand", `(L${COMMAND};)V`, (_runtime, args) => {
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "addCommand 的 cmd 为 null");
     host.addCommand(args[0], args[1], _runtime.getField(args[1], "__priority"));
     return undefined;
   });
   runtime.registerNative(DISPLAYABLE, "removeCommand", `(L${COMMAND};)V`, (_runtime, args) => {
+    if (args[1] === 0) return undefined;
     host.removeCommand(args[0], args[1]);
     return undefined;
   });
@@ -2010,9 +2256,19 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
 
   // ---- Command ------------------------------------------------------------
   runtime.registerNative(COMMAND, "<init>", "(Ljava/lang/String;II)V", (runtime_, args) => {
+    requireCommand(args[1], args[2], "Command");
     runtime_.setField(args[0], "__label", args[1]);
+    runtime_.setField(args[0], "__longLabel", 0);
     runtime_.setField(args[0], "__type", args[2]);
     runtime_.setField(args[0], "__priority", args[3]);
+    return undefined;
+  });
+  runtime.registerNative(COMMAND, "<init>", "(Ljava/lang/String;Ljava/lang/String;II)V", (runtime_, args) => {
+    requireCommand(args[1], args[3], "Command");
+    runtime_.setField(args[0], "__label", args[1]);
+    runtime_.setField(args[0], "__longLabel", args[2]);
+    runtime_.setField(args[0], "__type", args[3]);
+    runtime_.setField(args[0], "__priority", args[4]);
     return undefined;
   });
   runtime.registerNative(COMMAND, "getLabel", "()Ljava/lang/String;", (runtime_, args) =>
@@ -2052,8 +2308,15 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(CANVAS, "getWidth", "()I", () => host.width);
   runtime.registerNative(CANVAS, "getHeight", "()I", () => host.height);
 
-  runtime.registerNative(CANVAS, "repaint", "(IIII)V", () => {
-    // 脏矩形版本：MIDP 允许只重绘一块区域，我们整屏重绘即可。
+  runtime.registerNative(CANVAS, "repaint", "(IIII)V", (_runtime, args) => {
+    // 规范：不可见、宽高 <= 0 或矩形不在可见区域内时调用无效。
+    if (args[0] !== host.current) return undefined;
+    const width = args[3];
+    const height = args[4];
+    if (width <= 0 || height <= 0) return undefined;
+    const x = args[1];
+    const y = args[2];
+    if (x + width <= 0 || y + height <= 0 || x >= host.width || y >= host.height) return undefined;
     host.repaintRequested = true;
     host.onRepaint?.();
     return undefined;
@@ -2127,90 +2390,214 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
 
   // ---- TextBox / Alert / List ---------------------------------------------
+  const textLimitOf = (runtime_: Runtime, handle: number): number => {
+    const maxSize = runtime_.getField(handle, "__maxSize");
+    return maxSize > 0 ? maxSize : Number.MAX_SAFE_INTEGER;
+  };
+  const textConstraintsOf = (runtime_: Runtime, handle: number): number =>
+    runtime_.getField(handle, "__constraints");
+
+  const assignTextContents = (runtime_: Runtime, handle: number, text: string, what: string): void => {
+    const constraints = textConstraintsOf(runtime_, handle);
+    requireTextInput(text, textLimitOf(runtime_, handle), constraints, what);
+    writeFieldString(runtime_, handle, "__text", text);
+  };
+
+  const textInsertString = (
+    runtime_: Runtime,
+    handle: number,
+    source: string,
+    position: number,
+    what: string,
+  ): void => {
+    const text = textBoxTextOf(runtime_, handle);
+    const at = Math.max(0, Math.min(position, text.length));
+    const next = text.slice(0, at) + source + text.slice(at);
+    assignTextContents(runtime_, handle, next, what);
+  };
+
+  const textInsertChars = (
+    runtime_: Runtime,
+    handle: number,
+    dataHandle: number,
+    offset: number,
+    length: number,
+    position: number,
+    what: string,
+  ): void => {
+    if (dataHandle === 0) throwJava("java/lang/NullPointerException", `${what} 的字符数组为 null`);
+    const values = runtime_.arrayAt(dataHandle).values;
+    if (offset < 0 || length < 0 || offset > values.length - length) {
+      throwJava(
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `${what} 字符区间越界：[${offset}, +${length}) / ${values.length}`,
+      );
+    }
+    let inserted = "";
+    for (let i = 0; i < length; i += 1) inserted += String.fromCharCode(values[offset + i] ?? 0);
+    textInsertString(runtime_, handle, inserted, position, what);
+  };
+
+  const textDelete = (
+    runtime_: Runtime,
+    handle: number,
+    offset: number,
+    length: number,
+    what: string,
+  ): void => {
+    const text = textBoxTextOf(runtime_, handle);
+    if (offset < 0 || length < 0 || offset > text.length - length) {
+      throwJava(
+        "java/lang/StringIndexOutOfBoundsException",
+        `${what} 区间非法：[${offset}, +${length}) / ${text.length}`,
+      );
+    }
+    const next = text.slice(0, offset) + text.slice(offset + length);
+    const constraints = textConstraintsOf(runtime_, handle);
+    if (!textMatchesConstraints(next, constraints)) {
+      throwJava("java/lang/IllegalArgumentException", `${what}：结果不符合约束 ${constraints}`);
+    }
+    writeFieldString(runtime_, handle, "__text", next);
+  };
+
+  const textGetChars = (runtime_: Runtime, handle: number, dataHandle: number, what: string): number => {
+    if (dataHandle === 0) throwJava("java/lang/NullPointerException", `${what} 的目标数组为 null`);
+    const text = textBoxTextOf(runtime_, handle);
+    const target = runtime_.arrayAt(dataHandle);
+    if (target.values.length < text.length) {
+      throwJava(
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `${what} 目标数组过短：${target.values.length} < ${text.length}`,
+      );
+    }
+    for (let i = 0; i < text.length; i += 1) target.values[i] = text.charCodeAt(i);
+    return text.length;
+  };
+
+  const setTextConstraints = (
+    runtime_: Runtime,
+    handle: number,
+    constraints: number,
+  ): void => {
+    validateTextConstraints(constraints);
+    runtime_.setField(handle, "__constraints", constraints);
+    const text = textBoxTextOf(runtime_, handle);
+    if (!textMatchesConstraints(text, constraints)) writeFieldString(runtime_, handle, "__text", "");
+  };
+
+  const setTextMaxSize = (runtime_: Runtime, handle: number, maxSize: number, what: string): number => {
+    if (maxSize <= 0) {
+      throwJava("java/lang/IllegalArgumentException", `${what}：maxSize 必须大于 0（${maxSize}）`);
+    }
+    const text = textBoxTextOf(runtime_, handle);
+    const next = text.length > maxSize ? text.slice(0, maxSize) : text;
+    const constraints = textConstraintsOf(runtime_, handle);
+    if (!textMatchesConstraints(next, constraints)) {
+      throwJava("java/lang/IllegalArgumentException", `${what}：截断后的文本不符合约束`);
+    }
+    runtime_.setField(handle, "__maxSize", maxSize);
+    writeFieldString(runtime_, handle, "__text", next);
+    return maxSize;
+  };
+
   runtime.registerNative(TEXTBOX, "<init>", "(Ljava/lang/String;Ljava/lang/String;II)V", (runtime_, args) => {
+    const constraints = args[4];
+    validateTextConstraints(constraints);
+    if (args[3] <= 0) {
+      throwJava("java/lang/IllegalArgumentException", `TextBox：maxSize 必须大于 0（${args[3]}）`);
+    }
+    const text = args[2] === 0 ? "" : runtime_.stringAt(args[2]);
+    requireTextInput(text, args[3], constraints, "TextBox");
     runtime_.setField(args[0], "__title", args[1]);
-    runtime_.setField(args[0], "__text", args[2]);
+    runtime_.setField(args[0], "__text", runtime_.allocateString(text));
     runtime_.setField(args[0], "__maxSize", args[3]);
-    runtime_.setField(args[0], "__constraints", args[4]);
+    runtime_.setField(args[0], "__constraints", constraints);
     return undefined;
   });
   runtime.registerNative(TEXTBOX, "getString", "()Ljava/lang/String;", (runtime_, args) =>
     runtime_.getField(args[0], "__text"),
   );
   runtime.registerNative(TEXTBOX, "setString", "(Ljava/lang/String;)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__text", args[1]);
+    const text = args[1] === 0 ? "" : runtime_.stringAt(args[1]);
+    assignTextContents(runtime_, args[0], text, "TextBox.setString");
     return undefined;
   });
   // 文本编辑：setChars / getChars / insert / delete 都作用在 __text 上
-  const textBoxText = (runtime_: Runtime, handle: number): string =>
-    runtime_.stringAt(runtime_.getField(handle, "__text"));
-  const setTextBoxText = (runtime_: Runtime, handle: number, text: string): void => {
-    runtime_.setField(handle, "__text", runtime_.internString(text));
-  };
-  runtime.registerNative(TEXTBOX, "setChars", "(Ljava/lang/String;II)V", (runtime_, args) => {
-    const source = runtime_.stringAt(args[1]);
-    setTextBoxText(runtime_, args[0], source.slice(args[2], args[2] + args[3]));
-    return undefined;
-  });
-  runtime.registerNative(TEXTBOX, "getChars", "([CII)I", (runtime_, args) => {
-    const text = textBoxText(runtime_, args[0]);
-    const target = runtime_.arrayAt(args[1]);
-    let copied = 0;
-    for (let i = 0; i < args[3] && args[2] + i < text.length; i += 1) {
-      target.values[i] = text.charCodeAt(args[2] + i);
-      copied += 1;
+  runtime.registerNative(TEXTBOX, "setChars", "([CII)V", (runtime_, args) => {
+    if (args[1] === 0) {
+      assignTextContents(runtime_, args[0], "", "TextBox.setChars");
+      return undefined;
     }
-    return copied;
-  });
-  runtime.registerNative(TEXTBOX, "insert", "([CIII)V", (runtime_, args) => {
-    const text = textBoxText(runtime_, args[0]);
-    const source = runtime_.arrayAt(args[1]).values;
+    const values = runtime_.arrayAt(args[1]).values;
     const offset = args[2];
     const length = args[3];
-    const position = Math.max(0, Math.min(args[4], text.length));
-    let inserted = "";
-    for (let i = 0; i < length; i += 1) {
-      inserted += String.fromCharCode(source[offset + i] ?? 0);
+    if (offset < 0 || length < 0 || offset > values.length - length) {
+      throwJava("java/lang/ArrayIndexOutOfBoundsException", "TextBox.setChars 区间越界");
     }
-    setTextBoxText(runtime_, args[0], text.slice(0, position) + inserted + text.slice(position));
+    let text = "";
+    for (let i = 0; i < length; i += 1) text += String.fromCharCode(values[offset + i] ?? 0);
+    assignTextContents(runtime_, args[0], text, "TextBox.setChars");
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "setChars", "(Ljava/lang/String;II)V", (runtime_, args) => {
+    const source = args[1] === 0 ? "" : runtime_.stringAt(args[1]);
+    const offset = args[2];
+    const length = args[3];
+    if (offset < 0 || length < 0 || offset > source.length - length) {
+      throwJava("java/lang/StringIndexOutOfBoundsException", "TextBox.setChars 区间越界");
+    }
+    assignTextContents(runtime_, args[0], source.slice(offset, offset + length), "TextBox.setChars");
+    return undefined;
+  });
+  runtime.registerNative(TEXTBOX, "getChars", "([C)I", (runtime_, args) =>
+    textGetChars(runtime_, args[0], args[1], "TextBox.getChars"),
+  );
+  runtime.registerNative(TEXTBOX, "getChars", "([CII)I", (runtime_, args) => {
+    const text = textBoxTextOf(runtime_, args[0]);
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "TextBox.getChars 目标数组为 null");
+    const target = runtime_.arrayAt(args[1]);
+    const offset = args[2];
+    const length = args[3];
+    if (offset < 0 || length < 0 || offset > target.values.length - length) {
+      throwJava("java/lang/ArrayIndexOutOfBoundsException", "TextBox.getChars 目标区间越界");
+    }
+    const count = Math.min(length, text.length);
+    for (let i = 0; i < count; i += 1) target.values[offset + i] = text.charCodeAt(i);
+    return count;
+  });
+  runtime.registerNative(TEXTBOX, "insert", "([CIII)V", (runtime_, args) => {
+    textInsertChars(runtime_, args[0], args[1], args[2], args[3], args[4], "TextBox.insert");
     return undefined;
   });
   runtime.registerNative(TEXTBOX, "insert", "(Ljava/lang/String;I)V", (runtime_, args) => {
-    const text = textBoxText(runtime_, args[0]);
-    const position = Math.max(0, Math.min(args[2], text.length));
-    setTextBoxText(runtime_, args[0], text.slice(0, position) + runtime_.stringAt(args[1]) + text.slice(position));
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "TextBox.insert 的 src 为 null");
+    textInsertString(runtime_, args[0], runtime_.stringAt(args[1]), args[2], "TextBox.insert");
     return undefined;
   });
   runtime.registerNative(TEXTBOX, "delete", "(II)V", (runtime_, args) => {
-    const text = textBoxText(runtime_, args[0]);
-    const offset = Math.max(0, Math.min(args[1], text.length));
-    const length = Math.max(0, Math.min(args[2], text.length - offset));
-    setTextBoxText(runtime_, args[0], text.slice(0, offset) + text.slice(offset + length));
+    textDelete(runtime_, args[0], args[1], args[2], "TextBox.delete");
     return undefined;
   });
   runtime.registerNative(TEXTBOX, "setInitialInputMode", "(Ljava/lang/String;)V", () => undefined);
-  runtime.registerNative(TEXTBOX, "getCaretPosition", "()I", (runtime_, args) => {
-    const text = runtime_.getField(args[0], "__text");
-    return text === 0 ? 0 : [...runtime_.stringAt(text)].length;
-  });
+  runtime.registerNative(TEXTBOX, "getCaretPosition", "()I", (runtime_, args) =>
+    textBoxTextOf(runtime_, args[0]).length,
+  );
   runtime.registerNative(TEXTBOX, "setConstraints", "(I)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__constraints", args[1]);
+    setTextConstraints(runtime_, args[0], args[1]);
     return undefined;
   });
   runtime.registerNative(TEXTBOX, "getConstraints", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__constraints"),
   );
-  runtime.registerNative(TEXTBOX, "setMaxSize", "(I)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__maxSize", args[1]);
-    return undefined;
-  });
+  runtime.registerNative(TEXTBOX, "setMaxSize", "(I)I", (runtime_, args) =>
+    setTextMaxSize(runtime_, args[0], args[1], "TextBox.setMaxSize"),
+  );
   runtime.registerNative(TEXTBOX, "getMaxSize", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__maxSize"),
   );
-  runtime.registerNative(TEXTBOX, "size", "()I", (runtime_, args) => {
-    const text = runtime_.getField(args[0], "__text");
-    return text === 0 ? 0 : [...runtime_.stringAt(text)].length;
-  });
+  runtime.registerNative(TEXTBOX, "size", "()I", (runtime_, args) =>
+    textBoxTextOf(runtime_, args[0]).length,
+  );
 
   runtime.registerNative(
     ALERT,
@@ -2245,10 +2632,26 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(ALERT, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
     runtime_.setField(args[0], "__title", args[1]);
     runtime_.setField(args[0], "__text", 0);
+    runtime_.setField(args[0], "__image", 0);
+    runtime_.setField(args[0], "__indicator", 0);
     runtime_.setField(args[0], "__timeout", 2000);
     runtime_.setField(args[0], "__type", 0);
     return undefined;
   });
+  runtime.registerNative(
+    ALERT,
+    "<init>",
+    "(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;I)V",
+    (runtime_, args) => {
+      runtime_.setField(args[0], "__title", args[1]);
+      runtime_.setField(args[0], "__text", args[2]);
+      runtime_.setField(args[0], "__image", args[3]);
+      runtime_.setField(args[0], "__indicator", 0);
+      runtime_.setField(args[0], "__timeout", 2000);
+      runtime_.setField(args[0], "__type", args[4]);
+      return undefined;
+    },
+  );
   // Alert(..., AlertType)：null 表示没有具体类型（__type = 0）。
   runtime.registerNative(
     ALERT,
@@ -2257,6 +2660,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     (runtime_, args) => {
       runtime_.setField(args[0], "__title", args[1]);
       runtime_.setField(args[0], "__text", args[2]);
+      runtime_.setField(args[0], "__image", args[3]);
+      runtime_.setField(args[0], "__indicator", 0);
       runtime_.setField(args[0], "__timeout", 2000);
       const typeHandle = args[4] ?? 0;
       const type = typeHandle === 0 ? 0 : (runtime_.hostAt<{ type: number }>(typeHandle).type ?? 0);
@@ -2305,7 +2710,17 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.getField(args[0], "__indicator"),
   );
   runtime.registerNative(ALERT, "setIndicator", "(Ljavax/microedition/lcdui/Gauge;)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__indicator", args[1]);
+    const gauge = args[1];
+    if (gauge !== 0) {
+      if (runtime_.getField(gauge, "__interactive") !== 0 ||
+        runtime_.getField(gauge, "__form") !== 0 ||
+        runtime_.getField(gauge, "__label") !== 0 ||
+        runtime_.getField(gauge, "__layout") !== 0 ||
+        runtime_.getField(gauge, "__itemCommandListener") !== 0) {
+        throwJava("java/lang/IllegalArgumentException", "Gauge 不满足作为 Alert 指示器的限制");
+      }
+    }
+    runtime_.setField(args[0], "__indicator", gauge);
     return undefined;
   });
   runtime.registerNative(ALERT, "getDefaultTimeout", "()I", () => 2000);
@@ -2329,11 +2744,20 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.setStatic(runtime.staticKey(ALERT, "DISMISS_COMMAND", `L${COMMAND};`), dismissCommand);
   host.alertDismissCommand = dismissCommand;
 
+  // List.SELECT_COMMAND：IMPLICIT List 的默认选择命令。
+  const selectCommand = runtime.allocateObject(COMMAND);
+  runtime.setField(selectCommand, "__label", runtime.internString("Select"));
+  runtime.setField(selectCommand, "__type", 1);
+  runtime.setField(selectCommand, "__priority", 0);
+  runtime.setField(selectCommand, "__longLabel", 0);
+  runtime.setStatic(runtime.staticKey(LIST, "SELECT_COMMAND", `L${COMMAND};`), selectCommand);
+
   const listOf = (runtime_: Runtime, handle: number): ListState => {
     const state = runtime_.hostAt<ListState>(handle);
     // 兼容测试/旧宿主直接 setHost 的最小状态对象。
     if (!Array.isArray(state.flags)) state.flags = state.items.map(() => false);
     if (!Array.isArray(state.images)) state.images = state.items.map(() => 0);
+    if (!Array.isArray(state.fonts)) state.fonts = state.items.map(() => undefined);
     return state;
   };
   const requireListIndex = (
@@ -2350,33 +2774,79 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       );
     }
   };
+  const requireListString = (runtime_: Runtime, handle: number, what: string): string => {
+    if (handle === 0) throwJava("java/lang/NullPointerException", `${what} 的字符串为 null`);
+    return runtime_.stringAt(handle);
+  };
+  const initList = (
+    runtime_: Runtime,
+    handle: number,
+    title: number,
+    type: number,
+    items: string[],
+    images: number[],
+  ): void => {
+    runtime_.setField(handle, "__title", title);
+    runtime_.setField(handle, "__type", type);
+    runtime_.setField(handle, "__fitPolicy", 0);
+    runtime_.setHost(handle, {
+      items,
+      selected: 0,
+      flags: items.map(() => false),
+      images,
+      fonts: items.map(() => undefined),
+    } satisfies ListState);
+  };
   runtime.registerNative(LIST, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
     const type = args[2];
     if (type !== 1 && type !== 2 && type !== 3) {
       throwJava("java/lang/IllegalArgumentException", `List 类型非法：${type}`);
     }
-    runtime_.setField(args[0], "__title", args[1]);
-    runtime_.setField(args[0], "__type", type);
-    runtime_.setHost(args[0], { items: [], selected: 0, flags: [], images: [] } satisfies ListState);
+    initList(runtime_, args[0], args[1], type, [], []);
     return undefined;
   });
+  runtime.registerNative(
+    LIST,
+    "<init>",
+    "(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;)V",
+    (runtime_, args) => {
+      const type = args[2];
+      if (type !== 1 && type !== 2 && type !== 3) {
+        throwJava("java/lang/IllegalArgumentException", `List 类型非法：${type}`);
+      }
+      if (args[3] === 0) throwJava("java/lang/NullPointerException", "List 的 stringElements 为 null");
+      const stringHandles = runtime_.arrayAt(args[3]).values;
+      const imageHandles = args[4] === 0 ? undefined : runtime_.arrayAt(args[4]).values;
+      if (imageHandles && imageHandles.length !== stringHandles.length) {
+        throwJava("java/lang/IllegalArgumentException", "List 的字符串与图片数组长度不一致");
+      }
+      const items = stringHandles.map((item, index) => {
+        if (item === 0) throwJava("java/lang/NullPointerException", `List 第 ${index} 项字符串为 null`);
+        return runtime_.stringAt(item);
+      });
+      initList(runtime_, args[0], args[1], type, items, items.map((_, index) => imageHandles?.[index] ?? 0));
+      return undefined;
+    },
+  );
   runtime.registerNative(
     LIST,
     "append",
     "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I",
     (runtime_, args) => {
       const state = listOf(runtime_, args[0]);
-      state.items.push(args[1] === 0 ? "" : runtime_.stringAt(args[1]));
+      state.items.push(requireListString(runtime_, args[1], "List.append"));
       state.flags.push(false);
       state.images.push(args[2] ?? 0);
+      state.fonts!.push(undefined);
       return state.items.length - 1;
     },
   );
   runtime.registerNative(LIST, "append", "(Ljava/lang/String;)I", (runtime_, args) => {
     const state = listOf(runtime_, args[0]);
-    state.items.push(runtime_.stringAt(args[1]));
+    state.items.push(requireListString(runtime_, args[1], "List.append"));
     state.flags.push(false);
     state.images.push(0);
+    state.fonts!.push(undefined);
     return state.items.length - 1;
   });
   runtime.registerNative(
@@ -2386,9 +2856,10 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     (runtime_, args) => {
       const state = listOf(runtime_, args[0]);
       requireListIndex(runtime_, state, args[1], true, "List.insert");
-      state.items.splice(args[1], 0, args[2] === 0 ? "" : runtime_.stringAt(args[2]));
+      state.items.splice(args[1], 0, requireListString(runtime_, args[2], "List.insert"));
       state.flags.splice(args[1], 0, false);
       state.images.splice(args[1], 0, args[3] ?? 0);
+      state.fonts!.splice(args[1], 0, undefined);
       if (args[1] <= state.selected) state.selected += 1;
       return undefined;
     },
@@ -2399,6 +2870,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     state.items.splice(args[1], 1);
     state.flags.splice(args[1], 1);
     state.images.splice(args[1], 1);
+    state.fonts!.splice(args[1], 1);
     state.selected = Math.max(0, Math.min(state.selected, Math.max(0, state.items.length - 1)));
     return undefined;
   });
@@ -2407,6 +2879,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     state.items.length = 0;
     state.flags.length = 0;
     state.images.length = 0;
+    state.fonts!.length = 0;
     state.selected = 0;
     return undefined;
   });
@@ -2419,14 +2892,16 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(LIST, "setString", "(ILjava/lang/String;)V", (runtime_, args) => {
     const state = listOf(runtime_, args[0]);
     requireListIndex(runtime_, state, args[1], false, "List.setString");
-    state.items[args[1]] = runtime_.stringAt(args[2]);
+    state.items[args[1]] = requireListString(runtime_, args[2], "List.setString");
     return undefined;
   });
   runtime.registerNative(LIST, "getSelectedIndex", "()I", (runtime_, args) => {
     const state = listOf(runtime_, args[0]);
-    if (runtime_.getField(args[0], "__type") !== 3) return state.selected;
-    const index = state.flags.findIndex(Boolean);
-    return index >= 0 ? index : -1;
+    if (state.items.length === 0) return -1;
+    if (runtime_.getField(args[0], "__type") === 2) {
+      return state.flags.findIndex(Boolean);
+    }
+    return Math.max(0, Math.min(state.selected, state.items.length - 1));
   });
   runtime.registerNative(LIST, "setSelectedIndex", "(I)V", (runtime_, args) => {
     const state = listOf(runtime_, args[0]);
@@ -2440,7 +2915,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const state = listOf(runtime_, args[0]);
     requireListIndex(runtime_, state, args[1], false, "List.setSelectedIndex");
     const selected = args[2] !== 0;
-    if (runtime_.getField(args[0], "__type") === 3) {
+    if (runtime_.getField(args[0], "__type") === 2) {
       state.flags[args[1]] = selected;
       if (selected) state.selected = args[1];
     } else if (selected) {
@@ -2452,14 +2927,14 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(LIST, "set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
     const state = listOf(runtime_, args[0]);
     requireListIndex(runtime_, state, args[1], false, "List.set");
-    state.items[args[1]] = args[2] === 0 ? "" : runtime_.stringAt(args[2]);
+    state.items[args[1]] = requireListString(runtime_, args[2], "List.set");
     state.images[args[1]] = args[3] ?? 0;
     return undefined;
   });
   runtime.registerNative(LIST, "isSelected", "(I)Z", (runtime_, args) => {
     const state = listOf(runtime_, args[0]);
     requireListIndex(runtime_, state, args[1], false, "List.isSelected");
-    if (runtime_.getField(args[0], "__type") === 3) return state.flags[args[1]] ? 1 : 0;
+    if (runtime_.getField(args[0], "__type") === 2) return state.flags[args[1]] ? 1 : 0;
     return state.selected === args[1] ? 1 : 0;
   });
   runtime.registerNative(LIST, "getImage", "(I)Ljavax/microedition/lcdui/Image;", (runtime_, args) => {
@@ -2467,23 +2942,40 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     requireListIndex(runtime_, state, args[1], false, "List.getImage");
     return state.images[args[1]] ?? 0;
   });
-  // FIT_POLICY 只影响排版，我们按默认值存取
   runtime.registerNative(LIST, "getFitPolicy", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__fitPolicy"),
   );
   runtime.registerNative(LIST, "setFitPolicy", "(I)V", (runtime_, args) => {
+    if (args[1] !== 0 && args[1] !== 1 && args[1] !== 2) {
+      throwJava("java/lang/IllegalArgumentException", `List.setFitPolicy 策略非法：${args[1]}`);
+    }
     runtime_.setField(args[0], "__fitPolicy", args[1]);
     return undefined;
   });
-  runtime.registerNative(LIST, "getFont", "(I)Ljavax/microedition/lcdui/Font;", (runtime_, args) =>
-    (runtime_.getField(args[0], "__font") || host.fontHandle),
-  );
+  runtime.registerNative(LIST, "getFont", "(I)Ljavax/microedition/lcdui/Font;", (runtime_, args) => {
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.getFont");
+    return state.fonts![args[1]] ?? defaultFontHandle();
+  });
   runtime.registerNative(LIST, "setFont", "(ILjavax/microedition/lcdui/Font;)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__font", args[2]);
+    const state = listOf(runtime_, args[0]);
+    requireListIndex(runtime_, state, args[1], false, "List.setFont");
+    state.fonts![args[1]] = args[2] === 0 ? undefined : args[2];
     return undefined;
   });
   runtime.registerNative(LIST, "setSelectCommand", "(Ljavax/microedition/lcdui/Command;)V", (runtime_, args) => {
     runtime_.setField(args[0], "__selectCommand", args[1]);
+    if (args[1] !== 0 && args[1] !== selectCommand) {
+      host.addCommand(args[0], args[1], runtime_.getField(args[1], "__priority"));
+    }
+    return undefined;
+  });
+  runtime.registerNative(LIST, "removeCommand", `(L${COMMAND};)V`, (runtime_, args) => {
+    if (args[1] === 0) return undefined;
+    host.removeCommand(args[0], args[1]);
+    if (runtime_.getField(args[0], "__selectCommand") === args[1]) {
+      runtime_.setField(args[0], "__selectCommand", 0);
+    }
     return undefined;
   });
   runtime.registerNative(LIST, "getSelectedFlags", "([Z)I", (runtime_, args) => {
@@ -2494,7 +2986,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       throwJava("java/lang/IllegalArgumentException", "List.getSelectedFlags 数组长度不足");
     }
     let count = 0;
-    const multiple = runtime_.getField(args[0], "__type") === 3;
+    const multiple = runtime_.getField(args[0], "__type") === 2;
     for (let i = 0; i < array.values.length; i += 1) {
       const chosen = i < state.items.length && (multiple ? state.flags[i] : i === state.selected);
       array.values[i] = chosen ? 1 : 0;
@@ -2509,7 +3001,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     if (array.values.length < state.items.length) {
       throwJava("java/lang/IllegalArgumentException", "List.setSelectedFlags 数组长度不足");
     }
-    const multiple = runtime_.getField(args[0], "__type") === 3;
+    const multiple = runtime_.getField(args[0], "__type") === 2;
     const next = state.items.map((_, index) => (array.values[index] ?? 0) !== 0);
     if (multiple) {
       state.flags = next;
@@ -2527,9 +3019,33 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   );
 
   // ---- Item / Form --------------------------------------------------------
+  const LAYOUT_VALID_MASK = 0x7f33;
+  const validateLayout = (layout: number): void => {
+    if (!Number.isInteger(layout) || (layout & ~LAYOUT_VALID_MASK) !== 0) {
+      throwJava("java/lang/IllegalArgumentException", `非法的 Item 布局指令：${layout}`);
+    }
+  };
+  const validateAppearance = (appearance: number): void => {
+    if (appearance !== 0 && appearance !== 1 && appearance !== 2) {
+      throwJava("java/lang/IllegalArgumentException", `非法的外观模式：${appearance}`);
+    }
+  };
   runtime.registerNative(ITEM, "<init>", "()V", (runtime_, args) => {
     runtime_.setField(args[0], "__label", 0);
     runtime_.setField(args[0], "__layout", 0);
+    runtime_.setField(args[0], "__prefWidth", -1);
+    runtime_.setField(args[0], "__prefHeight", -1);
+    runtime_.setField(args[0], "__minWidth", 0);
+    runtime_.setField(args[0], "__minHeight", 0);
+    return undefined;
+  });
+  runtime.registerNative(ITEM, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__label", args[1]);
+    runtime_.setField(args[0], "__layout", 0);
+    runtime_.setField(args[0], "__prefWidth", -1);
+    runtime_.setField(args[0], "__prefHeight", -1);
+    runtime_.setField(args[0], "__minWidth", 0);
+    runtime_.setField(args[0], "__minHeight", 0);
     return undefined;
   });
   runtime.registerNative(ITEM, "getLabel", "()Ljava/lang/String;", (runtime_, args) =>
@@ -2543,14 +3059,49 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.getField(args[0], "__layout"),
   );
   runtime.registerNative(ITEM, "setLayout", "(I)V", (runtime_, args) => {
+    validateLayout(args[1]);
     runtime_.setField(args[0], "__layout", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(ITEM, "setPreferredSize", "(II)V", (runtime_, args) => {
+    if (args[1] < -1 || args[2] < -1) {
+      throwJava("java/lang/IllegalArgumentException", "Item.setPreferredSize 尺寸不能小于 -1");
+    }
+    runtime_.setField(args[0], "__prefWidth", args[1]);
+    runtime_.setField(args[0], "__prefHeight", args[2]);
+    return undefined;
+  });
+  runtime.registerNative(ITEM, "getPreferredWidth", "()I", (runtime_, args) => {
+    const pref = runtime_.getField(args[0], "__prefWidth");
+    if (pref >= 0) return pref;
+    return runtime_.getField(args[0], "__minWidth");
+  });
+  runtime.registerNative(ITEM, "getPreferredHeight", "()I", (runtime_, args) => {
+    const pref = runtime_.getField(args[0], "__prefHeight");
+    if (pref >= 0) return pref;
+    return runtime_.getField(args[0], "__minHeight");
+  });
+  runtime.registerNative(ITEM, "getMinimumWidth", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__minWidth"),
+  );
+  runtime.registerNative(ITEM, "getMinimumHeight", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__minHeight"),
+  );
+  runtime.registerNative(ITEM, "setDefaultCommand", `(L${COMMAND};)V`, (runtime_, args) => {
+    runtime_.setField(args[0], "__defaultCommand", args[1]);
     return undefined;
   });
 
   const initStringItem = (runtime_: Runtime, handle: number, label: number, text: number, appearance: number): void => {
+    validateAppearance(appearance);
     runtime_.setField(handle, "__label", label);
     runtime_.setField(handle, "__text", text);
     runtime_.setField(handle, "__appearance", appearance);
+    runtime_.setField(handle, "__layout", 0);
+    runtime_.setField(handle, "__prefWidth", -1);
+    runtime_.setField(handle, "__prefHeight", -1);
+    runtime_.setField(handle, "__minWidth", 0);
+    runtime_.setField(handle, "__minHeight", 0);
   };
   runtime.registerNative(STRING_ITEM, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V", (runtime_, args) => {
     initStringItem(runtime_, args[0], args[1], args[2], 0);
@@ -2575,16 +3126,50 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(STRING_ITEM, "getAppearanceMode", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__appearance"),
   );
+  runtime.registerNative(STRING_ITEM, "setFont", `(L${FONT};)V`, (runtime_, args) => {
+    runtime_.setField(args[0], "__font", args[1]);
+    return undefined;
+  });
+  runtime.registerNative(STRING_ITEM, "getFont", `()L${FONT};`, (runtime_, args) =>
+    runtime_.getField(args[0], "__font") || defaultFontHandle(),
+  );
 
+  const initImageItem = (
+    runtime_: Runtime,
+    handle: number,
+    label: number,
+    image: number,
+    layout: number,
+    alt: number,
+    appearance: number,
+  ): void => {
+    validateLayout(layout);
+    validateAppearance(appearance);
+    runtime_.setField(handle, "__label", label);
+    runtime_.setField(handle, "__image", image);
+    runtime_.setField(handle, "__layout", layout);
+    runtime_.setField(handle, "__alt", alt);
+    runtime_.setField(handle, "__appearance", appearance);
+    runtime_.setField(handle, "__prefWidth", -1);
+    runtime_.setField(handle, "__prefHeight", -1);
+    runtime_.setField(handle, "__minWidth", 0);
+    runtime_.setField(handle, "__minHeight", 0);
+  };
   runtime.registerNative(
     IMAGE_ITEM,
     "<init>",
     "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;)V",
     (runtime_, args) => {
-      runtime_.setField(args[0], "__label", args[1]);
-      runtime_.setField(args[0], "__image", args[2]);
-      runtime_.setField(args[0], "__layout", args[3]);
-      runtime_.setField(args[0], "__alt", args[4]);
+      initImageItem(runtime_, args[0], args[1], args[2], args[3], args[4], 0);
+      return undefined;
+    },
+  );
+  runtime.registerNative(
+    IMAGE_ITEM,
+    "<init>",
+    "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;I)V",
+    (runtime_, args) => {
+      initImageItem(runtime_, args[0], args[1], args[2], args[3], args[4], args[5]);
       return undefined;
     },
   );
@@ -2602,16 +3187,34 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.setField(args[0], "__alt", args[1]);
     return undefined;
   });
+  runtime.registerNative(IMAGE_ITEM, "getAppearanceMode", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__appearance"),
+  );
+  runtime.registerNative(IMAGE_ITEM, "getLayout", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__layout"),
+  );
+  runtime.registerNative(IMAGE_ITEM, "setLayout", "(I)V", (runtime_, args) => {
+    validateLayout(args[1]);
+    runtime_.setField(args[0], "__layout", args[1]);
+    return undefined;
+  });
 
   runtime.registerNative(
     TEXT_FIELD,
     "<init>",
     "(Ljava/lang/String;Ljava/lang/String;II)V",
     (runtime_, args) => {
+      const constraints = args[4];
+      validateTextConstraints(constraints);
+      if (args[3] <= 0) {
+        throwJava("java/lang/IllegalArgumentException", `TextField：maxSize 必须大于 0（${args[3]}）`);
+      }
+      const text = args[2] === 0 ? "" : runtime_.stringAt(args[2]);
+      requireTextInput(text, args[3], constraints, "TextField");
       runtime_.setField(args[0], "__label", args[1]);
-      runtime_.setField(args[0], "__text", args[2]);
+      runtime_.setField(args[0], "__text", runtime_.allocateString(text));
       runtime_.setField(args[0], "__maxSize", args[3]);
-      runtime_.setField(args[0], "__constraints", args[4]);
+      runtime_.setField(args[0], "__constraints", constraints);
       return undefined;
     },
   );
@@ -2619,27 +3222,62 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.getField(args[0], "__text"),
   );
   runtime.registerNative(TEXT_FIELD, "setString", "(Ljava/lang/String;)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__text", args[1]);
+    const text = args[1] === 0 ? "" : runtime_.stringAt(args[1]);
+    assignTextContents(runtime_, args[0], text, "TextField.setString");
     return undefined;
   });
-  runtime.registerNative(TEXT_FIELD, "size", "()I", (runtime_, args) => {
-    const text = runtime_.getField(args[0], "__text");
-    return text === 0 ? 0 : [...runtime_.stringAt(text)].length;
-  });
+  runtime.registerNative(TEXT_FIELD, "size", "()I", (runtime_, args) =>
+    textBoxTextOf(runtime_, args[0]).length,
+  );
   runtime.registerNative(TEXT_FIELD, "getMaxSize", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__maxSize"),
   );
-  runtime.registerNative(TEXT_FIELD, "setMaxSize", "(I)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__maxSize", args[1]);
-    return undefined;
-  });
+  runtime.registerNative(TEXT_FIELD, "setMaxSize", "(I)I", (runtime_, args) =>
+    setTextMaxSize(runtime_, args[0], args[1], "TextField.setMaxSize"),
+  );
   runtime.registerNative(TEXT_FIELD, "getConstraints", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__constraints"),
   );
   runtime.registerNative(TEXT_FIELD, "setConstraints", "(I)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__constraints", args[1]);
+    setTextConstraints(runtime_, args[0], args[1]);
     return undefined;
   });
+  runtime.registerNative(TEXT_FIELD, "getChars", "([C)I", (runtime_, args) =>
+    textGetChars(runtime_, args[0], args[1], "TextField.getChars"),
+  );
+  runtime.registerNative(TEXT_FIELD, "setChars", "([CII)V", (runtime_, args) => {
+    if (args[1] === 0) {
+      assignTextContents(runtime_, args[0], "", "TextField.setChars");
+      return undefined;
+    }
+    const values = runtime_.arrayAt(args[1]).values;
+    const offset = args[2];
+    const length = args[3];
+    if (offset < 0 || length < 0 || offset > values.length - length) {
+      throwJava("java/lang/ArrayIndexOutOfBoundsException", "TextField.setChars 区间越界");
+    }
+    let text = "";
+    for (let i = 0; i < length; i += 1) text += String.fromCharCode(values[offset + i] ?? 0);
+    assignTextContents(runtime_, args[0], text, "TextField.setChars");
+    return undefined;
+  });
+  runtime.registerNative(TEXT_FIELD, "insert", "(Ljava/lang/String;I)V", (runtime_, args) => {
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "TextField.insert 的 src 为 null");
+    textInsertString(runtime_, args[0], runtime_.stringAt(args[1]), args[2], "TextField.insert");
+    return undefined;
+  });
+  runtime.registerNative(TEXT_FIELD, "insert", "([CIII)V", (runtime_, args) => {
+    textInsertChars(runtime_, args[0], args[1], args[2], args[3], args[4], "TextField.insert");
+    return undefined;
+  });
+  runtime.registerNative(TEXT_FIELD, "delete", "(II)V", (runtime_, args) => {
+    textDelete(runtime_, args[0], args[1], args[2], "TextField.delete");
+    return undefined;
+  });
+  runtime.registerNative(TEXT_FIELD, "getCaretPosition", "()I", (runtime_, args) =>
+    textBoxTextOf(runtime_, args[0]).length,
+  );
+  runtime.registerNative(TEXT_FIELD, "setInitialInputMode", "(Ljava/lang/String;)V", () => undefined);
 
   interface ChoiceState {
     items: string[];
@@ -2680,7 +3318,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   };
   runtime.registerNative(CHOICE_GROUP, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
     const type = args[2];
-    if (type !== 1 && type !== 2 && type !== 3) {
+    if (type !== 1 && type !== 2 && type !== 4) {
       throwJava("java/lang/IllegalArgumentException", `ChoiceGroup 类型非法：${type}`);
     }
     runtime_.setField(args[0], "__label", args[1]);
@@ -2702,15 +3340,19 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;)V",
     (runtime_, args) => {
       const type = args[2];
-      if (type !== 1 && type !== 2 && type !== 3) {
+      if (type !== 1 && type !== 2 && type !== 4) {
         throwJava("java/lang/IllegalArgumentException", `ChoiceGroup 类型非法：${type}`);
       }
-      const stringArray = args[3] === 0 ? undefined : runtime_.arrayAt(args[3]).values;
+      if (args[3] === 0) throwJava("java/lang/NullPointerException", "ChoiceGroup 的 stringElements 为 null");
+      const stringArray = runtime_.arrayAt(args[3]).values;
       const imageArray = args[4] === 0 ? undefined : runtime_.arrayAt(args[4]).values;
-      if (stringArray && imageArray && stringArray.length !== imageArray.length) {
+      if (imageArray && imageArray.length !== stringArray.length) {
         throwJava("java/lang/IllegalArgumentException", "ChoiceGroup 的字符串与图片数组长度不一致");
       }
-      const items = (stringArray ?? []).map((handle) => (handle === 0 ? "" : runtime_.stringAt(handle)));
+      const items = stringArray.map((handle, index) => {
+        if (handle === 0) throwJava("java/lang/NullPointerException", `ChoiceGroup 第 ${index} 项字符串为 null`);
+        return runtime_.stringAt(handle);
+      });
       runtime_.setField(args[0], "__label", args[1]);
       runtime_.setField(args[0], "__type", type);
       runtime_.setHost(args[0], {
@@ -2732,7 +3374,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I",
     (runtime_, args) => {
       const state = choiceOf(runtime_, args[0]);
-      state.items.push(args[1] === 0 ? "" : runtime_.stringAt(args[1]));
+      if (args[1] === 0) throwJava("java/lang/NullPointerException", "ChoiceGroup.append 的字符串为 null");
+      state.items.push(runtime_.stringAt(args[1]));
       state.flags.push(false);
       state.images.push(args[2]);
       state.fonts.push(undefined);
@@ -2747,8 +3390,9 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     (runtime_, args) => {
       const state = choiceOf(runtime_, args[0]);
       requireChoiceIndex(runtime_, state, args[1], true, "ChoiceGroup.insert");
+      if (args[2] === 0) throwJava("java/lang/NullPointerException", "ChoiceGroup.insert 的字符串为 null");
       const previousLength = state.items.length;
-      state.items.splice(args[1], 0, args[2] === 0 ? "" : runtime_.stringAt(args[2]));
+      state.items.splice(args[1], 0, runtime_.stringAt(args[2]));
       state.flags.splice(args[1], 0, false);
       state.images.splice(args[1], 0, args[3]);
       state.fonts.splice(args[1], 0, undefined);
@@ -2788,6 +3432,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(CHOICE_GROUP, "setString", "(ILjava/lang/String;)V", (runtime_, args) => {
     const state = choiceOf(runtime_, args[0]);
     requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.setString");
+    if (args[2] === 0) throwJava("java/lang/NullPointerException", "ChoiceGroup.setString 的字符串为 null");
     state.items[args[1]] = runtime_.stringAt(args[2]);
     return undefined;
   });
@@ -2796,7 +3441,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     if (runtime_.getField(args[0], "__type") === 2) {
       return state.flags.findIndex(Boolean);
     }
-    return state.items.length === 0 ? 0 : state.selected;
+    return state.items.length === 0 ? -1 : state.selected;
   });
   runtime.registerNative(CHOICE_GROUP, "setSelectedIndex", "(I)V", (runtime_, args) => {
     const state = choiceOf(runtime_, args[0]);
@@ -2873,7 +3518,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(CHOICE_GROUP, "set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
     const state = choiceOf(runtime_, args[0]);
     requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.set");
-    state.items[args[1]] = args[2] === 0 ? "" : runtime_.stringAt(args[2]);
+    if (args[2] === 0) throwJava("java/lang/NullPointerException", "ChoiceGroup.set 的字符串为 null");
+    state.items[args[1]] = runtime_.stringAt(args[2]);
     state.images[args[1]] = args[3];
     return undefined;
   });
@@ -2886,13 +3532,16 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     choiceOf(runtime_, args[0]).fitPolicy,
   );
   runtime.registerNative(CHOICE_GROUP, "setFitPolicy", "(I)V", (runtime_, args) => {
+    if (args[1] !== 0 && args[1] !== 1 && args[1] !== 2) {
+      throwJava("java/lang/IllegalArgumentException", `ChoiceGroup.setFitPolicy 策略非法：${args[1]}`);
+    }
     choiceOf(runtime_, args[0]).fitPolicy = args[1];
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "getFont", "(I)Ljavax/microedition/lcdui/Font;", (runtime_, args) => {
     const state = choiceOf(runtime_, args[0]);
     requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.getFont");
-    return state.fonts[args[1]] ?? 0;
+    return state.fonts[args[1]] ?? defaultFontHandle();
   });
   runtime.registerNative(CHOICE_GROUP, "setFont", "(ILjavax/microedition/lcdui/Font;)V", (runtime_, args) => {
     const state = choiceOf(runtime_, args[0]);
@@ -2907,10 +3556,29 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return undefined;
   });
 
+  const validateDateMode = (mode: number): void => {
+    if (mode !== 1 && mode !== 2 && mode !== 3) {
+      throwJava("java/lang/IllegalArgumentException", `DateField 模式非法：${mode}`);
+    }
+  };
+  const initDateField = (runtime_: Runtime, handle: number, label: number, mode: number, zone: number): void => {
+    validateDateMode(mode);
+    runtime_.setField(handle, "__label", label);
+    runtime_.setField(handle, "__mode", mode);
+    runtime_.setField(handle, "__date", 0);
+    runtime_.setField(handle, "__timezone", zone);
+    runtime_.setField(handle, "__layout", 0);
+    runtime_.setField(handle, "__prefWidth", -1);
+    runtime_.setField(handle, "__prefHeight", -1);
+    runtime_.setField(handle, "__minWidth", 0);
+    runtime_.setField(handle, "__minHeight", 0);
+  };
   runtime.registerNative(DATE_FIELD, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__label", args[1]);
-    runtime_.setField(args[0], "__mode", args[2]);
-    runtime_.setField(args[0], "__date", 0);
+    initDateField(runtime_, args[0], args[1], args[2], 0);
+    return undefined;
+  });
+  runtime.registerNative(DATE_FIELD, "<init>", "(Ljava/lang/String;ILjava/util/TimeZone;)V", (runtime_, args) => {
+    initDateField(runtime_, args[0], args[1], args[2], args[3]);
     return undefined;
   });
   runtime.registerNative(DATE_FIELD, "getDate", "()Ljava/util/Date;", (runtime_, args) =>
@@ -2920,12 +3588,45 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.setField(args[0], "__date", args[1]);
     return undefined;
   });
+  runtime.registerNative(DATE_FIELD, "getInputMode", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__mode"),
+  );
+  runtime.registerNative(DATE_FIELD, "setInputMode", "(I)V", (runtime_, args) => {
+    validateDateMode(args[1]);
+    runtime_.setField(args[0], "__mode", args[1]);
+    return undefined;
+  });
 
+  const validateGaugeMax = (interactive: boolean, maxValue: number): void => {
+    if (interactive) {
+      if (maxValue <= 0) throwJava("java/lang/IllegalArgumentException", `交互式 Gauge 的 maxValue 必须为正：${maxValue}`);
+    } else if (maxValue <= 0 && maxValue !== -1) {
+      throwJava("java/lang/IllegalArgumentException", `非交互式 Gauge 的 maxValue 非法：${maxValue}`);
+    }
+  };
+  const isIndefiniteState = (value: number): boolean =>
+    value === 0 || value === 1 || value === 2 || value === 3;
   runtime.registerNative(GAUGE, "<init>", "(Ljava/lang/String;ZII)V", (runtime_, args) => {
+    const interactive = args[2] !== 0;
+    const maxValue = args[3];
+    let initialValue = args[4];
+    validateGaugeMax(interactive, maxValue);
+    if (maxValue === -1) {
+      if (isIndefiniteState(initialValue) === false) {
+        throwJava("java/lang/IllegalArgumentException", `无限 Gauge 的初始状态非法：${initialValue}`);
+      }
+    } else {
+      initialValue = Math.max(0, Math.min(initialValue, maxValue));
+    }
     runtime_.setField(args[0], "__label", args[1]);
-    runtime_.setField(args[0], "__interactive", args[2]);
-    runtime_.setField(args[0], "__maxValue", args[3]);
-    runtime_.setField(args[0], "__value", args[4]);
+    runtime_.setField(args[0], "__interactive", interactive ? 1 : 0);
+    runtime_.setField(args[0], "__maxValue", maxValue);
+    runtime_.setField(args[0], "__value", initialValue);
+    runtime_.setField(args[0], "__layout", 0);
+    runtime_.setField(args[0], "__prefWidth", -1);
+    runtime_.setField(args[0], "__prefHeight", -1);
+    runtime_.setField(args[0], "__minWidth", 0);
+    runtime_.setField(args[0], "__minHeight", 0);
     return undefined;
   });
   runtime.registerNative(GAUGE, "getValue", "()I", (runtime_, args) =>
@@ -2933,28 +3634,72 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   );
   runtime.registerNative(GAUGE, "setValue", "(I)V", (runtime_, args) => {
     const max = runtime_.getField(args[0], "__maxValue");
-    runtime_.setField(args[0], "__value", Math.max(0, Math.min(args[1], max)));
+    if (max === -1) {
+      if (!isIndefiniteState(args[1])) {
+        throwJava("java/lang/IllegalArgumentException", `无限 Gauge 的取值非法：${args[1]}`);
+      }
+      runtime_.setField(args[0], "__value", args[1]);
+    } else {
+      runtime_.setField(args[0], "__value", Math.max(0, Math.min(args[1], max)));
+    }
     return undefined;
   });
   runtime.registerNative(GAUGE, "getMaxValue", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__maxValue"),
   );
   runtime.registerNative(GAUGE, "setMaxValue", "(I)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__maxValue", Math.max(0, args[1]));
+    const interactive = runtime_.getField(args[0], "__interactive") !== 0;
+    const newMax = args[1];
+    validateGaugeMax(interactive, newMax);
+    const oldMax = runtime_.getField(args[0], "__maxValue");
+    let value = runtime_.getField(args[0], "__value");
+    if (newMax > 0) {
+      if (oldMax === -1) value = 0;
+      else value = Math.min(value, newMax);
+    } else if (newMax === -1) {
+      if (oldMax !== -1) value = 0;
+    }
+    runtime_.setField(args[0], "__maxValue", newMax);
+    runtime_.setField(args[0], "__value", value);
     return undefined;
   });
   runtime.registerNative(GAUGE, "isInteractive", "()Z", (runtime_, args) =>
     runtime_.getField(args[0], "__interactive"),
   );
 
+  const validateSpacerSize = (width: number, height: number): void => {
+    if (width < 0 || height < 0) {
+      throwJava("java/lang/IllegalArgumentException", `Spacer 尺寸不能为负：${width}×${height}`);
+    }
+  };
   runtime.registerNative(SPACER, "<init>", "(II)V", (runtime_, args) => {
+    validateSpacerSize(args[1], args[2]);
+    runtime_.setField(args[0], "__label", 0);
+    runtime_.setField(args[0], "__layout", 0);
+    runtime_.setField(args[0], "__minWidth", args[1]);
+    runtime_.setField(args[0], "__minHeight", args[2]);
+    runtime_.setField(args[0], "__prefWidth", -1);
+    runtime_.setField(args[0], "__prefHeight", -1);
+    return undefined;
+  });
+  runtime.registerNative(SPACER, "setMinimumSize", "(II)V", (runtime_, args) => {
+    validateSpacerSize(args[1], args[2]);
     runtime_.setField(args[0], "__minWidth", args[1]);
     runtime_.setField(args[0], "__minHeight", args[2]);
     return undefined;
   });
-  runtime.registerNative(SPACER, "setMinimumSize", "(II)V", (runtime_, args) => {
-    runtime_.setField(args[0], "__minWidth", args[1]);
-    runtime_.setField(args[0], "__minHeight", args[2]);
+  runtime.registerNative(SPACER, "getMinimumWidth", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__minWidth"),
+  );
+  runtime.registerNative(SPACER, "getMinimumHeight", "()I", (runtime_, args) =>
+    runtime_.getField(args[0], "__minHeight"),
+  );
+  runtime.registerNative(SPACER, "setLabel", "(Ljava/lang/String;)V", () => {
+    throwJava("java/lang/IllegalStateException", "Spacer 的 label 只能为 null");
+    return undefined;
+  });
+  runtime.registerNative(SPACER, "addCommand", `(L${COMMAND};)V`, () => {
+    throwJava("java/lang/IllegalStateException", "Spacer 不支持 Command");
     return undefined;
   });
 
@@ -2995,6 +3740,21 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.setField(args[0], "__title", args[1]);
     runtime_.setField(args[0], "__layout", 0);
     runtime_.setHost(args[0], { items: [] as number[], scroll: 0, focus: 0 } satisfies FormState);
+    return undefined;
+  });
+  runtime.registerNative(FORM, "<init>", "(Ljava/lang/String;[Ljavax/microedition/lcdui/Item;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__title", args[1]);
+    runtime_.setField(args[0], "__layout", 0);
+    const state: FormState = { items: [], scroll: 0, focus: 0 };
+    runtime_.setHost(args[0], state);
+    if (args[2] !== 0) {
+      const values = runtime_.arrayAt(args[2]).values;
+      for (const item of values) {
+        requireAttachableItem(runtime_, item, args[0]);
+        state.items.push(item);
+        runtime_.setField(item, "__form", args[0]);
+      }
+    }
     return undefined;
   });
   runtime.registerNative(FORM, "append", `(L${ITEM};)I`, (runtime_, args) => {
@@ -3082,6 +3842,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
 
   // ---- Display ------------------------------------------------------------
   runtime.registerNative(DISPLAY, "getDisplay", `(L${MIDLET};)L${DISPLAY};`, (_runtime, args) => {
+    if (args[0] === 0) throwJava("java/lang/NullPointerException", "Display.getDisplay 的 MIDlet 为 null");
     host.midlet = args[0];
     return host.displayHandle;
   });
@@ -3121,6 +3882,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     host.onRepaint?.();
   };
   runtime.registerNative(DISPLAY, "setCurrent", `(L${DISPLAYABLE};)V`, (runtime_, args) => {
+    // 规范：传 null 不把 current 置空，而是保持当前界面不变（请求切到后台）。
+    if (args[1] === 0) return undefined;
+    if (host.current !== 0 && runtime_.isAssignable(runtime_.classNameOf(host.current), ALERT) &&
+      runtime_.isAssignable(runtime_.classNameOf(args[1]), ALERT)) {
+      throwJava("java/lang/IllegalArgumentException", "当前界面已经是 Alert 时不能再直接 setCurrent(Alert)");
+    }
     showCurrent(runtime_, args[1]);
     return undefined;
   });
@@ -3152,24 +3919,58 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return undefined;
   });
   // 我们是真彩色屏：65536 色、8 位 alpha 之外按 256 级报给游戏
-  runtime.registerNative(DISPLAY, "setCurrentItem", "(Ljavax/microedition/lcdui/Item;)V", () => {
-    // 把焦点移到 Form 上的某个 Item；我们按「保持当前界面」处理
+  runtime.registerNative(DISPLAY, "setCurrentItem", "(Ljavax/microedition/lcdui/Item;)V", (runtime_, args) => {
+    const item = args[1];
+    if (item === 0) throwJava("java/lang/NullPointerException", "Display.setCurrentItem 的 item 为 null");
+    const form = runtime_.getField(item, "__form");
+    if (form === 0) throwJava("java/lang/IllegalStateException", "Item 不属于任何容器");
+    if (runtime_.isAssignable(runtime_.classNameOf(form), ALERT)) {
+      throwJava("java/lang/IllegalStateException", "Item 属于 Alert，不能 setCurrentItem");
+    }
+    const state = runtime_.hostAt<{ items: number[]; focus: number }>(form);
+    const index = state.items.indexOf(item);
+    if (index >= 0) state.focus = index;
+    showCurrent(runtime_, form);
     return undefined;
   });
   runtime.registerNative(DISPLAY, "numColors", "()I", () => 65536);
   runtime.registerNative(DISPLAY, "numAlphaLevels", "()I", () => 256);
   runtime.registerNative(DISPLAY, "isColor", "()Z", () => 1);
   runtime.registerNative(DISPLAY, "getColor", "(I)I", (_runtime, args) => {
-    // 规范：返回设备能显示的最接近颜色，真彩色屏原样返回
-    if (args[1] === -1) return 0xffffff;
-    return args[1] & 0xffffff;
+    switch (args[1]) {
+      case 0: return 0xffffff; // COLOR_BACKGROUND
+      case 1: return 0x000000; // COLOR_FOREGROUND
+      case 2: return 0x3366cc; // COLOR_HIGHLIGHTED_BACKGROUND
+      case 3: return 0xffffff; // COLOR_HIGHLIGHTED_FOREGROUND
+      case 4: return 0x222222; // COLOR_BORDER
+      case 5: return 0xffffff; // COLOR_HIGHLIGHTED_BORDER
+      default:
+        return throwJava("java/lang/IllegalArgumentException", `Display.getColor 的颜色标识非法：${args[1]}`);
+    }
   });
   runtime.registerNative(DISPLAY, "getBorderStyle", "(Z)I", () => 0);
-  runtime.registerNative(DISPLAY, "getBestImageWidth", "(I)I", (_runtime) => host.width);
-  runtime.registerNative(DISPLAY, "getBestImageHeight", "(I)I", (_runtime) => host.height);
-  // 浏览器里没有振动马达与背光控制；规范允许返回 false 表示不支持
-  runtime.registerNative(DISPLAY, "vibrate", "(I)Z", () => 0);
-  runtime.registerNative(DISPLAY, "flashBacklight", "(I)Z", () => 0);
+  const requireImageType = (imageType: number): void => {
+    if (imageType !== 1 && imageType !== 2 && imageType !== 3) {
+      throwJava("java/lang/IllegalArgumentException", `Display 图片类型非法：${imageType}`);
+    }
+  };
+  runtime.registerNative(DISPLAY, "getBestImageWidth", "(I)I", (_runtime, args) => {
+    requireImageType(args[1]);
+    return host.width;
+  });
+  runtime.registerNative(DISPLAY, "getBestImageHeight", "(I)I", (_runtime, args) => {
+    requireImageType(args[1]);
+    return host.height;
+  });
+  // 浏览器里没有振动马达与背光控制；规范允许返回 false 表示不支持，但负时长非法。
+  runtime.registerNative(DISPLAY, "vibrate", "(I)Z", (_runtime, args) => {
+    if (args[1] < 0) throwJava("java/lang/IllegalArgumentException", `Display.vibrate 时长为负：${args[1]}`);
+    return 0;
+  });
+  runtime.registerNative(DISPLAY, "flashBacklight", "(I)Z", (_runtime, args) => {
+    if (args[1] < 0) throwJava("java/lang/IllegalArgumentException", `Display.flashBacklight 时长为负：${args[1]}`);
+    return 0;
+  });
 
   // ---- Graphics -----------------------------------------------------------
   runtime.registerNative(GRAPHICS, "setColor", "(III)V", (_runtime, args) =>
@@ -3600,7 +4401,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   // ---- Font ---------------------------------------------------------------
   runtime.registerNative(FONT, "getDefaultFont", `()L${FONT};`, () => host.fontHandle);
   // 规范：fontSpecifier 是 FONT_INPUT_TEXT / FONT_STATIC_TEXT，返回高层 UI 用的字体
-  runtime.registerNative(FONT, "getFont", `(I)L${FONT};`, () => host.fontHandle);
+  runtime.registerNative(FONT, "getFont", `(I)L${FONT};`, (_runtime, args) => {
+    if (args[0] !== 0 && args[0] !== 1) {
+      throwJava("java/lang/IllegalArgumentException", `Font.getFont 的 fontSpecifier 非法：${args[0]}`);
+    }
+    return host.fontHandle;
+  });
   // Font.getFont(face, style, size)：按参数真正创建字体，同一组合复用句柄。
   const fontHandles = new Map<string, number>();
   fontHandles.set(
@@ -3611,6 +4417,15 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const face = args[0];
     const style = args[1];
     const size = args[2];
+    if (face !== 0 && face !== 32 && face !== 64) {
+      throwJava("java/lang/IllegalArgumentException", `Font.getFont 的 face 非法：${face}`);
+    }
+    if (style < 0 || (style & ~(Font.STYLE_BOLD | Font.STYLE_ITALIC | Font.STYLE_UNDERLINED)) !== 0) {
+      throwJava("java/lang/IllegalArgumentException", `Font.getFont 的 style 非法：${style}`);
+    }
+    if (size !== Font.SIZE_SMALL && size !== Font.SIZE_MEDIUM && size !== Font.SIZE_LARGE) {
+      throwJava("java/lang/IllegalArgumentException", `Font.getFont 的 size 非法：${size}`);
+    }
     const key = `${face}:${style}:${size}`;
     const cached = fontHandles.get(key);
     if (cached !== undefined) return cached;
@@ -3642,14 +4457,23 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     fontOf(args[0]).charWidth(args[1]),
   );
   runtime.registerNative(FONT, "charsWidth", "([CII)I", (runtime_, args) => {
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "Font.charsWidth 的数组为 null");
     const array = runtime_.arrayAt(args[1]);
     const offset = args[2];
     const length = args[3];
+    if (offset < 0 || length < 0 || offset > array.values.length - length) {
+      throwJava("java/lang/ArrayIndexOutOfBoundsException", "Font.charsWidth 区间越界");
+    }
     const text = String.fromCharCode(...array.values.slice(offset, offset + length));
     return fontOf(args[0]).stringWidth(text);
   });
   runtime.registerNative(FONT, "substringWidth", "(Ljava/lang/String;II)I", (runtime_, args) => {
-    const text = runtime_.stringAt(args[1]).slice(args[2], args[2] + args[3]);
-    return fontOf(args[0]).stringWidth(text);
+    const text = runtime_.stringAt(args[1]);
+    const offset = args[2];
+    const len = args[3];
+    if (offset < 0 || len < 0 || offset > text.length - len) {
+      throwJava("java/lang/StringIndexOutOfBoundsException", "Font.substringWidth 区间越界");
+    }
+    return fontOf(args[0]).stringWidth(text.slice(offset, offset + len));
   });
 }

@@ -86,7 +86,7 @@ function buildMidlet() {
           0xbb, 0x00, classIndex(LIST),
           0x59,
           0x12, stringConstant("Menu"),
-          0x05,
+          0x06,
           0xb7, 0x00, methodRefTo(LIST, "<init>", "(Ljava/lang/String;I)V"),
           0x4c,
           0x2b,
