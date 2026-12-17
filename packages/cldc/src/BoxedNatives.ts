@@ -180,12 +180,14 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Character", "toLowerCase", "(C)C", (_runtime, args) =>
     args[0] >= 0x41 && args[0] <= 0x5a ? args[0] + 0x20 : args[0],
   );
-  runtime.registerNative("java/lang/Character", "digit", "(CI)I", (_runtime, args) => {
-    const code = args[0];
-    const radix = args[1];
-    const value = code >= 0x30 && code <= 0x39 ? code - 0x30 : -1;
+  const digitWithRadix = (code: number, radix: number): number => {
+    if (radix < 2 || radix > 36) return -1;
+    const value = digitOf(code);
     return value >= 0 && value < radix ? value : -1;
-  });
+  };
+  runtime.registerNative("java/lang/Character", "digit", "(CI)I", (_runtime, args) =>
+    digitWithRadix(args[0], args[1]),
+  );
   runtime.registerNative("java/lang/Character", "toString", "(C)Ljava/lang/String;", (runtime_, args) =>
     runtime_.allocateString(String.fromCharCode(args[0])),
   );
@@ -231,6 +233,19 @@ export function registerBoxedNatives(runtime: Runtime): void {
   runtime.registerNative("java/lang/Long", "intValue", "()I", (runtime_, args) =>
     runtime_.getField(args[0], "__value"),
   );
+  runtime.registerNative("java/lang/Long", "byteValue", "()B", (runtime_, args) =>
+    ((runtime_.getField(args[0], "__value") | 0) << 24) >> 24,
+  );
+  runtime.registerNative("java/lang/Long", "shortValue", "()S", (runtime_, args) => {
+    const value = runtime_.getField(args[0], "__value") | 0;
+    return (value << 16) >> 16;
+  });
+  runtime.registerNative("java/lang/Long", "digit", "(CI)I", (_runtime, args) => {
+    const radix = args[1];
+    if (radix < 2 || radix > 36) return -1;
+    const value = digitOf(args[0]);
+    return value >= 0 && value < radix ? value : -1;
+  });
   runtime.registerNative("java/lang/Long", "parseLong", "(Ljava/lang/String;)J", (runtime_, args) =>
     parseLong(runtime_, runtime_.stringAt(args[0]), 10),
   );
@@ -281,16 +296,12 @@ export function registerBoxedNatives(runtime: Runtime): void {
     Number(longOf(runtime_.getField(args[0], "__valueHi"), runtime_.getField(args[0], "__value"))),
   );
 
-  /** `Character.digit(char, int)`：只支持 2–36 进制，非法字符与越界进制返回 -1。 */
+  /** `Integer.digit(char, int)`：2–36 进制，非法字符与越界进制返回 -1。 */
   runtime.registerNative("java/lang/Integer", "digit", "(CI)I", (_runtime, args) => {
     // 静态方法没有接收者槽：args[0] 就是第一个参数
     const radix = args[1];
     if (radix < 2 || radix > 36) return -1;
-    const code = args[0];
-    let value = -1;
-    if (code >= 48 && code <= 57) value = code - 48;
-    else if (code >= 97 && code <= 122) value = code - 97 + 10;
-    else if (code >= 65 && code <= 90) value = code - 65 + 10;
+    const value = digitOf(args[0]);
     return value >= 0 && value < radix ? value : -1;
   });
 

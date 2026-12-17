@@ -17,6 +17,8 @@ import {
 const PUBLIC = 0x0001;
 const STATIC = 0x0008;
 const NATIVE = 0x0100;
+const INTERFACE = 0x0200;
+const ABSTRACT = 0x0400;
 
 const RECORD_STORE = "javax/microedition/rms/RecordStore";
 const RS_EXCEPTION = "javax/microedition/rms/RecordStoreException";
@@ -128,13 +130,28 @@ function nativeMethod(name: string, descriptor: string, isStatic = false): Metho
   };
 }
 
-function classDef(name: string, superName: string, methods: MethodInfo[]): ClassFile {
+function abstractMethod(name: string, descriptor: string): MethodInfo {
+  return {
+    access: PUBLIC | ABSTRACT,
+    name,
+    descriptor,
+    attributes: [],
+    code: null,
+  };
+}
+
+function classDef(
+  name: string,
+  superName: string,
+  methods: MethodInfo[],
+  options: { access?: number; interfaces?: string[] } = {},
+): ClassFile {
   return new ClassFile(name, new Uint8Array(0), {
     minor: 0,
     major: 48,
-    accessFlags: PUBLIC,
+    accessFlags: options.access ?? PUBLIC,
     superName,
-    interfaces: [],
+    interfaces: options.interfaces ?? [],
     fields: [],
     methods,
     attributes: [],
@@ -203,39 +220,75 @@ export function installRms(runtime: Runtime, storage?: RmsStorage): void {
     ]),
   );
 
-  for (const iface of [RECORD_FILTER, RECORD_COMPARATOR, RECORD_LISTENER]) {
-    runtime.defineCoreClass(classDef(iface, "java/lang/Object", []));
-  }
+  const interfaceOptions = { access: PUBLIC | INTERFACE | ABSTRACT };
+  runtime.defineCoreClass(
+    classDef(
+      RECORD_FILTER,
+      "java/lang/Object",
+      [abstractMethod("matches", "([B)Z")],
+      interfaceOptions,
+    ),
+  );
+  runtime.defineCoreClass(
+    classDef(
+      RECORD_COMPARATOR,
+      "java/lang/Object",
+      [abstractMethod("compare", "([B[B)I")],
+      interfaceOptions,
+    ),
+  );
+  runtime.defineCoreClass(
+    classDef(
+      RECORD_LISTENER,
+      "java/lang/Object",
+      [
+        abstractMethod("recordAdded", "(Ljavax/microedition/rms/RecordStore;I)V"),
+        abstractMethod("recordChanged", "(Ljavax/microedition/rms/RecordStore;I)V"),
+        abstractMethod("recordDeleted", "(Ljavax/microedition/rms/RecordStore;I)V"),
+      ],
+      interfaceOptions,
+    ),
+  );
   // 接口本身也要有完整方法面：真实 JAR 用 invokeinterface 调
   // `hasNextElement()`（`hasNextRecord()` 的历史别名）时，缺方法会直接
   // 以「找不到虚方法」终止线程。
   runtime.defineCoreClass(
-    classDef(RECORD_ENUMERATION, "java/lang/Object", [
-      nativeMethod("numRecords", "()I"),
-      nativeMethod("nextRecord", "()[B"),
-      nativeMethod("nextRecordId", "()I"),
-      nativeMethod("hasNextRecord", "()Z"),
-      nativeMethod("hasNextElement", "()Z"),
-      nativeMethod("reset", "()V"),
-      nativeMethod("destroy", "()V"),
-      nativeMethod("isKeptUpdated", "()Z"),
-      nativeMethod("keepUpdated", "(Z)V"),
-      nativeMethod("rebuild", "()V"),
-    ]),
+    classDef(
+      RECORD_ENUMERATION,
+      "java/lang/Object",
+      [
+        abstractMethod("numRecords", "()I"),
+        abstractMethod("nextRecord", "()[B"),
+        abstractMethod("nextRecordId", "()I"),
+        abstractMethod("hasNextRecord", "()Z"),
+        abstractMethod("hasNextElement", "()Z"),
+        abstractMethod("reset", "()V"),
+        abstractMethod("destroy", "()V"),
+        abstractMethod("isKeptUpdated", "()Z"),
+        abstractMethod("keepUpdated", "(Z)V"),
+        abstractMethod("rebuild", "()V"),
+      ],
+      interfaceOptions,
+    ),
   );
   runtime.defineCoreClass(
-    classDef(RECORD_ENUMERATION_IMPL, "java/lang/Object", [
-      nativeMethod("numRecords", "()I"),
-      nativeMethod("nextRecord", "()[B"),
-      nativeMethod("nextRecordId", "()I"),
-      nativeMethod("hasNextRecord", "()Z"),
-      nativeMethod("hasNextElement", "()Z"),
-      nativeMethod("reset", "()V"),
-      nativeMethod("destroy", "()V"),
-      nativeMethod("isKeptUpdated", "()Z"),
-      nativeMethod("keepUpdated", "(Z)V"),
-      nativeMethod("rebuild", "()V"),
-    ]),
+    classDef(
+      RECORD_ENUMERATION_IMPL,
+      "java/lang/Object",
+      [
+        nativeMethod("numRecords", "()I"),
+        nativeMethod("nextRecord", "()[B"),
+        nativeMethod("nextRecordId", "()I"),
+        nativeMethod("hasNextRecord", "()Z"),
+        nativeMethod("hasNextElement", "()Z"),
+        nativeMethod("reset", "()V"),
+        nativeMethod("destroy", "()V"),
+        nativeMethod("isKeptUpdated", "()Z"),
+        nativeMethod("keepUpdated", "(Z)V"),
+        nativeMethod("rebuild", "()V"),
+      ],
+      { interfaces: [RECORD_ENUMERATION] },
+    ),
   );
 
   const storeOf = (handle: number): StoreData => runtime.hostAt<StoreData>(handle);

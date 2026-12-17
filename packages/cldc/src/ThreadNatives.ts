@@ -77,4 +77,11 @@ export function registerThreadNatives(runtime: Runtime): void {
     }
     return handle;
   });
+  // 解释器执行字节码时会按实际存活线程数返回并处理 exit()；这两个原生注册
+  // 是给宿主直接调用/自检用的兜底实现。
+  runtime.registerNative("java/lang/Thread", "activeCount", "()I", () => 1);
+  runtime.registerNative("java/lang/Thread", "exit", "()V", () => undefined);
+  runtime.setStatic(runtime.staticKey("java/lang/Thread", "MIN_PRIORITY", "I"), 1);
+  runtime.setStatic(runtime.staticKey("java/lang/Thread", "NORM_PRIORITY", "I"), 5);
+  runtime.setStatic(runtime.staticKey("java/lang/Thread", "MAX_PRIORITY", "I"), 10);
 }

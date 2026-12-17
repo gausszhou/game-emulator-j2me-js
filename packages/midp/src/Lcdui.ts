@@ -212,6 +212,20 @@ export class DisplayHost {
   displayHandle = 0;
   fontHandle = 0;
   destroyed = false;
+  /** MIDlet 主动 notifyPaused 后置真；重新 startApp 时由宿主/测试复位。 */
+  midletPaused = false;
+  /** MIDlet 调用 resumeRequest 后置真，等待宿主重新激活。 */
+  resumeRequested = false;
+  /**
+   * 宿主可选的 `platformRequest(URL)` 处理器。
+   *
+   * 返回 true 表示 MIDlet 套件必须先退出才能处理该 URL，false 表示已受理/
+   * 无需退出；返回 undefined 或未提供回调时按「当前平台不支持外部 URL」处理，
+   * 离线运行时不打开任何外部应用，但仍返回 false 避免打断退出流程。
+   */
+  onPlatformRequest: ((url: string) => boolean | undefined) | undefined;
+  /** 宿主可选钩子：MIDlet 通过 resumeRequest 请求回到前台。 */
+  onResumeRequest: (() => void) | undefined;
   /** 是否已经调用过 `onDestroy`，避免宿主销毁与 MIDlet 自毁重复通知。 */
   private destroyNotified = false;
   /** 是否已经进入过宿主发起的销毁流程（避免 destroyApp 重入）。 */
@@ -1194,7 +1208,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
       nativeMethod("notifyPaused", "()V"),
       nativeMethod("resumeRequest", "()V"),
       nativeMethod("platformRequest", "(Ljava/lang/String;)Z"),
-      nativeMethod("checkPermission", "(Ljava/lang/String;)V"),
+      nativeMethod("checkPermission", "(Ljava/lang/String;)I"),
     ]),
   );
 
@@ -1831,6 +1845,48 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       return value === undefined ? 0 : runtime_.internString(value);
     },
   );
+  runtime.registerNative(MIDLET, "notifyPaused", "()V", () => {
+    // 规范：已销毁或尚未启动时无效果；我们只记录「已暂停」供宿主/测试观察。
+    if (host.destroyed) return undefined;
+    host.midletPaused = true;
+    diagnostics.info("midlet", "MIDlet.notifyPaused");
+    return undefined;
+  });
+  runtime.registerNative(MIDLET, "resumeRequest", "()V", () => {
+    if (host.destroyed) return undefined;
+    host.resumeRequested = true;
+    diagnostics.info("midlet", "MIDlet.resumeRequest");
+    host.onResumeRequest?.();
+    return undefined;
+  });
+  runtime.registerNative(
+    MIDLET,
+    "platformRequest",
+    "(Ljava/lang/String;)Z",
+    (runtime_, args) => {
+      // MIDP 2.0：URL 为 null 抛 NullPointerException；空串取消挂起请求并返回 false。
+      const url = runtime_.stringAt(args[1]);
+      if (url === "") return 0;
+      const handled = host.onPlatformRequest?.(url);
+      diagnostics.info("midlet", "MIDlet.platformRequest", { url, handled: handled ?? false });
+      return handled === true ? 1 : 0;
+    },
+  );
+  runtime.registerNative(
+    MIDLET,
+    "checkPermission",
+    "(Ljava/lang/String;)I",
+    (runtime_, args) => {
+      // MIDP 2.0：未定义/未知权限按「拒绝」报告（0），不声称已授权。
+      runtime_.stringAt(args[1]);
+      return 0;
+    },
+  );
+  runtime.registerNative(MIDLET_STATE_CHANGE, "<init>", "()V", () => undefined);
+  runtime.registerNative(MIDLET_STATE_CHANGE, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__message", args[1]);
+    return undefined;
+  });
 
   // ---- Displayable / Canvas ----------------------------------------------
   runtime.registerNative(DISPLAYABLE, "<init>", "()V", () => undefined);

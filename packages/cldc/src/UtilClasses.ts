@@ -6,8 +6,14 @@ export function createUtilClasses(): ClassFile[] {
   return [
     coreClass("java/util/TimerTask", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
-      nativeMethod("run", "()V"),
-    ], ABSTRACT),
+      {
+        access: PUBLIC | ABSTRACT,
+        name: "run",
+        descriptor: "()V",
+        attributes: [],
+        code: null,
+      },
+    ], PUBLIC | ABSTRACT),
     coreClass("java/util/Timer", "java/lang/Object", [
       nativeMethod("<init>", "()V"),
       nativeMethod("schedule", "(Ljava/util/TimerTask;J)V"),

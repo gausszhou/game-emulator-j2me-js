@@ -211,6 +211,7 @@ export function registerIoNatives(runtime: Runtime): void {
     runtime_.setField(args[0], "__offset", 0);
     runtime_.setField(args[0], "__count", length);
     runtime_.setField(args[0], "__position", 0);
+    runtime_.setField(args[0], "__mark", 0);
     return undefined;
   });
 
@@ -222,6 +223,7 @@ export function registerIoNatives(runtime: Runtime): void {
     // 从资源中间截取字节流的游戏会静默读到错误数据（见本文件的往返测试）。
     runtime_.setField(args[0], "__count", args[3]);
     runtime_.setField(args[0], "__position", 0);
+    runtime_.setField(args[0], "__mark", 0);
     return undefined;
   });
 
@@ -269,6 +271,18 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/ByteArrayInputStream", "available", "()I", (runtime_, args) => {
     const state = streamState(runtime_, args[0]);
     return state.count - state.position;
+  });
+  // CLDC 1.1 规范：ByteArrayInputStream 支持 mark/reset，构造时默认标记在起点。
+  runtime.registerNative("java/io/ByteArrayInputStream", "markSupported", "()Z", () => 1);
+  runtime.registerNative("java/io/ByteArrayInputStream", "mark", "(I)V", (runtime_, args) => {
+    runtime_.setField(args[0], "__mark", streamState(runtime_, args[0]).position);
+    return undefined;
+  });
+  runtime.registerNative("java/io/ByteArrayInputStream", "reset", "()V", (runtime_, args) => {
+    const state = streamState(runtime_, args[0]);
+    const mark = runtime_.getField(args[0], "__mark");
+    setPosition(runtime_, args[0], Math.max(0, Math.min(mark, state.count)));
+    return undefined;
   });
   runtime.registerNative("java/io/ByteArrayInputStream", "close", "()V", () => undefined);
 
@@ -492,12 +506,14 @@ export function registerIoNatives(runtime: Runtime): void {
   runtime.registerNative("java/io/DataInputStream", "markSupported", "()Z", () => 1);
   runtime.registerNative("java/io/DataInputStream", "mark", "(I)V", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    runtime_.setField(input, "__mark", streamState(runtime_, input).position + 1);
+    // 标记存在 DataInputStream 自己身上，避免与底层 ByteArrayInputStream 的
+    // mark 字段混用；位置存「相对起点 + 1」，0 表示尚未 mark。
+    runtime_.setField(args[0], "__mark", streamState(runtime_, input).position + 1);
     return undefined;
   });
   runtime.registerNative("java/io/DataInputStream", "reset", "()V", (runtime_, args) => {
     const input = dataInputOf(runtime_, args[0]);
-    const marker = runtime_.getField(input, "__mark");
+    const marker = runtime_.getField(args[0], "__mark");
     if (marker === 0) throwJava(runtime_, "java/io/IOException", "reset：没有调用过 mark");
     setPosition(runtime_, input, marker - 1);
     return undefined;

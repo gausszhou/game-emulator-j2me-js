@@ -1,6 +1,8 @@
 import { type ClassFile } from "@gausszhou/j2me-jvm";
 import { ABSTRACT, PUBLIC, coreClass, nativeMethod } from "./CoreClasses.ts";
 
+const PRIORITY_FIELD = 0x0001 | 0x0008 | 0x0010; // PUBLIC | STATIC | FINAL
+
 /** 线程与 Runnable 的最小占位（调度器在 M2 后续实现）。 */
 export function createThreadClasses(): ClassFile[] {
   return [
@@ -33,6 +35,10 @@ export function createThreadClasses(): ClassFile[] {
       nativeMethod("currentThread", "()Ljava/lang/Thread;", true),
       nativeMethod("activeCount", "()I", true),
       nativeMethod("exit", "()V"),
-    ]),
+    ], PUBLIC, [
+      { access: PRIORITY_FIELD, name: "MIN_PRIORITY", descriptor: "I", attributes: [] },
+      { access: PRIORITY_FIELD, name: "NORM_PRIORITY", descriptor: "I", attributes: [] },
+      { access: PRIORITY_FIELD, name: "MAX_PRIORITY", descriptor: "I", attributes: [] },
+    ], ["java/lang/Runnable"]),
   ];
 }

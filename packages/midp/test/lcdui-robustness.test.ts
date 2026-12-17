@@ -13,8 +13,7 @@ describe("LCDUI 原生方法自检", () => {
   it("所有声明的 native 方法都注册了实现", () => {
     const { runtime } = setup();
     const missing: string[] = [];
-    for (const name of runtime.coreClassNames()) {
-      if (!name.startsWith("javax/microedition/lcdui")) continue;
+    for (const name of runtime.classNames()) {
       const classFile = runtime.getClass(name);
       for (const method of classFile?.methods ?? []) {
         if ((method.access & 0x0100) === 0) continue;

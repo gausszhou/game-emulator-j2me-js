@@ -2498,6 +2498,41 @@ export class Interpreter {
     );
   }
 
+  /**
+   * 按 JVMS 字段解析规则沿继承链找到真正声明该字段的类。
+   *
+   * 字节码里的 Fieldref 常常用子类名引用继承来的静态字段（`Sub.CONST`），
+   * 若不解析到声明类，putstatic/getstatic 会落在两个不同的槽位，且 `<clinit>`
+   * 也会初始化错类。实例字段的键仍按名字+描述符存储，保持兼容。
+   */
+  private fieldDeclaringClass(
+    className: string,
+    name: string,
+    descriptor: string,
+  ): string | undefined {
+    const visited = new Set<string>();
+    const visit = (currentName: string): string | undefined => {
+      if (visited.has(currentName)) return undefined;
+      visited.add(currentName);
+      const classFile = this.runtime.getClass(currentName);
+      if (!classFile) return undefined;
+      if (
+        classFile.fields.some(
+          (field) => field.name === name && field.descriptor === descriptor,
+        )
+      ) {
+        return currentName;
+      }
+      // 规范顺序：先父接口，再父类。
+      for (const iface of classFile.interfaces) {
+        const found = visit(iface);
+        if (found) return found;
+      }
+      return classFile.superName ? visit(classFile.superName) : undefined;
+    };
+    return visit(className);
+  }
+
   private resolveField(
     frame: Frame,
     index: number,
@@ -2507,10 +2542,12 @@ export class Interpreter {
     if (entry.tag !== 9 || entry.classIndex === undefined || entry.nameAndTypeIndex === undefined) {
       throw new Error(this.context(frame, `常量池 ${index} 不是 Fieldref`));
     }
-    const className = pool.className(entry.classIndex);
+    const referencedClass = pool.className(entry.classIndex);
     const nameAndType = pool.entry(entry.nameAndTypeIndex);
     const name = pool.utf8(nameAndType.nameIndex ?? 0);
     const descriptor = pool.utf8(nameAndType.nameAndTypeIndex ?? 0);
+    const className =
+      this.fieldDeclaringClass(referencedClass, name, descriptor) ?? referencedClass;
     return {
       className,
       name,
