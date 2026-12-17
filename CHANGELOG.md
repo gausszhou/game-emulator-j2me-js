@@ -9,6 +9,10 @@
 
 ### Changed 变更
 
+- **Web 默认渲染器改为 Canvas2D**：`rendererMode` 缺失/非法时默认 `canvas2d`，
+  `createFramePresenter` / `createOffscreenPresenter` 缺省走 2D，`?renderer=` 缺失/未知也回落 2D；
+  WebGL 呈现器与 M3G WebGL2 后端仅在用户显式选择 WebGL（或 `?renderer=webgl`）时启用；
+  呈现器 API 显式传入 `auto` 时仍按 WebGL2 → WebGL1 → 2D 探测（ADR-0032）
 - **字体**：移除 `packages/midp` 内置的 5×7 点阵字形数据（`classic5x7.ts`、`Font.glyph`/`glyphHeight`
   与 `Graphics` 点阵降级路径），核心不再内置字形；Web 端统一由宿主 `TextPainter` 提供
   Ark Pixel / 系统字体字形。未注入绘制器时保留占位度量，文字绘制为空操作；单测与 goldens 使用

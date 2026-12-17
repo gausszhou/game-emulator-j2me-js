@@ -1,6 +1,6 @@
 # ADR-0031：M3G 可选 WebGL2 渲染后端
 
-- 状态：接受
+- 状态：接受（默认 Canvas2D 下不启用，见 [ADR-0032](./0032-default-canvas2d-presenter.md)）
 - 日期：2026-12-17
 - 关联：延续 [ADR-0017](./0017-m3g-renderer.md) 的「软件光栅器为基准、GPU 可选加速」，
   [ADR-0005](./0005-rgba-surface-bitmap-fonts.md) 的 RGBA surface 契约，以及

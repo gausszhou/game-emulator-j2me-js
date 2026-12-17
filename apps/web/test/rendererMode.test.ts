@@ -26,15 +26,20 @@ describe("渲染器设置", () => {
     expect(initialRendererMode("?renderer=webgl")).toBe("webgl");
   });
 
-  it("持久化到 localStorage 并默认 WebGL", () => {
+  it("持久化到 localStorage 并默认 Canvas2D", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => void store.set(key, value),
     });
+    expect(loadRendererMode()).toBe("canvas2d");
+    saveRendererMode("webgl");
+    expect(store.get("j2me:renderer")).toBe("webgl");
     expect(loadRendererMode()).toBe("webgl");
     saveRendererMode("canvas2d");
     expect(store.get("j2me:renderer")).toBe("canvas2d");
+    expect(loadRendererMode()).toBe("canvas2d");
+    store.set("j2me:renderer", "unknown");
     expect(loadRendererMode()).toBe("canvas2d");
     expect(initialRendererMode("")).toBe("canvas2d");
     expect(initialRendererMode("?renderer=webgl")).toBe("webgl");

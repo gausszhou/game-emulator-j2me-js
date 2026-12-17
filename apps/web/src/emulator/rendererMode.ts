@@ -16,13 +16,13 @@ export function resolveRendererMode(raw: string | null | undefined): RendererMod
   return null;
 }
 
-/** 读取持久化渲染器；缺失或非法值默认 WebGL（WebGL 不可用时由呈现器自动回落 2D）。 */
+/** 读取持久化渲染器；缺失或非法值默认 Canvas2D。 */
 export function loadRendererMode(): RendererMode {
   try {
     const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    return resolveRendererMode(raw) ?? "webgl";
+    return resolveRendererMode(raw) ?? "canvas2d";
   } catch {
-    return "webgl";
+    return "canvas2d";
   }
 }
 
@@ -34,7 +34,7 @@ export function saveRendererMode(mode: RendererMode): void {
   }
 }
 
-/** 启动时的渲染器：URL `?renderer=` 优先，其次 localStorage，最后默认 WebGL。 */
+/** 启动时的渲染器：URL `?renderer=` 优先，其次 localStorage，最后默认 Canvas2D。 */
 export function initialRendererMode(
   search: string | undefined = typeof window === "undefined" ? undefined : window.location.search,
 ): RendererMode {

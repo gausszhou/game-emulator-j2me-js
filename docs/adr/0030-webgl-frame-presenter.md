@@ -1,6 +1,6 @@
 # ADR-0030：Web 宿主用可选 WebGL 呈现器加速上屏
 
-- 状态：接受
+- 状态：接受（默认选择由 [ADR-0032](./0032-default-canvas2d-presenter.md) 修订为 Canvas2D）
 - 日期：2026-12-17
 - 关联：沿用 [ADR-0005](./0005-rgba-surface-bitmap-fonts.md) 的 RGBA surface 基线、
   [ADR-0014](./0014-extend-scope-optional-packages.md) / [ADR-0017](./0017-m3g-renderer.md)

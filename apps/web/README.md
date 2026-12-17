@@ -17,7 +17,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 |---|---|
 | 装载 | 拖放 JAR / 文件选择 / `?jar=` 远程地址 / IndexedDB 游戏库；多 MIDlet 时出选择列表 |
 | 运行 | `requestAnimationFrame` 驱动解释器，固定字节码预算，事件在拍间统一派发 |
-| 上屏 | 直接模式 RGBA surface → WebGL2/WebGL1 呈现器（Canvas2D fallback）；OS 模式由 `symbian-ui` + zrender 绘制，应用帧由宿主 WebGL/Canvas2D 呈现器上传后作为 Image 源；设置面板可在 Canvas2D / WebGL 间即时切换并持久化 |
+| 上屏 | 直接模式 RGBA surface → Canvas2D 呈现器（默认，`putImageData`）；可选 WebGL2/WebGL1 零拷贝纹理上传 + shader LCD 滤镜。OS 模式由 `symbian-ui` + zrender 绘制，应用帧由宿主 Canvas2D/WebGL 呈现器写入后作为 Image 源；设置面板可在 Canvas2D / WebGL 间即时切换并持久化，未设置默认 Canvas2D |
 | 输入 | 键盘 / 触屏 / Gamepad，映射可编辑并持久化，折算成 MIDP 键码 |
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
@@ -50,9 +50,9 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/textPainter.ts` | 文字渲染：默认 Ark Pixel 点阵字体、备选浏览器系统字体；应用字号由设置统一为 12/14/16px 三档（外壳紧凑档 10/12/16px），支持粗体/斜体/下划线/裁剪 |
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：browser（默认）/ pixel，持久化到 `localStorage` 的 `j2me:font-render` |
 | `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |
-| `src/emulator/presenter.ts` | 帧呈现器：优先 WebGL2/WebGL1 零拷贝纹理上传 + shader LCD 滤镜，自动回落到 2D Canvas；支持 `?renderer=2d` 强制旧路径 |
-| `src/emulator/m3gBackend.ts` | M3G 可选 WebGL2 光栅化后端：CPU 准备顶点、GPU 做深度/纹理/雾/混合；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；`?m3g=software` 可关闭，软件 GL 默认不启用 |
-| `src/emulator/rendererMode.ts` | 渲染器设置：Canvas2D / WebGL 选择与持久化（`localStorage` 的 `j2me:renderer`），支持 `?renderer=` 覆盖 |
+| `src/emulator/presenter.ts` | 帧呈现器：默认 Canvas2D；显式 `webgl` / `auto` 时优先 WebGL2/WebGL1 零拷贝纹理上传 + shader LCD 滤镜，不可用自动回落 2D Canvas；宿主显式传 `2d` 走 Canvas2D |
+| `src/emulator/m3gBackend.ts` | M3G 可选 WebGL2 光栅化后端：CPU 准备顶点、GPU 做深度/纹理/雾/混合；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；默认 Canvas2D 下不启用，`?m3g=software` 可关闭，软件 GL 自动回落软件 |
+| `src/emulator/rendererMode.ts` | 渲染器设置：Canvas2D（默认）/ WebGL 选择与持久化（`localStorage` 的 `j2me:renderer`），支持 `?renderer=` 覆盖 |
 | `src/emulator/skeleton.ts` | 未加载游戏时的占位画面 |
 | `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器：挂载 zrender 渲染器、转发按键/点击意图、管理任务 |
 | `src/os/idb.ts` | OS 模式的存储：IndexedDB 五张表（`packages` / `blobs` / `apps` / `rms` / `settings`） |
@@ -72,7 +72,7 @@ File / URL / IndexedDB
    → createRuntime() + installLcdui()
    → Interpreter.beginVirtual(midlet, "startApp")
    → requestAnimationFrame 循环：runSlice → dispatchEvents → 上屏
-   → FramePresenter：RGBA surface 上传 WebGL 纹理（2D fallback）→ <canvas>
+   → FramePresenter：默认 Canvas2D `putImageData`（可选 WebGL RGBA surface 上传纹理）→ <canvas>
 ```
 
 OS 模式（`?os=1`）的画面链路不同：
@@ -80,7 +80,7 @@ OS 模式（`?os=1`）的画面链路不同：
 ```
 Shell.snapshot()
    → SymbianUi（packages/symbian-ui，zrender Canvas 场景）
-   → 系统界面直接绘制；宿主通过 presentAppFrame 把 MIDlet 应用帧写入 WebGL/2D canvas，再作为 Image 合成
+   → 系统界面直接绘制；宿主通过 presentAppFrame 把 MIDlet 应用帧写入 Canvas2D/WebGL canvas，再作为 Image 合成
    → 画布点击 / 软键 → 语义意图 → Shell.activate / perform → 下一帧快照
 ```
 
@@ -98,8 +98,9 @@ Shell.snapshot()
 - **解释器不递归进 JS 栈**，宿主每一拍给固定预算（`runSlice`），这样帧率稳定、
   长循环也不会卡死页面；
 - **事件统一入队**，宿主在拍与拍之间 `dispatchEvents`，不在绘制中重入 Java；
-- **WebGL 只是宿主呈现加速**：核心仍写 RGBA `Surface`，无 WebGL 时走 2D fallback，
-  LCD 滤镜在 shader 与 JS 路径保持逐像素一致（ADR-0030）；
+- **默认 Canvas2D，WebGL 只是宿主呈现加速（可选）**：核心仍写 RGBA `Surface`，默认走
+  Canvas2D 的逐像素基线路径；显式选择 WebGL 时才用 WebGL2/WebGL1 上传纹理并在 shader
+  中做 LCD 滤镜，不可用时回落 2D Canvas，滤镜在两条路径保持逐像素一致（ADR-0030 / ADR-0032）；
 - 帧率、线程、诊断通过只读钩子暴露（`window.__j2me`、`window.__j2meDiag`），
   端到端脚本靠它们取证，界面里不塞测试专用逻辑；界面上只有一行状态文字。
 
@@ -113,8 +114,8 @@ Shell.snapshot()
 | `?os=1` | 进入 OS 模式（S60 外壳：待机屏、应用网格、安装/卸载） |
 | `?settings` / `?keymap` | 打开设置面板（`?keymap` 为旧参数，兼容保留） |
 | `?capture` | 隐藏工具栏（带任意值即可），配合无头浏览器截图做布局验收 |
-| `?renderer=2d` / `?renderer=webgl` | 强制 2D Canvas / WebGL 呈现器（默认自动探测，WebGL 不可用时回落 2D） |
-| `?m3g=webgl` / `?m3g=software` | 强制 M3G WebGL2 后端 / 软件光栅器（默认在硬件 GPU 启用，软件 GL 自动回落软件） |
+| `?renderer=2d` / `?renderer=webgl` | 强制 2D Canvas / WebGL 呈现器（默认 Canvas2D，WebGL 不可用时回落 2D） |
+| `?m3g=webgl` / `?m3g=software` | 强制 M3G WebGL2 后端 / 软件光栅器（默认 Canvas2D 下使用软件路径；WebGL 呈现器下硬件 GPU 才自动启用，软件 GL 自动回落软件） |
 
 ## 两套存储，别搞混
 

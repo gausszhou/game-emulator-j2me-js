@@ -43,15 +43,23 @@ afterEach(() => {
 });
 
 describe("呈现器选择", () => {
-  it("解析 ?renderer= 参数并回落 auto", () => {
+  it("解析 ?renderer= 参数并回落到 Canvas2D 默认", () => {
     expect(resolveRendererPreference("2d")).toBe("2d");
     expect(resolveRendererPreference(" WebGL2 ")).toBe("webgl");
     expect(resolveRendererPreference("webgl1")).toBe("webgl");
-    expect(resolveRendererPreference("unknown")).toBe("auto");
-    expect(resolveRendererPreference(null)).toBe("auto");
+    expect(resolveRendererPreference("auto")).toBe("auto");
+    expect(resolveRendererPreference("unknown")).toBe("2d");
+    expect(resolveRendererPreference(null)).toBe("2d");
   });
 
-  it("WebGL 不可用时回落到 2D canvas", () => {
+  it("默认使用 Canvas2D，不探测 WebGL", () => {
+    const { canvas, calls } = makeCanvas();
+    const presenter = createFramePresenter(canvas);
+    expect(presenter.kind).toBe("2d");
+    expect(calls).toEqual(["2d"]);
+  });
+
+  it("auto 下 WebGL 不可用时回落到 2D canvas", () => {
     const { canvas, calls } = makeCanvas();
     const presenter = createFramePresenter(canvas, "auto");
     expect(presenter.kind).toBe("2d");
@@ -59,7 +67,7 @@ describe("呈现器选择", () => {
     expect(calls).toEqual(["webgl2", "webgl", "2d"]);
   });
 
-  it("获取 WebGL context 抛错时回落到 2D", () => {
+  it("auto 下获取 WebGL context 抛错时回落到 2D", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { canvas } = makeCanvas("throw");
     const presenter = createFramePresenter(canvas, "auto");

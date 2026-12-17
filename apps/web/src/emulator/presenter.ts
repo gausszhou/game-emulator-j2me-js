@@ -37,12 +37,13 @@ export interface FramePresenter {
   dispose(): void;
 }
 
-/** 解析 `?renderer=` 参数；未知值回落到自动选择。 */
+/** 解析 `?renderer=` 参数；未知值回落到 Canvas2D 默认。 */
 export function resolveRendererPreference(raw: string | null | undefined): RendererPreference {
   const value = (raw ?? "").trim().toLowerCase();
   if (value === "2d" || value === "canvas2d" || value === "canvas") return "2d";
   if (value === "webgl" || value === "webgl2" || value === "webgl1") return "webgl";
-  return "auto";
+  if (value === "auto") return "auto";
+  return "2d";
 }
 
 export function readRendererPreference(): RendererPreference {
@@ -503,12 +504,12 @@ class WebGlFramePresenter implements FramePresenter {
 /**
  * 在给定 canvas 上创建呈现器。
  *
- * `auto` 优先 WebGL2 → WebGL1 → 2D；`2d` 强制走旧路径，用于对比与排查。
+ * 默认走 Canvas2D；显式 `auto` 依次尝试 WebGL2 → WebGL1 → 2D，`2d` 强制走 2D。
  * 注意同一个 canvas 一旦拿到 WebGL context，就不能再切回 2D。
  */
 export function createFramePresenter(
   canvas: HTMLCanvasElement,
-  preference: RendererPreference = "auto",
+  preference: RendererPreference = "2d",
 ): FramePresenter {
   if (preference !== "2d") {
     const attributes: WebGLContextAttributes = {
@@ -544,7 +545,7 @@ export function createFramePresenter(
  * 创建由调用方持有的离屏 canvas + 呈现器（OS 模式把它的 canvas 交给 zrender）。
  */
 export function createOffscreenPresenter(
-  preference: RendererPreference = "auto",
+  preference: RendererPreference = "2d",
 ): FramePresenter {
   const canvas = document.createElement("canvas");
   return createFramePresenter(canvas, preference);
