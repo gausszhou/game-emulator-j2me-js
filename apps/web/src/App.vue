@@ -6,7 +6,7 @@ import ToolIcon from "./components/ToolIcon.vue";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { useLibrary } from "./useLibrary.ts";
 import type { SampleGame } from "./samples.ts";
-import { OsHost } from "./os/host.ts";
+import type { OsHost } from "./os/host.ts";
 import { idbStorage } from "./os/idb.ts";
 import { mapKey } from "./input.ts";
 import type { AudioStyle } from "./emulator/audio.ts";
@@ -417,13 +417,15 @@ function onDrop(event: DragEvent): void {
   if (file) void importFile(file);
 }
 
-onMounted(() => {
+onMounted(async () => {
   document.documentElement.classList.toggle("capture", capture);
   if (window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) {
     document.body.classList.add("has-touch");
   }
   if (osMode.value && osCanvas.value) {
     // OS 外壳模式：外壳自己画待机/菜单，应用在点图标后启动。
+    // OS 宿主与 zrender 渲染器只在 OS 模式加载；直接运行模式不下载这部分代码。
+    const { OsHost } = await import("./os/host.ts");
     osHost = new OsHost({
       canvas: osCanvas.value,
       storage: idbStorage,

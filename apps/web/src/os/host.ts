@@ -1,4 +1,5 @@
 import {
+  KEY,
   Shell,
   RuntimeSession,
   decodeIcon,
@@ -7,7 +8,7 @@ import {
   type ScreenSize,
   type SessionStorage,
 } from "@gausszhou/j2me-symbian";
-import { Screen } from "@gausszhou/j2me-symbian";
+import { SymbianUi, type SymbianUiIntent } from "@gausszhou/j2me-symbian-ui";
 import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
 import { diagnostics, type FileStorage, type HostServices, type PersistedStore, type PimStorage } from "@gausszhou/j2me";
@@ -31,10 +32,10 @@ import {
 /**
  * Symbian 外壳在浏览器里的驱动器（S3）。
  *
- * 分工（ADR-0015）：
- * - `@gausszhou/j2me-symbian` 负责 OS 逻辑与合成，完全 DOM-free；
- * - 这里只做三件事：把 `Screen.pixels` 画上 canvas、把 DOM 按键喂给 Shell、
- *   用 requestAnimationFrame 驱动「OS 一帧 + 应用一帧」。
+ * 分工（ADR-0015 / ADR-0028）：
+ * - `@gausszhou/j2me-symbian` 负责 OS 状态与纯布局，完全 DOM-free；
+ * - `@gausszhou/j2me-symbian-ui` 用 zrender 消费快照并处理 OS 界面点击；
+ * - 这里只做 I/O：驱动 rAF、把 DOM 按键喂给 Shell、转发点击意图。
  *
  * 因此这个文件是**唯一**允许出现 `requestAnimationFrame` / `canvas` 的地方。
  */
@@ -77,7 +78,7 @@ export interface OsHostOptions {
 export class OsHost {
   readonly shell: Shell;
   private readonly canvas: HTMLCanvasElement;
-  private readonly context: CanvasRenderingContext2D;
+  private readonly ui: SymbianUi;
   private readonly storage: OsStorage;
   private readonly maxTasks: number;
   private readonly onTaskEvicted: ((name: string) => void) | undefined;
@@ -110,7 +111,6 @@ export class OsHost {
   private fontRenderMode: FontRenderMode;
   private fontSize: FontSize;
   private appPainter!: TextPainter;
-  private shellPainter!: TextPainter;
   private storeCatalog: SampleGame[] = [];
   private storeCatalogLoaded = false;
   private storeUnavailable = false;
@@ -129,9 +129,6 @@ export class OsHost {
 
   constructor(options: OsHostOptions) {
     this.canvas = options.canvas;
-    const context = options.canvas.getContext("2d");
-    if (!context) throw new Error("canvas 2d 上下文不可用");
-    this.context = context;
     this.storage = options.storage;
     this.onFps = options.onFps;
     this.onError = options.onError;
@@ -175,8 +172,20 @@ export class OsHost {
       storeEnabled: true,
       screenSize: this.screenSizeValue,
       onOpenStore: () => this.openStore(),
-      onStoreSelect: (index) => void this.installStoreSample(index),
+      onStoreSelect: (index) => void this.openStoreEntry(index),
+      onStoreUninstall: (index, keepRms) => void this.uninstallStoreEntry(index, keepRms),
     });
+    this.ui = new SymbianUi(this.canvas, {
+      fontMode: this.fontRenderMode,
+      filterPixels: (pixels, width, height) => {
+        applyRenderFilter(pixels, width, height, this.renderFilter);
+      },
+      onIntent: (intent) => this.handleUiIntent(intent),
+    });
+    // 点阵字体异步就绪后重建 OS 文字布局，避免首帧固化回落字形。
+    if (this.fontRenderMode === "pixel") {
+      this.reloadPixelPainters(this.fontGeneration);
+    }
   }
 
   get currentSession(): RuntimeSession | undefined {
@@ -258,7 +267,6 @@ export class OsHost {
 
   private rebuildPainters(): void {
     this.appPainter = createCanvasTextPainter(this.fontRenderMode, "j2mejs", this.fontSize);
-    this.shellPainter = createCanvasTextPainter(this.fontRenderMode, "compact", this.fontSize);
     Font.setTextPainter(this.appPainter);
   }
 
@@ -269,6 +277,7 @@ export class OsHost {
       .then(() => {
         if (generation !== this.fontGeneration || this.fontRenderMode !== "pixel") return;
         this.rebuildPainters();
+        this.ui.refreshTypography();
         this.redrawForFontChange();
       })
       .catch(() => undefined);
@@ -279,6 +288,7 @@ export class OsHost {
     this.fontRenderMode = mode;
     const generation = ++this.fontGeneration;
     this.rebuildPainters();
+    this.ui.setFontMode(mode);
     this.redrawForFontChange();
     this.reloadPixelPainters(generation);
   }
@@ -332,21 +342,26 @@ export class OsHost {
     const app = this.apps[index];
     if (!app) return;
     try {
-      // 卸载/升级前先销毁该套件的所有会话（含后台挂起任务），避免旧会话继续写回存档。
-      for (const task of [...this.tasks]) {
-        if (task.app.uid === app.uid) this.destroyTask(task);
-      }
-      const { uninstall } = await import("@gausszhou/j2me-symbian");
-      await uninstall(this.storage, app.uid, { keepRms });
-      if (!keepRms) {
-        this.fileStorage.remove(app.uid);
-        this.pimStorage.remove(app.uid);
-      }
-      await this.load();
+      await this.uninstallApp(app, keepRms);
       this.shell.show("menu");
     } catch (error) {
       console.error("[symbian] 卸载应用失败：", error);
     }
+  }
+
+  /** 卸载套件并刷新菜单/商店；不改变当前视图，调用方自行决定去向。 */
+  private async uninstallApp(app: AppRecord, keepRms: boolean): Promise<void> {
+    // 卸载/升级前先销毁该套件的所有会话（含后台挂起任务），避免旧会话继续写回存档。
+    for (const task of [...this.tasks]) {
+      if (task.app.uid === app.uid) this.destroyTask(task);
+    }
+    const { uninstall } = await import("@gausszhou/j2me-symbian");
+    await uninstall(this.storage, app.uid, { keepRms });
+    if (!keepRms) {
+      this.fileStorage.remove(app.uid);
+      this.pimStorage.remove(app.uid);
+    }
+    await this.load();
   }
 
   /**
@@ -465,6 +480,11 @@ export class OsHost {
   async launch(index: number): Promise<void> {
     const app = this.apps[index];
     if (!app) return;
+    await this.launchApp(app);
+  }
+
+  /** 启动指定应用记录（菜单项或商店条目已解析成 AppRecord）。 */
+  private async launchApp(app: AppRecord): Promise<void> {
     let session: RuntimeSession | undefined;
     let taskAudio: BrowserAudio | undefined;
     try {
@@ -924,6 +944,45 @@ export class OsHost {
     this.shell.setStoreItems(items, message);
   }
 
+  /** 商店条目对应的已安装应用记录（按 uid 或完整同名匹配）。 */
+  private installedAppForSample(sample: SampleGame): AppRecord | undefined {
+    const installed = this.apps.map((app) => ({ id: app.uid, name: app.midletName }));
+    if (!isSampleInstalled(sample, installed)) return undefined;
+    return this.apps.find((app) =>
+      isSampleInstalled(sample, [{ id: app.uid, name: app.midletName }]),
+    );
+  }
+
+  /** 商店确认键/单击：已安装就启动，未安装才走安装流程。 */
+  private async openStoreEntry(index: number): Promise<void> {
+    const sample = this.storeCatalog[index];
+    if (!sample) return;
+    const app = this.installedAppForSample(sample);
+    if (app) {
+      await this.launchApp(app);
+      return;
+    }
+    await this.installStoreSample(index);
+  }
+
+  /** 商店选项页的卸载：作用对象是商店当前条目，完成后留在商店。 */
+  private async uninstallStoreEntry(index: number, keepRms = false): Promise<void> {
+    const sample = this.storeCatalog[index];
+    if (!sample) return;
+    const app = this.installedAppForSample(sample);
+    if (!app) return;
+    try {
+      await this.uninstallApp(app, keepRms);
+      this.storeMessage = keepRms
+        ? `已卸载「${sample.name}」，存档已保留`
+        : `已卸载「${sample.name}」`;
+      this.refreshStoreState();
+      if (this.shell.currentView !== "store") this.shell.show("store");
+    } catch (error) {
+      console.error("[symbian] 商店卸载应用失败：", error);
+    }
+  }
+
   private async installStoreSample(index: number): Promise<void> {
     if (this.storeBusyUrl) return;
     const sample = this.storeCatalog[index];
@@ -964,25 +1023,30 @@ export class OsHost {
     }
   }
 
-  /** 把 OS 屏幕缓冲整帧上屏。 */
+  /** 把 Shell 快照交给 zrender 渲染器。 */
   present(): void {
-    // Shell 的系统栏/菜单使用紧凑字体；渲染结束后恢复应用字体供 MIDlet 绘制。
-    Font.setTextPainter(this.shellPainter);
-    let screen: Screen;
-    try {
-      screen = this.shell.render();
-    } finally {
-      Font.setTextPainter(this.appPainter);
+    this.ui.render(this.shell.snapshot());
+  }
+
+  /**
+   * 接收 zrender 的语义意图（条目激活 / 软键）。
+   *
+   * 渲染器不直接改状态：这里调 Shell 的方法，下一次 present 再刷新画面。
+   */
+  private handleUiIntent(intent: SymbianUiIntent): void {
+    if (intent.kind === "activate") {
+      this.shell.activate(intent.view, intent.index);
+    } else {
+      if (intent.view !== this.shell.currentView) return;
+      if (intent.view === "app") {
+        const code = intent.side === "left" ? KEY.softLeft : KEY.softRight;
+        this.shell.handleKey(code);
+        this.shell.handleKeyUp(code);
+      } else {
+        this.shell.perform(intent.side === "left" ? "soft-left" : "soft-right");
+      }
     }
-    const { width, height, pixels } = screen.surface;
-    const output = new Uint8ClampedArray(pixels);
-    applyRenderFilter(output, width, height, this.renderFilter);
-    const image = new ImageData(output, width, height);
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-    }
-    this.context.putImageData(image, 0, 0);
+    this.present();
   }
 }
 

@@ -106,17 +106,17 @@ try {
     return result.result?.value;
   };
 
-  /** 只截 canvas 元素，避免被视口裁掉。 */
+  /** 直接取 canvas 内容，避免被设置面板等 DOM 覆盖层挡住。 */
   const shot = async (name) => {
-    const rect = await evaluate(`(() => {
+    const dataUrl = await evaluate(`(() => {
       const el = document.querySelector("canvas");
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
+      return el ? el.toDataURL("image/png") : null;
     })()`);
-    const clip = rect ? { ...rect, scale: 1 } : undefined;
-    const { data } = await send("Page.captureScreenshot", { format: "png", ...(clip ? { clip } : {}) });
-    await writeFile(`${SHOTS}/${name}.png`, Buffer.from(data, "base64"));
+    if (!dataUrl) throw new Error("找不到 canvas，无法截图");
+    await writeFile(
+      `${SHOTS}/${name}.png`,
+      Buffer.from(dataUrl.split(",")[1] ?? "", "base64"),
+    );
     console.log(`  截图 ${name}.png`);
   };
 
@@ -134,6 +134,39 @@ try {
     await delay(250);
   };
 
+  /** 按快照逻辑坐标点击 canvas，走 zrender 的真实鼠标事件路径。 */
+  const clickCanvas = async (x, y) => {
+    const info = await evaluate(`(() => {
+      const os = window.__os;
+      const canvas = document.querySelector("canvas");
+      if (!os || !canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      const screen = os.shell.snapshot().screen;
+      return {
+        x: rect.x + (${x} / screen.width) * rect.width,
+        y: rect.y + (${y} / screen.height) * rect.height,
+      };
+    })()`);
+    if (!info) throw new Error("找不到可点击的 canvas");
+    await send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x: info.x,
+      y: info.y,
+      button: "left",
+      buttons: 1,
+      clickCount: 1,
+    });
+    await send("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x: info.x,
+      y: info.y,
+      button: "left",
+      buttons: 0,
+      clickCount: 1,
+    });
+    await delay(250);
+  };
+
   await send("Page.enable");
   await send("Runtime.enable");
   await send("Page.navigate", { url: URL_BASE });
@@ -141,6 +174,17 @@ try {
 
   console.log("1. 待机界面");
   await shot("01-standby");
+  const fpsPosition = await evaluate(`(() => {
+    const el = document.querySelector(".device__fps");
+    if (!el) return null;
+    const style = getComputedStyle(el);
+    return { left: style.left, right: style.right, top: style.top };
+  })()`);
+  console.log(`   FPS 位置：left=${fpsPosition?.left}, right=${fpsPosition?.right}`);
+  if (!fpsPosition || fpsPosition.left === "auto" || fpsPosition.right !== "auto") {
+    console.error("FPS 应位于机身左上角");
+    process.exitCode = 1;
+  }
 
   console.log("2. 左软键进入主菜单");
   await press('[data-soft="left"]');
@@ -148,6 +192,41 @@ try {
   await shot("02-menu");
   const view = await evaluate("window.__osDebug?.view ?? null");
   console.log(`   当前视图：${view ?? "（未暴露）"}`);
+
+  console.log("2.1 zrender 画布点击：软键与菜单条目");
+  const screen = await evaluate("window.__os?.shell.snapshot().screen ?? null");
+  if (!screen) {
+    console.error("无法读取当前屏幕尺寸");
+    process.exitCode = 1;
+  } else {
+    // 菜单右软键 → 待机，待机左软键 → 菜单。
+    await clickCanvas(screen.width - 20, screen.height - 12);
+    const clickedBack = await evaluate("window.__os?.shell.currentView ?? null");
+    if (clickedBack !== "standby") {
+      console.error(`画布右软键应回待机，实际 ${clickedBack}`);
+      process.exitCode = 1;
+    }
+    await clickCanvas(20, screen.height - 12);
+    const clickedMenu = await evaluate("window.__os?.shell.currentView ?? null");
+    if (clickedMenu !== "menu") {
+      console.error(`画布左软键应进菜单，实际 ${clickedMenu}`);
+      process.exitCode = 1;
+    }
+    // 菜单第一项是内建「应用商店」入口；点击应直接进入商店。
+    await clickCanvas(120, 65);
+    const clickedStore = await evaluate("window.__os?.shell.currentView ?? null");
+    if (clickedStore !== "store") {
+      console.error(`点击菜单条目应打开应用商店，实际 ${clickedStore}`);
+      process.exitCode = 1;
+    }
+    await clickCanvas(screen.width - 20, screen.height - 12);
+    const backToMenu = await evaluate("window.__os?.shell.currentView ?? null");
+    if (backToMenu !== "menu") {
+      console.error(`商店右软键应回菜单，实际 ${backToMenu}`);
+      process.exitCode = 1;
+    }
+    console.log("   软键与菜单条目点击通过");
+  }
 
   console.log("3. 装一个最小 JAR（仓库自带的 hello-canvas）");
   const installed = await evaluate(`(async () => {
@@ -445,6 +524,108 @@ try {
     process.exitCode = 1;
   }
 
+  console.log("7.1 已安装商店条目：左软键为选项，点击进入选项页并可取消返回");
+  // 上一步是「同包重新安装」的流程桩，商店条目先用了占位 uid；安装后把清单
+  // 换成真实已安装应用的 uid，才能验证「已安装」状态的左软键语义。
+  const catalogSwitched = await evaluate(`(() => {
+    const os = window.__os;
+    if (!os) return false;
+    const app = os.apps.find((item) => item.midletName === "Hello Canvas") ?? os.apps[0];
+    if (!app) return false;
+    os.setStoreCatalog([{
+      name: "商店样本",
+      url: "hello-canvas.jar",
+      uid: app.uid,
+      icon: "store-icons/1c17e4eca9969db4.png",
+    }]);
+    return true;
+  })()`);
+  if (!catalogSwitched) {
+    console.error("无法把商店条目切到真实已安装应用的 uid");
+    process.exitCode = 1;
+  }
+  const installedStore = await evaluate(`(() => {
+    const os = window.__os;
+    if (!os) return null;
+    const snapshot = os.shell.snapshot();
+    return {
+      view: snapshot.view,
+      softkeys: snapshot.softkeys,
+      installed: snapshot.view === "store" ? snapshot.store.items[0]?.installed ?? false : false,
+    };
+  })()`);
+  console.log(
+    `   已安装条目：软键=${installedStore?.softkeys?.left}/${installedStore?.softkeys?.right}`,
+  );
+  if (
+    installedStore?.view !== "store" ||
+    !installedStore.installed ||
+    installedStore.softkeys?.left !== "选项"
+  ) {
+    console.error("已安装商店条目的左软键应为“选项”");
+    process.exitCode = 1;
+  }
+  await shot("06b-store-installed");
+  const storeScreen = await evaluate("window.__os?.shell.snapshot().screen ?? null");
+  if (storeScreen) {
+    await clickCanvas(20, storeScreen.height - 12);
+    const optionsState = await evaluate(`(() => {
+      const snapshot = window.__os?.shell.snapshot();
+      if (!snapshot || snapshot.view !== "options") return { view: snapshot?.view ?? null };
+      return {
+        view: snapshot.view,
+        source: snapshot.options.source,
+        appLabel: snapshot.options.appLabel,
+        softkeys: snapshot.softkeys,
+      };
+    })()`);
+    console.log(`   选项页：${JSON.stringify(optionsState)}`);
+    if (
+      optionsState?.view !== "options" ||
+      optionsState.source !== "store" ||
+      optionsState.appLabel !== "商店样本" ||
+      optionsState.softkeys?.left !== "选择"
+    ) {
+      console.error("商店选项页未作用于当前商店条目");
+      process.exitCode = 1;
+    }
+    await shot("06c-store-options");
+    // 第 4 行「取消」：44 + 3 × 42 + 21。
+    await clickCanvas(60, 191);
+    const afterCancel = await evaluate("window.__os?.shell.currentView ?? null");
+    if (afterCancel !== "store") {
+      console.error(`点击“取消”应回到商店，实际 ${afterCancel}`);
+      process.exitCode = 1;
+    }
+
+    // 再从商店选项页卸载，验证商店条目回到未安装状态。
+    await clickCanvas(20, storeScreen.height - 12);
+    await clickCanvas(60, 107); // 第 2 行「卸载应用」
+    let uninstalled = false;
+    for (let i = 0; i < 40; i += 1) {
+      await delay(100);
+      uninstalled = await evaluate(`(() => {
+        const snapshot = window.__os?.shell.snapshot();
+        return snapshot?.view === "store" && snapshot.store.items[0]?.installed === false;
+      })()`);
+      if (uninstalled) break;
+    }
+    const afterStoreUninstall = await evaluate(`(() => {
+      const snapshot = window.__os?.shell.snapshot();
+      return {
+        view: snapshot?.view ?? null,
+        installed: snapshot?.view === "store" ? snapshot.store.items[0]?.installed ?? null : null,
+        softkey: snapshot?.softkeys?.left ?? null,
+      };
+    })()`);
+    console.log(`   商店卸载后：${JSON.stringify(afterStoreUninstall)}`);
+    if (!uninstalled || afterStoreUninstall.softkey !== "安装") {
+      console.error("商店选项页卸载后应留在商店并把条目恢复为“安装”");
+      process.exitCode = 1;
+    }
+    await shot("06d-store-uninstalled");
+  }
+
   console.log("8. 设置面板：设备档案自带分辨率（Nokia 6600 176×220 → Sony Ericsson S700 240×320）");
   await evaluate(`(() => {
     document.querySelector('button[aria-label="设置"]')?.click();
@@ -503,6 +684,7 @@ try {
         size: os?.screenSize ?? null,
         shellSize: os?.shell.screenSize ?? null,
         canvas: canvas ? [canvas.width, canvas.height] : null,
+        canvasStyle: canvas ? [canvas.style.width, canvas.style.height] : null,
         sessionWidth: session?.surface.width ?? null,
         sessionHeight: session?.surface.height ?? null,
         fullscreen: session?.isFullscreen ?? null,
@@ -524,6 +706,8 @@ try {
     nokiaState.shellSize?.height !== 220 ||
     nokiaState.canvas?.[0] !== 176 ||
     nokiaState.canvas?.[1] !== 220 ||
+    nokiaState.canvasStyle?.[0] !== "" ||
+    nokiaState.canvasStyle?.[1] !== "" ||
     nokiaState.sessionWidth !== 176 ||
     nokiaState.sessionHeight !== nokiaExpectedHeight ||
     !String(nokiaState.platform ?? "").includes("Nokia6600") ||
@@ -547,6 +731,8 @@ try {
     s700State.shellSize?.height !== 320 ||
     s700State.canvas?.[0] !== 240 ||
     s700State.canvas?.[1] !== 320 ||
+    s700State.canvasStyle?.[0] !== "" ||
+    s700State.canvasStyle?.[1] !== "" ||
     s700State.sessionWidth !== 240 ||
     s700State.sessionHeight !== s700ExpectedHeight ||
     !String(s700State.platform ?? "").includes("SonyEricsson") ||

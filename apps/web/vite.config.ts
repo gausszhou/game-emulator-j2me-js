@@ -23,5 +23,32 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     outDir: "dist",
+    rollupOptions: {
+      output: {
+        /**
+         * 把体积最大且变化频率不同的依赖拆成可缓存块：
+         * zrender 只被 OS 渲染器使用，Vue 是宿主框架，模拟器核心按
+         * @gausszhou 的包拆开（否则 j2me/midp/cldc/jvm 合并后会超过 500 kB）。
+         * OS 宿主本身由 App.vue 按需 import，直接运行模式不会加载 zrender。
+         */
+        manualChunks(id) {
+          if (/[\\/]node_modules[\\/](?:\.pnpm[\\/]zrender@|zrender[\\/])/.test(id)) {
+            return "vendor-zrender";
+          }
+          if (
+            /[\\/]node_modules[\\/](?:\.pnpm[\\/](?:vue@|@vue\+)|vue[\\/]|@vue[\\/])/.test(id)
+          ) {
+            return "vendor-vue";
+          }
+          const core = /[\\/]packages[\\/](j2me|midp|cldc|jvm|pal)[\\/]/.exec(id);
+          if (core) {
+            return `core-${core[1]}`;
+          }
+          if (/[\\/]packages[\\/]symbian[\\/]/.test(id)) return "symbian";
+          if (/[\\/]packages[\\/]symbian-ui[\\/]/.test(id)) return "symbian-ui";
+          return undefined;
+        },
+      },
+    },
   },
 }));
