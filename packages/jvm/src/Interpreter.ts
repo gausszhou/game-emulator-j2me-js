@@ -61,6 +61,10 @@ interface Frame {
   readonly callerPc: number | undefined;
   /** 宿主入口帧：返回时不要把返回值压进下面被挂起的那一层栈。 */
   discardReturn?: boolean;
+  /** `synchronized` 方法在进入时自动获取的监视器（实例对象或类名）。 */
+  monitor?: number | string;
+  /** 该帧的监视器是否已经拿到；竞争时在指令边界重试。 */
+  monitorHeld?: boolean;
   pc: number;
 }
 
@@ -597,6 +601,7 @@ export class Interpreter {
             thread.frames.length = 0;
             thread.alive = false;
             thread.waitingFor = undefined;
+            this.releaseThreadMonitors(index);
             break;
           }
           steps += 1;
@@ -700,6 +705,11 @@ export class Interpreter {
     for (let i = 0; i < args.length; i += 1) {
       locals[i] = args[i] | 0;
     }
+    let monitor: number | string | undefined;
+    if ((method.access & 0x0020) !== 0) {
+      monitor = (method.access & 0x0008) !== 0 ? `static:${classFile.name}` : (args[0] ?? 0);
+      if (monitor === 0) monitor = undefined;
+    }
     return {
       classFile,
       method,
@@ -712,6 +722,8 @@ export class Interpreter {
       locals,
       stack: [],
       callerPc,
+      monitor,
+      monitorHeld: monitor === undefined,
       pc: 0,
     };
   }
@@ -721,8 +733,23 @@ export class Interpreter {
     return this.nestedBoundary !== undefined && this.frames.length === this.nestedBoundary;
   }
 
+  /** 释放在帧退出/展开时持有的 synchronized 方法监视器。 */
+  private releaseFrameMonitor(frame: Frame | undefined): void {
+    if (!frame || !frame.monitorHeld || frame.monitor === undefined) return;
+    this.releaseMonitor(frame.monitor);
+    frame.monitorHeld = false;
+  }
+
+  /** 线程终止时释放它仍持有的全部监视器，避免其他线程永久等待。 */
+  private releaseThreadMonitors(threadIndex: number): void {
+    for (const [key, entry] of [...this.monitors.entries()]) {
+      if (entry.owner === threadIndex) this.monitors.delete(key);
+    }
+  }
+
   private finishFrame(value: number | undefined): void {
     const frame = this.frames.pop();
+    this.releaseFrameMonitor(frame);
     if (frame?.discardReturn || this.atNestedBoundary()) {
       this.lastReturn = value;
       return;
@@ -740,6 +767,7 @@ export class Interpreter {
   /** long 的调用帧返回值：高 32 位先入栈，低 32 位在栈顶。 */
   private finishFrameLong(high: number, low: number): void {
     const frame = this.frames.pop();
+    this.releaseFrameMonitor(frame);
     if (frame?.discardReturn || this.atNestedBoundary()) {
       this.lastReturn = low | 0;
       return;
@@ -796,6 +824,7 @@ export class Interpreter {
   /** double 的调用帧返回值：高 32 位先入栈，低 32 位在栈顶。 */
   private finishFrameDouble(high: number, low: number): void {
     const frame = this.frames.pop();
+    this.releaseFrameMonitor(frame);
     if (frame?.discardReturn || this.atNestedBoundary()) {
       this.lastReturn = low | 0;
       return;
@@ -906,7 +935,6 @@ export class Interpreter {
   }
 
   private executeOne(): void {
-    this.instructionsExecuted += 1;
     const frame = this.frames.at(-1);
     if (!frame) {
       throw new Error(
@@ -915,6 +943,17 @@ export class Interpreter {
           .join("/")}）`,
       );
     }
+
+    // synchronized 方法：进入方法体之前必须先拿到监视器。争用时让出时间片，
+    // 保持 pc 不动，等调度器下一轮重试（与 monitorenter 同一条路径）。
+    if (!frame.monitorHeld && frame.monitor !== undefined) {
+      if (!this.acquireMonitor(frame.monitor)) {
+        this.threads[this.activeThread].sleepUntil = Date.now() + 1;
+        return;
+      }
+      frame.monitorHeld = true;
+    }
+    this.instructionsExecuted += 1;
 
     const { code, view, stack, locals } = frame;
     const pc = frame.pc;
@@ -1493,8 +1532,10 @@ export class Interpreter {
             // 调度循环的 isRunnable 会跳过它。没有匹配到线程对象时退化为
             // 终止当前线程——总比静默无操作更接近语义。
             const victim = targetThread ?? this.threads[this.activeThread];
+            const victimIndex = this.threads.indexOf(victim);
             victim.frames.length = 0;
             victim.alive = false;
+            if (victimIndex >= 0) this.releaseThreadMonitors(victimIndex);
             diagnostics.info("thread", `线程 ${victim.name} 被 exit() 终止`, {});
             return;
           }
@@ -1573,8 +1614,10 @@ export class Interpreter {
             // 调度循环的 isRunnable 会跳过它。没有匹配到线程对象时退化为
             // 终止当前线程——总比静默无操作更接近语义。
             const victim = targetThread ?? this.threads[this.activeThread];
+            const victimIndex = this.threads.indexOf(victim);
             victim.frames.length = 0;
             victim.alive = false;
+            if (victimIndex >= 0) this.releaseThreadMonitors(victimIndex);
             diagnostics.info("thread", `线程 ${victim.name} 被 exit() 终止`, {});
             return;
           }
@@ -2621,6 +2664,7 @@ export class Interpreter {
 
       const callerPc = searchFrame.callerPc;
       this.frames.pop();
+      this.releaseFrameMonitor(searchFrame);
       searchFrame = this.frames.at(-1);
       if (searchFrame) {
         searchPc = callerPc ?? searchFrame.pc;
@@ -2756,10 +2800,11 @@ export class Interpreter {
    * 我们的对象是句柄，没有地方挂锁，所以单独用一张表：对象句柄 → 持有线程 + 重入计数。
    * 只做「互斥 + 可重入」，不做规范里的等待队列（CLDC 没有 `Object.wait/notify`，
    * 游戏靠 `Thread.sleep` 轮询，争用时让出时间片即可）。
+   * 键是对象句柄；`synchronized static` 方法的锁是类，用 `static:<类名>` 字符串作键。
    */
-  private readonly monitors = new Map<number, { owner: number; count: number }>();
+  private readonly monitors = new Map<number | string, { owner: number; count: number }>();
 
-  private acquireMonitor(objectref: number): boolean {
+  private acquireMonitor(objectref: number | string): boolean {
     const existing = this.monitors.get(objectref);
     if (!existing) {
       this.monitors.set(objectref, { owner: this.activeThread, count: 1 });
@@ -2772,7 +2817,7 @@ export class Interpreter {
     return false;
   }
 
-  private releaseMonitor(objectref: number): boolean {
+  private releaseMonitor(objectref: number | string): boolean {
     const existing = this.monitors.get(objectref);
     if (!existing || existing.owner !== this.activeThread) return false;
     existing.count -= 1;
