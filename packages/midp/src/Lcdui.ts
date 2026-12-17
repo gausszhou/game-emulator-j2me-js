@@ -4125,6 +4125,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     );
   });
   runtime.registerNative(GRAPHICS, "drawChars", "([CIIIII)V", (_runtime, args) => {
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "drawChars 的数组为 null");
     const graphics = graphicsOf(args[0]);
     const data = _runtime.arrayAt(args[1]).values;
     const offset = args[2];
@@ -4178,6 +4179,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     graphicsOf(args[0]).getTranslateY(),
   );
   runtime.registerNative(GRAPHICS, "setFont", `(L${FONT};)V`, (_runtime, args) => {
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "Graphics.setFont 的 font 为 null");
     graphicsOf(args[0]).setFont(fontOf(args[1]));
     return undefined;
   });

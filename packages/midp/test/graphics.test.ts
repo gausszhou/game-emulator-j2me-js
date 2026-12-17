@@ -131,16 +131,20 @@ describe("Graphics 的 copyArea 与灰度", () => {
     expect(pixel(surface, 3, 1)).toEqual([0, 0, 0, 0]);
   });
 
-  it("setGrayScale 后绘制按亮度折算，0 表示关闭", () => {
+  it("setGrayScale 设置当前颜色为灰度，getGrayScale 反映当前颜色亮度", () => {
     const { graphics } = makeGraphics();
-    expect(graphics.getGrayScale()).toBe(0);
+    // makeGraphics 默认把颜色设为纯红，亮度约 76。
+    expect(graphics.getGrayScale()).toBe(Math.round((255 * 76) / 255));
     graphics.setGrayScale(128);
     expect(graphics.getGrayScale()).toBe(128);
-    // 纯红 (255,0,0) 按 (r*76 + g*150 + b*29) >> 8 折算：(255*76)>>8 = 75 = 0x4b
-    expect(graphics.getPaintColor()).toBe(0x4b4b4b);
+    expect(graphics.getColor()).toBe(0x808080);
+    expect(graphics.getPaintColor()).toBe(0x808080);
+    // RGB 设色后 getGrayScale 计算近似亮度；纯红约 76。
+    graphics.setColorWithAlpha(255, 0, 0);
+    expect(graphics.getGrayScale()).toBe(Math.round((255 * 76) / 255));
     graphics.setGrayScale(0);
-    // 关掉灰度后回到原色（辅助函数默认把画笔设成红色）
-    expect(graphics.getPaintColor()).toBe(0xff0000);
+    expect(graphics.getColor()).toBe(0x000000);
+    expect(graphics.getGrayScale()).toBe(0);
   });
 });
 

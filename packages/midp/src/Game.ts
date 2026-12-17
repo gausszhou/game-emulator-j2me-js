@@ -175,10 +175,19 @@ export function installGame(
       nativeMethod("getRefPixelY", "()I"),
       nativeMethod("collidesWith", `(L${SPRITE};Z)Z`),
       nativeMethod("collidesWith", `(L${TILED_LAYER};Z)Z`),
-      nativeMethod("collidesWith", "(Ljavax/microedition/lcdui/Image;Z)Z"),
+      nativeMethod("collidesWith", "(Ljavax/microedition/lcdui/Image;IIZ)Z"),
       nativeMethod("paint", "(Ljavax/microedition/lcdui/Graphics;)V"),
+    ], [
+      "TRANS_NONE", "TRANS_ROT90", "TRANS_ROT180", "TRANS_ROT270",
+      "TRANS_MIRROR", "TRANS_MIRROR_ROT90", "TRANS_MIRROR_ROT180", "TRANS_MIRROR_ROT270",
     ]),
   );
+  for (const [name, value] of [
+    ["TRANS_NONE", 0], ["TRANS_ROT90", 5], ["TRANS_ROT180", 3], ["TRANS_ROT270", 6],
+    ["TRANS_MIRROR", 2], ["TRANS_MIRROR_ROT90", 7], ["TRANS_MIRROR_ROT180", 1], ["TRANS_MIRROR_ROT270", 4],
+  ] as const) {
+    runtime.setStatic(runtime.staticKey(SPRITE, name, "I"), value);
+  }
 
   runtime.defineCoreClass(
     classDef(TILED_LAYER, LAYER, [
@@ -314,8 +323,26 @@ export function installGame(
     return layer.frameHeight;
   });
 
+  const rawFrameCountOf = (runtime_: Runtime, sprite: SpriteState): number => {
+    if (sprite.image === 0) return 1;
+    const image = runtime_.hostAt<Image>(sprite.image);
+    const rows = Math.max(1, Math.floor(image.height / Math.max(1, sprite.frameHeight)));
+    return Math.max(1, sprite.columns * rows);
+  };
+  const frameSequenceLengthOf = (runtime_: Runtime, sprite: SpriteState): number =>
+    sprite.sequence.length > 0 ? sprite.sequence.length : rawFrameCountOf(runtime_, sprite);
+  const rawFrameIndexOf = (sprite: SpriteState): number =>
+    sprite.sequence.length > 0 ? (sprite.sequence[sprite.frame] ?? 0) : sprite.frame;
   const initSprite = (runtime_: Runtime, handle: number, image: number, frameWidth: number, frameHeight: number): void => {
-    const width = image === 0 ? frameWidth : runtime_.hostAt<Image>(image).width;
+    if (image === 0) throwJava(runtime_, "java/lang/NullPointerException", "Sprite 的 image 为 null");
+    if (frameWidth <= 0 || frameHeight <= 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `Sprite 帧尺寸非法：${frameWidth}×${frameHeight}`);
+    }
+    const source = runtime_.hostAt<Image>(image);
+    if (frameWidth > source.width || frameHeight > source.height) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `Sprite 帧尺寸超过图片：${frameWidth}×${frameHeight}`);
+    }
+    const width = source.width;
     runtime_.setHost(handle, {
       x: 0,
       y: 0,
@@ -334,6 +361,7 @@ export function installGame(
     } satisfies SpriteState);
   };
   runtime.registerNative(SPRITE, "<init>", "(Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "Sprite 的 image 为 null");
     const image = runtime_.hostAt<Image>(args[1]);
     initSprite(runtime_, args[0], args[1], image.width, image.height);
     return undefined;
@@ -343,41 +371,35 @@ export function installGame(
     return undefined;
   });
   runtime.registerNative(SPRITE, "<init>", `(L${SPRITE};)V`, (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "Sprite 拷贝构造的源为 null");
     const source = spriteOf(runtime_, args[1]);
-    runtime_.setHost(args[0], { ...source, sequence: [...source.sequence] } satisfies SpriteState);
+    runtime_.setHost(args[0], { ...source, sequence: [...source.sequence], collision: source.collision ? [...source.collision] as [number, number, number, number] : null } satisfies SpriteState);
     return undefined;
   });
-  runtime.registerNative(SPRITE, "getRawFrameCount", "()I", (runtime_, args) => {
-    const sprite = spriteOf(runtime_, args[0]);
-    if (sprite.sequence.length > 0) return sprite.sequence.length;
-    const image = runtime_.hostAt<Image>(sprite.image);
-    const rows = Math.max(1, Math.floor(image.height / Math.max(1, sprite.frameHeight)));
-    return sprite.columns * rows;
-  });
+  runtime.registerNative(SPRITE, "getRawFrameCount", "()I", (runtime_, args) =>
+    rawFrameCountOf(runtime_, spriteOf(runtime_, args[0])),
+  );
   runtime.registerNative(SPRITE, "getFrame", "()I", (runtime_, args) => spriteOf(runtime_, args[0]).frame);
   runtime.registerNative(SPRITE, "setFrame", "(I)V", (runtime_, args) => {
     const sprite = spriteOf(runtime_, args[0]);
-    const count = sprite.sequence.length > 0
-      ? sprite.sequence.length
-      : sprite.columns * Math.max(1, Math.floor(runtime_.hostAt<Image>(sprite.image).height / Math.max(1, sprite.frameHeight)));
+    const count = frameSequenceLengthOf(runtime_, sprite);
     const frame = args[1];
-    // 规范：帧号越界抛 IllegalArgumentException。静默取模会让游戏以为切换成功，
-    // 实际显示的是另一帧——这类错误极难从画面上看出来。
+    // 规范：帧号越界抛 IndexOutOfBoundsException。
     if (frame < 0 || frame >= count) {
-      throwJava(runtime_, "java/lang/IllegalArgumentException", `Sprite 帧号越界：${frame} / ${count}`);
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `Sprite 帧号越界：${frame} / ${count}`);
     }
     sprite.frame = frame;
     return undefined;
   });
   runtime.registerNative(SPRITE, "nextFrame", "()V", (runtime_, args) => {
     const sprite = spriteOf(runtime_, args[0]);
-    const count = sprite.sequence.length > 0 ? sprite.sequence.length : sprite.columns;
+    const count = frameSequenceLengthOf(runtime_, sprite);
     sprite.frame = (sprite.frame + 1) % count;
     return undefined;
   });
   runtime.registerNative(SPRITE, "prevFrame", "()V", (runtime_, args) => {
     const sprite = spriteOf(runtime_, args[0]);
-    const count = sprite.sequence.length > 0 ? sprite.sequence.length : sprite.columns;
+    const count = frameSequenceLengthOf(runtime_, sprite);
     sprite.frame = (sprite.frame + count - 1) % count;
     return undefined;
   });
@@ -395,39 +417,69 @@ export function installGame(
   );
   runtime.registerNative(SPRITE, "setFrameSequence", "([I)V", (runtime_, args) => {
     const sprite = spriteOf(runtime_, args[0]);
-    sprite.sequence = runtime_.arrayAt(args[1]).values.slice();
+    if (args[1] === 0) {
+      sprite.sequence = [];
+      sprite.frame = 0;
+      return undefined;
+    }
+    const values = runtime_.arrayAt(args[1]).values.slice();
+    if (values.length < 1) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", "Sprite 帧序列不能为空");
+    }
+    const rawCount = rawFrameCountOf(runtime_, sprite);
+    for (const value of values) {
+      if (value < 0 || value >= rawCount) {
+        throwJava(
+          runtime_,
+          "java/lang/ArrayIndexOutOfBoundsException",
+          `Sprite 帧序列包含非法帧号：${value} / ${rawCount}`,
+        );
+      }
+    }
+    sprite.sequence = values;
     sprite.frame = 0;
     return undefined;
   });
   runtime.registerNative(SPRITE, "getFrameSequence", "()[I", (runtime_, args) => {
     const sprite = spriteOf(runtime_, args[0]);
-    const array = runtime_.allocateArray("I", sprite.sequence.length);
-    runtime_.arrayAt(array).values.splice(0, sprite.sequence.length, ...sprite.sequence);
+    const sequence = sprite.sequence.length > 0
+      ? sprite.sequence
+      : Array.from({ length: rawFrameCountOf(runtime_, sprite) }, (_, index) => index);
+    const array = runtime_.allocateArray("I", sequence.length);
+    runtime_.arrayAt(array).values.splice(0, sequence.length, ...sequence);
     return array;
   });
-  runtime.registerNative(SPRITE, "getFrameSequenceLength", "()I", (runtime_, args) => {
-    const sprite = spriteOf(runtime_, args[0]);
-    if (sprite.sequence.length > 0) return sprite.sequence.length;
-    // 没有自定义序列时，帧数 = 图鉴网格
-    const image = runtime_.hostAt<Image>(sprite.image);
-    const rows = Math.max(1, Math.floor(image.height / Math.max(1, sprite.frameHeight)));
-    return sprite.columns * rows;
-  });
+  runtime.registerNative(SPRITE, "getFrameSequenceLength", "()I", (runtime_, args) =>
+    frameSequenceLengthOf(runtime_, spriteOf(runtime_, args[0])),
+  );
   runtime.registerNative(SPRITE, "setImage", `(L${IMAGE};II)V`, (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "Sprite.setImage 的 image 为 null");
     const sprite = spriteOf(runtime_, args[0]);
     const frameWidth = args[2];
     const frameHeight = args[3];
     if (frameWidth <= 0 || frameHeight <= 0) {
       throwJava(runtime_, "java/lang/IllegalArgumentException", "Sprite.setImage：帧尺寸必须为正");
     }
+    const image = runtime_.hostAt<Image>(args[1]);
+    if (frameWidth > image.width || frameHeight > image.height) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", "Sprite.setImage：帧尺寸超过图片");
+    }
+    const oldRaw = rawFrameCountOf(runtime_, sprite);
+    const newColumns = Math.max(1, Math.floor(image.width / frameWidth));
+    const newRows = Math.max(1, Math.floor(image.height / frameHeight));
+    const newRaw = newColumns * newRows;
+    const hadCustomSequence = sprite.sequence.length > 0;
     sprite.image = args[1];
     sprite.frameWidth = frameWidth;
     sprite.frameHeight = frameHeight;
-    const image = runtime_.hostAt<Image>(args[1]);
-    sprite.columns = Math.max(1, Math.floor(image.width / frameWidth));
-    sprite.frame = 0;
-    sprite.sequence = [];
+    sprite.columns = newColumns;
     sprite.sequenceIndex = 0;
+    if (newRaw < oldRaw) {
+      sprite.frame = 0;
+      sprite.sequence = [];
+    } else if (!hadCustomSequence) {
+      sprite.sequence = [];
+    }
     return undefined;
   });
   runtime.registerNative(SPRITE, "defineReferencePixel", "(II)V", (runtime_, args) => {
@@ -467,21 +519,95 @@ export function installGame(
     }
     return [sprite.x, sprite.y, sprite.frameWidth, sprite.frameHeight];
   };
+  /** 读取 Sprite 当前帧在本地显示坐标 (dx,dy) 处的像素 alpha。 */
+  const spritePixelAlphaAt = (
+    runtime_: Runtime,
+    sprite: SpriteState,
+    dx: number,
+    dy: number,
+  ): number => {
+    if (sprite.image === 0) return 0;
+    const rotated = sprite.transform === 4 || sprite.transform === 5 || sprite.transform === 6 || sprite.transform === 7;
+    const outWidth = rotated ? sprite.frameHeight : sprite.frameWidth;
+    const outHeight = rotated ? sprite.frameWidth : sprite.frameHeight;
+    if (dx < 0 || dy < 0 || dx >= outWidth || dy >= outHeight) return 0;
+    let sx = dx;
+    let sy = dy;
+    switch (sprite.transform) {
+      case 2: sx = sprite.frameWidth - 1 - dx; break;
+      case 3: sx = sprite.frameWidth - 1 - dx; sy = sprite.frameHeight - 1 - dy; break;
+      case 1: sy = sprite.frameHeight - 1 - dy; break;
+      case 5: sx = dy; sy = sprite.frameHeight - 1 - dx; break;
+      case 6: sx = sprite.frameWidth - 1 - dy; sy = dx; break;
+      case 7: sx = sprite.frameWidth - 1 - dy; sy = sprite.frameHeight - 1 - dx; break;
+      case 4: sx = dy; sy = dx; break;
+      default: break;
+    }
+    const rawFrame = rawFrameIndexOf(sprite);
+    const column = rawFrame % Math.max(1, sprite.columns);
+    const row = Math.floor(rawFrame / Math.max(1, sprite.columns));
+    const image = runtime_.hostAt<Image>(sprite.image);
+    const px = column * sprite.frameWidth + sx;
+    const py = row * sprite.frameHeight + sy;
+    if (px < 0 || py < 0 || px >= image.width || py >= image.height) return 0;
+    return image.pixels[(py * image.width + px) * 4 + 3] ?? 0;
+  };
+  const spritesPixelCollide = (
+    runtime_: Runtime,
+    a: SpriteState,
+    b: SpriteState,
+    ax: number,
+    ay: number,
+    aw: number,
+    ah: number,
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number,
+  ): boolean => {
+    const left = Math.max(ax, bx);
+    const top = Math.max(ay, by);
+    const right = Math.min(ax + aw, bx + bw);
+    const bottom = Math.min(ay + ah, by + bh);
+    for (let y = top; y < bottom; y += 1) {
+      for (let x = left; x < right; x += 1) {
+        if (
+          spritePixelAlphaAt(runtime_, a, x - a.x, y - a.y) > 0 &&
+          spritePixelAlphaAt(runtime_, b, x - b.x, y - b.y) > 0
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
   runtime.registerNative(SPRITE, "collidesWith", `(L${SPRITE};Z)Z`, (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "collidesWith 的 Sprite 为 null");
     const a = spriteOf(runtime_, args[0]);
     const b = spriteOf(runtime_, args[1]);
     if (!a.visible || !b.visible) return 0;
     const [ax, ay, aw, ah] = spriteBox(a);
     const [bx, by, bw, bh] = spriteBox(b);
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah ? 1 : 0;
+    const intersects = ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+    if (!intersects) return 0;
+    if (args[2] !== 0) {
+      return spritesPixelCollide(runtime_, a, b, ax, ay, aw, ah, bx, by, bw, bh) ? 1 : 0;
+    }
+    return 1;
   });
   runtime.registerNative(SPRITE, "collidesWith", `(L${TILED_LAYER};Z)Z`, (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "collidesWith 的 TiledLayer 为 null");
     const sprite = spriteOf(runtime_, args[0]);
-    const layer = runtime_.hostAt<{ x: number; y: number; columns: number; rows: number; cellWidth: number; cellHeight: number; cells: number[][] }>(args[1]);
-    const left = Math.floor((sprite.x - layer.x) / layer.cellWidth);
-    const top = Math.floor((sprite.y - layer.y) / layer.cellHeight);
-    const right = Math.floor((sprite.x + sprite.frameWidth - 1 - layer.x) / layer.cellWidth);
-    const bottom = Math.floor((sprite.y + sprite.frameHeight - 1 - layer.y) / layer.cellHeight);
+    if (!sprite.visible) return 0;
+    const layer = runtime_.hostAt<{
+      x: number; y: number; columns: number; rows: number;
+      cellWidth: number; cellHeight: number; cells: number[][];
+    }>(args[1]);
+    const [sx, sy, sw, sh] = spriteBox(sprite);
+    const left = Math.floor((sx - layer.x) / layer.cellWidth);
+    const top = Math.floor((sy - layer.y) / layer.cellHeight);
+    const right = Math.floor((sx + sw - 1 - layer.x) / layer.cellWidth);
+    const bottom = Math.floor((sy + sh - 1 - layer.y) / layer.cellHeight);
     for (let row = Math.max(0, top); row <= Math.min(layer.rows - 1, bottom); row += 1) {
       for (let col = Math.max(0, left); col <= Math.min(layer.columns - 1, right); col += 1) {
         if ((layer.cells[row]?.[col] ?? 0) !== 0) return 1;
@@ -489,13 +615,31 @@ export function installGame(
     }
     return 0;
   });
-  runtime.registerNative(SPRITE, "collidesWith", "(Ljavax/microedition/lcdui/Image;Z)Z", (runtime_, args) => {
+  runtime.registerNative(SPRITE, "collidesWith", "(Ljavax/microedition/lcdui/Image;IIZ)Z", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "collidesWith 的 Image 为 null");
     const sprite = spriteOf(runtime_, args[0]);
+    if (!sprite.visible) return 0;
     const image = runtime_.hostAt<Image>(args[1]);
-    return sprite.x < image.width && 0 < sprite.x + sprite.frameWidth &&
-      sprite.y < image.height && 0 < sprite.y + sprite.frameHeight
-      ? 1
-      : 0;
+    const imageX = args[2];
+    const imageY = args[3];
+    const [sx, sy, sw, sh] = spriteBox(sprite);
+    const intersects = sx < imageX + image.width && imageX < sx + sw &&
+      sy < imageY + image.height && imageY < sy + sh;
+    if (!intersects) return 0;
+    if (args[4] === 0) return 1;
+    const left = Math.max(sx, imageX);
+    const top = Math.max(sy, imageY);
+    const right = Math.min(sx + sw, imageX + image.width);
+    const bottom = Math.min(sy + sh, imageY + image.height);
+    for (let y = top; y < bottom; y += 1) {
+      for (let x = left; x < right; x += 1) {
+        const imageAlpha = image.pixels[((y - imageY) * image.width + (x - imageX)) * 4 + 3] ?? 0;
+        if (imageAlpha > 0 && spritePixelAlphaAt(runtime_, sprite, x - sprite.x, y - sprite.y) > 0) {
+          return 1;
+        }
+      }
+    }
+    return 0;
   });
   runtime.registerNative(LAYER, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", () => undefined);
   runtime.registerNative(SPRITE, "paint", "(Ljavax/microedition/lcdui/Graphics;)V", (runtime_, args) => {
@@ -521,29 +665,40 @@ export function installGame(
     nextAnimated: number;
     tileset: number;
     tileColumns: number;
+    tileRows: number;
     tileWidth: number;
     tileHeight: number;
   }
   const tiledOf = (runtime_: Runtime, handle: number): TiledState =>
     runtime_.hostAt<TiledState>(handle);
+  const validateTiledDimensions = (columns: number, rows: number, tileWidth: number, tileHeight: number): void => {
+    if (columns < 1 || rows < 1) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", `TiledLayer 行列必须为正：${columns}×${rows}`);
+    }
+    if (tileWidth < 1 || tileHeight < 1) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", `TiledLayer 瓦片尺寸必须为正：${tileWidth}×${tileHeight}`);
+    }
+  };
   runtime.registerNative(TILED_LAYER, "<init>", "(IIII)V", (runtime_, args) => {
-    const columns = Math.max(1, args[1]);
-    const rows = Math.max(1, args[2]);
+    validateTiledDimensions(args[1], args[2], args[3], args[4]);
+    const columns = args[1];
+    const rows = args[2];
     runtime_.setHost(args[0], {
       x: 0,
       y: 0,
       visible: true,
       columns,
       rows,
-      cellWidth: Math.max(1, args[3]),
-      cellHeight: Math.max(1, args[4]),
+      cellWidth: args[3],
+      cellHeight: args[4],
       cells: Array.from({ length: rows }, () => new Array<number>(columns).fill(0)),
       animated: new Map(),
       nextAnimated: -1,
       tileset: 0,
       tileColumns: 1,
-      tileWidth: 0,
-      tileHeight: 0,
+      tileRows: 1,
+      tileWidth: args[3],
+      tileHeight: args[4],
     } satisfies TiledState);
     return undefined;
   });
@@ -552,11 +707,16 @@ export function installGame(
     "<init>",
     `(IILjavax/microedition/lcdui/Image;II)V`,
     (runtime_, args) => {
-      const columns = Math.max(1, args[1]);
-      const rows = Math.max(1, args[2]);
+      validateTiledDimensions(args[1], args[2], args[4], args[5]);
+      if (args[3] === 0) throwJava(runtime_, "java/lang/NullPointerException", "TiledLayer 的 image 为 null");
+      const columns = args[1];
+      const rows = args[2];
       const image = runtime_.hostAt<Image>(args[3]);
-      const tileWidth = Math.max(1, args[4]);
-      const tileHeight = Math.max(1, args[5]);
+      const tileWidth = args[4];
+      const tileHeight = args[5];
+      if (image.width % tileWidth !== 0 || image.height % tileHeight !== 0) {
+        throwJava(runtime_, "java/lang/IllegalArgumentException", "TiledLayer 图片尺寸必须是瓦片尺寸的整数倍");
+      }
       runtime_.setHost(args[0], {
         x: 0,
         y: 0,
@@ -569,58 +729,118 @@ export function installGame(
         animated: new Map(),
         nextAnimated: -1,
         tileset: args[3],
-        tileColumns: Math.max(1, Math.floor(image.width / tileWidth)),
+        tileColumns: image.width / tileWidth,
+        tileRows: image.height / tileHeight,
         tileWidth,
         tileHeight,
       } satisfies TiledState);
       return undefined;
     },
   );
+  const tiledTileCount = (layer: TiledState): number => layer.tileColumns * layer.tileRows;
+  const requireValidTileIndex = (runtime_: Runtime, layer: TiledState, tileIndex: number): void => {
+    if (tileIndex === 0) return;
+    if (tileIndex > 0) {
+      if (tileIndex > tiledTileCount(layer)) {
+        throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `TiledLayer 静态瓦片下标非法：${tileIndex}`);
+      }
+      return;
+    }
+    if (!layer.animated.has(tileIndex)) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `TiledLayer 动画瓦片下标非法：${tileIndex}`);
+    }
+  };
+  const requireTiledCell = (runtime_: Runtime, layer: TiledState, col: number, row: number): void => {
+    if (col < 0 || row < 0 || col >= layer.columns || row >= layer.rows) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `TiledLayer 单元格越界：(${col},${row})`);
+    }
+  };
   runtime.registerNative(TILED_LAYER, "setStaticTileSet", "(Ljavax/microedition/lcdui/Image;II)V", (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "TiledLayer.setStaticTileSet 的 image 为 null");
     const layer = tiledOf(runtime_, args[0]);
     const image = runtime_.hostAt<Image>(args[1]);
+    if (args[2] < 1 || args[3] < 1) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", `TiledLayer 瓦片尺寸非法：${args[2]}×${args[3]}`);
+    }
+    if (image.width % args[2] !== 0 || image.height % args[3] !== 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", "TiledLayer 图片尺寸必须是瓦片尺寸的整数倍");
+    }
+    const oldCount = tiledTileCount(layer);
+    const newColumns = image.width / args[2];
+    const newRows = image.height / args[3];
+    const newCount = newColumns * newRows;
     layer.tileset = args[1];
-    layer.tileWidth = Math.max(1, args[2]);
-    layer.tileHeight = Math.max(1, args[3]);
-    layer.tileColumns = Math.max(1, Math.floor(image.width / layer.tileWidth));
+    layer.tileWidth = args[2];
+    layer.tileHeight = args[3];
+    layer.tileColumns = newColumns;
+    layer.tileRows = newRows;
+    layer.cellWidth = args[2];
+    layer.cellHeight = args[3];
+    if (newCount < oldCount) {
+      layer.cells = layer.cells.map((row) => row.map(() => 0));
+      layer.animated.clear();
+      layer.nextAnimated = -1;
+    }
     return undefined;
   });
   runtime.registerNative(TILED_LAYER, "setCell", "(III)V", (runtime_, args) => {
     const layer = tiledOf(runtime_, args[0]);
-    if (args[2] >= 0 && args[2] < layer.rows && args[1] >= 0 && args[1] < layer.columns) {
-      layer.cells[args[2]][args[1]] = args[3];
-    }
+    requireTiledCell(runtime_, layer, args[1], args[2]);
+    requireValidTileIndex(runtime_, layer, args[3]);
+    layer.cells[args[2]][args[1]] = args[3];
     return undefined;
   });
   runtime.registerNative(TILED_LAYER, "getCell", "(II)I", (runtime_, args) => {
     const layer = tiledOf(runtime_, args[0]);
-    return layer.cells[args[2]]?.[args[1]] ?? 0;
+    requireTiledCell(runtime_, layer, args[1], args[2]);
+    return layer.cells[args[2]][args[1]] ?? 0;
   });
   runtime.registerNative(TILED_LAYER, "fillCells", "(IIIII)V", (runtime_, args) => {
     const layer = tiledOf(runtime_, args[0]);
-    for (let row = args[2]; row < args[2] + args[4]; row += 1) {
-      for (let col = args[1]; col < args[1] + args[3]; col += 1) {
-        if (row >= 0 && row < layer.rows && col >= 0 && col < layer.columns) {
-          layer.cells[row][col] = args[5];
-        }
-      }
+    const col = args[1];
+    const row = args[2];
+    const numCols = args[3];
+    const numRows = args[4];
+    if (numCols < 0 || numRows < 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", "TiledLayer.fillCells 行列数不能为负");
+    }
+    if (col < 0 || row < 0 || col + numCols > layer.columns || row + numRows > layer.rows) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", "TiledLayer.fillCells 区域越界");
+    }
+    requireValidTileIndex(runtime_, layer, args[5]);
+    for (let r = row; r < row + numRows; r += 1) {
+      for (let c = col; c < col + numCols; c += 1) layer.cells[r][c] = args[5];
     }
     return undefined;
   });
   runtime.registerNative(TILED_LAYER, "createAnimatedTile", "(I)I", (runtime_, args) => {
     const layer = tiledOf(runtime_, args[0]);
+    if (args[1] < 0 || args[1] > tiledTileCount(layer)) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `TiledLayer 静态瓦片下标非法：${args[1]}`);
+    }
     const id = layer.nextAnimated;
     layer.nextAnimated -= 1;
     layer.animated.set(id, args[1]);
     return id;
   });
   runtime.registerNative(TILED_LAYER, "setAnimatedTile", "(II)V", (runtime_, args) => {
-    tiledOf(runtime_, args[0]).animated.set(args[1], args[2]);
+    const layer = tiledOf(runtime_, args[0]);
+    if (!layer.animated.has(args[1])) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `TiledLayer 动画瓦片下标非法：${args[1]}`);
+    }
+    if (args[2] < 0 || args[2] > tiledTileCount(layer)) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `TiledLayer 静态瓦片下标非法：${args[2]}`);
+    }
+    layer.animated.set(args[1], args[2]);
     return undefined;
   });
-  runtime.registerNative(TILED_LAYER, "getAnimatedTile", "(I)I", (runtime_, args) =>
-    tiledOf(runtime_, args[0]).animated.get(args[1]) ?? 0,
-  );
+  runtime.registerNative(TILED_LAYER, "getAnimatedTile", "(I)I", (runtime_, args) => {
+    const layer = tiledOf(runtime_, args[0]);
+    if (!layer.animated.has(args[1])) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `TiledLayer 动画瓦片下标非法：${args[1]}`);
+    }
+    return layer.animated.get(args[1]) ?? 0;
+  });
   runtime.registerNative(TILED_LAYER, "getCellWidth", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).cellWidth);
   runtime.registerNative(TILED_LAYER, "getCellHeight", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).cellHeight);
   runtime.registerNative(TILED_LAYER, "getColumns", "()I", (runtime_, args) => tiledOf(runtime_, args[0]).columns);
@@ -656,8 +876,9 @@ export function installGame(
   ): void {
     if (!sprite.visible || sprite.image === 0) return;
     const image = runtime_.hostAt<Image>(sprite.image);
-    const column = sprite.frame % Math.max(1, sprite.columns);
-    const row = Math.floor(sprite.frame / Math.max(1, sprite.columns));
+    const rawFrame = rawFrameIndexOf(sprite);
+    const column = rawFrame % Math.max(1, sprite.columns);
+    const row = Math.floor(rawFrame / Math.max(1, sprite.columns));
     graphics.drawRegion(
       image,
       column * sprite.frameWidth,
@@ -715,34 +936,59 @@ export function installGame(
   const managerOf = (runtime_: Runtime, handle: number): ManagerState =>
     runtime_.hostAt<ManagerState>(handle);
   runtime.registerNative(LAYER_MANAGER, "<init>", "()V", (runtime_, args) => {
-    runtime_.setHost(args[0], { layers: [], viewX: 0, viewY: 0, viewWidth: 0, viewHeight: 0 } satisfies ManagerState);
+    runtime_.setHost(args[0], {
+      layers: [], viewX: 0, viewY: 0, viewWidth: 0x7fffffff, viewHeight: 0x7fffffff,
+    } satisfies ManagerState);
     return undefined;
   });
   runtime.registerNative(LAYER_MANAGER, "append", `(L${LAYER};)V`, (runtime_, args) => {
-    managerOf(runtime_, args[0]).layers.push(args[1]);
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "LayerManager.append 的 Layer 为 null");
+    const state = managerOf(runtime_, args[0]);
+    const existing = state.layers.indexOf(args[1]);
+    if (existing >= 0) state.layers.splice(existing, 1);
+    state.layers.push(args[1]);
     return undefined;
   });
   runtime.registerNative(LAYER_MANAGER, "insert", `(L${LAYER};I)V`, (runtime_, args) => {
-    managerOf(runtime_, args[0]).layers.splice(args[2], 0, args[1]);
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "LayerManager.insert 的 Layer 为 null");
+    const state = managerOf(runtime_, args[0]);
+    const existing = state.layers.indexOf(args[1]);
+    if (existing >= 0) state.layers.splice(existing, 1);
+    if (args[2] < 0 || args[2] > state.layers.length) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `LayerManager.insert 下标越界：${args[2]}`);
+    }
+    state.layers.splice(args[2], 0, args[1]);
     return undefined;
   });
   runtime.registerNative(LAYER_MANAGER, "remove", `(L${LAYER};)V`, (runtime_, args) => {
+    if (args[1] === 0) throwJava(runtime_, "java/lang/NullPointerException", "LayerManager.remove 的 Layer 为 null");
     const state = managerOf(runtime_, args[0]);
     const index = state.layers.indexOf(args[1]);
     if (index >= 0) state.layers.splice(index, 1);
     return undefined;
   });
   runtime.registerNative(LAYER_MANAGER, "remove", "(I)V", (runtime_, args) => {
-    managerOf(runtime_, args[0]).layers.splice(args[1], 1);
+    const state = managerOf(runtime_, args[0]);
+    if (args[1] < 0 || args[1] >= state.layers.length) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `LayerManager.remove 下标越界：${args[1]}`);
+    }
+    state.layers.splice(args[1], 1);
     return undefined;
   });
-  runtime.registerNative(LAYER_MANAGER, "getLayerAt", `(I)L${LAYER};`, (runtime_, args) =>
-    managerOf(runtime_, args[0]).layers[args[1]] ?? 0,
-  );
+  runtime.registerNative(LAYER_MANAGER, "getLayerAt", `(I)L${LAYER};`, (runtime_, args) => {
+    const state = managerOf(runtime_, args[0]);
+    if (args[1] < 0 || args[1] >= state.layers.length) {
+      throwJava(runtime_, "java/lang/IndexOutOfBoundsException", `LayerManager.getLayerAt 下标越界：${args[1]}`);
+    }
+    return state.layers[args[1]] ?? 0;
+  });
   runtime.registerNative(LAYER_MANAGER, "getNumberOfLayers", "()I", (runtime_, args) =>
     managerOf(runtime_, args[0]).layers.length,
   );
   runtime.registerNative(LAYER_MANAGER, "setViewWindow", "(IIII)V", (runtime_, args) => {
+    if (args[3] < 0 || args[4] < 0) {
+      throwJava(runtime_, "java/lang/IllegalArgumentException", "LayerManager.setViewWindow 宽高不能为负");
+    }
     const state = managerOf(runtime_, args[0]);
     state.viewX = args[1];
     state.viewY = args[2];

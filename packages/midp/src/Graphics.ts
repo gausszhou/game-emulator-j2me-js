@@ -126,7 +126,6 @@ export class Graphics {
     this.font = Font.getDefaultFont();
     this.alpha = 255;
     this.strokeStyle = Graphics.SOLID;
-    this.grayscale = 0;
   }
 
   getColor(): number {
@@ -137,9 +136,9 @@ export class Graphics {
     this.color = rgb & 0xffffff;
   }
 
-  /** 实际绘制用的颜色：应用灰度折算后的结果。 */
+  /** 实际绘制用的颜色。 */
   getPaintColor(): number {
-    return this.applyGrayscale(this.color);
+    return this.color;
   }
 
   /** 规范：三个分量必须在 0–255，越界抛 `IllegalArgumentException`。 */
@@ -167,17 +166,27 @@ export class Graphics {
     dstY: number,
     anchor: number = Graphics.TOP | Graphics.LEFT,
   ): void {
+    checkImageAnchor(anchor);
     const deviceSrcX = srcX + this.translateX;
     const deviceSrcY = srcY + this.translateY;
     let deviceDstX = dstX + this.translateX;
     let deviceDstY = dstY + this.translateY;
     if ((anchor & Graphics.HCENTER) !== 0) deviceDstX -= Math.floor(width / 2);
     else if ((anchor & Graphics.RIGHT) !== 0) deviceDstX -= width;
-    if ((anchor & Graphics.BASELINE) !== 0) deviceDstY -= this.font.getBaselinePosition();
-    else if ((anchor & Graphics.BOTTOM) !== 0) deviceDstY -= height;
+    if ((anchor & Graphics.BOTTOM) !== 0) deviceDstY -= height;
     else if ((anchor & Graphics.VCENTER) !== 0) deviceDstY -= Math.floor(height / 2);
 
     if (width <= 0 || height <= 0) return;
+    if (
+      deviceSrcX < 0 ||
+      deviceSrcY < 0 ||
+      deviceSrcX + width > this.surface.width ||
+      deviceSrcY + height > this.surface.height
+    ) {
+      throw new ArgumentError(
+        `copyArea 源区域越界：(${deviceSrcX},${deviceSrcY},${width},${height}) / ${this.surface.width}×${this.surface.height}`,
+      );
+    }
     const snapshot: number[] = [];
     const pixels = this.surface.pixels;
     const stride = this.surface.width * 4;
@@ -293,6 +302,13 @@ export class Graphics {
    */
   drawRect(x: number, y: number, width: number, height: number): void {
     if (width < 0 || height < 0) return;
+    if (this.strokeStyle === Graphics.DOTTED) {
+      this.drawLine(x, y, x + width, y);
+      this.drawLine(x, y + height, x + width, y + height);
+      this.drawLine(x, y, x, y + height);
+      this.drawLine(x + width, y, x + width, y + height);
+      return;
+    }
     const left = x + this.translateX;
     const top = y + this.translateY;
     const spanX = width + 1;
@@ -314,10 +330,12 @@ export class Graphics {
     const stepX = x < endX ? 1 : -1;
     const stepY = y < endY ? 1 : -1;
     let error = dx - dy;
+    let step = 0;
 
     for (;;) {
-      this.plot(x, y);
+      if (this.strokeStyle !== Graphics.DOTTED || (step & 1) === 0) this.plot(x, y);
       if (x === endX && y === endY) return;
+      step += 1;
       const doubled = error * 2;
       if (doubled > -dy) {
         error -= dy;
@@ -348,33 +366,22 @@ export class Graphics {
   }
 
   /**
-   * 灰度：MIDP 2.0 的 `getGrayScale/setGrayScale`。
-   *
-   * 非 0 时后续绘制按亮度折算成灰阶——真机上这是给单色屏用的，
-   * 我们保留彩色显示能力，但语义要跟规范一致（0 表示关掉）。
+   * 灰度：MIDP 2.0 的 `setGrayScale(value)` 等价于把当前颜色设为
+   * `(value, value, value)`；`getGrayScale()` 返回当前颜色的近似亮度，
+   * 若颜色正是由 setGrayScale 设置则原样返回该值。
    */
-  grayscale = 0;
-
-  /** 规范：value 必须在 0–255，越界抛 `IllegalArgumentException`（不是取模环绕）。 */
   setGrayScale(value: number): void {
-    if (value < 0 || value > 255) {
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
       throw new ArgumentError(`setGrayScale 的灰度值越界：${value}`);
     }
-    this.grayscale = value;
+    this.setColor((value << 16) | (value << 8) | value);
   }
 
   getGrayScale(): number {
-    return this.grayscale;
-  }
-
-  /** 按当前灰度设置折算颜色：`(r*76 + g*150 + b*29) >> 8` 是常用亮度公式。 */
-  private applyGrayscale(rgb: number): number {
-    if (this.grayscale === 0) return rgb;
-    const red = (rgb >> 16) & 0xff;
-    const green = (rgb >> 8) & 0xff;
-    const blue = rgb & 0xff;
-    const gray = (red * 76 + green * 150 + blue * 29) >> 8;
-    return (gray << 16) | (gray << 8) | gray;
+    const red = (this.color >> 16) & 0xff;
+    const green = (this.color >> 8) & 0xff;
+    const blue = this.color & 0xff;
+    return Math.round((red * 76 + green * 150 + blue * 29) / 255);
   }
 
   /** 透明度：MIDP 2.0 的 `setAlpha` 影响后续所有绘制。 */
@@ -453,6 +460,7 @@ export class Graphics {
           // 描边：只有靠近边缘的像素才画。
           const thickness = Math.max(1 / radiusX, 1 / radiusY) * 1.5;
           if (1 - Math.sqrt(distance) > thickness) continue;
+          if (this.strokeStyle === Graphics.DOTTED && ((px + py) & 1) !== 0) continue;
         }
         this.plot(px, py);
       }
@@ -518,7 +526,10 @@ export class Graphics {
           const insideX = px + 0.5 > left + 0.5 && px + 0.5 < left + width - 0.5;
           const insideY = py + 0.5 > top + 0.5 && py + 0.5 < top + height - 0.5;
           const onEdge = !insideX || !insideY || (distance > 0.72 && distance <= 1);
-          if (onEdge && distance <= 1.05) this.plot(px, py);
+          if (onEdge && distance <= 1.05) {
+            if (this.strokeStyle === Graphics.DOTTED && ((px + py) & 1) !== 0) continue;
+            this.plot(px, py);
+          }
         }
       }
     }

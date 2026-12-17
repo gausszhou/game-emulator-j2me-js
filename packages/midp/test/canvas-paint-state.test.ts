@@ -101,7 +101,7 @@ describe("Canvas.paint 的 Graphics 状态复位（MIDP-CANVAS-011）", () => {
     });
     // paint 内部确实改脏了共享的 Graphics
     expect(h.host.graphics.getTranslateX()).toBe(9);
-    expect(h.host.graphics.getColor()).toBe(0xffffff);
+    expect(h.host.graphics.getColor()).toBe(0x808080);
     expect(h.host.graphics.getClipWidth()).toBe(1);
 
     expect(h.host.render(h.interpreter)).toBe(true);
