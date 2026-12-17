@@ -24,17 +24,17 @@ export interface TextPainter {
   ): void;
 }
 
-import {
-  CLASSIC_5X7_GLYPHS,
-  CLASSIC_5X7_GLYPH_HEIGHT,
-  CLASSIC_5X7_GLYPH_WIDTH,
-} from "./font/classic5x7.ts";
+/** 没有宿主绘制器时的占位行高（8px 基准）。 */
+const FALLBACK_BASE_HEIGHT = 8;
+/** 没有宿主绘制器时的占位等宽步进。 */
+const FALLBACK_CHAR_WIDTH = 6;
 
 /**
- * LCDUI 的 `Font`：内置 5×7 点阵字体。
+ * LCDUI 的 `Font`：字形与度量由宿主的 `TextPainter` 提供。
  *
- * M1.5 先只提供默认字体（等宽 6px 步进、8px 行高）。face/style/size 参数暂时
- * 忽略，统一返回默认字体；真机字体的差异在 COMPATIBILITY 里登记为已知偏差。
+ * Web 宿主注入 Ark Pixel / 浏览器字体绘制器；未注入时只保留确定性的占位度量，
+ * 文字绘制为空操作。face/style/size 参数暂时忽略，统一按默认字体处理；
+ * 真机字体的差异在 COMPATIBILITY 里登记为已知偏差。
  */
 export class Font {
   static readonly FACE_SYSTEM = 0;
@@ -53,7 +53,7 @@ export class Font {
   private static readonly DEFAULT = new Font();
   private static painter: TextPainter | null = null;
 
-  /** 宿主可注入真正的字形渲染器（Web 用 Canvas2D 系统字体，支持中文）。 */
+  /** 宿主注入字形渲染器（Web 用 Canvas2D + Ark Pixel / 系统字体，支持中文）。 */
   static setTextPainter(painter: TextPainter | null): void {
     Font.painter = painter;
   }
@@ -110,8 +110,8 @@ export class Font {
   /**
    * 字号相对基准行高的倍数。
    *
-   * MEDIUM 是默认尺寸，保持内置 5×7 点阵的原始 8px 行高——改它会让所有
-   * 依赖 `Font.getHeight()` 排版的界面整体位移。SMALL 缩到 0.75、LARGE 放大到 1.5。
+   * MEDIUM 是默认尺寸，保持 8px 基准行高——改它会让所有依赖
+   * `Font.getHeight()` 排版的界面整体位移。SMALL 缩到 0.75、LARGE 放大到 1.5。
    */
   get scale(): number {
     switch (this.size) {
@@ -124,9 +124,9 @@ export class Font {
     }
   }
 
-  /** 内置点阵的字号：painter 自己也以它为基准，避免互相递归。 */
+  /** 基准行高：painter 自己也以它为基准，避免互相递归。 */
   get baseHeight(): number {
-    return Math.round(8 * this.scale);
+    return Math.round(FALLBACK_BASE_HEIGHT * this.scale);
   }
 
   /** 一行的高度（含行距）。 */
@@ -136,30 +136,16 @@ export class Font {
 
   getBaselinePosition(): number {
     if (Font.painter?.baseline) return Math.max(1, Font.painter.baseline(this));
-    // 点阵字形高 7px、行高 8px，基线落在第 7 行。
     return Math.max(1, this.getHeight() - 1);
   }
 
   stringWidth(text: string): number {
     if (Font.painter) return Math.ceil(Font.painter.measure(text, this));
-    return text.length * this.charWidth("A");
+    return text.length * FALLBACK_CHAR_WIDTH;
   }
 
   charWidth(character: string | number): number {
     if (Font.painter) return Font.painter.charWidth(character, this);
-    return CLASSIC_5X7_GLYPH_WIDTH + 1;
-  }
-
-  /** 某个字符的 5 列点阵字节（超出 0–255 的按 8 位截断）。 */
-  glyph(code: number): Uint8Array {
-    const base = (code >= 0 && code <= 0xff ? code : 63) * CLASSIC_5X7_GLYPH_WIDTH;
-    return CLASSIC_5X7_GLYPHS.subarray(
-      base,
-      base + CLASSIC_5X7_GLYPH_WIDTH,
-    );
-  }
-
-  get glyphHeight(): number {
-    return CLASSIC_5X7_GLYPH_HEIGHT;
+    return FALLBACK_CHAR_WIDTH;
   }
 }

@@ -1,18 +1,32 @@
 import {
   DisplayHost,
+  Font,
   Interpreter,
   Jar,
   Suite,
   createRuntime,
   decodePng,
   installLcdui,
+  type TextPainter,
 } from "../src/index.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TEST_TEXT_PAINTER } from "../../midp/test/helpers/textPainter.ts";
 
 const jarPath = join(process.cwd(), "apps/web/public/hello-canvas.jar");
 const goldens = join(process.cwd(), "test/goldens");
+
+let previousPainter: TextPainter | null = null;
+
+beforeEach(() => {
+  previousPainter = Font.getTextPainter();
+  Font.setTextPainter(TEST_TEXT_PAINTER);
+});
+
+afterEach(() => {
+  Font.setTextPainter(previousPainter);
+});
 
 function boot() {
   const jar = new Jar(new Uint8Array(readFileSync(jarPath)));

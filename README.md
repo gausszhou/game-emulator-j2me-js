@@ -132,7 +132,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **解释器显式调用栈 + 协作调度**：Java 方法调用不递归进 JS 栈，线程在字节码预算处切换。见 [ADR-0003](./docs/adr/0003-explicit-stack-cooperative-scheduling.md)。
 - **事件线程**：输入与 `callSerially` 统一入队，宿主每拍 `dispatchEvents`，不在绘制中重入 Java。
 - **信任 preverified**：不做字节码类型校验，只做结构校验；不支持 `jsr` / `ret`。见 [ADR-0004](./docs/adr/0004-trust-preverified-structural-check.md)。
-- **RGBA surface + 内置位图字体**：绘制结果逐像素确定，goldens 才能复现。见 [ADR-0005](./docs/adr/0005-rgba-surface-bitmap-fonts.md)。
+- **RGBA surface + 宿主字体绘制器**：绘制结果逐像素确定；Web 宿主注入 Ark Pixel / 系统字体绘制器，核心包不内置字形数据。见 [ADR-0005](./docs/adr/0005-rgba-surface-bitmap-fonts.md)。
 - **数值语义**：`int` 32 位回绕；`long` 用 JVM 的 hi/lo 双槽（[ADR-0007](./docs/adr/0007-long-representation-hi-lo.md)）；`float` 单槽 `Math.fround`、`double` 双槽 `DataView` 位模式（[ADR-0008](./docs/adr/0008-float-double-representation.md)）。
 - **设备档案**：默认 SonyEricsson S700（240×320），另含 Nokia N-Gage（176×208）、Nokia 6600（176×220）；
   平台串与分辨率都由档案决定并写入系统属性，设置面板与 `?device=` 可切换（ADR-0026）。
@@ -212,5 +212,4 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 
 ## License
 
-[Apache-2.0](./LICENSE)。内置的 5×7 点阵字体数据来自 Adafruit GFX Library（BSD-2-Clause），
-Web 端可选点阵字体渲染使用的 10/12/16px 中文字体来自 Ark Pixel Font（OFL-1.1），详见 [NOTICE](./NOTICE)。
+[Apache-2.0](./LICENSE)。Web 端点阵字体渲染使用的 10/12/16px 中文字体来自 Ark Pixel Font（OFL-1.1），详见 [NOTICE](./NOTICE)。

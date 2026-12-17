@@ -147,7 +147,7 @@ export class RuntimeSession {
     // serviceRepaints 由外层 step() 统一在每拍末尾绘制一次，避免忙等循环
     // 在单拍里同步重绘多次（仙剑等游戏会因此画面闪动）。
     this.display.onServiceRepaints = () => undefined;
-    // 位图字体由宿主注入；这里退回内置 5×7 字模也能跑，只是中文会缺字。
+    // 字体绘制器由宿主注入；未注入时只保留占位度量，不绘制字形。
     this.display.enableEventThread();
   }
 

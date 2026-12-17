@@ -9,7 +9,7 @@ J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canv
 | 模块 | 内容 |
 |---|---|
 | MIDlet | `MIDlet` 生命周期、`Display.getDisplay` / `setCurrent`、`notifyDestroyed`、JAD/manifest 属性 |
-| LCDUI | `Displayable`、`Canvas`（`paint` / 按键 / `showNotify` / `hideNotify`）、`Graphics`（矩形、线、三角形、文字、图片、裁剪、alpha）、`Font`（内置 5×7 点阵）、`Image`（可变 / PNG/GIF/JPEG / 离屏 `getGraphics`）、`Command` 与软键 |
+| LCDUI | `Displayable`、`Canvas`（`paint` / 按键 / `showNotify` / `hideNotify`）、`Graphics`（矩形、线、三角形、文字、图片、裁剪、alpha）、`Font`（由宿主 `TextPainter` 提供字形与度量）、`Image`（可变 / PNG/GIF/JPEG / 离屏 `getGraphics`）、`Command` 与软键 |
 | PNG | 8 位非隔行颜色类型 0/2/3/4/6，zlib + Adler-32，滤波 0–4；编码用于 golden |
 | JPEG | 基线顺序模式（SOF0/SOF1）、8 位 1/3 分量、4:4:4/4:2:2/4:2:0 等采样、重启间隔；渐进式暂不支持 |
 | RMS | `RecordStore` 全 API、持久化适配器、RecordEnumeration / 过滤器 / 排序器 / RecordListener |
@@ -52,7 +52,7 @@ host.render(vm);
 src/
 ├── Lcdui.ts        # MIDlet / Display / Canvas / Graphics / Font / Image 的类定义与原生绑定
 ├── Graphics.ts     # RGBA 绘制（裁剪、alpha、文字、图片）
-├── Font.ts         # 内置 5×7 点阵字体
+├── Font.ts         # 字体度量与宿主 TextPainter 接口
 ├── Image.ts        # 可变图像与 PNG/GIF/JPEG 图像
 ├── png.ts          # PNG 解码 / 编码
 ├── jpeg.ts         # JPEG 基线解码
@@ -60,7 +60,6 @@ src/
 ├── Media.ts        # MMAPI 播放器、音频解码与事件队列
 ├── midi.ts         # SMF / SP-MIDI / RMID 解析
 ├── Displayable.ts / Canvas.ts / Display.ts   # 宿主侧骨架
-└── font/           # 点阵字形表
 ```
 
 （渲染目标 `Surface` 与平台契约定义在 `@gausszhou/j2me-pal`，本包再导出。）
@@ -93,7 +92,8 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 ## 已知限制
 
 - 图形只支持整数平移/裁剪与 alpha 混合，没有旋转、缩放、`drawRegion` 的变换矩阵；
-- 字体只有 5×7 ASCII（拉丁字母、数字与常用符号），中文会显示为占位；
+- 核心不内置字形数据：宿主需调用 `Font.setTextPainter()` 注入绘制器（Web 端使用 Ark Pixel / 系统字体）；
+  未注入时只保留占位度量且不绘制文字，中文覆盖取决于宿主字体；
 - RMS 容量上限 1MB；`RecordStore` 按同步 API 语义实现，监听器同步回调；
 - `Connector`（网络）仅保留接口形状并立即失败；
 - 视频编解码与真实摄像头/麦克风由宿主 `MediaBackend` 注入，核心不内置编解码器；

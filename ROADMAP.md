@@ -43,7 +43,7 @@ CLDC 1.1 相对 1.0 增补了浮点与弱引用（JSR 139），实现按 1.1 的
 - 联机与多设备；
 - JVM 堆快照式「即时存档」（存档走 RMS，见阶段 5）；
 - 厂商原生 API 的**完整**覆盖：只做命中率最高的 Nokia UI 子集（见阶段 9）；
-- 设备真机级字体差异（用内置位图字体，差异记录在 COMPATIBILITY）。
+- 设备真机级字体差异（用宿主注入的 Ark Pixel/系统字体，差异记录在 COMPATIBILITY）。
 
 ### 首批测试目标（`.tmp/roms`，不进仓库）
 
@@ -120,7 +120,7 @@ jvm   ──▶ （零依赖）
 - [x] **ADR-0002 架构**：自研 TS 字节码解释器 + TS 原生类库；不引入 CheerpJ、不做 Java→JS 转译
 - [x] **ADR-0003 线程模型**：解释器维护显式调用栈，不走 JS 递归；协作式调度，字节码预算是切换点
 - [x] **ADR-0004 校验与安全**：信任 preverified 产物，只做结构校验（不做类型校验）；JAR 只读、无网络、无 eval
-- [x] **ADR-0005 渲染与字体**：核心维护 RGBA surface；内置位图字体与固定度量；宿主只负责缩放与合成
+- [x] **ADR-0005 渲染与字体**：核心维护 RGBA surface；宿主注入字体绘制器并负责缩放与合成
 - [x] **ADR-0006 long/float 表示**：`long` 用 `BigInt`，`float` 用 `Math.fround` 逐运算舍入（基准覆盖热路径）
 - [x] pnpm workspace：根 `package.json`、`pnpm-workspace.yaml`（catalog）、`tsconfig.base.json`、`vitest.config.ts`
 - [x] `packages/j2me`：`src/index.ts` 公共出口；`tsconfig` 不含 DOM lib
@@ -240,7 +240,7 @@ jvm   ──▶ （零依赖）
 - [x] `Image`：`createImage(byte[], int, int)` 与 `createImage(width, height)`；PNG baseline（颜色类型 0/2/3/4/6、8 位、非隔行），
       并作为超集支持 GIF87a/89a 与 JPEG 基线（《浴火银河》等真实资源），
       `Graphics.drawImage` 支持整数位移、裁剪与 alpha 混合；`getGraphics()` 离屏绘制
-- [x] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`、`charWidth()`；内置 5×7 点阵字体（ASCII）
+- [x] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`、`charWidth()`；字形由宿主 `TextPainter` 注入（Web 默认 Ark Pixel）
 - [x] 宿主：拖放 `.jar` / 点击选择 / `?jar=`、Canvas 渲染、键盘 → 键码、状态栏、错误信息（多个 MIDlet 暂取第一个）
 
 **验收**：`hello-canvas` 能出帧（纯色背景 + 居中文字 + 按键换色），左软键退出；
@@ -354,7 +354,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       `Image.createImage(String name)` 走 JAR 资源（`Class.getResourceAsStream`），首批目标全部依赖它
 - [ ] `Canvas`：`hasPointerEvents` / `pointerPressed` / `pointerDragged` / `pointerReleased`、`setFullScreenMode`、`getGameAction`
 - [ ] `Font`：`getFont(face, style, size)`、`FACE_SYSTEM/PROPORTIONAL/MONOSPACE`、`STYLE_BOLD/ITALIC/UNDERLINED`、
-      `charWidth` / `charsWidth` / `substringWidth` / `getBaselinePosition`；内置位图字体（ADR-0005）
+      `charWidth` / `charsWidth` / `substringWidth` / `getBaselinePosition`；宿主 `TextPainter` 字体（ADR-0005）
 
 ### 3.4 位图字体 · P0
 
@@ -792,7 +792,7 @@ M9 的 DirectGraphics 像素运算、FullCanvas 自动全屏与 DeviceControl/So
 | [0002](docs/adr/0002-ts-interpreter-native-classlib.md) | 架构：自研 TS 解释器 + 原生类库，不引入 CheerpJ、不做 Java→JS 转译 | ✅ 已记录 |
 | [0003](docs/adr/0003-explicit-stack-cooperative-scheduling.md) | 线程：显式调用栈 + 协作调度，字节码预算是切换点 | ✅ 已记录 |
 | [0004](docs/adr/0004-trust-preverified-structural-check.md) | 校验与安全：信任 preverified，只做结构校验；JAR 只读、无网络、无 eval | ✅ 已记录 |
-| [0005](docs/adr/0005-rgba-surface-bitmap-fonts.md) | 渲染与字体：核心 RGBA surface + 内置位图字体 | ✅ 已记录 |
+| [0005](docs/adr/0005-rgba-surface-bitmap-fonts.md) | 渲染与字体：核心 RGBA surface + 宿主注入字体 | ✅ 已记录 |
 | [0006](docs/adr/0006-numeric-semantics.md) | 数值：`long` = BigInt，`float` = `Math.fround` 逐运算 | ✅ 已记录 |
 | [0007](docs/adr/0007-long-representation-hi-lo.md) | long 改为 hi/lo 双槽，覆盖 0006 的 BigInt 方案 | ✅ 已接受 |
 | [0008](docs/adr/0008-float-double-representation.md) | float 单槽 fround；double 双槽 IEEE 位模式 | ✅ 已接受 |
@@ -881,7 +881,7 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 | Form/List 布局与真机差异大 | 中 | 像素 goldens 对齐；布局规则按 MIDP 规范实现，差异进 COMPATIBILITY |
 | 线程/事件模型复杂，与游戏主循环打架 | 高 | 显式调用栈 + 协作调度（ADR-0003）；先单线程跑通，再加多线程；线程切换点集中在一个模块 |
 | 厂商 API 碎片化（Nokia/SE/Moto） | 中 | 垫片按游戏反馈增量补；默认按设备档案启用；每个垫片有开关与测试 |
-| 字体/屏幕与真机不一致 | 中 | 内置字体 + 设备档案；`microedition.platform` 可切；差异记录 |
+| 字体/屏幕与真机不一致 | 中 | 宿主字体绘制器 + 设备档案；`microedition.platform` 可切；差异记录 |
 | MIDI 合成不像原曲 | 中 | tone/WAV 先行；MIDI 已从 P2 提到 P1（首批目标全程静音不可接受），音色近似并记录差异 |
 | 长时间运行内存增长 | 中 | 帧缓冲复用、对象池、压力测试；异常兜底不白屏 |
 | 许可与规范整理 | 中 | 只按公开规范自研；不移植 phoneME/J2ME-Loader 的 GPL 代码（仅作行为对照）；测试素材自产自测 |
@@ -904,7 +904,7 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 
 ## 已知偏差（占位，随阶段回填 COMPATIBILITY.md）
 
-1. 字体用内置位图字体，字形与真机不同（度量对齐，字形可能不一致）。
+1. 字体字形由宿主 `TextPainter` 提供，字形与真机不同（度量对齐，字形可能不一致）。
 2. `long` 早期用 `BigInt`，已改为 hi/lo 双槽（[ADR-0007](docs/adr/0007-long-representation-hi-lo.md)）；
    极端密集的 long 运算仍比真机慢，但不再有 `BigInt` 的分配开销。
 3. 音频合成与设备声音芯片不同，MIDI 音色为近似。

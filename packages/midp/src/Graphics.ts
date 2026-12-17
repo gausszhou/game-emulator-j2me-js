@@ -718,19 +718,13 @@ export class Graphics {
     else if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(this.font.getHeight() / 2);
 
     const painter = Font.getTextPainter();
-    if (painter) {
-      painter.paint(this.surface, text, deviceX, deviceY, this.getPaintColor(), this.font, {
-        x: this.clipX,
-        y: this.clipY,
-        width: this.clipWidth,
-        height: this.clipHeight,
-      });
-      return;
-    }
-    const advance = this.font.charWidth("A");
-    for (let i = 0; i < text.length; i += 1) {
-      this.drawGlyph(text.charCodeAt(i), deviceX + i * advance, deviceY);
-    }
+    if (!painter) return;
+    painter.paint(this.surface, text, deviceX, deviceY, this.getPaintColor(), this.font, {
+      x: this.clipX,
+      y: this.clipY,
+      width: this.clipWidth,
+      height: this.clipHeight,
+    });
   }
 
   /**
@@ -856,19 +850,6 @@ export class Graphics {
           source[sourceIndex + 2],
           alpha,
         );
-      }
-    }
-  }
-
-  private drawGlyph(code: number, x: number, y: number): void {
-    const glyph = this.font.glyph(code);
-    const height = this.font.glyphHeight;
-    for (let column = 0; column < glyph.length; column += 1) {
-      const bits = glyph[column];
-      for (let row = 0; row < height; row += 1) {
-        if (((bits >>> row) & 1) !== 0) {
-          this.plot(x + column, y + row);
-        }
       }
     }
   }

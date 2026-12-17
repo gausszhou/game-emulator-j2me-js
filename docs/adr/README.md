@@ -8,7 +8,7 @@
 | [ADR-0002](./0002-ts-interpreter-native-classlib.md) | 架构：自研 TS 解释器 + TS 原生类库 | 接受 |
 | [ADR-0003](./0003-explicit-stack-cooperative-scheduling.md) | 线程模型：显式调用栈 + 协作调度 | 接受 |
 | [ADR-0004](./0004-trust-preverified-structural-check.md) | 校验与安全：信任 preverified，只做结构校验 | 接受 |
-| [ADR-0005](./0005-rgba-surface-bitmap-fonts.md) | 渲染与字体：核心 RGBA surface + 内置位图字体 | 接受 |
+| [ADR-0005](./0005-rgba-surface-bitmap-fonts.md) | 渲染与字体：核心 RGBA surface + 宿主注入字体 | 接受 |
 | [ADR-0006](./0006-numeric-semantics.md) | 数值：int 32 位、long 用 BigInt、float 逐运算 fround | 部分被 ADR-0007 / 0008 修订 |
 | [ADR-0007](./0007-long-representation-hi-lo.md) | `long` 用 hi/lo 双槽表示 | 接受（修订 0006） |
 | [ADR-0008](./0008-float-double-representation.md) | `float` / `double` 的槽位表示 | 接受（修订 0006） |

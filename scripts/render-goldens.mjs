@@ -8,15 +8,18 @@ import { fileURLToPath } from "node:url";
 import { Interpreter, Jar, Suite, createRuntime } from "../packages/j2me/src/index.ts";
 import {
   DisplayHost,
+  Font,
   encodePng,
   installLcdui,
 } from "../packages/midp/src/index.ts";
+import { TEST_TEXT_PAINTER } from "../packages/midp/test/helpers/textPainter.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const jarPath = join(root, "apps/web/public/hello-canvas.jar");
 const jar = new Jar(new Uint8Array(readFileSync(jarPath)));
 const suite = Suite.fromJar(jar);
 
+Font.setTextPainter(TEST_TEXT_PAINTER);
 const runtime = createRuntime();
 const host = new DisplayHost(240, 320);
 installLcdui(runtime, host);

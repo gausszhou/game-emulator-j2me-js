@@ -1,14 +1,17 @@
 import {
   DisplayHost,
+  Font,
   Interpreter,
   Jar,
   Suite,
   createRuntime,
   installLcdui,
+  type TextPainter,
 } from "../src/index.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TEST_TEXT_PAINTER } from "../../midp/test/helpers/textPainter.ts";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { buildZip, textBytes } from "./helpers/zip.ts";
 
@@ -16,6 +19,17 @@ const MIDLET = "javax/microedition/midlet/MIDlet";
 const DISPLAY = "javax/microedition/lcdui/Display";
 const DISPLAYABLE = "javax/microedition/lcdui/Displayable";
 const GRAPHICS = "javax/microedition/lcdui/Graphics";
+
+let previousPainter: TextPainter | null = null;
+
+beforeEach(() => {
+  previousPainter = Font.getTextPainter();
+  Font.setTextPainter(TEST_TEXT_PAINTER);
+});
+
+afterEach(() => {
+  Font.setTextPainter(previousPainter);
+});
 
 /** 生成一个最小 hello-canvas MIDlet 类。 */
 function helloCanvasClass(): Uint8Array {
@@ -124,7 +138,7 @@ describe("应用启动（JAR → 第一帧）", () => {
 
     expect(at(0, 0)).toEqual([0x10, 0x20, 0x30, 255]);
     expect(at(239, 319)).toEqual([0x10, 0x20, 0x30, 255]);
-    // 'H' 的第 0 列 = 0x7F，从 (8,8) 开始
+    // 测试绘制器把字块从 (8,8) 开始画
     expect(at(8, 8)).toEqual([255, 255, 255, 255]);
   });
 });

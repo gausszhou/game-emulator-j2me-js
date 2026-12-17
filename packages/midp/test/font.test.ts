@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createRuntime } from "@gausszhou/j2me-cldc";
-import { DisplayHost, Font, Graphics, Image, Surface, installLcdui } from "../src/index.ts";
+import { DisplayHost, Font, Graphics, Image, Surface, installLcdui, type TextPainter } from "../src/index.ts";
+import { TEST_TEXT_PAINTER } from "./helpers/textPainter.ts";
 
 function pixel(surface: Surface, x: number, y: number): number {
   return surface.pixels[(y * surface.width + x) * 4 + 3];
@@ -20,7 +21,6 @@ describe("Font", () => {
     expect(font.getBaselinePosition()).toBe(7);
     expect(font.charWidth("A")).toBe(6);
     expect(font.stringWidth("AB")).toBe(12);
-    expect(font.glyphHeight).toBe(7);
   });
 
   it("getFont 按 face/style/size 返回不同实例，同参数复用", () => {
@@ -86,17 +86,26 @@ describe("宿主 TextPainter 的裁剪契约", () => {
 });
 
 describe("Graphics.drawString", () => {
-  it("把点阵字形画到 surface 上", () => {
+  let previous: TextPainter | null = null;
+
+  beforeEach(() => {
+    previous = Font.getTextPainter();
+    Font.setTextPainter(TEST_TEXT_PAINTER);
+  });
+
+  afterEach(() => {
+    Font.setTextPainter(previous);
+  });
+
+  it("通过宿主绘制器把字形画到 surface 上", () => {
     const { graphics, surface } = makeGraphics();
     graphics.drawString("A", 0, 0);
 
-    // 'A' 的第 0 列 = 0x7C：bit 2–6
-    expect(pixel(surface, 0, 2)).toBe(255);
-    expect(pixel(surface, 0, 0)).toBe(0);
-    // 第 1 列 = 0x12：bit 1、4
-    expect(pixel(surface, 1, 1)).toBe(255);
-    expect(pixel(surface, 1, 4)).toBe(255);
-    expect(pixel(surface, 4, 2)).toBe(255);
+    // 测试绘制器每个字符占 6×8 网格，字块为前 5 列 × 前 7 行。
+    expect(pixel(surface, 0, 0)).toBe(255);
+    expect(pixel(surface, 4, 6)).toBe(255);
+    expect(pixel(surface, 5, 0)).toBe(0);
+    expect(pixel(surface, 0, 7)).toBe(0);
   });
 
   it("RIGHT | BOTTOM 锚点按文本尺寸对齐", () => {
@@ -104,7 +113,7 @@ describe("Graphics.drawString", () => {
     graphics.drawString("AB", 20, 20, Graphics.RIGHT | Graphics.BOTTOM);
 
     // 文本 12×8，右下角在 (20,20)，左上角是 (8,12)
-    expect(pixel(surface, 8, 14)).toBe(255);
+    expect(pixel(surface, 8, 12)).toBe(255);
     expect(pixel(surface, 20, 20)).toBe(0);
   });
 
@@ -112,7 +121,7 @@ describe("Graphics.drawString", () => {
     const { graphics, surface } = makeGraphics();
     graphics.translate(3, 3);
     graphics.drawString("A", 0, 0);
-    expect(pixel(surface, 3, 5)).toBe(255);
+    expect(pixel(surface, 3, 3)).toBe(255);
   });
 
   it("clip 会裁掉文本超出部分", () => {
@@ -120,12 +129,32 @@ describe("Graphics.drawString", () => {
     graphics.setClip(0, 0, 1, 8);
     graphics.drawString("A", 0, 0);
 
-    expect(pixel(surface, 0, 2)).toBe(255); // 第 0 列在裁剪区内
-    expect(pixel(surface, 1, 1)).toBe(0); // 第 1 列被裁掉
+    expect(pixel(surface, 0, 0)).toBe(255); // 第 0 列在裁剪区内
+    expect(pixel(surface, 1, 0)).toBe(0); // 第 1 列被裁掉
+  });
+
+  it("没有宿主绘制器时文字绘制为空操作，占位度量仍可用", () => {
+    Font.setTextPainter(null);
+    const { graphics, surface } = makeGraphics();
+    graphics.drawString("A", 0, 0);
+    expect([...surface.pixels].some((value, index) => index % 4 === 3 && value !== 0)).toBe(false);
+    expect(Font.getDefaultFont().getHeight()).toBe(8);
+    expect(Font.getDefaultFont().stringWidth("AB")).toBe(12);
   });
 });
 
 describe("drawString 的锚点矩阵（MIDP-GRAPHICS-004）", () => {
+  let previous: TextPainter | null = null;
+
+  beforeEach(() => {
+    previous = Font.getTextPainter();
+    Font.setTextPainter(TEST_TEXT_PAINTER);
+  });
+
+  afterEach(() => {
+    Font.setTextPainter(previous);
+  });
+
   /** 画完扫一遍，返回非透明像素的包围盒；没画到东西返回 null。 */
   function boundingBox(surface: Surface) {
     let minX = Infinity;

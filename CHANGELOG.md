@@ -7,6 +7,13 @@
 
 ## [Unreleased] 未发布
 
+### Changed 变更
+
+- **字体**：移除 `packages/midp` 内置的 5×7 点阵字形数据（`classic5x7.ts`、`Font.glyph`/`glyphHeight`
+  与 `Graphics` 点阵降级路径），核心不再内置字形；Web 端统一由宿主 `TextPainter` 提供
+  Ark Pixel / 系统字体字形。未注入绘制器时保留占位度量，文字绘制为空操作；单测与 goldens 使用
+  6×8 占位块绘制器。
+
 ### Added 新增
 
 - **核心类库补齐与自检**：CLDC/MIDP 全部 native 方法均有实现（`ByteArrayInputStream.mark/reset/markSupported`、
