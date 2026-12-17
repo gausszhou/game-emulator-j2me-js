@@ -423,6 +423,10 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
   }
 
   private uniform(name: string, fast = false): WebGLUniformLocation | null {
@@ -728,10 +732,6 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     this.clearOverlayFor(target.pixels);
 
     // 先把目标已有像素作为底图上传，保留视口外的内容；整屏清屏时可以跳过。
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     if (!fullClear) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, colorTexture);
@@ -747,9 +747,19 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     gl.scissor(vp.clipX, vp.clipY, vp.clipWidth, vp.clipHeight);
 
     const clear = frame.clear;
+    let cachedCull: number | null = null;
+    let cachedWinding: number | null = null;
+    let cachedDepthTest: boolean | null = null;
+    let cachedDepthFunc: number | null = null;
+    let cachedDepthMask: boolean | null = null;
+    let cachedColorMask: readonly [boolean, boolean, boolean, boolean] | null = null;
+    let cachedBlend: boolean | null = null;
+    let cachedBlendMode: number | null = null;
     if (clear.colorClear || (clear.depthClear && target.depthEnabled)) {
       gl.colorMask(true, true, true, true);
+      cachedColorMask = [true, true, true, true];
       gl.depthMask(true);
+      cachedDepthMask = true;
       gl.clearColor(
         ((clear.argb >>> 16) & 0xff) / 255,
         ((clear.argb >>> 8) & 0xff) / 255,
@@ -817,43 +827,73 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
       const culling = polygon?.culling ?? 160;
       const winding = polygon?.winding ?? 168;
       if (culling === 162) {
-        gl.disable(gl.CULL_FACE);
+        if (cachedCull !== 162) {
+          gl.disable(gl.CULL_FACE);
+          cachedCull = 162;
+        }
       } else {
-        gl.enable(gl.CULL_FACE);
-        gl.cullFace(culling === 160 ? gl.BACK : gl.FRONT);
-        gl.frontFace(winding === 169 ? gl.CCW : gl.CW);
+        if (cachedCull !== culling) {
+          if (cachedCull === 162 || cachedCull === null) gl.enable(gl.CULL_FACE);
+          gl.cullFace(culling === 160 ? gl.BACK : gl.FRONT);
+          cachedCull = culling;
+        }
+        if (cachedWinding !== winding) {
+          gl.frontFace(winding === 169 ? gl.CCW : gl.CW);
+          cachedWinding = winding;
+        }
       }
 
       const composite = appearance?.compositingMode;
       const blending = composite?.blending ?? 68;
       const depthTest = target.depthEnabled && (composite?.depthTest ?? true);
       const depthWrite = target.depthEnabled && (composite?.depthWrite ?? true);
-      if (depthTest) {
-        gl.enable(gl.DEPTH_TEST);
-        gl.depthFunc(gl.LESS);
-      } else {
-        gl.disable(gl.DEPTH_TEST);
+      if (cachedDepthTest !== depthTest) {
+        if (depthTest) gl.enable(gl.DEPTH_TEST);
+        else gl.disable(gl.DEPTH_TEST);
+        cachedDepthTest = depthTest;
       }
-      gl.depthMask(depthWrite);
-      gl.colorMask(
-        composite?.colorWrite ?? true,
-        composite?.colorWrite ?? true,
-        composite?.colorWrite ?? true,
-        composite?.alphaWrite ?? true,
-      );
+      if (depthTest && cachedDepthFunc !== gl.LESS) {
+        gl.depthFunc(gl.LESS);
+        cachedDepthFunc = gl.LESS;
+      }
+      if (cachedDepthMask !== depthWrite) {
+        gl.depthMask(depthWrite);
+        cachedDepthMask = depthWrite;
+      }
+      const colorWrite = composite?.colorWrite ?? true;
+      const alphaWrite = composite?.alphaWrite ?? true;
+      if (
+        !cachedColorMask ||
+        cachedColorMask[0] !== colorWrite ||
+        cachedColorMask[1] !== colorWrite ||
+        cachedColorMask[2] !== colorWrite ||
+        cachedColorMask[3] !== alphaWrite
+      ) {
+        gl.colorMask(colorWrite, colorWrite, colorWrite, alphaWrite);
+        cachedColorMask = [colorWrite, colorWrite, colorWrite, alphaWrite];
+      }
       if (blending === 68) {
-        gl.disable(gl.BLEND);
+        if (cachedBlend !== false) {
+          gl.disable(gl.BLEND);
+          cachedBlend = false;
+        }
       } else {
-        gl.enable(gl.BLEND);
-        gl.blendEquation(gl.FUNC_ADD);
-        if (blending === 64) {
-          gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        } else if (blending === 65) {
-          gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE);
-        } else if (blending === 66) {
-          gl.blendFuncSeparate(gl.DST_COLOR, gl.ZERO, gl.DST_ALPHA, gl.ZERO);
-        } else {
-          return false;
+        if (cachedBlend !== true) {
+          gl.enable(gl.BLEND);
+          cachedBlend = true;
+        }
+        if (cachedBlendMode !== blending) {
+          gl.blendEquation(gl.FUNC_ADD);
+          if (blending === 64) {
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          } else if (blending === 65) {
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE);
+          } else if (blending === 66) {
+            gl.blendFuncSeparate(gl.DST_COLOR, gl.ZERO, gl.DST_ALPHA, gl.ZERO);
+          } else {
+            return false;
+          }
+          cachedBlendMode = blending;
         }
       }
 

@@ -14,6 +14,18 @@ ADR-0031 的 Phase 3 后端每帧都在 CPU 上逐顶点做模型/视图/投影�
 参考实现（J2ME-Loader 的 M3G 管线经 j2me-web 在 WebGL/WebAssembly 中运行）也采用
 顶点属性直接进着色器、按几何/状态缓存缓冲区的做法，仅作行为与架构对照。
 
+对照参考实现（j2me-web / J2ME-Loader）整理的可落地优化项与落地状态：
+
+| 优化项 | 参考实现思路 | 本项目落地 |
+|---|---|---|
+| 顶点变换/法线变换移入 shader | 上传本地顶点属性，模型/视图/投影矩阵走 uniform | 已实现（静态/刚体网格快路径） |
+| 光照移入 shader | 顶点着色器计算环境光/平行光/点光/聚光 | 已实现（≤8 盏灯，与 CPU 公式一致） |
+| 静态几何缓冲缓存 | 按顶点/索引缓冲复用 VBO/IBO | 已实现（VAO/VBO/IBO + revision 失效） |
+| 纹理上传缓存 | 纹理内容变化才重新上传 | 已实现（`Image2D.revision` + filter/wrap 缓存） |
+| 绘制状态去重 | 按当前 GL 状态减少冗余切换 | 已实现（帧内 cull/depth/blend/mask 最小切换） |
+| shader 程序变体缓存 | 按纹理/光照组合编译专用程序 | 后续方向（当前使用 uniform 分支） |
+| 蒙皮/形态键 GPU 化 | 蒙皮矩阵/形态键权重进 shader | 后续方向（当前保留 CPU 准备回落） |
+
 ## 决策
 
 1. **MIDP 提供无 DOM 的 GPU 几何准备接口**：`prepareM3gBackendGeometry(view, call)`
@@ -31,7 +43,9 @@ ADR-0031 的 Phase 3 后端每帧都在 CPU 上逐顶点做模型/视图/投影�
    或光源超过 8 个的绘制仍走 `prepareM3gBackendDraw` 的逐顶点准备，确保 M3G-3
    语义与软件基线不变。
 4. **WebGL 热路径杂项缓存**：缓存 `MAX_TEXTURE_SIZE`、纹理 filter/wrap 参数与
-   uniform location；纹理对象仍按 `Image2D.revision` 只上传变更内容。只读钩子
+   uniform location，将 `UNPACK_*` 像素存储状态一次性设置，并在单帧内缓存
+   cull/depth/blend/colorMask/depthMask 状态避免重复 GL 调用；纹理对象仍按
+   `Image2D.revision` 只上传变更内容。只读钩子
    `window.__j2me.m3gStats` 暴露快路径/回落路径绘制次数与几何缓存数量。
 
 ## 后果
