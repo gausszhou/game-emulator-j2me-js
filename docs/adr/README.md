@@ -34,6 +34,7 @@
 | [ADR-0028](./0028-zrender-symbian-ui.md) | Symbian UI 改用 zrender：OS 层只留快照与纯布局，新增浏览器渲染包 `symbian-ui`；OS 界面点击由 zrender 接管，MIDlet 触屏暂缓 | 接受 |
 | [ADR-0029](./0029-browser-host-services-and-service-details.md) | 浏览器默认映射传感器/摄像头/已授权蓝牙；补全 MMAPI 采集与视频生命周期、WMA 端口/MMS/CBS、M3D 光照/材质/裁剪/点精灵 | 接受（修订 ADR-0024） |
 | [ADR-0030](./0030-webgl-frame-presenter.md) | Web 宿主可选 WebGL 呈现器：零拷贝上传、shader LCD 滤镜、2D fallback；OS 模式应用帧由宿主注入 | 接受 |
+| [ADR-0031](./0031-m3g-optional-webgl-backend.md) | M3G 可选 WebGL2 后端：MIDP 接口 + 浏览器实现，CPU 顶点语义 + GPU 光栅化，失败整帧回落软件 | 接受 |
 
 ## 写作约定
 

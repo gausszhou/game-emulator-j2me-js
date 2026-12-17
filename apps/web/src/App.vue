@@ -13,6 +13,7 @@ import type { AudioStyle } from "./emulator/audio.ts";
 import type { FontRenderMode } from "./emulator/fontRender.ts";
 import type { FontSize } from "./emulator/fontSize.ts";
 import type { RenderFilter } from "./emulator/renderFilter.ts";
+import type { RendererMode } from "./emulator/rendererMode.ts";
 import {
   deviceProfileFontSize,
   resolveDeviceProfile,
@@ -78,6 +79,8 @@ const {
   setVolume,
   renderFilter,
   setRenderFilter,
+  rendererMode,
+  setRendererMode,
   fontRenderMode,
   setFontRenderMode,
   fontSize,
@@ -123,6 +126,11 @@ function applyAudioStyle(style: AudioStyle): void {
 function applyRenderFilter(filter: RenderFilter): void {
   setRenderFilter(filter);
   osHost?.setRenderFilter(filter);
+}
+
+function applyRendererMode(mode: RendererMode): void {
+  setRendererMode(mode);
+  osHost?.setRendererMode(mode);
 }
 
 function applyFontRenderMode(mode: FontRenderMode): void {
@@ -433,6 +441,7 @@ onMounted(async () => {
       fontRenderMode: fontRenderMode.value,
       fontSize: fontSize.value,
       deviceProfile: deviceProfile.value,
+      rendererMode: rendererMode.value,
       onFps: (value) => {
         fps.value = value;
       },
@@ -553,7 +562,7 @@ function onWindowDrop(event: DragEvent): void {
         <p class="debug device__fps" aria-label="帧率">FPS {{ fps }}</p>
         <div class="device__screen">
           <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
-          <canvas v-else ref="canvas" width="240" height="320" @click="pickFile" />
+          <canvas v-else :key="rendererMode" ref="canvas" width="240" height="320" @click="pickFile" />
         </div>
 
       <div class="device__keypad">
@@ -678,6 +687,7 @@ function onWindowDrop(event: DragEvent): void {
       v-model:show-hits="showHits"
       :audio-style="audioStyle"
       :render-filter="renderFilter"
+      :renderer-mode="rendererMode"
       :font-render-mode="fontRenderMode"
       :font-size="fontSize"
       :zoom="zoom"
@@ -686,6 +696,7 @@ function onWindowDrop(event: DragEvent): void {
       @close="settingsOpen = false"
       @update:audio-style="applyAudioStyle"
       @update:render-filter="applyRenderFilter"
+      @update:renderer-mode="applyRendererMode"
       @update:font-render-mode="applyFontRenderMode"
       @update:font-size="applyFontSize"
       @update:zoom="applyZoom"

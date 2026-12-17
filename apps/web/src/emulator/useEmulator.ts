@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import {
   applyDeviceProfile,
   createRuntime,
@@ -40,10 +40,15 @@ import {
 import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import {
   createFramePresenter,
-  readRendererPreference,
   type FramePresenter,
   type PixelSurface,
 } from "./presenter.ts";
+import { createM3gWebGlBackend, readM3gBackendPreference } from "./m3gBackend.ts";
+import {
+  initialRendererMode,
+  saveRendererMode,
+  type RendererMode,
+} from "./rendererMode.ts";
 import { localStorageRms } from "./rms.ts";
 import { localStorageFileStorage } from "./fileStorage.ts";
 import { localStoragePimStorage } from "./pimStorage.ts";
@@ -82,6 +87,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   const audioStyle = ref<AudioStyle>(loadAudioStyle());
   const volume = ref<number>(loadVolume());
   const renderFilter = ref<RenderFilter>(loadRenderFilter());
+  const rendererMode = ref<RendererMode>(initialRendererMode());
   const fontRenderMode = ref<FontRenderMode>(loadFontRenderMode());
   const fontSize = ref<FontSize>(loadFontSize());
   const startupParams = new URLSearchParams(window.location.search);
@@ -117,6 +123,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   let padStart = false;
   let presenter: FramePresenter | null = null;
   let lastPresented: { surface: PixelSurface; filter: RenderFilter } | null = null;
+  let m3gBackend: ReturnType<typeof createM3gWebGlBackend> = null;
 
   // 缩放由外层 .device 的 CSS zoom 统一处理，canvas 只负责填满屏幕。
   const canvasStyle = computed(() => ({}));
@@ -174,13 +181,19 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       get renderer() {
         return presenter?.kind ?? null;
       },
+      get m3gRenderer() {
+        return m3gBackend?.kind ?? null;
+      },
     };
   }
 
   function ensurePresenter(): FramePresenter | null {
     if (!canvas.value) return null;
     if (!presenter) {
-      presenter = createFramePresenter(canvas.value, readRendererPreference());
+      presenter = createFramePresenter(
+        canvas.value,
+        rendererMode.value === "webgl" ? "webgl" : "2d",
+      );
     }
     return presenter;
   }
@@ -191,6 +204,19 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     lastPresented = { surface, filter };
     active.present(surface, filter);
   }
+
+  // 切换渲染器会替换 canvas（同一 canvas 不能从 WebGL context 切回 2D），
+  // 新元素挂载后重建呈现器并立即重放当前帧。
+  watch(canvas, (next, previous) => {
+    if (next === previous) return;
+    if (presenter) {
+      presenter.dispose();
+      presenter = null;
+    }
+    if (!next) return;
+    if (host && !host.destroyed) present();
+    else if (lastPresented) presentSurface(lastPresented.surface, lastPresented.filter);
+  });
 
   /**
    * 端到端脚本读取画面的只读钩子。
@@ -359,6 +385,12 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       Font.setTextPainter(createCanvasTextPainter(fontRenderMode.value, "j2mejs", fontSize.value));
       installDiagnostics();
       const size = resolveScreenSize(screenSize.value);
+      if (!m3gBackend && rendererMode.value === "webgl") {
+        const m3gPreference = readM3gBackendPreference();
+        if (m3gPreference !== "software") {
+          m3gBackend = createM3gWebGlBackend(m3gPreference);
+        }
+      }
       const appHost = new DisplayHost(
         size.width,
         size.height,
@@ -370,6 +402,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         localStoragePimStorage,
         "direct",
         getBrowserHostServices(),
+        m3gBackend ?? undefined,
       );
       appHost.enableEventThread();
       installLcdui(runtime, appHost);
@@ -432,6 +465,18 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     saveRenderFilter(filter);
     // 暂停/静态画面也要立即切换，不等下一次 paint。
     present();
+  }
+
+  function setRendererMode(mode: RendererMode): void {
+    if (rendererMode.value === mode) return;
+    rendererMode.value = mode;
+    saveRendererMode(mode);
+    if (mode === "canvas2d") {
+      // 旧运行时里的 M3G 后端也停掉并回落软件；下次启动会按新模式重建。
+      m3gBackend?.dispose();
+      m3gBackend = null;
+    }
+    // canvas 元素的 :key 会随 rendererMode 替换，ref watcher 负责重建并重放当前帧。
   }
 
   /** 字体切换后重画当前 Displayable（暂停/静态标题页同样立即生效）。 */
@@ -840,6 +885,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     presenter?.dispose();
     presenter = null;
     lastPresented = null;
+    m3gBackend?.dispose();
+    m3gBackend = null;
   }
 
   return {
@@ -856,6 +903,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     audioStyle,
     volume,
     renderFilter,
+    rendererMode,
     fontRenderMode,
     fontSize,
     screenSize,
@@ -869,6 +917,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     setAudioStyle,
     setVolume,
     setRenderFilter,
+    setRendererMode,
     setFontRenderMode,
     setFontSize,
     setDeviceProfile,

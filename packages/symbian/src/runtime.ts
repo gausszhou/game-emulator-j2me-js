@@ -8,6 +8,7 @@ import {
   applyDeviceProfile,
   type RecordStorage,
   type AudioSink,
+  type M3gRenderBackend,
   type DeviceProfile,
   type PersistedStore,
   type FileStorage,
@@ -74,6 +75,8 @@ export interface RuntimeSessionOptions {
   readonly pimStorageName?: string;
   /** 宿主注入的可选硬件/服务后端。 */
   readonly services?: HostServices;
+  /** 可选 M3G GPU 渲染后端（Web 宿主注入 WebGL2；无头环境省略走软件光栅器）。 */
+  readonly m3gBackend?: M3gRenderBackend;
 }
 
 /** 应用的可观测状态，供 Shell 决定画什么。 */
@@ -112,6 +115,7 @@ export class RuntimeSession {
       options.pimStorage,
       options.pimStorageName ?? options.record.uid,
       options.services,
+      options.m3gBackend,
     );
 
     // 全屏切换：应用调 setFullScreenMode 时改尺寸，并让 Shell 知道要重排。

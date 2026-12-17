@@ -16,6 +16,14 @@
 
 ### Added 新增
 
+- **M3G 可选 WebGL2 渲染后端（Phase 3）**：MIDP 新增 `M3gRenderBackend` 接口与
+  `DisplayHost` / `RuntimeSession` 注入通道，Web 宿主实现 `apps/web/src/emulator/m3gBackend.ts`，
+  CPU 完成变换/蒙皮/形态键/光照，WebGL2 完成裁剪、深度、双纹理单元混合与雾并回写 RGBA Surface；
+  后端不支持或失败时整帧回落软件光栅器，支持 `?m3g=webgl` / `?m3g=software`，软件 GL 环境自动保持软件路径（ADR-0031）
+- **Web 可读性**：页面与设备外壳字体栈统一为
+  `system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif`
+- **Web 渲染器设置**：设置面板「画面设置」新增渲染器切换（Canvas2D / WebGL），即时替换 canvas 并重放当前画面，
+  持久化到 `localStorage` 的 `j2me:renderer`；OS 模式同步切换应用帧呈现器
 - **WebGL 帧呈现器**：新增 `apps/web/src/emulator/presenter.ts`，直接模式与 OS 模式应用帧
   优先走 WebGL2/WebGL1（零拷贝 `texSubImage2D` + shader LCD 滤镜，`NEAREST` 采样），
   WebGL 不可用时自动回落 2D Canvas，支持 `?renderer=2d` / `?renderer=webgl`；

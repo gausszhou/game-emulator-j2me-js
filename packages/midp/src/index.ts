@@ -32,3 +32,6 @@ export { readVirtualFile, writeVirtualFile, listVirtualEntries } from "./FileSys
 export { parseMidi, MidiError } from "./midi.ts";
 export { installMedia, dispatchMediaEvents, clearMediaEvents, decodeWav, decodeTtl, sniffAudioType, type AudioOutput, type ToneEvent } from "./Media.ts";
 export { installM3g, M3G_UNSUPPORTED_MESSAGE } from "./m3g/index.ts";
+export type { M3gClearSpec, M3gRenderBackend, M3gRenderFrame } from "./m3g/backend.ts";
+export { prepareM3gBackendDraw } from "./m3g/rasterizer.ts";
+export type { M3gBackendDrawData, TextureUnitInfo } from "./m3g/rasterizer.ts";

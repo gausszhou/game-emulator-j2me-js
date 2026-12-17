@@ -11,15 +11,16 @@ import {
 import { SymbianUi, type SymbianUiIntent } from "@gausszhou/j2me-symbian-ui";
 import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
-import { diagnostics, type FileStorage, type HostServices, type PersistedStore, type PimStorage } from "@gausszhou/j2me";
+import { diagnostics, type FileStorage, type HostServices, type M3gRenderBackend, type PersistedStore, type PimStorage } from "@gausszhou/j2me";
 import { isSampleInstalled, type SampleGame } from "../samples.ts";
 import { BrowserAudio, loadAudioStyle, loadVolume, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import {
   createOffscreenPresenter,
-  readRendererPreference,
   type FramePresenter,
 } from "../emulator/presenter.ts";
+import { createM3gWebGlBackend, readM3gBackendPreference } from "../emulator/m3gBackend.ts";
+import { loadRendererMode, type RendererMode } from "../emulator/rendererMode.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
 import { localStorageFileStorage } from "../emulator/fileStorage.ts";
@@ -78,6 +79,8 @@ export interface OsHostOptions {
   readonly onTaskEvicted?: (name: string) => void;
   /** 设备档案 id（platform 字符串来源），缺省 Sony Ericsson S700。 */
   readonly deviceProfile?: string;
+  /** 应用帧呈现器：Canvas2D 或 WebGL；缺省读取持久化设置。 */
+  readonly rendererMode?: RendererMode;
   /** JSR-75 虚拟盘存储适配器；缺省使用浏览器 localStorage 适配器。 */
   readonly fileStorage?: FileStorage;
   /** JSR-75 PIM 联系人存储适配器；缺省使用浏览器 localStorage 适配器。 */
@@ -90,7 +93,9 @@ export class OsHost {
   readonly shell: Shell;
   private readonly canvas: HTMLCanvasElement;
   private readonly ui: SymbianUi;
-  private readonly appFramePresenter: FramePresenter;
+  private appFramePresenter: FramePresenter;
+  private m3gBackend: M3gRenderBackend | null;
+  private rendererMode: RendererMode;
   private readonly storage: OsStorage;
   private readonly maxTasks: number;
   private readonly onTaskEvicted: ((name: string) => void) | undefined;
@@ -187,7 +192,14 @@ export class OsHost {
       onStoreSelect: (index) => void this.openStoreEntry(index),
       onStoreUninstall: (index, keepRms) => void this.uninstallStoreEntry(index, keepRms),
     });
-    this.appFramePresenter = createOffscreenPresenter(readRendererPreference());
+    this.rendererMode = options.rendererMode ?? loadRendererMode();
+    this.appFramePresenter = createOffscreenPresenter(
+      this.rendererMode === "webgl" ? "webgl" : "2d",
+    );
+    this.m3gBackend =
+      this.rendererMode === "webgl"
+        ? createM3gWebGlBackend(readM3gBackendPreference())
+        : null;
     this.ui = new SymbianUi(this.canvas, {
       fontMode: this.fontRenderMode,
       presentAppFrame: (surface) => {
@@ -294,6 +306,22 @@ export class OsHost {
   /** 切换屏幕滤镜并立即重绘当前 OS 画面。 */
   setRenderFilter(filter: RenderFilter): void {
     this.renderFilter = filter;
+    this.present();
+  }
+
+  /** 切换应用帧渲染器（Canvas2D / WebGL）并立即重绘当前 OS 画面。 */
+  setRendererMode(mode: RendererMode): void {
+    if (mode === this.rendererMode) return;
+    this.rendererMode = mode;
+    this.appFramePresenter.dispose();
+    this.appFramePresenter = createOffscreenPresenter(mode === "webgl" ? "webgl" : "2d");
+    if (mode === "canvas2d") {
+      this.m3gBackend?.dispose();
+      this.m3gBackend = null;
+    } else if (!this.m3gBackend) {
+      const preference = readM3gBackendPreference();
+      if (preference !== "software") this.m3gBackend = createM3gWebGlBackend(preference);
+    }
     this.present();
   }
 
@@ -545,6 +573,7 @@ export class OsHost {
         fileStorage: this.fileStorage,
         pimStorage: this.pimStorage,
         services: this.services,
+        m3gBackend: this.m3gBackend ?? undefined,
       });
       session.start();
       const now = Date.now();
@@ -894,6 +923,7 @@ export class OsHost {
   dispose(): void {
     this.stop();
     this.appFramePresenter.dispose();
+    this.m3gBackend?.dispose();
   }
 
   /** 应用商店清单由浏览器宿主读取 samples.json 后注入。 */

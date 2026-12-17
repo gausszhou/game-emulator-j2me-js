@@ -14,6 +14,7 @@ import {
   type SkinBinding,
   type SpriteDrawCall,
 } from "./rasterizer.ts";
+import type { M3gClearSpec, M3gRenderBackend } from "./backend.ts";
 import {
   AppearanceState,
   BackgroundState,
@@ -37,6 +38,7 @@ const SCREEN = "javax/microedition/m3g/Graphics3D";
 
 export interface Graphics3DContext {
   graphics?: Graphics3DState;
+  backend?: M3gRenderBackend;
 }
 
 interface TargetBinding {
@@ -54,6 +56,8 @@ interface TargetBinding {
   readonly depthEnabled: boolean;
   /** Image2D 目标格式；Graphics 目标为 null。 */
   readonly format: number | null;
+  /** Image2D 目标状态；用于后端读回后递增纹理版本。 */
+  readonly image: Image2DState | null;
 }
 
 export class Graphics3DState {
@@ -70,6 +74,7 @@ export class Graphics3DState {
   cameraTransform: Mat4 = identity();
   lights: Array<{ light: LightState; transform: Mat4 }> = [];
   lightTop = 0;
+  backend?: M3gRenderBackend;
 }
 
 function currentGraphics(runtime: Runtime, handle: number): Graphics3DState {
@@ -330,6 +335,28 @@ function buildLighting(state: Graphics3DState, cameraWorld: Mat4): LightingConte
   };
 }
 
+function buildClearSpec(state: Graphics3DState, background: BackgroundState | null): M3gClearSpec {
+  const target = state.target;
+  const colorClear = background ? background.colorClearEnabled : true;
+  const depthClear = background ? background.depthClearEnabled : true;
+  const color = background ? background.color : 0;
+  const alpha = target?.format === 99 ? 255 : (color >>> 24) & 0xff;
+  const image = background?.image ?? null;
+  const crop = background?.crop ?? [0, 0, 0, 0];
+  const hasBackgroundImage = Boolean(
+    image && image.width > 0 && image.height > 0 && crop[2] > 0 && crop[3] > 0,
+  );
+  return {
+    colorClear,
+    depthClear,
+    red: (color >>> 16) & 0xff,
+    green: (color >>> 8) & 0xff,
+    blue: color & 0xff,
+    alpha,
+    hasBackgroundImage,
+  };
+}
+
 function renderDraws(
   runtime: Runtime,
   state: Graphics3DState,
@@ -337,10 +364,37 @@ function renderDraws(
   sprites: SpriteDrawCall[],
   camera: CameraState,
   cameraWorld: Mat4,
+  background: BackgroundState | null = null,
+  clear = false,
 ): void {
+  if (!clear && draws.length === 0 && sprites.length === 0) return;
+  if (draws.length > 0 || sprites.length > 0) {
+    draws.sort((a, b) => a.layer - b.layer || Number(a.blended) - Number(b.blended));
+    sprites.sort((a, b) => a.layer - b.layer || Number(a.blended) - Number(b.blended));
+  }
+  const backend = state.backend;
+  if (backend) {
+    try {
+      const hasGeometry = draws.length > 0 || sprites.length > 0;
+      const lighting = hasGeometry ? buildLighting(state, cameraWorld) : undefined;
+      const view = makeRenderView(runtime, state, camera, cameraWorld, lighting ?? undefined);
+      if (view) {
+        const handled = backend.renderFrame({
+          target: view.target,
+          view,
+          draws,
+          sprites,
+          clear: clear ? buildClearSpec(state, background) : null,
+        });
+        if (handled) return;
+      }
+    } catch (error) {
+      // 后端异常不能中断游戏：回落到软件光栅器。
+      console.warn("[m3g] GPU 后端渲染失败，回落软件光栅器", error);
+    }
+  }
+  if (clear) clearWithBackground(runtime, state, background);
   if (draws.length === 0 && sprites.length === 0) return;
-  draws.sort((a, b) => a.layer - b.layer || Number(a.blended) - Number(b.blended));
-  sprites.sort((a, b) => a.layer - b.layer || Number(a.blended) - Number(b.blended));
   const lighting = buildLighting(state, cameraWorld);
   const view = makeRenderView(runtime, state, camera, cameraWorld, lighting ?? undefined);
   if (!view) return;
@@ -377,6 +431,7 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
       depth: new Float32Array(surface.width * surface.height),
       depthEnabled: depthBuffer,
       format: null,
+      image: null,
     };
   } else if (className === `${"javax/microedition/m3g"}/Image2D`) {
     const image = hostOf<Image2DState>(runtime, targetHandle, "Image2D");
@@ -401,6 +456,7 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
       depth: new Float32Array(image.width * image.height),
       depthEnabled: depthBuffer,
       format: image.format,
+      image,
     };
   } else {
     throwJava(runtime, "java/lang/IllegalArgumentException", `bindTarget 目标类型不支持：${className}`);
@@ -423,6 +479,7 @@ export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphic
   setHandler(handlers, GRAPHICS_3D, "getInstance", "()Ljavax/microedition/m3g/Graphics3D;", (runtime) => {
     if (!context.graphics) {
       const state = new Graphics3DState();
+      state.backend = context.backend;
       const handle = runtime.allocateNative(SCREEN, state);
       state.handle = handle;
       context.graphics = state;
@@ -441,7 +498,9 @@ export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphic
   });
   setHandler(handlers, GRAPHICS_3D, "releaseTarget", "()V", (runtime, args) => {
     const state = currentGraphics(runtime, args[0]);
+    const target = state.target;
     state.target = null;
+    if (target?.image) target.image.revision += 1;
     return undefined;
   });
   setHandler(handlers, GRAPHICS_3D, "getTarget", "()Ljava/lang/Object;", (runtime, args) => currentGraphics(runtime, args[0]).target?.handle ?? 0);
@@ -538,7 +597,6 @@ export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphic
     if (!camera) throwJava(runtime, "java/lang/IllegalStateException", "World 没有 activeCamera");
     const cameraWorld = worldMatrixFromWorld(camera, world);
     if (!cameraWorld) throwJava(runtime, "java/lang/IllegalStateException", "World.activeCamera 不在场景中");
-    clearWithBackground(runtime, state, world.background);
     state.camera = camera;
     state.cameraTransform = cameraWorld;
     const lights: Array<{ light: LightState; transform: Mat4 }> = [];
@@ -550,7 +608,7 @@ export function installGraphics3DHandlers(handlers: HandlerMap, context: Graphic
     for (const child of world.children) {
       collectDrawsFromNode(runtime, child, child.compositeMatrix(), 1, draws, sprites, null, camera.scope);
     }
-    renderDraws(runtime, state, draws, sprites, camera, cameraWorld);
+    renderDraws(runtime, state, draws, sprites, camera, cameraWorld, world.background ?? null, true);
     return undefined;
   });
   setHandler(handlers, GRAPHICS_3D, "render", "(Ljavax/microedition/m3g/Node;Ljavax/microedition/m3g/Transform;)V", (runtime, args) => {

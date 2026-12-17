@@ -22,7 +22,7 @@
   --key-ink: #e2e0e5;
   --screen-w: 240px;
   --key-radius: 13px;
-  --device-sans: "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --device-sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
 
   position: relative;
   justify-self: center;

@@ -12,6 +12,7 @@ import type { HandlerMap } from "./native.ts";
 import { installComponentsHandlers } from "./components.ts";
 import { installAnimationHandlers } from "./animation.ts";
 import { installGraphics3DHandlers, type Graphics3DContext } from "./graphics3d.ts";
+import type { M3gRenderBackend } from "./backend.ts";
 import { installLoaderHandlers } from "./loader.ts";
 import { installPickingHandlers } from "./picking.ts";
 import { installDuplicateHandlers } from "./duplicate.ts";
@@ -84,14 +85,14 @@ function unsupported(runtime: Runtime, className: string, method: string, descri
 }
 
 /** 把 JSR-184 M3G 1.1 的类形状与已实现原生方法装进 `runtime`；重复调用是幂等的。 */
-export function installM3g(runtime: Runtime): void {
+export function installM3g(runtime: Runtime, backend?: M3gRenderBackend): void {
   if (runtime.getClass(`${M3G_PACKAGE}/Graphics3D`)) return;
 
   const handlers: HandlerMap = new Map();
   installObjectHandlers(handlers);
   installComponentsHandlers(handlers);
   installAnimationHandlers(handlers);
-  const graphicsContext: Graphics3DContext = {};
+  const graphicsContext: Graphics3DContext = { backend };
   installGraphics3DHandlers(handlers, graphicsContext);
   installLoaderHandlers(handlers);
   installPickingHandlers(handlers);

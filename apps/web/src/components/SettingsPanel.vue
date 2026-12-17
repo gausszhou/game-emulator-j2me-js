@@ -4,6 +4,7 @@ import { AUDIO_STYLES, type AudioStyle } from "../emulator/audio.ts";
 import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.ts";
 import { FONT_SIZES, type FontSize } from "../emulator/fontSize.ts";
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
+import { RENDERER_MODES, type RendererMode } from "../emulator/rendererMode.ts";
 import { DEVICE_PROFILES } from "../emulator/deviceProfile.ts";
 import { ZOOM_LEVELS } from "../emulator/zoom.ts";
 
@@ -11,6 +12,7 @@ const props = defineProps<{
   open: boolean;
   audioStyle: AudioStyle;
   renderFilter: RenderFilter;
+  rendererMode: RendererMode;
   fontRenderMode: FontRenderMode;
   fontSize: FontSize;
   zoom: number;
@@ -21,6 +23,7 @@ const emit = defineEmits<{
   close: [];
   "update:audioStyle": [value: AudioStyle];
   "update:renderFilter": [value: RenderFilter];
+  "update:rendererMode": [value: RendererMode];
   "update:fontRenderMode": [value: FontRenderMode];
   "update:fontSize": [value: FontSize];
   "update:zoom": [value: number];
@@ -50,6 +53,10 @@ function selectAudioStyle(style: AudioStyle): void {
 
 function selectRenderFilter(filter: RenderFilter): void {
   emit("update:renderFilter", filter);
+}
+
+function selectRendererMode(mode: RendererMode): void {
+  emit("update:rendererMode", mode);
 }
 
 function selectFontRenderMode(mode: FontRenderMode): void {
@@ -123,6 +130,22 @@ function toggleShowHits(): void {
               {{ profile.name }}（{{ profile.width }}×{{ profile.height }}）
             </option>
           </select>
+        </div>
+        <div class="settings__row">
+          <span>渲染器</span>
+          <div class="settings__group" role="group" aria-label="渲染器">
+            <button
+              v-for="mode in RENDERER_MODES"
+              :key="mode.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': rendererMode === mode.id }"
+              :aria-pressed="rendererMode === mode.id"
+              @click="selectRendererMode(mode.id)"
+            >
+              {{ mode.label }}
+            </button>
+          </div>
         </div>
         <div class="settings__row">
           <span>屏幕滤镜</span>

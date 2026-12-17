@@ -34,8 +34,7 @@ html.capture body {
 body {
   background: var(--bg);
   color: var(--ink);
-  font-family:
-    "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
   display: flex;
   flex-direction: column;
   align-items: center;

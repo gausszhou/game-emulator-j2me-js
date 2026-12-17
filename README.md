@@ -66,7 +66,7 @@ pal / jvm ──▶ （零依赖）
 | 默认键盘 | 方向键（A/S/D 移动）、回车/空格确认、`Q` 左软键、`W` 右软键、`C` 呼叫、`V` 挂断、`P` 暂停 |
 | 默认手柄 | 十字键/左摇杆移动，A/Y 确认，X/L1 左软键，B/R1 右软键，LT/RT 呼叫/挂断，Start 暂停 |
 | 触屏 | 虚拟方向键、FIRE、左右软键；方向键长按 400ms 后连发 |
-| 设置 | 工具栏 ⚙ 打开设置面板，收拢音效风格、屏幕滤镜（LCD）、字体渲染（默认浏览器字体，可切换点阵字体）、按键映射与「显示按键响应区域」（用半透明高亮核对 SVG 命中形状） |
+| 设置 | 工具栏 ⚙ 打开设置面板，收拢音效风格、渲染器（Canvas2D / WebGL）、屏幕滤镜（LCD）、字体渲染（默认浏览器字体，可切换点阵字体）、按键映射与「显示按键响应区域」（用半透明高亮核对 SVG 命中形状） |
 | 移动端 | 流体画布、横屏并排、安全区适配、全屏按钮、禁用双击缩放 |
 | 主题 | 目前只有经典（Nokia 216，位图机身）；1× 即真实 240×320，视口不够高时按机身比例自动缩小。N-Gage 主题暂从下拉列表下线，仍可用 `?theme=ngage` 直达 |
 | OS 模式 | 切换到 S60 外壳后是「一台手机」：待机屏、应用网格、应用安装/卸载、底部返回/主页/任务列表导航，游戏在前台运行；主页键挂起当前任务回主菜单，任务列表支持 OK 切换与左软键清空全部 |
@@ -133,7 +133,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **事件线程**：输入与 `callSerially` 统一入队，宿主每拍 `dispatchEvents`，不在绘制中重入 Java。
 - **信任 preverified**：不做字节码类型校验，只做结构校验；不支持 `jsr` / `ret`。见 [ADR-0004](./docs/adr/0004-trust-preverified-structural-check.md)。
 - **RGBA surface + 宿主字体绘制器**：绘制结果逐像素确定；Web 宿主注入 Ark Pixel / 系统字体绘制器，核心包不内置字形数据。见 [ADR-0005](./docs/adr/0005-rgba-surface-bitmap-fonts.md)。
-- **Web 宿主 WebGL 上屏（可选加速）**：核心仍写 RGBA surface，浏览器宿主优先用 WebGL2/WebGL1 上传纹理并在 shader 中做 LCD 滤镜，不可用时回落 2D Canvas，见 [ADR-0030](./docs/adr/0030-webgl-frame-presenter.md)。
+- **Web 宿主 WebGL 上屏（可选加速）**：核心仍写 RGBA surface，浏览器宿主优先用 WebGL2/WebGL1 上传纹理并在 shader 中做 LCD 滤镜，不可用时回落 2D Canvas，见 [ADR-0030](./docs/adr/0030-webgl-frame-presenter.md)。M3G 另有可选 WebGL2 后端（ADR-0031），失败/不支持时整帧回落软件光栅器。
 - **数值语义**：`int` 32 位回绕；`long` 用 JVM 的 hi/lo 双槽（[ADR-0007](./docs/adr/0007-long-representation-hi-lo.md)）；`float` 单槽 `Math.fround`、`double` 双槽 `DataView` 位模式（[ADR-0008](./docs/adr/0008-float-double-representation.md)）。
 - **设备档案**：默认 SonyEricsson S700（240×320），另含 Nokia N-Gage（176×208）、Nokia 6600（176×220）；
   平台串与分辨率都由档案决定并写入系统属性，设置面板与 `?device=` 可切换（ADR-0026）。

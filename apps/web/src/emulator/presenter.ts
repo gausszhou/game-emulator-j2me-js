@@ -22,7 +22,7 @@ export interface FramePresenter {
 /** 解析 `?renderer=` 参数；未知值回落到自动选择。 */
 export function resolveRendererPreference(raw: string | null | undefined): RendererPreference {
   const value = (raw ?? "").trim().toLowerCase();
-  if (value === "2d") return "2d";
+  if (value === "2d" || value === "canvas2d" || value === "canvas") return "2d";
   if (value === "webgl" || value === "webgl2" || value === "webgl1") return "webgl";
   return "auto";
 }

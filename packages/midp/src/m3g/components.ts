@@ -254,6 +254,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
       const dst = ((y + row) * image.width + x) * 4;
       image.pixels.set(decoded.subarray(src, src + width * 4), dst);
     }
+    image.revision += 1;
     return undefined;
   });
 

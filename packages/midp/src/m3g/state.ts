@@ -228,6 +228,8 @@ export class Image2DState extends Object3DState {
   height: number;
   mutable: boolean;
   pixels: Uint8ClampedArray;
+  /** 像素内容版本号；M3G 后端据此决定是否重新上传纹理。 */
+  revision = 0;
 
   constructor(
     handle: number,
