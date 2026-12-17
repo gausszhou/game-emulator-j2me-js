@@ -1146,6 +1146,18 @@ describe("CLDC-LANG Class 的反射方法", () => {
     ])!;
     expect(h.runtime.hostAt<string>(found)).toBe("java/lang/String");
     expect(h.text(h.call(found, "getName", "()Ljava/lang/String;"))).toBe("java.lang.String");
+    // Class 对象按类名缓存：forName 与 Object.getClass 必须拿到同一实例。
+    expect(
+      h.call(h.intern("x"), "getClass", "()Ljava/lang/Class;"),
+    ).toBe(found);
+
+    // 数组描述符也共用同一个 Class 对象。
+    const arrayClass = h.callStatic("java/lang/Class", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", [
+      h.intern("[Ljava.lang.String;"),
+    ])!;
+    expect(h.runtime.hostAt<string>(arrayClass)).toBe("[Ljava/lang/String;");
+    const array = h.runtime.allocateArray("Ljava/lang/String;", 0);
+    expect(h.call(array, "getClass", "()Ljava/lang/Class;")).toBe(arrayClass);
 
     let caught = "";
     try {

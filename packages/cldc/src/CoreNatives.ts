@@ -17,7 +17,7 @@ export function registerCoreNatives(runtime: Runtime): void {
     "java/lang/Object",
     "getClass",
     "()Ljava/lang/Class;",
-    (runtime_, args) => runtime_.allocateNative("java/lang/Class", runtime_.classNameOf(args[0])),
+    (runtime_, args) => runtime_.classObject(runtime_.classNameOf(args[0])),
   );
   // Runtime.exit(int)：与 System.exit 一样，没有可退出进程，按规范静默返回
   runtime.registerNative("java/lang/Runtime", "exit", "(I)V", () => undefined);
@@ -49,7 +49,7 @@ export function registerCoreNatives(runtime: Runtime): void {
       if (!arrayClass && !runtime_.getClass(internal)) {
         throwJava(runtime_, "java/lang/ClassNotFoundException", `找不到类：${requested}`);
       }
-      return runtime_.allocateNative("java/lang/Class", internal);
+      return runtime_.classObject(internal);
     },
   );
 

@@ -426,8 +426,10 @@ export class DisplayHost {
 
   private isSubclassOf(interpreter: Interpreter, className: string, base: string): boolean {
     let current: string | null = className;
-    while (current) {
+    const visited = new Set<string>();
+    while (current && !visited.has(current)) {
       if (current === base) return true;
+      visited.add(current);
       current = interpreter.runtime.getClass(current)?.superName ?? null;
     }
     return false;
@@ -3869,8 +3871,10 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     let fullCanvas = false;
     if (target !== 0) {
       let current: string | null = runtime_.classNameOf(target);
-      while (current && !fullCanvas) {
+      const visited = new Set<string>();
+      while (current && !fullCanvas && !visited.has(current)) {
         if (current === "com/nokia/mid/ui/FullCanvas") fullCanvas = true;
+        visited.add(current);
         current = runtime_.getClass(current)?.superName ?? null;
       }
     }

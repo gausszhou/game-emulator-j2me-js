@@ -1,7 +1,7 @@
 import { Interpreter, type Runtime } from "@gausszhou/j2me-cldc";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
-import { DisplayHost, Graphics, Image, Surface, installLcdui } from "../src/index.ts";
+import { DisplayHost, Graphics, Surface, installLcdui } from "../src/index.ts";
 
 function setup() {
   const runtime: Runtime = createRuntime();

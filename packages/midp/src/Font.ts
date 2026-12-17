@@ -38,8 +38,8 @@ const FALLBACK_CHAR_WIDTH = 6;
  */
 export class Font {
   static readonly FACE_SYSTEM = 0;
-  static readonly FACE_MONOSPACE = 1;
-  static readonly FACE_PROPORTIONAL = 2;
+  static readonly FACE_MONOSPACE = 32;
+  static readonly FACE_PROPORTIONAL = 64;
 
   static readonly STYLE_PLAIN = 0;
   static readonly STYLE_BOLD = 1;
@@ -49,6 +49,9 @@ export class Font {
   static readonly SIZE_SMALL = 8;
   static readonly SIZE_MEDIUM = 0;
   static readonly SIZE_LARGE = 16;
+
+  static readonly FONT_STATIC_TEXT = 0;
+  static readonly FONT_INPUT_TEXT = 1;
 
   private static readonly DEFAULT = new Font();
   private static painter: TextPainter | null = null;
@@ -92,7 +95,7 @@ export class Font {
   }
 
   isPlain(): boolean {
-    return (this.style & Font.STYLE_PLAIN) !== 0 && (this.style & 0x03) === 0;
+    return (this.style & (Font.STYLE_BOLD | Font.STYLE_ITALIC | Font.STYLE_UNDERLINED)) === 0;
   }
 
   isBold(): boolean {

@@ -203,10 +203,16 @@ export class Interpreter {
     return this.instructionsExecuted;
   }
 
+  /** 取运行期值的方法解析类：数组没有 ClassFile，按 JVM 规范其超类是 Object。 */
+  private classOf(handle: number): ClassFile {
+    const name = this.runtime.classNameOf(handle);
+    return this.runtime.requireClass(name.startsWith("[") ? "java/lang/Object" : name);
+  }
+
   /** 判断对象是否可虚分派到某个方法（宿主生命周期钩子用）。 */
   hasVirtual(handle: number, name: string, descriptor: string): boolean {
     try {
-      const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+      const classFile = this.classOf(handle);
       this.findVirtual(classFile, name, descriptor);
       return true;
     } catch {
@@ -308,7 +314,8 @@ export class Interpreter {
     args: readonly number[],
   ): number | undefined {
 
-    const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+    const classFile = this.classOf(handle);
+    this.ensureInitialized(classFile);
     const target = this.findVirtual(classFile, methodName, descriptor);
     const expected = argumentSlots(descriptor);
     if (args.length !== expected) {
@@ -360,7 +367,8 @@ export class Interpreter {
       this.nestedBoundary = depth;
       this.yieldAbort = false;
       try {
-        const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+        const classFile = this.classOf(handle);
+        this.ensureInitialized(classFile);
         const target = this.findVirtual(classFile, methodName, descriptor);
         const expected = argumentSlots(descriptor);
         if (args.length !== expected) {
@@ -406,7 +414,8 @@ export class Interpreter {
     const previousThread = this.activeThread;
     this.activeThread = 0;
     try {
-      const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+      const classFile = this.classOf(handle);
+      this.ensureInitialized(classFile);
       const target = this.findVirtual(classFile, methodName, descriptor);
       const expected = argumentSlots(descriptor);
       if (args.length !== expected) {
@@ -445,7 +454,8 @@ export class Interpreter {
     if (this.frames.length !== 0) {
       throw new Error("beginVirtual 只能在调用栈为空时使用");
     }
-    const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+    const classFile = this.classOf(handle);
+    this.ensureInitialized(classFile);
     const target = this.findVirtual(classFile, methodName, descriptor);
     const expected = argumentSlots(descriptor);
     if (args.length !== expected) {
@@ -472,7 +482,8 @@ export class Interpreter {
     descriptor: string,
     args: readonly number[] = [],
   ): number | undefined {
-    const classFile = this.runtime.requireClass(this.runtime.classNameOf(handle));
+    const classFile = this.classOf(handle);
+    this.ensureInitialized(classFile);
     const target = this.findVirtual(classFile, methodName, descriptor);
     const expected = argumentSlots(descriptor);
     if (args.length !== expected) {
@@ -900,18 +911,33 @@ export class Interpreter {
     }
   }
 
-  private ensureInitialized(classFile: ClassFile): void {
-    if (this.initialized.has(classFile.name)) return;
+  private readonly initializing = new Set<string>();
 
-    // 先标记，避免 <clinit> 递归初始化自身。
-    this.initialized.add(classFile.name);
-    const clinit = classFile.methods.find(
-      (method) => method.name === "<clinit>" && method.descriptor === "()V",
-    );
-    if (clinit?.code) {
-      const depth = this.frames.length;
-      this.pushFrame(classFile, clinit, []);
-      this.runToDepth(depth);
+  private ensureInitialized(classFile: ClassFile): void {
+    if (this.initialized.has(classFile.name) || this.initializing.has(classFile.name)) return;
+
+    // 先标记「正在初始化」：既避免 <clinit> 递归初始化自身，也挡住
+    // 测试/畸形类文件里 Object.superName 自引用导致的无限递归。
+    this.initializing.add(classFile.name);
+    try {
+      // JVM 规定初始化类之前必须先初始化其直接父类；接口不初始化父类
+      // （class 文件里接口的 super_class 指向 Object，但不是它的父类）。
+      const isInterface = (classFile.accessFlags & 0x0200) !== 0;
+      if (!isInterface && classFile.superName) {
+        const superClass = this.runtime.getClass(classFile.superName);
+        if (superClass) this.ensureInitialized(superClass);
+      }
+      const clinit = classFile.methods.find(
+        (method) => method.name === "<clinit>" && method.descriptor === "()V",
+      );
+      if (clinit?.code) {
+        const depth = this.frames.length;
+        this.pushFrame(classFile, clinit, []);
+        this.runToDepth(depth);
+      }
+      this.initialized.add(classFile.name);
+    } finally {
+      this.initializing.delete(classFile.name);
     }
   }
 
@@ -1509,7 +1535,7 @@ export class Interpreter {
           return;
         }
 
-        const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
+        const receiverClass = this.classOf(args[0]);
         const target = this.lookupVirtual(receiverClass, name, descriptor);
         if (!target) {
           this.raiseJava(
@@ -1593,7 +1619,7 @@ export class Interpreter {
           return;
         }
 
-        const receiverClass = this.runtime.requireClass(this.runtime.classNameOf(args[0]));
+        const receiverClass = this.classOf(args[0]);
         const target = this.lookupVirtual(receiverClass, name, descriptor);
         if (!target) {
           this.raiseJava(
@@ -2535,8 +2561,11 @@ export class Interpreter {
     if (entry.tag === 8 && entry.stringIndex !== undefined) {
       return this.runtime.internString(frame.classFile.constantPool.utf8(entry.stringIndex));
     }
+    if (entry.tag === 7 && entry.nameIndex !== undefined) {
+      return this.runtime.classObject(frame.classFile.constantPool.utf8(entry.nameIndex));
+    }
     if (entry.tag === 5 || entry.tag === 6) {
-      throw new Error(this.context(frame, "M1 暂不支持 long / double 常量"));
+      throw new Error(this.context(frame, "ldc 不能加载 long / double 常量（应使用 ldc2_w）"));
     }
     throw new Error(
       this.context(frame, `ldc 暂不支持常量池 tag ${entry.tag}`),
@@ -2704,7 +2733,9 @@ export class Interpreter {
     descriptor: string,
   ): { classFile: ClassFile; method: MethodInfo } | undefined {
     let current: ClassFile | undefined = classFile;
-    while (current) {
+    const visited = new Set<string>();
+    while (current && !visited.has(current.name)) {
+      visited.add(current.name);
       const method = current.methods.find(
         (candidate) => candidate.name === name && candidate.descriptor === descriptor,
       );
@@ -2731,7 +2762,9 @@ export class Interpreter {
     descriptor: string,
   ): { classFile: ClassFile; method: MethodInfo } | undefined {
     let current: ClassFile | undefined = classFile;
-    while (current) {
+    const visited = new Set<string>();
+    while (current && !visited.has(current.name)) {
+      visited.add(current.name);
       const method = current.methods.find(
         (candidate) => candidate.name === name && candidate.descriptor === descriptor,
       );

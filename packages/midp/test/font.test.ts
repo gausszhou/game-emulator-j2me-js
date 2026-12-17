@@ -268,6 +268,8 @@ describe("Font 与 Display 的查询方法（MIDP-DISPLAY-005）", () => {
     expect(font.style).toBe(Font.STYLE_BOLD | Font.STYLE_ITALIC);
     expect(font.size).toBe(Font.SIZE_LARGE);
     expect(font.isPlain()).toBe(false);
+    expect(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_MEDIUM).isPlain()).toBe(true);
+    expect(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_UNDERLINED, Font.SIZE_MEDIUM).isPlain()).toBe(false);
     expect((font.style & Font.STYLE_BOLD) !== 0).toBe(true);
     expect((font.style & Font.STYLE_ITALIC) !== 0).toBe(true);
     expect((font.style & Font.STYLE_UNDERLINED) !== 0).toBe(false);

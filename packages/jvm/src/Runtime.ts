@@ -86,6 +86,7 @@ export class Runtime {
     null,
   ];
   private readonly internedStrings = new Map<string, number>();
+  private readonly classObjects = new Map<string, number>();
 
   /**
    * @param libraries 要装进来的类库。默认为空，得到**裸 JVM**——
@@ -281,6 +282,16 @@ export class Runtime {
   allocateString(value: string, interned = false): number {
     const handle = this.heap.length;
     this.heap.push({ value, interned });
+    return handle;
+  }
+
+  /** 类对象缓存：同一个类名（含数组描述符）返回同一个 java.lang.Class 实例。 */
+  classObject(className: string): number {
+    const name = normalize(className);
+    const existing = this.classObjects.get(name);
+    if (existing !== undefined) return existing;
+    const handle = this.allocateNative("java/lang/Class", name);
+    this.classObjects.set(name, handle);
     return handle;
   }
 
