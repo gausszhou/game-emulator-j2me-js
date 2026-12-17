@@ -83,10 +83,14 @@ async function shot(name) {
 async function snapshot(name) {
   return evaluate(`(() => {
     const canvas = document.querySelector("canvas");
-    const ctx = canvas.getContext("2d");
+    const frame = window.__j2meFrame?.snapshot?.();
+    const data = frame
+      ? frame.pixels
+      : canvas?.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data.slice();
+    if (!data) return 0;
     window.__probeFrames = window.__probeFrames ?? {};
-    window.__probeFrames[${JSON.stringify(name)}] = ctx.getImageData(0, 0, canvas.width, canvas.height).data.slice();
-    return canvas.width * canvas.height;
+    window.__probeFrames[${JSON.stringify(name)}] = data;
+    return frame ? frame.width * frame.height : canvas.width * canvas.height;
   })()`);
 }
 

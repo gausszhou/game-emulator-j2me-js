@@ -87,9 +87,11 @@ async function screenshot(name) {
 async function fingerprint() {
   return evaluate(`(() => {
     const canvas = document.querySelector("canvas");
-    if (!canvas) return null;
-    const ctx = canvas.getContext("2d");
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const frame = window.__j2meFrame?.snapshot?.();
+    let data;
+    if (frame) data = frame.pixels;
+    else if (canvas) data = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
+    if (!data) return null;
     let hash = 2166136261;
     for (let i = 0; i < data.length; i += 16) {
       hash ^= data[i];

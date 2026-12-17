@@ -2,6 +2,7 @@ import type { Group } from "zrender";
 import type {
   ShellActivateTarget,
   ShellSnapshot,
+  ShellSurface,
   ShellView,
 } from "@gausszhou/j2me-symbian";
 import type { FontRenderMode } from "./style.ts";
@@ -19,11 +20,16 @@ export type SymbianUiIntent =
       readonly side: "left" | "right";
     };
 
-/** 渲染器共享上下文：点击出口、字体模式与应用帧滤镜。 */
+/** 渲染器共享上下文：点击出口、字体模式与应用帧呈现。 */
 export interface SceneContext {
   readonly emit: (intent: SymbianUiIntent) => void;
   fontMode: FontRenderMode;
-  /** 只作用于 MIDlet 应用帧的像素滤镜（源分辨率）。 */
+  /**
+   * 宿主接管应用帧呈现（例如 WebGL 纹理上传 + shader 滤镜），返回一块可作为
+   * zrender Image 源的 canvas；返回 null 时回落到内建 2D 离屏 canvas。
+   */
+  readonly presentAppFrame?: (surface: ShellSurface) => HTMLCanvasElement | null;
+  /** 内建 2D 回落路径使用的像素滤镜（源分辨率）。 */
   readonly filterPixels?: (
     pixels: Uint8ClampedArray,
     width: number,

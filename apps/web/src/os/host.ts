@@ -15,6 +15,11 @@ import { diagnostics, type FileStorage, type HostServices, type PersistedStore, 
 import { isSampleInstalled, type SampleGame } from "../samples.ts";
 import { BrowserAudio, loadAudioStyle, loadVolume, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
+import {
+  createOffscreenPresenter,
+  readRendererPreference,
+  type FramePresenter,
+} from "../emulator/presenter.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
 import { localStorageFileStorage } from "../emulator/fileStorage.ts";
@@ -85,6 +90,7 @@ export class OsHost {
   readonly shell: Shell;
   private readonly canvas: HTMLCanvasElement;
   private readonly ui: SymbianUi;
+  private readonly appFramePresenter: FramePresenter;
   private readonly storage: OsStorage;
   private readonly maxTasks: number;
   private readonly onTaskEvicted: ((name: string) => void) | undefined;
@@ -181,8 +187,13 @@ export class OsHost {
       onStoreSelect: (index) => void this.openStoreEntry(index),
       onStoreUninstall: (index, keepRms) => void this.uninstallStoreEntry(index, keepRms),
     });
+    this.appFramePresenter = createOffscreenPresenter(readRendererPreference());
     this.ui = new SymbianUi(this.canvas, {
       fontMode: this.fontRenderMode,
+      presentAppFrame: (surface) => {
+        this.appFramePresenter.present(surface, this.renderFilter);
+        return this.appFramePresenter.canvas;
+      },
       filterPixels: (pixels, width, height) => {
         applyRenderFilter(pixels, width, height, this.renderFilter);
       },
@@ -877,6 +888,12 @@ export class OsHost {
   stop(): void {
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.frame = undefined;
+  }
+
+  /** 释放浏览器侧呈现资源（WebGL 上下文等）。 */
+  dispose(): void {
+    this.stop();
+    this.appFramePresenter.dispose();
   }
 
   /** 应用商店清单由浏览器宿主读取 samples.json 后注入。 */

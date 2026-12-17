@@ -2,7 +2,7 @@
 // 不这样做时生产构建会把注册副作用摇掉，`init` 会拿不到 painter。
 import "zrender/lib/canvas/canvas";
 import { init, type Group, type ZRenderType } from "zrender";
-import type { ShellSnapshot, ShellView } from "@gausszhou/j2me-symbian";
+import type { ShellSnapshot, ShellSurface, ShellView } from "@gausszhou/j2me-symbian";
 import { Chrome } from "./components/chrome.ts";
 import type { FontRenderMode } from "./style.ts";
 import type { SceneContext, SymbianUiIntent, ViewScene } from "./types.ts";
@@ -20,7 +20,12 @@ export interface SymbianUiOptions {
   readonly fontMode?: FontRenderMode;
   /** 点击出口；渲染器只发意图，不改 Shell。 */
   readonly onIntent?: (intent: SymbianUiIntent) => void;
-  /** 只作用于 MIDlet 应用帧的像素滤镜（源分辨率 240×320 等）。 */
+  /**
+   * 宿主接管应用帧呈现（WebGL / 2D 离屏 canvas），返回作为 zrender Image 源的 canvas。
+   * 返回 null 时回落到内建 2D 离屏 canvas 路径。
+   */
+  readonly presentAppFrame?: (surface: ShellSurface) => HTMLCanvasElement | null;
+  /** 内建 2D 回落路径使用的像素滤镜（源分辨率 240×320 等）。 */
   readonly filterPixels?: (
     pixels: Uint8ClampedArray,
     width: number,
@@ -73,6 +78,7 @@ export class SymbianUi {
     this.context = {
       fontMode: options.fontMode ?? "pixel",
       emit: (intent) => options.onIntent?.(intent),
+      presentAppFrame: options.presentAppFrame,
       filterPixels: options.filterPixels,
     };
   }

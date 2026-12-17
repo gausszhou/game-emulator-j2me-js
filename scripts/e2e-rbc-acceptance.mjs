@@ -98,8 +98,9 @@ async function connect() {
 /** 画布探针：非黑像素数 + 不同颜色数——用来判断「有没有真的画出东西」。 */
 const BRIGHTNESS_PROBE = `(() => {
   const canvas = document.querySelector("canvas");
-  const context = canvas.getContext("2d");
-  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  const frame = window.__j2meFrame?.snapshot?.();
+  const data = frame?.pixels ?? canvas?.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
+  if (!data) return { bright: 0, total: 0, colors: 0 };
   let bright = 0;
   const colors = new Set();
   for (let i = 0; i < data.length; i += 4) {

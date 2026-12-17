@@ -3,8 +3,9 @@ import { applyRect, setIgnored } from "../style.ts";
 import type { SceneContext, ViewScene } from "../types.ts";
 
 /**
- * 应用视图：MIDlet 的 RGBA surface 先进入源分辨率离屏 canvas（可先跑 LCD 滤镜），
- * 再由 zrender Image 贴到应用区。应用区内的点击不注册任何处理器。
+ * 应用视图：优先把 MIDlet 的 RGBA surface 交给宿主呈现器（WebGL/2D，输出 canvas），
+ * 否则回落到源分辨率离屏 2D canvas（可先跑 LCD 滤镜），再由 zrender Image 贴到应用区。
+ * 应用区内的点击不注册任何处理器。
  */
 export function createAppScene(context: SceneContext): ViewScene {
   const root = new Group();
@@ -57,18 +58,23 @@ export function createAppScene(context: SceneContext): ViewScene {
       }
 
       const { surface } = app;
-      const target = ensureSource(surface.width, surface.height);
-      if (!target || !source) {
-        setIgnored(image, true);
-        return;
+      const presented = context.presentAppFrame?.(surface) ?? null;
+      let imageSource: HTMLCanvasElement | undefined = presented ?? undefined;
+      if (!imageSource) {
+        const target = ensureSource(surface.width, surface.height);
+        if (!target || !source) {
+          setIgnored(image, true);
+          return;
+        }
+        const pixels = new Uint8ClampedArray(surface.pixels);
+        context.filterPixels?.(pixels, surface.width, surface.height);
+        target.putImageData(new ImageData(pixels, surface.width, surface.height), 0, 0);
+        imageSource = source;
       }
-      const pixels = new Uint8ClampedArray(surface.pixels);
-      context.filterPixels?.(pixels, surface.width, surface.height);
-      target.putImageData(new ImageData(pixels, surface.width, surface.height), 0, 0);
 
       setIgnored(image, false);
       image.setStyle({
-        image: source,
+        image: imageSource,
         x: app.area.x,
         y: app.area.y,
         width: surface.width,

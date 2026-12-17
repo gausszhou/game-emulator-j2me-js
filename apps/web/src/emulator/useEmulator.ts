@@ -38,6 +38,12 @@ import {
   type AudioStyle,
 } from "./audio.ts";
 import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilter } from "./renderFilter.ts";
+import {
+  createFramePresenter,
+  readRendererPreference,
+  type FramePresenter,
+  type PixelSurface,
+} from "./presenter.ts";
 import { localStorageRms } from "./rms.ts";
 import { localStorageFileStorage } from "./fileStorage.ts";
 import { localStoragePimStorage } from "./pimStorage.ts";
@@ -109,6 +115,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   let padSoftLeft = false;
   let padSoftRight = false;
   let padStart = false;
+  let presenter: FramePresenter | null = null;
+  let lastPresented: { surface: PixelSurface; filter: RenderFilter } | null = null;
 
   // 缩放由外层 .device 的 CSS zoom 统一处理，canvas 只负责填满屏幕。
   const canvasStyle = computed(() => ({}));
@@ -163,22 +171,55 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       get threads() {
         return interpreter?.describeThreads() ?? [];
       },
+      get renderer() {
+        return presenter?.kind ?? null;
+      },
+    };
+  }
+
+  function ensurePresenter(): FramePresenter | null {
+    if (!canvas.value) return null;
+    if (!presenter) {
+      presenter = createFramePresenter(canvas.value, readRendererPreference());
+    }
+    return presenter;
+  }
+
+  function presentSurface(surface: PixelSurface, filter: RenderFilter): void {
+    const active = ensurePresenter();
+    if (!active) return;
+    lastPresented = { surface, filter };
+    active.present(surface, filter);
+  }
+
+  /**
+   * 端到端脚本读取画面的只读钩子。
+   *
+   * WebGL canvas 不能再 `getContext("2d")` 取像素，这里直接返回当前核心
+   * Surface（或占位画面）应用宿主滤镜后的副本，脚本无需关心具体呈现后端。
+   */
+  function installFrameHook(): void {
+    (window as unknown as { __j2meFrame: unknown }).__j2meFrame = {
+      get renderer() {
+        return presenter?.kind ?? null;
+      },
+      snapshot() {
+        const frame = lastPresented;
+        if (!frame) return null;
+        const pixels = new Uint8ClampedArray(frame.surface.pixels);
+        applyRenderFilter(pixels, frame.surface.width, frame.surface.height, frame.filter);
+        return {
+          width: frame.surface.width,
+          height: frame.surface.height,
+          pixels: Array.from(pixels),
+        };
+      },
     };
   }
 
   function present(): void {
-    if (!canvas.value || !host) return;
-    const context = canvas.value.getContext("2d");
-    if (!context) return;
-    const { width, height, pixels: source } = host.surface;
-    const pixels = new Uint8ClampedArray(source);
-    applyRenderFilter(pixels, width, height, renderFilter.value);
-    if (canvas.value.width !== width || canvas.value.height !== height) {
-      canvas.value.width = width;
-      canvas.value.height = height;
-    }
-    const image = new ImageData(pixels, width, height);
-    context.putImageData(image, 0, 0);
+    if (!host) return;
+    presentSurface(host.surface, renderFilter.value);
   }
 
   function startLoop(): void {
@@ -464,17 +505,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     if (!canvas.value) return;
     const placeholder = new Surface(size.width, size.height);
     paintSkeleton(placeholder);
-    const context = canvas.value.getContext("2d");
-    if (!context) return;
-    if (canvas.value.width !== size.width || canvas.value.height !== size.height) {
-      canvas.value.width = size.width;
-      canvas.value.height = size.height;
-    }
-    context.putImageData(
-      new ImageData(new Uint8ClampedArray(placeholder.pixels), size.width, size.height),
-      0,
-      0,
-    );
+    presentSurface(placeholder, "none");
   }
 
   /** 切换设备档案：更新平台串并同步到该档案的原生屏幕尺寸。 */
@@ -575,8 +606,23 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
   async function screenshot(sourceCanvas: HTMLCanvasElement | null = canvas.value): Promise<boolean> {
     if (!sourceCanvas) return false;
     try {
+      // WebGL canvas 在 preserveDrawingBuffer=false 时合成后缓冲会被清空，
+      // 直接从当前核心 Surface 重新合成一张 2D 画布再导出。
+      let target = sourceCanvas;
+      if (sourceCanvas === canvas.value && presenter && presenter.kind !== "2d" && lastPresented) {
+        const { surface, filter } = lastPresented;
+        target = document.createElement("canvas");
+        target.width = surface.width;
+        target.height = surface.height;
+        const context = target.getContext("2d");
+        if (context) {
+          const pixels = new Uint8ClampedArray(surface.pixels);
+          applyRenderFilter(pixels, surface.width, surface.height, filter);
+          context.putImageData(new ImageData(pixels, surface.width, surface.height), 0, 0);
+        }
+      }
       const blob = await new Promise<Blob | null>((resolve) =>
-        sourceCanvas.toBlob((value) => resolve(value), "image/png"),
+        target.toBlob((value) => resolve(value), "image/png"),
       );
       if (!blob) return false;
       const url = URL.createObjectURL(blob);
@@ -774,22 +820,12 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
 
   function start(): void {
     const capture = new URLSearchParams(window.location.search).has("capture");
+    installFrameHook();
     if (canvas.value && !capture) {
       const size = resolveScreenSize(screenSize.value);
       const placeholder = new Surface(size.width, size.height);
       paintSkeleton(placeholder);
-      const context = canvas.value.getContext("2d");
-      if (context) {
-        if (canvas.value.width !== size.width || canvas.value.height !== size.height) {
-          canvas.value.width = size.width;
-          canvas.value.height = size.height;
-        }
-        context.putImageData(
-          new ImageData(new Uint8ClampedArray(placeholder.pixels), size.width, size.height),
-          0,
-          0,
-        );
-      }
+      presentSurface(placeholder, "none");
     }
     attachListeners();
     if (!capture) {
@@ -801,6 +837,9 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     detachListeners();
     bootGeneration += 1;
     teardown();
+    presenter?.dispose();
+    presenter = null;
+    lastPresented = null;
   }
 
   return {

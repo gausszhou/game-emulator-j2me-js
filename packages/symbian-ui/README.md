@@ -42,8 +42,9 @@ ui.render(shell.snapshot()); // 每帧调用
 - **逻辑分辨率**：画布按快照的屏幕尺寸（默认 240×320）创建，显式
   `devicePixelRatio: 1`；宿主继续用 CSS 放大，保持 S60 的像素质感。
 - **常驻场景**：每个视图一套 zrender 对象，内容按快照增量更新；切换视图只换根节点。
-- **应用帧**：MIDlet 的 RGBA `surface.pixels` 先写入源分辨率的离屏 canvas，再作为
-  zrender `Image` 贴到应用区。应用区域不注册点击处理器。
+- **应用帧**：宿主可通过 `presentAppFrame(surface)` 注入自己的呈现 canvas
+  （Web 宿主使用 WebGL/2D 帧呈现器）；未注入或返回 null 时回落到内建离屏 2D canvas。
+  随后由 zrender `Image` 贴到应用区，应用区域不注册点击处理器。
 - **系统栏**：状态栏与软键栏统一叠在视图之上；全屏应用时整体隐藏。
 - **文字**：沿用宿主的点阵 / 浏览器字体设置；系统栏使用固定紧凑字号
   （10/12/16px），由 `layout/*` 给出锚点、最大宽高与溢出策略。

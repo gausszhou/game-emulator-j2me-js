@@ -153,22 +153,22 @@ try {
       let canvas = null;
       let pixels = null;
       if (el) {
-        const context = el.getContext("2d");
+        const frame = window.__j2meFrame?.snapshot?.();
+        const context = frame ? null : el.getContext("2d");
+        const imageData = frame ? frame.pixels : context?.getImageData(0, 0, el.width, el.height).data;
         const at = (x, y) => {
-          if (!context) return null;
-          const data = context.getImageData(x, y, 1, 1).data;
-          return [data[0], data[1], data[2], data[3]];
+          if (!imageData) return null;
+          const width = frame ? frame.width : el.width;
+          const index = (y * width + x) * 4;
+          return [imageData[index], imageData[index + 1], imageData[index + 2], imageData[index + 3]];
         };
         let white = 0;
         let distinct = 0;
-        if (context) {
-          const width = el.width;
-          const height = el.height;
-          const image = context.getImageData(0, 0, width, height).data;
+        if (imageData) {
           const colors = new Set();
-          for (let i = 0; i < image.length; i += 4) {
-            if (image[i] === 255 && image[i + 1] === 255 && image[i + 2] === 255) white += 1;
-            if ((i & 63) === 0) colors.add((image[i] << 16) | (image[i + 1] << 8) | image[i + 2]);
+          for (let i = 0; i < imageData.length; i += 4) {
+            if (imageData[i] === 255 && imageData[i + 1] === 255 && imageData[i + 2] === 255) white += 1;
+            if ((i & 63) === 0) colors.add((imageData[i] << 16) | (imageData[i + 1] << 8) | imageData[i + 2]);
           }
           distinct = colors.size;
         }
@@ -354,8 +354,9 @@ try {
     `(() => {
       const el = document.querySelector("canvas");
       if (!el || el.width !== 240 || el.height !== 320) return false;
-      const data = el.getContext("2d")?.getImageData(0, 0, 1, 1).data;
-      return Boolean(data) && data[0] === 0x3d && data[1] === 0x5a && data[2] === 0x5a;
+      const frame = window.__j2meFrame?.snapshot?.();
+      if (!frame) return false;
+      return frame.pixels[0] === 0x3d && frame.pixels[1] === 0x5a && frame.pixels[2] === 0x5a;
     })()`,
     "默认占位画面",
   );
@@ -364,8 +365,10 @@ try {
     `(() => {
       const el = document.querySelector("canvas");
       if (!el || el.width !== 176 || el.height !== 208) return false;
-      const data = el.getContext("2d")?.getImageData(175, 207, 1, 1).data;
-      return Boolean(data) && data[0] === 0x3d && data[1] === 0x5a && data[2] === 0x5a;
+      const frame = window.__j2meFrame?.snapshot?.();
+      if (!frame) return false;
+      const index = (207 * frame.width + 175) * 4;
+      return frame.pixels[index] === 0x3d && frame.pixels[index + 1] === 0x5a && frame.pixels[index + 2] === 0x5a;
     })()`,
     "176×208 占位画面",
   );

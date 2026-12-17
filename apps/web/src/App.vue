@@ -462,7 +462,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (toastTimer) clearTimeout(toastTimer);
-  osHost?.stop();
+  osHost?.dispose();
   osHost = null;
   window.removeEventListener("keydown", onOsKeyDown);
   window.removeEventListener("keyup", onOsKeyUp);

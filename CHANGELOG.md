@@ -16,6 +16,11 @@
 
 ### Added 新增
 
+- **WebGL 帧呈现器**：新增 `apps/web/src/emulator/presenter.ts`，直接模式与 OS 模式应用帧
+  优先走 WebGL2/WebGL1（零拷贝 `texSubImage2D` + shader LCD 滤镜，`NEAREST` 采样），
+  WebGL 不可用时自动回落 2D Canvas，支持 `?renderer=2d` / `?renderer=webgl`；
+  `SymbianUiOptions.presentAppFrame` 让宿主接管应用帧源，去掉 OS 模式的双重复制与 JS 滤镜。
+  最终像素与 2D 路径逐像素一致（ADR-0030）
 - **核心类库补齐与自检**：CLDC/MIDP 全部 native 方法均有实现（`ByteArrayInputStream.mark/reset/markSupported`、
   `Character/Integer/Long.digit` 完整 2–36 进制、`Long.byteValue/shortValue`、`Thread.activeCount/exit` 与
   优先级常量、`MIDlet.notifyPaused/resumeRequest/platformRequest/checkPermission` 正确签名、
