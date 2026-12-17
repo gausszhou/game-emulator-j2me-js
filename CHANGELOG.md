@@ -38,6 +38,10 @@
   支持 `?renderer=2d` / `?renderer=webgl`；渲染器设置切换会即时同步 M3G 后端槽（ADR-0033）；
   `SymbianUiOptions.presentAppFrame` 让宿主接管应用帧源，去掉 OS 模式的双重复制与 JS 滤镜。
   最终像素与 2D 路径逐像素一致（ADR-0030）
+- **M3G WebGL2 顶点快路径与静态几何缓存**：顶点着色器接管模型/视图/投影变换、法线变换与
+  平行光/点光/聚光灯及材质颜色计算，静态 VertexBuffer/IndexBuffer 以 VAO/VBO/IBO 按
+  revision 缓存复用；纹理参数与 MAX_TEXTURE_SIZE 缓存，快路径/回落路径统计通过
+  `window.__j2me.m3gStats` 暴露；蒙皮/形态键/平直着色光照等组合继续 CPU 回落（ADR-0034）
 - **核心类库补齐与自检**：CLDC/MIDP 全部 native 方法均有实现（`ByteArrayInputStream.mark/reset/markSupported`、
   `Character/Integer/Long.digit` 完整 2–36 进制、`Long.byteValue/shortValue`、`Thread.activeCount/exit` 与
   优先级常量、`MIDlet.notifyPaused/resumeRequest/platformRequest/checkPermission` 正确签名、

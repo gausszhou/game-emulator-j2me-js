@@ -253,6 +253,8 @@ export class VertexArrayState extends Object3DState {
   numComponents: number;
   componentSize: number;
   data: Int32Array;
+  /** 顶点数据版本；WebGL 几何缓存据此判断是否需要重新上传。 */
+  revision = 0;
 
   constructor(
     handle: number,
@@ -276,6 +278,8 @@ export class VertexBufferState extends Object3DState {
   colors: VertexArrayState | null = null;
   defaultColor = 0xffffffff;
   texCoords: Array<{ array: VertexArrayState; scale: number; bias: Vec3 } | null> = new Array(8).fill(null);
+  /** 属性配置版本；setPositions/setNormals/setColors/setTexCoords 等变更时递增。 */
+  revision = 0;
 
   vertexCount(): number {
     return (

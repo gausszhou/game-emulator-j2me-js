@@ -51,7 +51,7 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：browser（默认）/ pixel，持久化到 `localStorage` 的 `j2me:font-render` |
 | `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |
 | `src/emulator/presenter.ts` | 帧呈现器：默认 Canvas2D；显式 `webgl` / `auto` 时优先 WebGL2/WebGL1 零拷贝纹理上传 + shader LCD 滤镜，不可用自动回落 2D Canvas；宿主显式传 `2d` 走 Canvas2D |
-| `src/emulator/m3gBackend.ts` | M3G 可选 WebGL2 光栅化后端：CPU 准备顶点、GPU 做深度/纹理/雾/混合；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；默认 Canvas2D 下不启用，`?m3g=software` 可关闭，软件 GL 自动回落软件 |
+| `src/emulator/m3gBackend.ts` | M3G 可选 WebGL2 光栅化后端：静态几何 VAO/VBO/IBO 缓存、顶点着色器完成变换与光照（形态键/蒙皮/平直着色等回落 CPU 准备），GPU 做深度/纹理/雾/混合；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；默认 Canvas2D 下不启用，`?m3g=software` 可关闭，软件 GL 自动回落软件；`window.__j2me.m3gStats` 暴露快/慢路径绘制统计 |
 | `src/emulator/rendererMode.ts` | 渲染器设置：Canvas2D（默认）/ WebGL 选择与持久化（`localStorage` 的 `j2me:renderer`），支持 `?renderer=` 覆盖 |
 | `src/emulator/skeleton.ts` | 未加载游戏时的占位画面 |
 | `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器：挂载 zrender 渲染器、转发按键/点击意图、管理任务 |

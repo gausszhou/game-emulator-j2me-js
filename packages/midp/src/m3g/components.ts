@@ -299,6 +299,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
     for (let i = 0; i < required; i += 1, cursor += 1) {
       state.data[cursor] = nativeShort ? signedShort(values[i] ?? 0) : signedByte(values[i] ?? 0);
     }
+    state.revision += 1;
     return undefined;
   };
   const getVertexArrayRange = (nativeShort: boolean) => (runtime: Runtime, args: readonly number[]) => {
@@ -359,6 +360,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
     const positionsHandle = args[1];
     if (!positionsHandle) {
       state.positions = null;
+      state.revision += 1;
       return undefined;
     }
     const array = vertexArrayOf(runtime, positionsHandle);
@@ -376,6 +378,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
     state.positions = array;
     state.positionScale = Math.fround(args[2] ?? 1);
     state.positionBias = bias;
+    state.revision += 1;
     return undefined;
   });
   setHandler(handlers, VERTEX_BUFFER, "getPositions", "([F)Ljavax/microedition/m3g/VertexArray;", (runtime, args) => {
@@ -390,6 +393,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
     const state = vertexBufferOf(runtime, args[0]);
     if (!args[1]) {
       state.normals = null;
+      state.revision += 1;
       return undefined;
     }
     const array = vertexArrayOf(runtime, args[1]);
@@ -398,6 +402,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
     }
     checkSameVertexCount(runtime, state, "normals", array);
     state.normals = array;
+    state.revision += 1;
     return undefined;
   });
   setHandler(handlers, VERTEX_BUFFER, "getNormals", "()Ljavax/microedition/m3g/VertexArray;", (runtime, args) => vertexBufferOf(runtime, args[0]).normals?.handle ?? 0);
@@ -405,6 +410,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
     const state = vertexBufferOf(runtime, args[0]);
     if (!args[1]) {
       state.colors = null;
+      state.revision += 1;
       return undefined;
     }
     const array = vertexArrayOf(runtime, args[1]);
@@ -413,11 +419,14 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
     }
     checkSameVertexCount(runtime, state, "colors", array);
     state.colors = array;
+    state.revision += 1;
     return undefined;
   });
   setHandler(handlers, VERTEX_BUFFER, "getColors", "()Ljavax/microedition/m3g/VertexArray;", (runtime, args) => vertexBufferOf(runtime, args[0]).colors?.handle ?? 0);
   setHandler(handlers, VERTEX_BUFFER, "setDefaultColor", "(I)V", (runtime, args) => {
-    vertexBufferOf(runtime, args[0]).defaultColor = args[1] | 0;
+    const state = vertexBufferOf(runtime, args[0]);
+    state.defaultColor = args[1] | 0;
+    state.revision += 1;
     return undefined;
   });
   setHandler(handlers, VERTEX_BUFFER, "getDefaultColor", "()I", (runtime, args) => vertexBufferOf(runtime, args[0]).defaultColor | 0);
@@ -429,6 +438,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
     }
     if (!args[2]) {
       state.texCoords[index] = null;
+      state.revision += 1;
       return undefined;
     }
     const array = vertexArrayOf(runtime, args[2]);
@@ -444,6 +454,7 @@ export function installComponentsHandlers(handlers: HandlerMap): void {
       if (array.numComponents === 3) bias[2] = Math.fround(values[2] ?? 0);
     }
     state.texCoords[index] = { array, scale: Math.fround(args[3] ?? 1), bias };
+    state.revision += 1;
     return undefined;
   });
   setHandler(handlers, VERTEX_BUFFER, "getTexCoords", "(I[F)Ljavax/microedition/m3g/VertexArray;", (runtime, args) => {

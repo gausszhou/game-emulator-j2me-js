@@ -198,7 +198,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 
 - [路线图 ROADMAP](./ROADMAP.md) · [术语表 CONTEXT](./CONTEXT.md) · [兼容性 COMPATIBILITY](./COMPATIBILITY.md) · [更新日志 CHANGELOG](./CHANGELOG.md)
 - [class 文件速查](./docs/ClassFile.md) · [MIDP 速查](./docs/MIDP.md) · [ADR 索引](./docs/adr/README.md)
-- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0033](./docs/adr/0033-gpu-overlay-and-host-owned-canvas.md)
+- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0034](./docs/adr/0034-webgl-m3g-vertex-shader-and-vbo-cache.md)
 
 ## 参考规范
 

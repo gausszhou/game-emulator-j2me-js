@@ -5,6 +5,9 @@ import {
   DisplayHost,
   Image,
   installLcdui,
+  prepareM3gBackendGeometry,
+  prepareM3gBackendLighting,
+  prepareM3gBackendTextures,
   type M3gRenderBackend,
   type M3gRenderFrame,
 } from "../src/index.ts";
@@ -84,6 +87,15 @@ describe("M3G 可选 GPU 渲染后端", () => {
     expect(frames[0]!.draws).toHaveLength(1);
     // LCDUI Image 目标需要保持可读像素，不被标记为可直接合成的 Surface。
     expect(frames[0]!.target.gpuComposable).toBe(false);
+    const frame = frames[0]!;
+    const geometry = prepareM3gBackendGeometry(frame.view, frame.draws[0]!);
+    expect(geometry).not.toBeNull();
+    expect(geometry!.vertexCount).toBe(4);
+    expect(geometry!.vertices.length).toBe(4 * 14);
+    expect([...geometry!.vertices.slice(0, 3)]).toEqual([-3, -3, -3]);
+    expect(geometry!.indices.length).toBe(6);
+    expect(prepareM3gBackendTextures(frame.draws[0]!)).toEqual([]);
+    expect(prepareM3gBackendLighting(frame.view.lighting)).toBeNull();
     const center = (8 * 16 + 8) * 4;
     expect([...pixels.slice(center, center + 4)]).toEqual([255, 255, 0, 255]);
 

@@ -409,6 +409,181 @@ function buildTextureUnits(call: DrawCall): TextureUnitInfo[] {
   return textures;
 }
 
+/** 供 WebGL 后端单独读取纹理单元信息（走 GPU 顶点路径时无需 CPU 顶点准备）。 */
+export function prepareM3gBackendTextures(call: DrawCall): readonly TextureUnitInfo[] {
+  return buildTextureUnits(call);
+}
+
+export interface M3gBackendGeometryData {
+  /** 每顶点 14 个 float：pos3 · normal3 · rgba4 · uv0 2 · uv1 2。 */
+  readonly vertices: Float32Array;
+  readonly indices: Uint16Array;
+  readonly vertexCount: number;
+}
+
+/**
+ * 组装供 GPU 顶点着色器直接消费的本地顶点属性与索引（不走 CPU 变换/光照）。
+ * 调用方按顶点缓冲/索引缓冲的 revision 与引用缓存 VAO/VBO/IBO，仅在几何变更时重建。
+ */
+export function prepareM3gBackendGeometry(
+  view: RenderView,
+  call: DrawCall,
+): M3gBackendGeometryData | null {
+  const { runtime } = view;
+  if (!call.vertices) throwJava(runtime, "java/lang/NullPointerException", "render vertices 为空");
+  if (!call.triangles) throwJava(runtime, "java/lang/NullPointerException", "render triangles 为空");
+  if (!call.appearance) throwJava(runtime, "java/lang/NullPointerException", "render appearance 为空");
+  const vertices = call.vertices;
+  const positions = vertices.positions;
+  if (!positions) throwJava(runtime, "java/lang/NullPointerException", "VertexBuffer 缺少 positions");
+  const vertexCount = vertices.vertexCount();
+  const triangles = call.triangles.triangles;
+  if (vertexCount === 0 || triangles.length === 0) return null;
+
+  const data = new Float32Array(vertexCount * 14);
+  const posData = positions.data;
+  const posScale = vertices.positionScale;
+  const pBias = vertices.positionBias;
+  const normalArray = vertices.normals;
+  const colorArray = vertices.colors;
+  const defaultColor = rgbaFromArgb(vertices.defaultColor);
+  const tex0 = vertices.texCoords[0] ?? null;
+  const tex1 = vertices.texCoords[1] ?? null;
+  for (let i = 0; i < vertexCount; i += 1) {
+    const base = i * 3;
+    const out = i * 14;
+    data[out] = (posData[base] ?? 0) * posScale + (pBias[0] ?? 0);
+    data[out + 1] = (posData[base + 1] ?? 0) * posScale + (pBias[1] ?? 0);
+    data[out + 2] = (posData[base + 2] ?? 0) * posScale + (pBias[2] ?? 0);
+    if (normalArray) {
+      const ncomps = normalArray.numComponents;
+      const nbase = i * ncomps;
+      const signed = (value: number): number =>
+        normalArray.componentSize === 2 ? (value << 16) >> 16 : (value << 24) >> 24;
+      data[out + 3] = ncomps >= 3 ? signed(normalArray.data[nbase] ?? 0) : 0;
+      data[out + 4] = ncomps >= 3 ? signed(normalArray.data[nbase + 1] ?? 0) : 0;
+      data[out + 5] = ncomps >= 3 ? signed(normalArray.data[nbase + 2] ?? 0) : 0;
+    } else {
+      data[out + 3] = 0;
+      data[out + 4] = 0;
+      data[out + 5] = 0;
+    }
+    if (colorArray) {
+      const comps = colorArray.numComponents;
+      const cbase = i * comps;
+      data[out + 6] = ((colorArray.data[cbase] ?? 0) & 0xff) / 255;
+      data[out + 7] = ((colorArray.data[cbase + 1] ?? 0) & 0xff) / 255;
+      data[out + 8] = ((colorArray.data[cbase + 2] ?? 0) & 0xff) / 255;
+      data[out + 9] = comps === 4 ? ((colorArray.data[cbase + 3] ?? 0) & 0xff) / 255 : 1;
+    } else {
+      data[out + 6] = defaultColor[0];
+      data[out + 7] = defaultColor[1];
+      data[out + 8] = defaultColor[2];
+      data[out + 9] = defaultColor[3];
+    }
+    let su0 = 0;
+    let sv0 = 0;
+    let su1 = 0;
+    let sv1 = 0;
+    if (tex0) {
+      const idx = i * tex0.array.numComponents;
+      su0 = (tex0.array.data[idx] ?? 0) * tex0.scale + (tex0.bias[0] ?? 0);
+      sv0 = (tex0.array.data[idx + 1] ?? 0) * tex0.scale + (tex0.bias[1] ?? 0);
+    }
+    if (tex1) {
+      const idx = i * tex1.array.numComponents;
+      su1 = (tex1.array.data[idx] ?? 0) * tex1.scale + (tex1.bias[0] ?? 0);
+      sv1 = (tex1.array.data[idx + 1] ?? 0) * tex1.scale + (tex1.bias[1] ?? 0);
+    }
+    data[out + 10] = su0;
+    data[out + 11] = sv0;
+    data[out + 12] = su1;
+    data[out + 13] = sv1;
+  }
+  const triangleCount = Math.floor(triangles.length / 3);
+  const indices = new Uint16Array(triangleCount * 3);
+  for (let t = 0; t < triangleCount * 3; t += 1) {
+    const index = triangles[t] ?? 0;
+    if (index < 0 || index >= vertexCount) {
+      throwJava(runtime, "java/lang/IllegalArgumentException", "IndexBuffer 引用了越界顶点");
+    }
+    indices[t] = index;
+  }
+  return { vertices: data, indices, vertexCount };
+}
+
+export interface M3gBackendLightingData {
+  readonly ambient: readonly [number, number, number];
+  readonly count: number;
+  /** 0=DIRECTIONAL 1=OMNI 2=SPOT。 */
+  readonly types: Int32Array;
+  /** 每灯 rgb * intensity。 */
+  readonly colors: Float32Array;
+  readonly positions: Float32Array;
+  /** 平行光方向；聚光灯本地 -Z 轴世界方向。 */
+  readonly directions: Float32Array;
+  readonly attenuations: Float32Array;
+  /** 每灯 (cosLimit, spotExponent)。 */
+  readonly spots: Float32Array;
+}
+
+/** 把 LightingContext 预整理成 WebGL uniform 数组，与 CPU shadeVertex 使用同一套参数。 */
+export function prepareM3gBackendLighting(
+  lighting: LightingContext | undefined,
+): M3gBackendLightingData | null {
+  if (!lighting) return null;
+  const count = lighting.lights.length;
+  const types = new Int32Array(count);
+  const colors = new Float32Array(count * 3);
+  const positions = new Float32Array(count * 3);
+  const directions = new Float32Array(count * 3);
+  const attenuations = new Float32Array(count * 3);
+  const spots = new Float32Array(count * 2);
+  for (let i = 0; i < count; i += 1) {
+    const binding = lighting.lights[i]!;
+    const light = binding.light;
+    const color = rgbaFromArgb(light.color);
+    colors[i * 3] = color[0] * light.intensity;
+    colors[i * 3 + 1] = color[1] * light.intensity;
+    colors[i * 3 + 2] = color[2] * light.intensity;
+    if (light.mode === 129) {
+      types[i] = 0;
+      const axis = normalizeVec3(transformDirection(binding.worldTransform, 0, 0, -1));
+      directions[i * 3] = -axis[0];
+      directions[i * 3 + 1] = -axis[1];
+      directions[i * 3 + 2] = -axis[2];
+      continue;
+    }
+    types[i] = light.mode === 131 ? 2 : 1;
+    const position = transformPoint(binding.worldTransform, 0, 0, 0);
+    positions[i * 3] = position[0];
+    positions[i * 3 + 1] = position[1];
+    positions[i * 3 + 2] = position[2];
+    attenuations[i * 3] = light.attenuationConstant;
+    attenuations[i * 3 + 1] = light.attenuationLinear;
+    attenuations[i * 3 + 2] = light.attenuationQuadratic;
+    if (light.mode === 131) {
+      const axis = normalizeVec3(transformDirection(binding.worldTransform, 0, 0, -1));
+      directions[i * 3] = axis[0];
+      directions[i * 3 + 1] = axis[1];
+      directions[i * 3 + 2] = axis[2];
+      const angle = Math.max(0, Math.min(90, light.spotAngle));
+      spots[i * 2] = Math.cos((angle * Math.PI) / 360);
+      spots[i * 2 + 1] = Math.max(0, light.spotExponent);
+    }
+  }
+  return {
+    ambient: [lighting.ambientLight[0], lighting.ambientLight[1], lighting.ambientLight[2]],
+    count,
+    types,
+    colors,
+    positions,
+    directions,
+    attenuations,
+    spots,
+  };
+}
+
 function rasterizeTriangle(
   view: RenderView,
   v0: ScreenVertex,

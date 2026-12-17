@@ -1,7 +1,12 @@
 import {
   prepareM3gBackendDraw,
+  prepareM3gBackendGeometry,
+  prepareM3gBackendLighting,
+  prepareM3gBackendTextures,
   type M3gRenderBackend,
   type M3gRenderFrame,
+  type M3gBackendLightingData,
+  type TextureUnitInfo,
   type Surface,
 } from "@gausszhou/j2me";
 import type { FramePresenter, GpuTextureFrame } from "./presenter.ts";
@@ -29,6 +34,9 @@ interface TextureCacheEntry {
   width: number;
   height: number;
   revision: number;
+  filter: number;
+  wrapS: number;
+  wrapT: number;
 }
 
 const VERTEX_SHADER = `#version 300 es
@@ -191,19 +199,140 @@ void main() {
   outColor = color;
 }`;
 
+/**
+ * GPU 顶点路径：本地坐标、法线、颜色与纹理坐标直接来自缓存的静态 VBO，
+ * 由顶点着色器完成模型/视图/投影变换与 M3G 光照，避免每帧 CPU 逐顶点准备。
+ */
+const TRANSFORM_VERTEX_SHADER = `#version 300 es
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aColor;
+layout(location = 3) in vec2 aUv0;
+layout(location = 4) in vec2 aUv1;
+uniform mat4 uProjection;
+uniform mat4 uViewMatrix;
+uniform mat4 uModelMatrix;
+uniform vec4 uViewport;
+uniform vec2 uTargetSize;
+uniform vec2 uDepth;
+uniform int uColorMode;
+uniform vec4 uMaterialDiffuse;
+uniform vec4 uDefaultColor;
+uniform int uHasLighting;
+uniform vec3 uSceneAmbient;
+uniform vec4 uMaterialAmbient;
+uniform vec4 uMaterialEmissive;
+uniform int uLightCount;
+uniform int uLightType[8];
+uniform vec3 uLightColor[8];
+uniform vec3 uLightPos[8];
+uniform vec3 uLightDir[8];
+uniform vec3 uLightAtten[8];
+uniform vec2 uLightSpot[8];
+out vec4 vColor;
+out vec2 vUv0;
+out vec2 vUv1;
+out float vDistance;
+void main() {
+  vec4 world = uModelMatrix * vec4(aPosition, 1.0);
+  vec4 clip = uProjection * (uViewMatrix * world);
+  float w = clip.w;
+  float ax = 2.0 * (uViewport.x + 0.5 * uViewport.z) / uTargetSize.x - 1.0;
+  float bx = uViewport.z / uTargetSize.x;
+  float ay = 2.0 * (uViewport.y + 0.5 * uViewport.w) / uTargetSize.y - 1.0;
+  float by = -uViewport.w / uTargetSize.y;
+  float az = uDepth.x + uDepth.y - 1.0;
+  float bz = uDepth.y - uDepth.x;
+  gl_Position = vec4(ax * w + bx * clip.x, ay * w + by * clip.y, az * w + bz * clip.z, w);
+  vec4 base = uColorMode == 0 ? aColor : (uColorMode == 1 ? uMaterialDiffuse : uDefaultColor);
+  vec3 rgb = base.rgb;
+  if (uHasLighting == 1) {
+    vec3 rawNormal = mat3(uModelMatrix) * aNormal;
+    float normalLength = length(rawNormal);
+    vec3 normal = normalLength > 1e-12 ? rawNormal / normalLength : vec3(0.0);
+    vec3 lit = uMaterialEmissive.rgb + uMaterialAmbient.rgb * uSceneAmbient;
+    for (int i = 0; i < 8; i++) {
+      if (i >= uLightCount) break;
+      int type = uLightType[i];
+      vec3 direction;
+      float attenuation = 1.0;
+      if (type == 0) {
+        direction = uLightDir[i];
+      } else {
+        vec3 dv = uLightPos[i] - world.xyz;
+        float dist = length(dv);
+        if (dist < 1e-9) continue;
+        direction = dv / dist;
+        float denom = uLightAtten[i].x + uLightAtten[i].y * dist + uLightAtten[i].z * dist * dist;
+        attenuation = denom > 1e-9 ? 1.0 / denom : 0.0;
+        if (type == 2) {
+          float cosAngle = max(0.0, -dot(direction, uLightDir[i]));
+          if (cosAngle < uLightSpot[i].x) attenuation = 0.0;
+          else if (uLightSpot[i].y > 0.0) attenuation *= pow(cosAngle, uLightSpot[i].y);
+        }
+      }
+      if (attenuation <= 0.0) continue;
+      float lambert = max(0.0, dot(normal, direction));
+      if (lambert <= 0.0) continue;
+      lit += base.rgb * uLightColor[i] * (attenuation * lambert);
+    }
+    rgb = clamp(lit, 0.0, 1.0);
+  }
+  vColor = vec4(rgb, base.a);
+  vUv0 = aUv0;
+  vUv1 = aUv1;
+  vDistance = w;
+}`;
+
 export interface WebM3gRenderBackend extends M3gRenderBackend {
   /** 返回目标 Surface 最近的 GPU 场景纹理；帧呈现器可直接采样合成。 */
   getCompositedFrame(pixels: Uint8ClampedArray): GpuTextureFrame | null;
+  /** 只读性能观测：GPU 顶点路径/CPU 回落路径的绘制次数与几何缓存数量。 */
+  getStats?(): M3gBackendStats | null;
+}
+
+export interface M3gBackendStats {
+  readonly fastDraws: number;
+  readonly legacyDraws: number;
+  readonly geometryCacheSize: number;
 }
 
 export interface SharedM3gWebGl {
   readonly gl: WebGL2RenderingContext;
 }
 
+type M3gDrawCall = M3gRenderFrame["draws"][number];
+type M3gRenderView = M3gRenderFrame["view"];
+
 interface SurfaceGpuFrame {
   readonly texture: WebGLTexture;
   readonly width: number;
   readonly height: number;
+}
+
+interface GeometrySignature {
+  readonly bufferRevision: number;
+  readonly positions: unknown;
+  readonly positionsRevision: number;
+  readonly normals: unknown;
+  readonly normalsRevision: number;
+  readonly colors: unknown;
+  readonly colorsRevision: number;
+  readonly tex0: unknown;
+  readonly tex0Revision: number;
+  readonly tex1: unknown;
+  readonly tex1Revision: number;
+  readonly triangles: unknown;
+  readonly trianglesLength: number;
+}
+
+interface CachedGeometry {
+  readonly vao: WebGLVertexArrayObject;
+  readonly vbo: WebGLBuffer;
+  readonly ibo: WebGLBuffer;
+  vertexCount: number;
+  indexCount: number;
+  signature: GeometrySignature;
 }
 
 /** 可选的 M3G WebGL2 光栅化后端。 */
@@ -218,11 +347,16 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
   /** 处于透明叠加层状态的画面：GPU 场景在其下，CPU 像素记录 2D 覆盖度。 */
   private readonly overlaySurfaces = new Map<Uint8ClampedArray, Surface>();
   private readonly program: WebGLProgram;
+  private readonly fastProgram: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly vbo: WebGLBuffer;
   private readonly dummyTexture: WebGLTexture;
   private readonly textureCache = new Map<object, TextureCacheEntry>();
   private readonly uniforms = new Map<string, WebGLUniformLocation | null>();
+  private readonly fastUniforms = new Map<string, WebGLUniformLocation | null>();
+  private readonly geometryCache = new WeakMap<object, Map<object, CachedGeometry>>();
+  private readonly allGeometry = new Set<CachedGeometry>();
+  private readonly matrixScratch = new Float32Array(16);
 
   private framebuffer: WebGLFramebuffer | null = null;
   private colorTexture: WebGLTexture | null = null;
@@ -230,6 +364,9 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
   private targetWidth = 0;
   private targetHeight = 0;
   private readback = new Uint8Array(0);
+  private maxTextureSize = 0;
+  private fastDraws = 0;
+  private legacyDraws = 0;
   private disposed = false;
   private failed = false;
 
@@ -243,6 +380,7 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     this.sharedGl = sharedGl;
     this.gl = gl;
     this.program = program;
+    this.fastProgram = createGlProgram(gl, TRANSFORM_VERTEX_SHADER, FRAGMENT_SHADER, "M3G WebGL");
     this.onContextLost = (event: Event) => {
       event.preventDefault();
       // 场景纹理/program/FBO 随上下文丢失失效，残留的叠加层标记也一并清掉；
@@ -287,11 +425,34 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
-  private uniform(name: string): WebGLUniformLocation | null {
-    if (!this.uniforms.has(name)) {
-      this.uniforms.set(name, this.gl.getUniformLocation(this.program, name));
+  private uniform(name: string, fast = false): WebGLUniformLocation | null {
+    const map = fast ? this.fastUniforms : this.uniforms;
+    if (!map.has(name)) {
+      map.set(name, this.gl.getUniformLocation(fast ? this.fastProgram : this.program, name));
     }
-    return this.uniforms.get(name) ?? null;
+    return map.get(name) ?? null;
+  }
+
+  /** 上传行主序 Mat4 到 GLSL 列主序 uniform mat4。 */
+  private uploadMatrix(name: string, m: readonly number[], fast: boolean): void {
+    const a = this.matrixScratch;
+    a[0] = m[0] ?? 0;
+    a[1] = m[4] ?? 0;
+    a[2] = m[8] ?? 0;
+    a[3] = m[12] ?? 0;
+    a[4] = m[1] ?? 0;
+    a[5] = m[5] ?? 0;
+    a[6] = m[9] ?? 0;
+    a[7] = m[13] ?? 0;
+    a[8] = m[2] ?? 0;
+    a[9] = m[6] ?? 0;
+    a[10] = m[10] ?? 0;
+    a[11] = m[14] ?? 0;
+    a[12] = m[3] ?? 0;
+    a[13] = m[7] ?? 0;
+    a[14] = m[11] ?? 0;
+    a[15] = m[15] ?? 0;
+    this.gl.uniformMatrix4fv(this.uniform(name, fast), false, a);
   }
 
   private ensureTarget(width: number, height: number): void {
@@ -358,13 +519,21 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     width: number;
     height: number;
     revision: number;
-  }): WebGLTexture {
+  }): TextureCacheEntry {
     const gl = this.gl;
     let entry = this.textureCache.get(image);
     if (!entry) {
       const texture = gl.createTexture();
       if (!texture) throw new Error("M3G WebGL 创建纹理失败");
-      entry = { texture, width: 0, height: 0, revision: -1 };
+      entry = {
+        texture,
+        width: 0,
+        height: 0,
+        revision: -1,
+        filter: -1,
+        wrapS: -1,
+        wrapT: -1,
+      };
       this.textureCache.set(image, entry);
     }
     if (entry.width !== image.width || entry.height !== image.height || entry.revision !== image.revision) {
@@ -375,7 +544,135 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
       entry.height = image.height;
       entry.revision = image.revision;
     }
-    return entry.texture;
+    return entry;
+  }
+
+  private geometryFor(view: M3gRenderView, draw: M3gDrawCall): CachedGeometry | null {
+    const gl = this.gl;
+    const vertices = draw.vertices;
+    const triangles = draw.triangles;
+    let byTriangles = this.geometryCache.get(vertices);
+    if (!byTriangles) {
+      byTriangles = new Map();
+      this.geometryCache.set(vertices, byTriangles);
+    }
+    const positions = vertices.positions;
+    const normals = vertices.normals;
+    const colors = vertices.colors;
+    const tex0 = vertices.texCoords[0] ?? null;
+    const tex1 = vertices.texCoords[1] ?? null;
+    const signature: GeometrySignature = {
+      bufferRevision: vertices.revision,
+      positions,
+      positionsRevision: positions?.revision ?? -1,
+      normals,
+      normalsRevision: normals?.revision ?? -1,
+      colors,
+      colorsRevision: colors?.revision ?? -1,
+      tex0,
+      tex0Revision: tex0?.array.revision ?? -1,
+      tex1,
+      tex1Revision: tex1?.array.revision ?? -1,
+      triangles,
+      trianglesLength: triangles.triangles.length,
+    };
+    let cached = byTriangles.get(triangles);
+    if (cached && this.sameGeometrySignature(cached.signature, signature)) return cached;
+    const geometry = prepareM3gBackendGeometry(view, draw);
+    if (!geometry || geometry.vertexCount === 0) return null;
+    const reuse = cached !== undefined;
+    if (!cached) {
+      const vao = gl.createVertexArray();
+      const vbo = gl.createBuffer();
+      const ibo = gl.createBuffer();
+      if (!vao || !vbo || !ibo) {
+        if (vao) gl.deleteVertexArray(vao);
+        if (vbo) gl.deleteBuffer(vbo);
+        if (ibo) gl.deleteBuffer(ibo);
+        throw new Error("M3G WebGL 创建几何缓存失败");
+      }
+      cached = {
+        vao,
+        vbo,
+        ibo,
+        vertexCount: 0,
+        indexCount: 0,
+        signature,
+      };
+      byTriangles.set(triangles, cached);
+      this.allGeometry.add(cached);
+    }
+    gl.bindVertexArray(cached.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cached.vbo);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      geometry.vertices,
+      reuse ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW,
+    );
+    const stride = 14 * Float32Array.BYTES_PER_ELEMENT;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 24);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 2, gl.FLOAT, false, stride, 40);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 2, gl.FLOAT, false, stride, 48);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cached.ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geometry.indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    cached.vertexCount = geometry.vertexCount;
+    cached.indexCount = geometry.indices.length;
+    cached.signature = signature;
+    return cached;
+  }
+
+  private sameGeometrySignature(a: GeometrySignature, b: GeometrySignature): boolean {
+    return (
+      a.bufferRevision === b.bufferRevision &&
+      a.positions === b.positions &&
+      a.positionsRevision === b.positionsRevision &&
+      a.normals === b.normals &&
+      a.normalsRevision === b.normalsRevision &&
+      a.colors === b.colors &&
+      a.colorsRevision === b.colorsRevision &&
+      a.tex0 === b.tex0 &&
+      a.tex0Revision === b.tex0Revision &&
+      a.tex1 === b.tex1 &&
+      a.tex1Revision === b.tex1Revision &&
+      a.triangles === b.triangles &&
+      a.trianglesLength === b.trianglesLength
+    );
+  }
+
+  private uploadLightingUniforms(lighting: M3gBackendLightingData | null): void {
+    const gl = this.gl;
+    const count = lighting?.count ?? 0;
+    gl.uniform1i(this.uniform("uLightCount", true), count > 8 ? 0 : count);
+    gl.uniform3f(
+      this.uniform("uSceneAmbient", true),
+      lighting?.ambient[0] ?? 0,
+      lighting?.ambient[1] ?? 0,
+      lighting?.ambient[2] ?? 0,
+    );
+    if (!lighting || lighting.count === 0 || lighting.count > 8) return;
+    gl.uniform1iv(this.uniform("uLightType[0]", true), lighting.types);
+    gl.uniform3fv(this.uniform("uLightColor[0]", true), lighting.colors);
+    gl.uniform3fv(this.uniform("uLightPos[0]", true), lighting.positions);
+    gl.uniform3fv(this.uniform("uLightDir[0]", true), lighting.directions);
+    gl.uniform3fv(this.uniform("uLightAtten[0]", true), lighting.attenuations);
+    gl.uniform2fv(this.uniform("uLightSpot[0]", true), lighting.spots);
+  }
+
+  private rgbaComponents(argb: number): [number, number, number, number] {
+    return [
+      ((argb >>> 16) & 0xff) / 255,
+      ((argb >>> 8) & 0xff) / 255,
+      (argb & 0xff) / 255,
+      ((argb >>> 24) & 0xff) / 255,
+    ];
   }
 
   renderFrame(frame: M3gRenderFrame): boolean {
@@ -399,7 +696,10 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     if (target.width <= 0 || target.height <= 0) return false;
     const gl = this.gl;
     if (gl.isContextLost()) return false;
-    const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    if (this.maxTextureSize === 0) {
+      this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    }
+    const maxSize = this.maxTextureSize;
     if (target.width > maxSize || target.height > maxSize) return false;
     for (const draw of frame.draws) {
       if (draw.appearance.compositingMode?.blending === 67) return false; // MODULATE_X2
@@ -464,16 +764,56 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     }
 
     gl.useProgram(this.program);
-    gl.bindVertexArray(this.vao);
     gl.uniform4f(this.uniform("uViewport"), vp.x, vp.y, vp.width, vp.height);
     gl.uniform2f(this.uniform("uTargetSize"), width, height);
     gl.uniform2f(this.uniform("uDepth"), view.depthNear, view.depthFar);
+    gl.uniform1i(this.uniform("uTex0"), 0);
+    gl.uniform1i(this.uniform("uTex1"), 1);
+
+    const lightingData = prepareM3gBackendLighting(view.lighting);
+    gl.useProgram(this.fastProgram);
+    gl.uniform4f(this.uniform("uViewport", true), vp.x, vp.y, vp.width, vp.height);
+    gl.uniform2f(this.uniform("uTargetSize", true), width, height);
+    gl.uniform2f(this.uniform("uDepth", true), view.depthNear, view.depthFar);
+    gl.uniform1i(this.uniform("uTex0", true), 0);
+    gl.uniform1i(this.uniform("uTex1", true), 1);
+    gl.uniform1i(this.uniform("uHasLighting", true), lightingData ? 1 : 0);
+    this.uploadLightingUniforms(lightingData);
+    let activeFast = true;
 
     for (const draw of frame.draws) {
-      const prepared = prepareM3gBackendDraw(view, draw);
-      if (prepared.vertexCount === 0) continue;
       const appearance = draw.appearance;
-      const polygon = appearance.polygonMode;
+      const polygon = appearance?.polygonMode;
+      const vertices = draw.vertices;
+      const triangles = draw.triangles;
+      const flatShading = (polygon?.shading ?? 165) === 164;
+      const fastEligible =
+        Boolean(appearance) &&
+        !draw.morph &&
+        !draw.skin &&
+        Boolean(vertices?.positions) &&
+        vertices.vertexCount() > 0 &&
+        (triangles?.triangles.length ?? 0) > 0 &&
+        !(view.lighting && (!vertices.normals || flatShading)) &&
+        !(lightingData && lightingData.count > 8);
+      let geometry: CachedGeometry | null = null;
+      let legacyPrepared: ReturnType<typeof prepareM3gBackendDraw> | null = null;
+      let textures: readonly TextureUnitInfo[];
+      if (fastEligible) geometry = this.geometryFor(view, draw);
+      if (geometry) {
+        textures = prepareM3gBackendTextures(draw);
+      } else {
+        legacyPrepared = prepareM3gBackendDraw(view, draw);
+        if (legacyPrepared.vertexCount === 0) continue;
+        textures = legacyPrepared.textures;
+      }
+      const isFast = geometry !== null;
+      if (isFast) this.fastDraws += 1;
+      else this.legacyDraws += 1;
+      if (activeFast !== isFast) {
+        gl.useProgram(isFast ? this.fastProgram : this.program);
+        activeFast = isFast;
+      }
       const culling = polygon?.culling ?? 160;
       const winding = polygon?.winding ?? 168;
       if (culling === 162) {
@@ -484,7 +824,7 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
         gl.frontFace(winding === 169 ? gl.CCW : gl.CW);
       }
 
-      const composite = appearance.compositingMode;
+      const composite = appearance?.compositingMode;
       const blending = composite?.blending ?? 68;
       const depthTest = target.depthEnabled && (composite?.depthTest ?? true);
       const depthWrite = target.depthEnabled && (composite?.depthWrite ?? true);
@@ -517,53 +857,56 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
         }
       }
 
-      gl.uniform1f(this.uniform("uAlphaFactor"), draw.alphaFactor);
-      gl.uniform1f(this.uniform("uAlphaThreshold"), composite?.alphaThreshold ?? 0);
+      gl.uniform1f(this.uniform("uAlphaFactor", isFast), draw.alphaFactor);
+      gl.uniform1f(this.uniform("uAlphaThreshold", isFast), composite?.alphaThreshold ?? 0);
 
-      const fog = appearance.fog;
+      const fog = appearance?.fog;
       if (fog) {
         const fogMode = fog.mode === 81 ? 1 : 2;
-        gl.uniform1i(this.uniform("uFogMode"), fogMode);
+        gl.uniform1i(this.uniform("uFogMode", isFast), fogMode);
         gl.uniform3f(
-          this.uniform("uFogColor"),
+          this.uniform("uFogColor", isFast),
           ((fog.color >>> 16) & 0xff) / 255,
           ((fog.color >>> 8) & 0xff) / 255,
           (fog.color & 0xff) / 255,
         );
-        gl.uniform2f(this.uniform("uFogNearFar"), fog.near, fog.far);
-        gl.uniform1f(this.uniform("uFogDensity"), fog.density);
+        gl.uniform2f(this.uniform("uFogNearFar", isFast), fog.near, fog.far);
+        gl.uniform1f(this.uniform("uFogDensity", isFast), fog.density);
       } else {
-        gl.uniform1i(this.uniform("uFogMode"), 0);
+        gl.uniform1i(this.uniform("uFogMode", isFast), 0);
       }
 
       for (let unit = 0; unit < 2; unit += 1) {
-        const info = prepared.textures[unit];
+        const info = textures[unit];
         const has = info ? 1 : 0;
-        gl.uniform1i(this.uniform(unit === 0 ? "uHasTex0" : "uHasTex1"), has);
+        gl.uniform1i(this.uniform(unit === 0 ? "uHasTex0" : "uHasTex1", isFast), has);
         if (!info) {
           gl.activeTexture(unit === 0 ? gl.TEXTURE0 : gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, this.dummyTexture);
           continue;
         }
-        const texture = this.uploadTexture(info.image);
+        const entry = this.uploadTexture(info.image);
         const state = info.state;
         gl.activeTexture(unit === 0 ? gl.TEXTURE0 : gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.bindTexture(gl.TEXTURE_2D, entry.texture);
         const filter = state.imageFilter === 210 ? gl.NEAREST : gl.LINEAR;
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-        gl.texParameteri(
-          gl.TEXTURE_2D,
-          gl.TEXTURE_WRAP_S,
-          info.wrapS === 241 ? gl.REPEAT : gl.CLAMP_TO_EDGE,
-        );
-        gl.texParameteri(
-          gl.TEXTURE_2D,
-          gl.TEXTURE_WRAP_T,
-          info.wrapT === 241 ? gl.REPEAT : gl.CLAMP_TO_EDGE,
-        );
+        if (entry.filter !== filter) {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+          entry.filter = filter;
+        }
+        const wrapS = info.wrapS === 241 ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+        if (entry.wrapS !== wrapS) {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
+          entry.wrapS = wrapS;
+        }
+        const wrapT = info.wrapT === 241 ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+        if (entry.wrapT !== wrapT) {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapT);
+          entry.wrapT = wrapT;
+        }
         const m = info.matrix;
-        gl.uniformMatrix3fv(this.uniform(unit === 0 ? "uTexMatrix0" : "uTexMatrix1"), false, [
+        gl.uniformMatrix3fv(this.uniform(unit === 0 ? "uTexMatrix0" : "uTexMatrix1", isFast), false, [
           m[0]!,
           m[4]!,
           m[12]!,
@@ -575,28 +918,73 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
           m[15]!,
         ]);
         gl.uniform1i(
-          this.uniform(unit === 0 ? "uTexBlend0" : "uTexBlend1"),
+          this.uniform(unit === 0 ? "uTexBlend0" : "uTexBlend1", isFast),
           info.blend,
         );
         gl.uniform1i(
-          this.uniform(unit === 0 ? "uTexFormat0" : "uTexFormat1"),
+          this.uniform(unit === 0 ? "uTexFormat0" : "uTexFormat1", isFast),
           info.format,
         );
         gl.uniform3f(
-          this.uniform(unit === 0 ? "uTexColor0" : "uTexColor1"),
+          this.uniform(unit === 0 ? "uTexColor0" : "uTexColor1", isFast),
           info.blendR,
           info.blendG,
           info.blendB,
         );
       }
-      gl.uniform1i(this.uniform("uTex0"), 0);
-      gl.uniform1i(this.uniform("uTex1"), 1);
 
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, prepared.vertices, gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, prepared.vertexCount);
+      if (isFast && geometry) {
+        const material = appearance.material;
+        const hasColors = vertices.colors !== null;
+        const tracking = material ? material.vertexColorTracking && hasColors : false;
+        let colorMode: number;
+        if (hasColors) colorMode = !material || tracking ? 0 : 1;
+        else colorMode = material && !tracking ? 1 : 2;
+        const materialColor = material ? this.rgbaComponents(material.diffuse) : ([0, 0, 0, 0] as const);
+        const defaultColor = this.rgbaComponents(vertices.defaultColor);
+        const ambientColor = material ? this.rgbaComponents(material.ambient) : ([0, 0, 0, 0] as const);
+        const emissiveColor = material ? this.rgbaComponents(material.emissive) : ([0, 0, 0, 0] as const);
+        this.uploadMatrix("uProjection", view.projection, true);
+        this.uploadMatrix("uViewMatrix", view.viewMatrix, true);
+        this.uploadMatrix("uModelMatrix", draw.modelMatrix, true);
+        gl.uniform1i(this.uniform("uColorMode", true), colorMode);
+        gl.uniform4f(
+          this.uniform("uMaterialDiffuse", true),
+          materialColor[0],
+          materialColor[1],
+          materialColor[2],
+          materialColor[3],
+        );
+        gl.uniform4f(
+          this.uniform("uDefaultColor", true),
+          defaultColor[0],
+          defaultColor[1],
+          defaultColor[2],
+          defaultColor[3],
+        );
+        gl.uniform4f(
+          this.uniform("uMaterialAmbient", true),
+          ambientColor[0],
+          ambientColor[1],
+          ambientColor[2],
+          ambientColor[3],
+        );
+        gl.uniform4f(
+          this.uniform("uMaterialEmissive", true),
+          emissiveColor[0],
+          emissiveColor[1],
+          emissiveColor[2],
+          emissiveColor[3],
+        );
+        gl.bindVertexArray(geometry.vao);
+        gl.drawElements(gl.TRIANGLES, geometry.indexCount, gl.UNSIGNED_SHORT, 0);
+      } else if (legacyPrepared) {
+        gl.bindVertexArray(this.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, legacyPrepared.vertices, gl.DYNAMIC_DRAW);
+        gl.drawArrays(gl.TRIANGLES, 0, legacyPrepared.vertexCount);
+      }
     }
-
     gl.bindVertexArray(null);
     gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -639,6 +1027,14 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     };
   }
 
+  getStats(): M3gBackendStats {
+    return {
+      fastDraws: this.fastDraws,
+      legacyDraws: this.legacyDraws,
+      geometryCacheSize: this.allGeometry.size,
+    };
+  }
+
   transferGpuFrame(
     sourcePixels: Uint8ClampedArray,
     targetPixels: Uint8ClampedArray,
@@ -677,12 +1073,19 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     this.contextTarget?.removeEventListener("webglcontextlost", this.onContextLost);
     this.clearOverlayFlags();
     this.deleteTarget();
+    for (const geometry of this.allGeometry) {
+      gl.deleteVertexArray(geometry.vao);
+      gl.deleteBuffer(geometry.vbo);
+      gl.deleteBuffer(geometry.ibo);
+    }
+    this.allGeometry.clear();
     for (const entry of this.textureCache.values()) gl.deleteTexture(entry.texture);
     this.textureCache.clear();
     gl.deleteTexture(this.dummyTexture);
     gl.deleteBuffer(this.vbo);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.program);
+    gl.deleteProgram(this.fastProgram);
     if (this.ownedCanvas) {
       this.ownedCanvas.width = 0;
       this.ownedCanvas.height = 0;
@@ -695,6 +1098,7 @@ export interface WebM3gBackendSlot extends WebM3gRenderBackend {
   readonly kind: string;
   readonly active: WebM3gRenderBackend | null;
   set(backend: WebM3gRenderBackend | null): void;
+  getStats(): M3gBackendStats | null;
 }
 
 export function createM3gBackendSlot(): WebM3gBackendSlot {
@@ -725,9 +1129,12 @@ export function createM3gBackendSlot(): WebM3gBackendSlot {
     invalidateGpuFrame(pixels) {
       current?.invalidateGpuFrame?.(pixels);
     },
-    getCompositedFrame(pixels) {
-      return current?.getCompositedFrame(pixels) ?? null;
-    },
+  getCompositedFrame(pixels) {
+    return current?.getCompositedFrame(pixels) ?? null;
+  },
+  getStats() {
+    return current?.getStats?.() ?? null;
+  },
     dispose() {
       if (disposed) return;
       disposed = true;

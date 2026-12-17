@@ -188,6 +188,9 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
       get m3gRenderer() {
         return m3gSlot.active?.kind ?? null;
       },
+      get m3gStats() {
+        return m3gSlot.getStats();
+      },
     };
   }
 
