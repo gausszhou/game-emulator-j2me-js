@@ -3,6 +3,7 @@ import {
   type M3gRenderBackend,
   type M3gRenderFrame,
 } from "@gausszhou/j2me";
+import type { GpuTextureFrame } from "./presenter.ts";
 
 export type M3gBackendPreference = "auto" | "webgl" | "software";
 
@@ -224,11 +225,28 @@ function linkProgram(gl: AnyGl, vertex: string, fragment: string): WebGLProgram 
   return program;
 }
 
+export interface WebM3gRenderBackend extends M3gRenderBackend {
+  /** 返回目标 Surface 最近的 GPU 场景纹理；帧呈现器可直接采样合成。 */
+  getCompositedFrame(pixels: Uint8ClampedArray): GpuTextureFrame | null;
+}
+
+export interface SharedM3gWebGl {
+  readonly gl: WebGL2RenderingContext;
+}
+
+interface SurfaceGpuFrame {
+  readonly texture: WebGLTexture;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** 可选的 M3G WebGL2 光栅化后端。 */
-class WebGlM3gBackend implements M3gRenderBackend {
+class WebGlM3gBackend implements WebM3gRenderBackend {
   readonly kind = "webgl2";
-  private readonly canvas: HTMLCanvasElement;
+  private readonly ownedCanvas: HTMLCanvasElement | null;
+  private readonly sharedGl: WebGL2RenderingContext | null;
   private readonly gl: AnyGl;
+  private readonly surfaceFrames = new Map<Uint8ClampedArray, SurfaceGpuFrame>();
   private readonly program: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly vbo: WebGLBuffer;
@@ -245,8 +263,14 @@ class WebGlM3gBackend implements M3gRenderBackend {
   private disposed = false;
   private failed = false;
 
-  constructor(canvas: HTMLCanvasElement, gl: AnyGl, program: WebGLProgram) {
-    this.canvas = canvas;
+  constructor(
+    ownedCanvas: HTMLCanvasElement | null,
+    sharedGl: WebGL2RenderingContext | null,
+    gl: AnyGl,
+    program: WebGLProgram,
+  ) {
+    this.ownedCanvas = ownedCanvas;
+    this.sharedGl = sharedGl;
     this.gl = gl;
     this.program = program;
     const vao = gl.createVertexArray();
@@ -330,6 +354,7 @@ class WebGlM3gBackend implements M3gRenderBackend {
     this.depthBuffer = null;
     this.targetWidth = 0;
     this.targetHeight = 0;
+    this.surfaceFrames.clear();
   }
 
   private uploadTexture(image: {
@@ -400,6 +425,10 @@ class WebGlM3gBackend implements M3gRenderBackend {
       vp.clipY === 0 &&
       vp.clipWidth === width &&
       vp.clipHeight === height;
+    const directCompose = Boolean(
+      this.sharedGl && target.gpuComposable === true && fullClear,
+    );
+    this.surfaceFrames.delete(target.pixels);
 
     // 先把目标已有像素作为底图上传，保留视口外的内容；整屏清屏时可以跳过。
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -568,6 +597,18 @@ class WebGlM3gBackend implements M3gRenderBackend {
 
     gl.bindVertexArray(null);
     gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    if (directCompose) {
+      // 场景留在 GPU 纹理里；CPU Surface 只保存 releaseTarget 之后的 2D 叠加层。
+      target.pixels.fill(0);
+      this.surfaceFrames.set(target.pixels, {
+        texture: colorTexture,
+        width,
+        height,
+      });
+      return true;
+    }
 
     // 读回整帧到核心 Surface（rgba8 / top-down 行序）。
     const bytes = width * height * 4;
@@ -577,6 +618,29 @@ class WebGlM3gBackend implements M3gRenderBackend {
     target.pixels.set(this.readback);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;
+  }
+
+  getCompositedFrame(pixels: Uint8ClampedArray): GpuTextureFrame | null {
+    if (this.disposed || this.failed || !this.sharedGl) return null;
+    const frame = this.surfaceFrames.get(pixels);
+    if (!frame) return null;
+    return {
+      gl: this.sharedGl,
+      texture: frame.texture,
+      width: frame.width,
+      height: frame.height,
+    };
+  }
+
+  transferGpuFrame(sourcePixels: Uint8ClampedArray, targetPixels: Uint8ClampedArray): void {
+    if (this.disposed) return;
+    const frame = this.surfaceFrames.get(sourcePixels);
+    if (frame) this.surfaceFrames.set(targetPixels, frame);
+    else this.surfaceFrames.delete(targetPixels);
+  }
+
+  invalidateGpuFrame(pixels: Uint8ClampedArray): void {
+    this.surfaceFrames.delete(pixels);
   }
 
   dispose(): void {
@@ -590,8 +654,10 @@ class WebGlM3gBackend implements M3gRenderBackend {
     gl.deleteBuffer(this.vbo);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.program);
-    this.canvas.width = 0;
-    this.canvas.height = 0;
+    if (this.ownedCanvas) {
+      this.ownedCanvas.width = 0;
+      this.ownedCanvas.height = 0;
+    }
   }
 }
 
@@ -600,32 +666,45 @@ class WebGlM3gBackend implements M3gRenderBackend {
  */
 export function createM3gWebGlBackend(
   preference: M3gBackendPreference = "auto",
-): M3gRenderBackend | null {
-  if (preference === "software" || typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  const attributes: WebGLContextAttributes = {
-    alpha: true,
-    antialias: false,
-    depth: false,
-    stencil: false,
-    premultipliedAlpha: false,
-    preserveDrawingBuffer: false,
-  };
-  try {
-    const gl = canvas.getContext("webgl2", attributes) as WebGL2RenderingContext | null;
+  shared?: SharedM3gWebGl,
+): WebM3gRenderBackend | null {
+  if (preference === "software") return null;
+  let ownedCanvas: HTMLCanvasElement | null = null;
+  let gl: WebGL2RenderingContext | null = shared?.gl ?? null;
+  if (!gl) {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    const attributes: WebGLContextAttributes = {
+      alpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: false,
+      preserveDrawingBuffer: false,
+    };
+    gl = canvas.getContext("webgl2", attributes) as WebGL2RenderingContext | null;
     if (!gl) return null;
+    ownedCanvas = canvas;
+  }
+  try {
     if (preference === "auto") {
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
       const renderer = debug
         ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
         : String(gl.getParameter(gl.RENDERER));
       if (/swiftshader|llvmpipe|software/i.test(renderer)) {
-        gl.getExtension("WEBGL_lose_context")?.loseContext();
+        // 共享上下文属于宿主呈现器，不能在这里丢掉它。
+        if (ownedCanvas) gl.getExtension("WEBGL_lose_context")?.loseContext();
         return null;
       }
     }
     const program = linkProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
-    return new WebGlM3gBackend(canvas, gl, program);
+    return new WebGlM3gBackend(
+      ownedCanvas,
+      shared ? gl : null,
+      gl,
+      program,
+    );
   } catch (error) {
     console.warn("[m3g] 无法初始化 WebGL2 后端，使用软件光栅器", error);
     return null;

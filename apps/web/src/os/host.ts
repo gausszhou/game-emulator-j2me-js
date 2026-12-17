@@ -11,7 +11,7 @@ import {
 import { SymbianUi, type SymbianUiIntent } from "@gausszhou/j2me-symbian-ui";
 import type { OsStorage } from "@gausszhou/j2me-symbian";
 import type { AppRecord, PackageRecord } from "@gausszhou/j2me-symbian";
-import { diagnostics, type FileStorage, type HostServices, type M3gRenderBackend, type PersistedStore, type PimStorage } from "@gausszhou/j2me";
+import { diagnostics, type FileStorage, type HostServices, type PersistedStore, type PimStorage } from "@gausszhou/j2me";
 import { isSampleInstalled, type SampleGame } from "../samples.ts";
 import { BrowserAudio, loadAudioStyle, loadVolume, type AudioStyle } from "../emulator/audio.ts";
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
@@ -19,7 +19,11 @@ import {
   createOffscreenPresenter,
   type FramePresenter,
 } from "../emulator/presenter.ts";
-import { createM3gWebGlBackend, readM3gBackendPreference } from "../emulator/m3gBackend.ts";
+import {
+  createM3gWebGlBackend,
+  readM3gBackendPreference,
+  type WebM3gRenderBackend,
+} from "../emulator/m3gBackend.ts";
 import { loadRendererMode, type RendererMode } from "../emulator/rendererMode.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
@@ -94,7 +98,7 @@ export class OsHost {
   private readonly canvas: HTMLCanvasElement;
   private readonly ui: SymbianUi;
   private appFramePresenter: FramePresenter;
-  private m3gBackend: M3gRenderBackend | null;
+  private m3gBackend: WebM3gRenderBackend | null;
   private rendererMode: RendererMode;
   private readonly storage: OsStorage;
   private readonly maxTasks: number;
@@ -196,14 +200,17 @@ export class OsHost {
     this.appFramePresenter = createOffscreenPresenter(
       this.rendererMode === "webgl" ? "webgl" : "2d",
     );
+    const m3gPreference = readM3gBackendPreference();
+    const sharedGl = this.appFramePresenter.webgl2Context;
     this.m3gBackend =
-      this.rendererMode === "webgl"
-        ? createM3gWebGlBackend(readM3gBackendPreference())
+      this.rendererMode === "webgl" && m3gPreference !== "software"
+        ? createM3gWebGlBackend(m3gPreference, sharedGl ? { gl: sharedGl } : undefined)
         : null;
     this.ui = new SymbianUi(this.canvas, {
       fontMode: this.fontRenderMode,
       presentAppFrame: (surface) => {
-        this.appFramePresenter.present(surface, this.renderFilter);
+        const gpuFrame = this.m3gBackend?.getCompositedFrame(surface.pixels) ?? null;
+        this.appFramePresenter.present(surface, this.renderFilter, gpuFrame);
         return this.appFramePresenter.canvas;
       },
       filterPixels: (pixels, width, height) => {
@@ -314,13 +321,18 @@ export class OsHost {
     if (mode === this.rendererMode) return;
     this.rendererMode = mode;
     this.appFramePresenter.dispose();
+    this.m3gBackend?.dispose();
+    this.m3gBackend = null;
     this.appFramePresenter = createOffscreenPresenter(mode === "webgl" ? "webgl" : "2d");
-    if (mode === "canvas2d") {
-      this.m3gBackend?.dispose();
-      this.m3gBackend = null;
-    } else if (!this.m3gBackend) {
+    if (mode === "webgl") {
       const preference = readM3gBackendPreference();
-      if (preference !== "software") this.m3gBackend = createM3gWebGlBackend(preference);
+      if (preference !== "software") {
+        const sharedGl = this.appFramePresenter.webgl2Context;
+        this.m3gBackend = createM3gWebGlBackend(
+          preference,
+          sharedGl ? { gl: sharedGl } : undefined,
+        );
+      }
     }
     this.present();
   }

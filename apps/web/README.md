@@ -51,7 +51,7 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：browser（默认）/ pixel，持久化到 `localStorage` 的 `j2me:font-render` |
 | `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |
 | `src/emulator/presenter.ts` | 帧呈现器：优先 WebGL2/WebGL1 零拷贝纹理上传 + shader LCD 滤镜，自动回落到 2D Canvas；支持 `?renderer=2d` 强制旧路径 |
-| `src/emulator/m3gBackend.ts` | M3G 可选 WebGL2 光栅化后端：CPU 准备顶点、GPU 做深度/纹理/雾/混合并回写 Surface；`?m3g=software` 可关闭，软件 GL 默认不启用 |
+| `src/emulator/m3gBackend.ts` | M3G 可选 WebGL2 光栅化后端：CPU 准备顶点、GPU 做深度/纹理/雾/混合；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；`?m3g=software` 可关闭，软件 GL 默认不启用 |
 | `src/emulator/rendererMode.ts` | 渲染器设置：Canvas2D / WebGL 选择与持久化（`localStorage` 的 `j2me:renderer`），支持 `?renderer=` 覆盖 |
 | `src/emulator/skeleton.ts` | 未加载游戏时的占位画面 |
 | `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器：挂载 zrender 渲染器、转发按键/点击意图、管理任务 |

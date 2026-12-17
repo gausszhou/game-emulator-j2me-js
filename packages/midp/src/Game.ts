@@ -2,6 +2,7 @@ import { ClassFile, ConstantPool, JavaException, type MethodInfo, type Runtime }
 import { Graphics } from "./Graphics.ts";
 import { Surface } from "@gausszhou/j2me-pal";
 import type { Image } from "./Image.ts";
+import type { M3gRenderBackend } from "./m3g/backend.ts";
 
 /**
  * MIDP 2.0 `lcdui.game` 的游戏层（M4）。
@@ -89,6 +90,8 @@ export interface GameCanvasHost {
   readonly height: number;
   readonly surface: Surface;
   repaintRequested: boolean;
+  /** 可选 M3G 后端：flushGraphics 时迁移 GPU 帧关联。 */
+  readonly m3gBackend?: M3gRenderBackend;
 }
 
 export function installGame(
@@ -269,6 +272,7 @@ export function installGame(
       target.set(source.length === length ? source : source.subarray(0, length));
       if (target.length > length) target.fill(0, length);
     }
+    host.m3gBackend?.transferGpuFrame?.(source, target);
     host.repaintRequested = true;
     return undefined;
   });

@@ -202,7 +202,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     const active = ensurePresenter();
     if (!active) return;
     lastPresented = { surface, filter };
-    active.present(surface, filter);
+    const gpuFrame = m3gBackend?.getCompositedFrame(surface.pixels) ?? null;
+    active.present(surface, filter, gpuFrame);
   }
 
   // 切换渲染器会替换 canvas（同一 canvas 不能从 WebGL context 切回 2D），
@@ -213,6 +214,8 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       presenter.dispose();
       presenter = null;
     }
+    m3gBackend?.dispose();
+    m3gBackend = null;
     if (!next) return;
     if (host && !host.destroyed) present();
     else if (lastPresented) presentSurface(lastPresented.surface, lastPresented.filter);
@@ -230,6 +233,14 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         return presenter?.kind ?? null;
       },
       snapshot() {
+        const captured = presenter?.capture?.();
+        if (captured) {
+          return {
+            width: captured.width,
+            height: captured.height,
+            pixels: Array.from(captured.pixels),
+          };
+        }
         const frame = lastPresented;
         if (!frame) return null;
         const pixels = new Uint8ClampedArray(frame.surface.pixels);
@@ -388,7 +399,12 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
       if (!m3gBackend && rendererMode.value === "webgl") {
         const m3gPreference = readM3gBackendPreference();
         if (m3gPreference !== "software") {
-          m3gBackend = createM3gWebGlBackend(m3gPreference);
+          const activePresenter = ensurePresenter();
+          const sharedGl = activePresenter?.webgl2Context;
+          m3gBackend = createM3gWebGlBackend(
+            m3gPreference,
+            sharedGl ? { gl: sharedGl } : undefined,
+          );
         }
       }
       const appHost = new DisplayHost(
@@ -652,18 +668,33 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
     if (!sourceCanvas) return false;
     try {
       // WebGL canvas 在 preserveDrawingBuffer=false 时合成后缓冲会被清空，
-      // 直接从当前核心 Surface 重新合成一张 2D 画布再导出。
+      // 优先从呈现器读回实际合成画面；旧路径从核心 Surface 重新合成。
       let target = sourceCanvas;
-      if (sourceCanvas === canvas.value && presenter && presenter.kind !== "2d" && lastPresented) {
-        const { surface, filter } = lastPresented;
-        target = document.createElement("canvas");
-        target.width = surface.width;
-        target.height = surface.height;
-        const context = target.getContext("2d");
-        if (context) {
-          const pixels = new Uint8ClampedArray(surface.pixels);
-          applyRenderFilter(pixels, surface.width, surface.height, filter);
-          context.putImageData(new ImageData(pixels, surface.width, surface.height), 0, 0);
+      if (sourceCanvas === canvas.value && presenter && presenter.kind !== "2d") {
+        const captured = presenter.capture?.();
+        if (captured) {
+          target = document.createElement("canvas");
+          target.width = captured.width;
+          target.height = captured.height;
+          const context = target.getContext("2d");
+          if (context) {
+            context.putImageData(
+              new ImageData(captured.pixels as Uint8ClampedArray<ArrayBuffer>, captured.width, captured.height),
+              0,
+              0,
+            );
+          }
+        } else if (lastPresented) {
+          const { surface, filter } = lastPresented;
+          target = document.createElement("canvas");
+          target.width = surface.width;
+          target.height = surface.height;
+          const context = target.getContext("2d");
+          if (context) {
+            const pixels = new Uint8ClampedArray(surface.pixels);
+            applyRenderFilter(pixels, surface.width, surface.height, filter);
+            context.putImageData(new ImageData(pixels, surface.width, surface.height), 0, 0);
+          }
         }
       }
       const blob = await new Promise<Blob | null>((resolve) =>

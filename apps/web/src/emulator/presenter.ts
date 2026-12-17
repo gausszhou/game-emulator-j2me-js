@@ -10,12 +10,30 @@ export interface PixelSurface {
 export type PresenterKind = "webgl2" | "webgl" | "2d";
 export type RendererPreference = "auto" | "webgl" | "2d";
 
+/** 由 M3G GPU 后端持有的场景纹理；与呈现器共享 WebGL 上下文时可直接合成。 */
+export interface GpuTextureFrame {
+  readonly gl: WebGL2RenderingContext;
+  readonly texture: WebGLTexture;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface CapturedFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: Uint8ClampedArray;
+}
+
 /** 把核心 Surface 呈现到一块 canvas 上的宿主侧呈现器。 */
 export interface FramePresenter {
   readonly kind: PresenterKind;
   /** 呈现目标；OS 模式把它交给 zrender 作为应用帧源。 */
   readonly canvas: HTMLCanvasElement;
-  present(surface: PixelSurface, filter: RenderFilter): void;
+  /** WebGL2 呈现器暴露上下文，供 M3G 后端共享纹理避免整帧回读。 */
+  readonly webgl2Context?: WebGL2RenderingContext;
+  present(surface: PixelSurface, filter: RenderFilter, gpuFrame?: GpuTextureFrame | null): void;
+  /** 按需读回当前画面（截图 / e2e 探针），热路径不使用。 */
+  capture?(): CapturedFrame | null;
   dispose(): void;
 }
 
@@ -49,7 +67,7 @@ class Canvas2dPresenter implements FramePresenter {
     this.context = context;
   }
 
-  present(surface: PixelSurface, filter: RenderFilter): void {
+  present(surface: PixelSurface, filter: RenderFilter, _gpuFrame?: GpuTextureFrame | null): void {
     if (this.disposed) return;
     const { width, height, pixels: source } = surface;
     if (this.canvas.width !== width || this.canvas.height !== height) {
@@ -172,6 +190,35 @@ void main() {
   };
 }
 
+function compositeFragmentShader(): string {
+  return `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uBase;
+uniform sampler2D uOverlay;
+uniform vec2 uSize;
+uniform int uFilter;
+out vec4 outColor;
+void main() {
+  vec4 base = texture(uBase, vUv);
+  vec4 overlay = texture(uOverlay, vUv);
+  vec3 rgb = overlay.rgb * overlay.a + base.rgb * (1.0 - overlay.a);
+  vec4 color = vec4(rgb, 1.0);
+  if (uFilter == 1) {
+    vec2 pixel = floor(vUv * uSize);
+    float fx = mod(pixel.x, 2.0);
+    float fy = mod(pixel.y, 2.0);
+    float factor = 1.0;
+    if (fx > 0.5 || fy > 0.5) {
+      factor = (fx > 0.5 && fy > 0.5) ? 0.7225 : 0.85;
+    }
+    vec3 rounded = floor(color.rgb * factor * 255.0 + 0.5) / 255.0;
+    color = vec4(rounded, 1.0);
+  }
+  outColor = color;
+}`;
+}
+
 /**
  * WebGL2 / WebGL1 呈现器：直接上传 RGBA 像素，滤镜在 fragment shader 中完成。
  *
@@ -180,6 +227,7 @@ void main() {
 class WebGlFramePresenter implements FramePresenter {
   readonly kind: PresenterKind;
   readonly canvas: HTMLCanvasElement;
+  readonly webgl2Context?: WebGL2RenderingContext;
   private readonly gl: AnyGl;
   private readonly webgl2: boolean;
   private readonly onContextLost: (event: Event) => void;
@@ -193,12 +241,20 @@ class WebGlFramePresenter implements FramePresenter {
   private textureUniform: WebGLUniformLocation | null = null;
   private sizeUniform: WebGLUniformLocation | null = null;
   private filterUniform: WebGLUniformLocation | null = null;
+  private compositeProgram: WebGLProgram | null = null;
+  private compositePositionLocation = -1;
+  private compositeTexCoordLocation = -1;
+  private compositeBaseUniform: WebGLUniformLocation | null = null;
+  private compositeOverlayUniform: WebGLUniformLocation | null = null;
+  private compositeSizeUniform: WebGLUniformLocation | null = null;
+  private compositeFilterUniform: WebGLUniformLocation | null = null;
   private textureWidth = 0;
   private textureHeight = 0;
   private lost = false;
   private disposed = false;
   private lastSurface: PixelSurface | undefined;
   private lastFilter: RenderFilter = "none";
+  private lastGpuFrame: GpuTextureFrame | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -209,6 +265,7 @@ class WebGlFramePresenter implements FramePresenter {
     this.canvas = canvas;
     this.gl = gl;
     this.webgl2 = webgl2;
+    this.webgl2Context = webgl2 ? (gl as WebGL2RenderingContext) : undefined;
     this.kind = kind;
     this.onContextLost = (event: Event) => {
       event.preventDefault();
@@ -219,7 +276,7 @@ class WebGlFramePresenter implements FramePresenter {
       this.initResources();
       this.lost = false;
       // context 恢复后重放最后一帧，避免停在黑屏等下一次 repaint。
-      if (this.lastSurface) this.present(this.lastSurface, this.lastFilter);
+      if (this.lastSurface) this.present(this.lastSurface, this.lastFilter, this.lastGpuFrame);
     };
     canvas.addEventListener("webglcontextlost", this.onContextLost);
     canvas.addEventListener("webglcontextrestored", this.onContextRestored);
@@ -235,6 +292,17 @@ class WebGlFramePresenter implements FramePresenter {
     this.textureUniform = gl.getUniformLocation(this.program, "uTexture");
     this.sizeUniform = gl.getUniformLocation(this.program, "uSize");
     this.filterUniform = gl.getUniformLocation(this.program, "uFilter");
+
+    if (this.webgl2) {
+      const gl2 = gl as WebGL2RenderingContext;
+      this.compositeProgram = createProgram(gl2, sources.vertex, compositeFragmentShader());
+      this.compositePositionLocation = gl2.getAttribLocation(this.compositeProgram, "aPosition");
+      this.compositeTexCoordLocation = gl2.getAttribLocation(this.compositeProgram, "aTexCoord");
+      this.compositeBaseUniform = gl2.getUniformLocation(this.compositeProgram, "uBase");
+      this.compositeOverlayUniform = gl2.getUniformLocation(this.compositeProgram, "uOverlay");
+      this.compositeSizeUniform = gl2.getUniformLocation(this.compositeProgram, "uSize");
+      this.compositeFilterUniform = gl2.getUniformLocation(this.compositeProgram, "uFilter");
+    }
 
     const buffer = gl.createBuffer();
     if (!buffer) throw new Error("WebGL 创建顶点缓冲失败");
@@ -271,10 +339,11 @@ class WebGlFramePresenter implements FramePresenter {
     gl.disable(gl.DITHER);
   }
 
-  present(surface: PixelSurface, filter: RenderFilter): void {
+  present(surface: PixelSurface, filter: RenderFilter, gpuFrame?: GpuTextureFrame | null): void {
     if (this.disposed) return;
     this.lastSurface = surface;
     this.lastFilter = filter;
+    this.lastGpuFrame = gpuFrame ?? null;
     if (this.lost) return;
 
     const gl = this.gl;
@@ -282,10 +351,18 @@ class WebGlFramePresenter implements FramePresenter {
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
-      gl.viewport(0, 0, width, height);
-    } else {
-      gl.viewport(0, 0, width, height);
     }
+    if (this.webgl2) {
+      // 与 M3G 后端共享上下文时，对方会留下自己的 GL 状态，这里显式复位。
+      (gl as WebGL2RenderingContext).bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.BLEND);
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(false);
 
     const view = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
     gl.activeTexture(gl.TEXTURE0);
@@ -332,9 +409,46 @@ class WebGlFramePresenter implements FramePresenter {
       );
     }
 
+    const stride = 4 * Float32Array.BYTES_PER_ELEMENT;
+    const useComposite = Boolean(
+      this.webgl2 &&
+        gpuFrame &&
+        gpuFrame.gl === gl &&
+        gpuFrame.width === width &&
+        gpuFrame.height === height &&
+        this.compositeProgram,
+    );
+    if (useComposite && gpuFrame && this.compositeProgram) {
+      gl.useProgram(this.compositeProgram);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+      gl.enableVertexAttribArray(this.compositePositionLocation);
+      gl.vertexAttribPointer(this.compositePositionLocation, 2, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(this.compositeTexCoordLocation);
+      gl.vertexAttribPointer(
+        this.compositeTexCoordLocation,
+        2,
+        gl.FLOAT,
+        false,
+        stride,
+        2 * Float32Array.BYTES_PER_ELEMENT,
+      );
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, gpuFrame.texture);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.texture);
+      gl.uniform1i(this.compositeBaseUniform, 1);
+      gl.uniform1i(this.compositeOverlayUniform, 0);
+      gl.uniform2f(this.compositeSizeUniform, width, height);
+      gl.uniform1i(this.compositeFilterUniform, filter === "lcd" ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+      return;
+    }
+
     gl.useProgram(this.program);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-    const stride = 4 * Float32Array.BYTES_PER_ELEMENT;
     gl.enableVertexAttribArray(this.positionLocation);
     gl.vertexAttribPointer(this.positionLocation, 2, gl.FLOAT, false, stride, 0);
     gl.enableVertexAttribArray(this.texCoordLocation);
@@ -352,6 +466,26 @@ class WebGlFramePresenter implements FramePresenter {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
+  capture(): CapturedFrame | null {
+    if (this.disposed || this.lost || !this.lastSurface) return null;
+    const gl = this.gl;
+    // preserveDrawingBuffer=false 时缓冲可能在合成后清空：先立即重放最后一帧。
+    this.present(this.lastSurface, this.lastFilter, this.lastGpuFrame);
+    const width = this.canvas.width;
+    const height = this.canvas.height;
+    if (width <= 0 || height <= 0) return null;
+    const raw = new Uint8Array(width * height * 4);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    const rowBytes = width * 4;
+    for (let y = 0; y < height; y += 1) {
+      const src = (height - 1 - y) * rowBytes;
+      pixels.set(raw.subarray(src, src + rowBytes), y * rowBytes);
+    }
+    return { width, height, pixels };
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -362,6 +496,7 @@ class WebGlFramePresenter implements FramePresenter {
     if (this.texture) gl.deleteTexture(this.texture);
     if (this.vertexBuffer) gl.deleteBuffer(this.vertexBuffer);
     if (this.program) gl.deleteProgram(this.program);
+    if (this.compositeProgram) gl.deleteProgram(this.compositeProgram);
   }
 }
 

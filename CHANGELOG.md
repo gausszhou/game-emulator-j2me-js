@@ -19,7 +19,8 @@
 - **M3G 可选 WebGL2 渲染后端（Phase 3）**：MIDP 新增 `M3gRenderBackend` 接口与
   `DisplayHost` / `RuntimeSession` 注入通道，Web 宿主实现 `apps/web/src/emulator/m3gBackend.ts`，
   CPU 完成变换/蒙皮/形态键/光照，WebGL2 完成裁剪、深度、双纹理单元混合与雾并回写 RGBA Surface；
-  后端不支持或失败时整帧回落软件光栅器，支持 `?m3g=webgl` / `?m3g=software`，软件 GL 环境自动保持软件路径（ADR-0031）
+  后端不支持或失败时整帧回落软件光栅器，支持 `?m3g=webgl` / `?m3g=software`，软件 GL 环境自动保持软件路径（ADR-0031）；
+  与 WebGL 呈现器共享上下文时，M3G 场景纹理直接交给呈现器与 2D 叠加层（HUD/GameCanvas flush）合成，热路径不再整帧 `readPixels`
 - **Web 可读性**：页面与设备外壳字体栈统一为
   `system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif`
 - **Web 渲染器设置**：设置面板「画面设置」新增渲染器切换（Canvas2D / WebGL），即时替换 canvas 并重放当前画面，

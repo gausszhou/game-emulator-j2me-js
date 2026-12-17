@@ -1,4 +1,5 @@
 import type { Runtime } from "@gausszhou/j2me-cldc";
+import { Surface } from "@gausszhou/j2me-pal";
 import type { Graphics as LcduiGraphics } from "../Graphics.ts";
 import { identity, matInvert, matMul, type Mat4 } from "./math.ts";
 import { hostOf, setHandler, throwJava, type HandlerMap } from "./native.ts";
@@ -58,6 +59,8 @@ interface TargetBinding {
   readonly format: number | null;
   /** Image2D 目标状态；用于后端读回后递增纹理版本。 */
   readonly image: Image2DState | null;
+  /** 普通 Surface 目标允许后端跳过 CPU 回读，由帧呈现器直接合成 GPU 纹理。 */
+  readonly gpuComposable: boolean;
 }
 
 export class Graphics3DState {
@@ -111,6 +114,7 @@ function renderTargetOf(runtime: Runtime, state: Graphics3DState): RenderTarget 
     height: target.height,
     depth: target.depth,
     depthEnabled: target.depthEnabled,
+    gpuComposable: target.gpuComposable,
   };
 }
 
@@ -123,6 +127,7 @@ function clearWithBackground(runtime: Runtime, state: Graphics3DState, backgroun
     }
   }
   const viewport = visibleViewport(runtime, state);
+  state.backend?.invalidateGpuFrame?.(target.pixels);
   clearViewport(renderTargetOf(runtime, state), viewport, background, target.format);
 }
 
@@ -393,6 +398,7 @@ function renderDraws(
       console.warn("[m3g] GPU 后端渲染失败，回落软件光栅器", error);
     }
   }
+  if (state.target) backend?.invalidateGpuFrame?.(state.target.pixels);
   if (clear) clearWithBackground(runtime, state, background);
   if (draws.length === 0 && sprites.length === 0) return;
   const lighting = buildLighting(state, cameraWorld);
@@ -432,6 +438,7 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
       depthEnabled: depthBuffer,
       format: null,
       image: null,
+      gpuComposable: graphics.surface instanceof Surface,
     };
   } else if (className === `${"javax/microedition/m3g"}/Image2D`) {
     const image = hostOf<Image2DState>(runtime, targetHandle, "Image2D");
@@ -457,6 +464,7 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
       depthEnabled: depthBuffer,
       format: image.format,
       image,
+      gpuComposable: false,
     };
   } else {
     throwJava(runtime, "java/lang/IllegalArgumentException", `bindTarget 目标类型不支持：${className}`);

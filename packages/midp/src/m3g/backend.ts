@@ -31,5 +31,12 @@ export interface M3gRenderFrame {
 export interface M3gRenderBackend {
   readonly kind: string;
   renderFrame(frame: M3gRenderFrame): boolean;
+  /**
+   * GameCanvas.flushGraphics 把离屏 Surface 复制到显示 Surface 时迁移 GPU 帧关联；
+   * 后端没有 GPU 帧时删除目标关联，避免呈现器采样过期纹理。
+   */
+  transferGpuFrame?(sourcePixels: Uint8ClampedArray, targetPixels: Uint8ClampedArray): void;
+  /** 软件光栅器接管该 Surface 前丢弃旧的 GPU 纹理关联。 */
+  invalidateGpuFrame?(pixels: Uint8ClampedArray): void;
   dispose(): void;
 }

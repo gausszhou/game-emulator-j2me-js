@@ -82,6 +82,8 @@ describe("M3G 可选 GPU 渲染后端", () => {
     expect(frames).toHaveLength(1);
     expect(frames[0]!.clear).not.toBeNull();
     expect(frames[0]!.draws).toHaveLength(1);
+    // LCDUI Image 目标需要保持可读像素，不被标记为可直接合成的 Surface。
+    expect(frames[0]!.target.gpuComposable).toBe(false);
     const center = (8 * 16 + 8) * 4;
     expect([...pixels.slice(center, center + 4)]).toEqual([255, 255, 0, 255]);
 

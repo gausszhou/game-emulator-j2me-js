@@ -37,6 +37,11 @@ WebGL2 后端（单帧 = FBO 纹理 + 深度 renderbuffer）：
 - 固定功能状态映射裁剪（culling/winding）、深度测试/写入、colorMask 与混合模式；
 - 目标已有像素上传为底图，渲染后 `readPixels` 回写 `target.pixels`，保持
   `DisplayHost` / LCDUI 绘图语义不变。整屏清屏时跳过底图上传。
+- 当呈现器是共享同一 WebGL2 上下文的 WebGL 呈现器、目标是普通 `Surface`（非 Image2D）且
+  整屏清屏时，走**直接合成**路径：M3G 后端不再 `readPixels`，而是把场景留在 FBO 纹理，
+  清空 CPU Surface 作为 2D 叠加层；`GameCanvas.flushGraphics()` 迁移纹理关联，
+  帧呈现器在同一上下文中采样 M3G 纹理并与叠加层（HUD/2D 绘制）合成后一次上屏。
+- 按需截图/探针通过呈现器 `capture()` 重放并 `readPixels`，不影响热路径。
 - 背景图、Sprite3D、深度不清屏、`MODULATE_X2` 等暂不支持，整帧回落软件路径。
 
 ### 3. 保留软件基线
@@ -49,8 +54,8 @@ WebGL2 后端（单帧 = FBO 纹理 + 深度 renderbuffer）：
 - 正面：形成可注入的 GPU 渲染通路；JBenchmark3D 的 teapot 与 maplow/maphigh 场景均能由
   WebGL2 正确渲染；未改动的 2D Graphics/软件 M3G 测试与 goldens 不受影响。
 - 负面 / 当前实测：在 headless Chrome + SwiftShader 软件 GL 环境下，CPU 顶点准备 +
-  FBO 上传/读回 + 软件 GL 管线使 JBenchmark3D 成绩低于纯软件光栅器（约 199k vs 585k
-  Triangles ps、1529 vs 2047 HQ），因此 `auto` 在该环境不启用，且真实硬件 GPU 的性能收益
+  软件 GL 管线使 JBenchmark3D 的 HQ/LQ 仍低于纯软件光栅器；直接合成后 Triangles ps
+  从约 199k 提升到 314k、KTexels ps 从约 39.6k 提升到 103k（已略超软件路径的 97k），
+  但 HQ/LQ 仍约为 1915/1926 vs 2047/2470。因此 `auto` 在该环境不启用，硬件 GPU 收益
   仍需在硬件加速浏览器上复测。
-- 后续方向：缓存静态 VBO / 把顶点变换移入 shader、避免每帧整帧 `readPixels`，以及把
-  GPU 场景纹理直接交给帧呈现器合成，可进一步放大硬件 GPU 收益。
+- 后续方向：缓存静态 VBO / 把顶点变换移入 shader，进一步降低 CPU 顶点准备与软件 GL 开销。

@@ -27,6 +27,8 @@ export interface RenderTarget {
   readonly height: number;
   readonly depth: Float32Array;
   readonly depthEnabled: boolean;
+  /** 目标是宿主可直接合成的普通 Surface（非 Image2D）时可保留 GPU 纹理。 */
+  readonly gpuComposable?: boolean;
 }
 
 export interface Rect {
