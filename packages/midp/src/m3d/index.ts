@@ -557,16 +557,75 @@ const COMMAND_PARALLEL_SIZE = 0x91000000;
 const COMMAND_PERSPECTIVE_FOV = 0x92000000;
 const COMMAND_PERSPECTIVE_WH = 0x93000000;
 
+interface TextureData {
+  width: number;
+  height: number;
+  pixels: Uint8ClampedArray;
+}
+
+interface ClipRect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+interface Normal3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface LightState extends Normal3 {
+  dirIntensity: number;
+  ambIntensity: number;
+}
+
+interface EffectState {
+  light: LightState | null;
+  shading: number;
+  sphere: TextureData | null;
+  transparency: boolean;
+  threshold: number;
+  high: number;
+  low: number;
+}
+
 interface Projected {
   x: number;
   y: number;
   z: number;
   u: number;
   v: number;
+  color?: number;
+  shade?: number;
+  nx?: number;
+  ny?: number;
+  nz?: number;
+}
+
+type LayoutState = ReturnType<typeof layoutState>;
+
+function projectionScale(layout: LayoutState, z: number): number {
+  if (layout.projection === COMMAND_PARALLEL_SCALE) {
+    return (layout.scaleX || FIXED) / FIXED;
+  }
+  if (layout.projection === COMMAND_PARALLEL_SIZE) {
+    return layout.parallelWidth > 0 ? 240 / layout.parallelWidth : 1;
+  }
+  if (layout.projection === COMMAND_PERSPECTIVE_FOV) {
+    const angle = Math.max(1, layout.angle || 512);
+    return 240 / (2 * Math.tan((angle / 4096) * Math.PI) * Math.max(1, z));
+  }
+  if (layout.projection === COMMAND_PERSPECTIVE_WH) {
+    const width = layout.perspectiveWidth || 240;
+    return 240 / width / Math.max(1, z);
+  }
+  return 1;
 }
 
 function project(
-  layout: ReturnType<typeof layoutState>,
+  layout: LayoutState,
   centerX: number,
   centerY: number,
   vertex: { x: number; y: number; z: number },
@@ -578,18 +637,7 @@ function project(
   const x = view.x / FIXED;
   const y = view.y / FIXED;
   const z = view.z / FIXED;
-  let scale = 1;
-  if (layout.projection === COMMAND_PARALLEL_SCALE) {
-    scale = (layout.scaleX || FIXED) / FIXED;
-  } else if (layout.projection === COMMAND_PARALLEL_SIZE) {
-    scale = layout.parallelWidth > 0 ? 240 / layout.parallelWidth : 1;
-  } else if (layout.projection === COMMAND_PERSPECTIVE_FOV) {
-    const angle = Math.max(1, layout.angle || 512);
-    scale = 240 / (2 * Math.tan((angle / 4096) * Math.PI) * Math.max(1, z));
-  } else if (layout.projection === COMMAND_PERSPECTIVE_WH) {
-    const width = layout.perspectiveWidth || 240;
-    scale = 240 / width / Math.max(1, z);
-  }
+  const scale = projectionScale(layout, z);
   return {
     x: centerX + x * scale,
     y: centerY - y * scale,
@@ -599,101 +647,608 @@ function project(
   };
 }
 
+function normalizeVector(x: number, y: number, z: number, fallbackZ = 1): Normal3 {
+  const length = Math.hypot(x, y, z);
+  if (length < 1e-9) return { x: 0, y: 0, z: fallbackZ };
+  return { x: x / length, y: y / length, z: z / length };
+}
+
+function faceNormal(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+): Normal3 {
+  const ux = bx - ax;
+  const uy = by - ay;
+  const uz = bz - az;
+  const vx = cx - ax;
+  const vy = cy - ay;
+  const vz = cz - az;
+  return normalizeVector(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+}
+
+function lightStateOf(runtime: Runtime, handle: number): LightState | null {
+  if (!handle) return null;
+  const dirHandle = runtime.getField(handle, "__direction");
+  const dir = dirHandle ? vector(runtime, dirHandle) : { x: 0, y: 0, z: FIXED };
+  const normalized = normalizeVector(dir.x, dir.y, dir.z);
+  return {
+    ...normalized,
+    dirIntensity: runtime.getField(handle, "__dirIntensity") || 0,
+    ambIntensity: runtime.getField(handle, "__ambIntensity") || 0,
+  };
+}
+
+function effectStateOf(runtime: Runtime, handle: number): EffectState {
+  if (!handle) {
+    return {
+      light: null,
+      shading: 0,
+      sphere: null,
+      transparency: false,
+      threshold: 0,
+      high: 0,
+      low: 0,
+    };
+  }
+  const lightHandle = runtime.getField(handle, "__light") || 0;
+  const sphereHandle = runtime.getField(handle, "__texture") || 0;
+  return {
+    light: lightStateOf(runtime, lightHandle),
+    shading: runtime.getField(handle, "__shading") || 0,
+    sphere: textureOf(runtime, sphereHandle),
+    transparency: !!runtime.getField(handle, "__transparency"),
+    threshold: runtime.getField(handle, "__toonThreshold") || 0,
+    high: runtime.getField(handle, "__toonHigh") || 0,
+    low: runtime.getField(handle, "__toonLow") || 0,
+  };
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function shadingFactor(
+  light: LightState | null,
+  normal: Normal3 | null,
+  toon: boolean,
+  threshold: number,
+  high: number,
+  low: number,
+): number {
+  if (!light) return 1;
+  const n = normal ?? { x: 0, y: 0, z: 1 };
+  const dot = n.x * light.x + n.y * light.y + n.z * light.z;
+  if (toon) {
+    let thresholdValue = threshold;
+    let highValue = high;
+    let lowValue = low;
+    if (thresholdValue === 0 && highValue === 0 && lowValue === 0) {
+      thresholdValue = 128;
+      highValue = 255;
+      lowValue = 64;
+    }
+    const raw = (light.ambIntensity + light.dirIntensity * dot) / FIXED;
+    const level = Math.max(0, Math.min(255, Math.round(raw * 255)));
+    const shade = level >= thresholdValue ? highValue : lowValue;
+    return clamp01(shade / 255);
+  }
+  const diffuse = Math.max(0, dot);
+  return clamp01((light.ambIntensity + light.dirIntensity * diffuse) / FIXED);
+}
+
+function normalizeClip(x1: number, y1: number, x2: number, y2: number): ClipRect {
+  return {
+    x1: Math.min(x1, x2),
+    y1: Math.min(y1, y2),
+    x2: Math.max(x1, x2),
+    y2: Math.max(y1, y2),
+  };
+}
+
+function pixelInsideClip(x: number, y: number, clip: ClipRect | null | undefined): boolean {
+  if (!clip) return true;
+  return x >= clip.x1 && x <= clip.x2 && y >= clip.y1 && y <= clip.y2;
+}
+
+function sampleTexture(
+  texture: TextureData,
+  u: number,
+  v: number,
+): [number, number, number, number] {
+  if (texture.width <= 0 || texture.height <= 0) return [0, 0, 0, 0];
+  const tx = Math.max(0, Math.min(texture.width - 1, Math.floor(u)));
+  const ty = Math.max(0, Math.min(texture.height - 1, Math.floor(v)));
+  const source = (ty * texture.width + tx) * 4;
+  return [
+    texture.pixels[source] ?? 0,
+    texture.pixels[source + 1] ?? 0,
+    texture.pixels[source + 2] ?? 0,
+    texture.pixels[source + 3] ?? 255,
+  ];
+}
+
+function isColorKeyPixel(r: number, g: number, b: number, a: number): boolean {
+  return a === 0 || (r === 255 && g === 0 && b === 255);
+}
+
+function writePixel(
+  surface: { pixels: Uint8ClampedArray; width: number; height: number },
+  index: number,
+  r: number,
+  g: number,
+  b: number,
+  mat: number,
+): void {
+  const target = index * 4;
+  const pixels = surface.pixels;
+  const mode = (mat & 0x60) >> 5;
+  if (mode === 1) {
+    pixels[target] = Math.floor(((pixels[target] ?? 0) + r) / 2);
+    pixels[target + 1] = Math.floor(((pixels[target + 1] ?? 0) + g) / 2);
+    pixels[target + 2] = Math.floor(((pixels[target + 2] ?? 0) + b) / 2);
+  } else if (mode === 2) {
+    pixels[target] = Math.min(255, (pixels[target] ?? 0) + r);
+    pixels[target + 1] = Math.min(255, (pixels[target + 1] ?? 0) + g);
+    pixels[target + 2] = Math.min(255, (pixels[target + 2] ?? 0) + b);
+  } else if (mode === 3) {
+    pixels[target] = Math.max(0, (pixels[target] ?? 0) - r);
+    pixels[target + 1] = Math.max(0, (pixels[target + 1] ?? 0) - g);
+    pixels[target + 2] = Math.max(0, (pixels[target + 2] ?? 0) - b);
+  } else {
+    pixels[target] = r;
+    pixels[target + 1] = g;
+    pixels[target + 2] = b;
+  }
+  pixels[target + 3] = 255;
+}
+
+interface DrawOptions {
+  mat?: number;
+  clip?: ClipRect | null;
+  sphere?: TextureData | null;
+  skipThirdEdge?: boolean;
+}
+
 function drawTriangle(
   surface: { pixels: Uint8ClampedArray; width: number; height: number },
   a: Projected,
   b: Projected,
   c: Projected,
   tint: number,
-  texture: { width: number; height: number; pixels: Uint8ClampedArray } | null,
+  texture: TextureData | null,
   depth: Float32Array | null,
+  options?: DrawOptions,
 ): void {
-  const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x)));
-  const maxX = Math.min(surface.width - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
-  const minY = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y)));
-  const maxY = Math.min(surface.height - 1, Math.ceil(Math.max(a.y, b.y, c.y)));
+  const clip = options?.clip ?? null;
+  const mat = options?.mat ?? 0;
+  const sphere = options?.sphere ?? null;
+  const skipThirdEdge = options?.skipThirdEdge ?? false;
+  const clipLeft = clip ? Math.floor(clip.x1) : 0;
+  const clipTop = clip ? Math.floor(clip.y1) : 0;
+  const clipRight = clip ? Math.ceil(clip.x2) : surface.width - 1;
+  const clipBottom = clip ? Math.ceil(clip.y2) : surface.height - 1;
+  const minX = Math.max(0, clipLeft, Math.floor(Math.min(a.x, b.x, c.x)));
+  const maxX = Math.min(surface.width - 1, clipRight, Math.ceil(Math.max(a.x, b.x, c.x)));
+  const minY = Math.max(0, clipTop, Math.floor(Math.min(a.y, b.y, c.y)));
+  const maxY = Math.min(surface.height - 1, clipBottom, Math.ceil(Math.max(a.y, b.y, c.y)));
   if (minX > maxX || minY > maxY) return;
   const area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
   if (Math.abs(area) < 0.0001) return;
   const r = (tint >> 16) & 0xff;
   const g = (tint >> 8) & 0xff;
   const bl = tint & 0xff;
+  const shadeAtA = a.shade ?? 1;
+  const shadeAtB = b.shade ?? 1;
+  const shadeAtC = c.shade ?? 1;
   for (let y = minY; y <= maxY; y += 1) {
     for (let x = minX; x <= maxX; x += 1) {
+      if (!pixelInsideClip(x, y, clip)) continue;
       const px = x + 0.5;
       const py = y + 0.5;
       const w0 = ((b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)) / area;
       const w1 = ((c.x - b.x) * (py - b.y) - (c.y - b.y) * (px - b.x)) / area;
       const w2 = ((a.x - c.x) * (py - c.y) - (a.y - c.y) * (px - c.x)) / area;
       if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+      if (skipThirdEdge && w0 <= 1e-9) continue;
       const z = a.z * w1 + b.z * w2 + c.z * w0;
-      const index = y * surface.width + x;
-      if (depth && z >= depth[index]!) continue;
-      if (depth) depth[index] = z;
-      const target = index * 4;
-      if (texture) {
+      let sr = r;
+      let sg = g;
+      let sb = bl;
+      let keyed = false;
+      if (sphere && sphere.width > 0 && sphere.height > 0) {
+        let nx = (a.nx ?? 0) * w1 + (b.nx ?? 0) * w2 + (c.nx ?? 0) * w0;
+        let ny = (a.ny ?? 0) * w1 + (b.ny ?? 0) * w2 + (c.ny ?? 0) * w0;
+        let nz = (a.nz ?? 1) * w1 + (b.nz ?? 1) * w2 + (c.nz ?? 1) * w0;
+        const normal = normalizeVector(nx, ny, nz);
+        nx = normal.x;
+        ny = normal.y;
+        nz = normal.z;
+        void nz;
+        const su = (nx * 0.5 + 0.5) * sphere.width;
+        const sv = (0.5 - ny * 0.5) * sphere.height;
+        const [er, eg, eb, ea] = sampleTexture(sphere, Math.min(sphere.width - 1, su), Math.min(sphere.height - 1, sv));
+        if ((mat & 0x10) !== 0 && (ea === 0 || isColorKeyPixel(er, eg, eb, ea))) {
+          keyed = true;
+        } else {
+          sr = Math.round((er * r) / 255);
+          sg = Math.round((eg * g) / 255);
+          sb = Math.round((eb * bl) / 255);
+        }
+      } else if (texture) {
         const u = a.u * w1 + b.u * w2 + c.u * w0;
         const v = a.v * w1 + b.v * w2 + c.v * w0;
-        const tx = Math.max(0, Math.min(texture.width - 1, Math.floor(u)));
-        const ty = Math.max(0, Math.min(texture.height - 1, Math.floor(v)));
-        const source = (ty * texture.width + tx) * 4;
-        const alpha = (texture.pixels[source + 3] ?? 255) / 255;
-        surface.pixels[target] = (texture.pixels[source] ?? r) * alpha + r * (1 - alpha);
-        surface.pixels[target + 1] = (texture.pixels[source + 1] ?? g) * alpha + g * (1 - alpha);
-        surface.pixels[target + 2] = (texture.pixels[source + 2] ?? bl) * alpha + bl * (1 - alpha);
-      } else {
-        surface.pixels[target] = r;
-        surface.pixels[target + 1] = g;
-        surface.pixels[target + 2] = bl;
+        const [tr, tg, tb, ta] = sampleTexture(texture, u, v);
+        if ((mat & 0x10) !== 0 && isColorKeyPixel(tr, tg, tb, ta)) {
+          keyed = true;
+        } else {
+          const alpha = ta / 255;
+          sr = Math.round(tr * alpha + r * (1 - alpha));
+          sg = Math.round(tg * alpha + g * (1 - alpha));
+          sb = Math.round(tb * alpha + bl * (1 - alpha));
+        }
       }
-      surface.pixels[target + 3] = 255;
+      if (keyed) continue;
+      const index = y * surface.width + x;
+      if (depth && z > depth[index]!) continue;
+      if (depth) depth[index] = z;
+      const shade = clamp01(shadeAtA * w1 + shadeAtB * w2 + shadeAtC * w0);
+      if (shade !== 1) {
+        sr = Math.min(255, Math.round(sr * shade));
+        sg = Math.min(255, Math.round(sg * shade));
+        sb = Math.min(255, Math.round(sb * shade));
+      }
+      writePixel(surface, index, sr, sg, sb, mat);
     }
   }
 }
 
+function drawLine(
+  surface: { pixels: Uint8ClampedArray; width: number; height: number },
+  a: Projected,
+  b: Projected,
+  tint: number,
+  depth: Float32Array | null,
+  options?: DrawOptions,
+): void {
+  const clip = options?.clip ?? null;
+  const mat = options?.mat ?? 0;
+  const r = (tint >> 16) & 0xff;
+  const g = (tint >> 8) & 0xff;
+  const bl = tint & 0xff;
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
+  for (let step = 0; step <= steps; step += 1) {
+    const t = step / steps;
+    const x = Math.round(a.x + (b.x - a.x) * t);
+    const y = Math.round(a.y + (b.y - a.y) * t);
+    if (x < 0 || y < 0 || x >= surface.width || y >= surface.height) continue;
+    if (!pixelInsideClip(x, y, clip)) continue;
+    const z = a.z + (b.z - a.z) * t;
+    const index = y * surface.width + x;
+    if (depth && z > depth[index]!) continue;
+    if (depth) depth[index] = z;
+    const shade = clamp01((a.shade ?? 1) * (1 - t) + (b.shade ?? 1) * t);
+    writePixel(
+      surface,
+      index,
+      Math.min(255, Math.round(r * shade)),
+      Math.min(255, Math.round(g * shade)),
+      Math.min(255, Math.round(bl * shade)),
+      mat,
+    );
+  }
+}
+
+function drawPoint(
+  surface: { pixels: Uint8ClampedArray; width: number; height: number },
+  point: Projected,
+  tint: number,
+  depth: Float32Array | null,
+  options?: DrawOptions,
+): void {
+  const clip = options?.clip ?? null;
+  const mat = options?.mat ?? 0;
+  const x = Math.round(point.x);
+  const y = Math.round(point.y);
+  if (x < 0 || y < 0 || x >= surface.width || y >= surface.height) return;
+  if (!pixelInsideClip(x, y, clip)) return;
+  const index = y * surface.width + x;
+  if (depth && point.z > depth[index]!) return;
+  if (depth) depth[index] = point.z;
+  const shade = clamp01(point.shade ?? 1);
+  const r = ((tint >> 16) & 0xff) * shade;
+  const g = ((tint >> 8) & 0xff) * shade;
+  const b = (tint & 0xff) * shade;
+  writePixel(surface, index, Math.round(r), Math.round(g), Math.round(b), mat);
+}
+
+function drawPointSprite(
+  layout: LayoutState,
+  centerX: number,
+  centerY: number,
+  vertex: { x: number; y: number; z: number },
+  params: readonly number[],
+  texture: TextureData | null,
+  tint: number,
+  surface: { pixels: Uint8ClampedArray; width: number; height: number },
+  depth: Float32Array | null,
+  clip: ClipRect | null,
+  mat: number,
+): void {
+  if (params.length < 8) return;
+  const width = params[0] ?? 0;
+  const height = params[1] ?? 0;
+  const angle = params[2] ?? 0;
+  let texX0 = params[3] ?? 0;
+  let texY0 = params[4] ?? 0;
+  let texX1 = params[5] ?? 0;
+  let texY1 = params[6] ?? 0;
+  const flags = params[7] ?? 0;
+  if (texture && texture.width > 0 && texture.height > 0) {
+    const maxCoord = Math.max(texX0, texY0, texX1, texY1);
+    const textureLimit = Math.max(texture.width, texture.height) + 1;
+    if (maxCoord > textureLimit && maxCoord <= 256) {
+      texX0 = (texX0 * texture.width) / 256;
+      texX1 = (texX1 * texture.width) / 256;
+      texY0 = (texY0 * texture.height) / 256;
+      texY1 = (texY1 * texture.height) / 256;
+    }
+  }
+  const center = project(layout, centerX, centerY, vertex);
+  const pixelSize = (flags & 1) !== 0;
+  const noPerspective = (flags & 2) !== 0;
+  let widthPx: number;
+  let heightPx: number;
+  if (pixelSize) {
+    widthPx = width;
+    heightPx = height;
+  } else {
+    const scale = projectionScale(layout, noPerspective ? 1 : center.z);
+    widthPx = (width * scale) / FIXED;
+    heightPx = (height * scale) / FIXED;
+  }
+  if (widthPx <= 0 || heightPx <= 0) return;
+  const theta = (angle / FIXED) * Math.PI * 2;
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+  const corners: Array<[number, number, number, number]> = [
+    [-widthPx / 2, -heightPx / 2, texX0, texY0],
+    [widthPx / 2, -heightPx / 2, texX1, texY0],
+    [widthPx / 2, heightPx / 2, texX1, texY1],
+    [-widthPx / 2, heightPx / 2, texX0, texY1],
+  ];
+  const projected = corners.map(([dx, dy, u, v]): Projected => ({
+    x: center.x + dx * cos - dy * sin,
+    y: center.y + dx * sin + dy * cos,
+    z: center.z,
+    u,
+    v,
+    shade: 1,
+  }));
+  const options: DrawOptions = { mat, clip, sphere: null };
+  drawTriangle(surface, projected[0]!, projected[1]!, projected[2]!, tint, texture, depth, options);
+  drawTriangle(surface, projected[0]!, projected[2]!, projected[3]!, tint, texture, depth, options);
+}
+
 function drawPrimitives(
-  runtime: Runtime,
-  graphicsHandle: number,
-  layout: ReturnType<typeof layoutState>,
+  layout: LayoutState,
   x: number,
   y: number,
+  effect: EffectState,
   command: number,
   count: number,
   vertices: readonly number[],
-  textureCoords: readonly number[] | null,
-  colors: readonly number[] | null,
-  texture: { width: number; height: number; pixels: Uint8ClampedArray } | null,
+  normals: readonly number[],
+  textureCoords: readonly number[],
+  colors: readonly number[],
+  texture: TextureData | null,
+  surface: { pixels: Uint8ClampedArray; width: number; height: number },
 ): void {
-  const graphics = runtime.hostAt<Graphics>(graphicsHandle);
-  const surface = graphics.surface;
   const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
-  const kind = command & 0x0f000000;
+  const kind = (command & 0xff000000) >>> 0;
+  const pattr = command & 0xff;
+  const numVtx =
+    kind === 0x02000000
+      ? count * 2
+      : kind === 0x03000000
+        ? count * 3
+        : kind === 0x04000000
+          ? count * 4
+          : count;
   const centerX = layout.centerX + x;
   const centerY = layout.centerY + y;
-  const tint = colors && colors.length >= 3 ? ((colors[0]! & 0xff) << 16) | ((colors[1]! & 0xff) << 8) | (colors[2]! & 0xff) : 0xffffff;
-  const vertexAt = (index: number): Projected => {
+  let normalFormat = command & 0x0300;
+  if (normalFormat === 0 && normals.length > 0) {
+    if (normals.length >= numVtx * 3) normalFormat = 0x0300;
+    else if (normals.length >= count * 3) normalFormat = 0x0200;
+  }
+  if (kind !== 0x03000000 && kind !== 0x04000000) normalFormat = 0;
+  const hasNormals =
+    normalFormat !== 0 &&
+    normals.length >= (normalFormat === 0x0200 ? count * 3 : numVtx * 3);
+  const hasTexCoords =
+    kind !== 0x05000000 &&
+    (command & 0x3000) === 0x3000 &&
+    textureCoords.length >= numVtx * 2;
+  const colorType = command & 0x0c00;
+  const legacyRgbColors =
+    colors.length === 3 && colors.every((value) => value >= 0 && value <= 255);
+  const colorAt = (face: number): number => {
+    if (colorType === 0x0400 && colors.length > 0) return (colors[0] ?? 0xffffff) & 0xffffff;
+    if (colorType === 0x0800 && colors.length > 0) {
+      return (colors[Math.min(face, colors.length - 1)] ?? colors[0] ?? 0xffffff) & 0xffffff;
+    }
+    if (colors.length === 0) return 0xffffff;
+    if (legacyRgbColors) {
+      return ((colors[0]! & 0xff) << 16) | ((colors[1]! & 0xff) << 8) | (colors[2]! & 0xff);
+    }
+    return (colors[Math.min(face, colors.length - 1)] ?? 0xffffff) & 0xffffff;
+  };
+  const lighting = effect.light !== null && (pattr & 0x01) !== 0;
+  const sphereActive = effect.sphere !== null && (pattr & 0x02) !== 0;
+  const toon = effect.shading === 1;
+  const readNormal = (index: number): Normal3 | null => {
     const base = index * 3;
+    if (base + 2 >= normals.length) return null;
+    return normalizeVector(normals[base] ?? 0, normals[base + 1] ?? 0, normals[base + 2] ?? 0);
+  };
+  const rawFaceNormal = (i0: number, i1: number, i2: number): Normal3 => {
+    const a = i0 * 3;
+    const b = i1 * 3;
+    const c = i2 * 3;
+    return faceNormal(
+      vertices[a] ?? 0,
+      vertices[a + 1] ?? 0,
+      vertices[a + 2] ?? 0,
+      vertices[b] ?? 0,
+      vertices[b + 1] ?? 0,
+      vertices[b + 2] ?? 0,
+      vertices[c] ?? 0,
+      vertices[c + 1] ?? 0,
+      vertices[c + 2] ?? 0,
+    );
+  };
+  const projectVertex = (index: number): Projected => {
+    const base = index * 3;
+    const u = hasTexCoords ? textureCoords[index * 2] ?? 0 : 0;
+    const v = hasTexCoords ? textureCoords[index * 2 + 1] ?? 0 : 0;
     return project(
       layout,
       centerX,
       centerY,
       { x: vertices[base] ?? 0, y: vertices[base + 1] ?? 0, z: vertices[base + 2] ?? 0 },
-      textureCoords ? (textureCoords[index * 2] ?? 0) : 0,
-      textureCoords ? (textureCoords[index * 2 + 1] ?? 0) : 0,
+      u,
+      v,
     );
   };
+  const applyNormal = (point: Projected, normal: Normal3 | null): void => {
+    if (normal) {
+      point.nx = normal.x;
+      point.ny = normal.y;
+      point.nz = normal.z;
+    }
+    if (lighting) {
+      point.shade = shadingFactor(
+        effect.light,
+        normal,
+        toon,
+        effect.threshold,
+        effect.high,
+        effect.low,
+      );
+    }
+  };
+  const activeSphere = sphereActive ? effect.sphere : null;
   if (kind === 0x03000000) {
-    for (let i = 0; i + 2 < count * 3; i += 3) {
-      drawTriangle(surface, vertexAt(i), vertexAt(i + 1), vertexAt(i + 2), tint, texture, depth);
+    for (let face = 0; face < count; face += 1) {
+      const i0 = face * 3;
+      const i1 = i0 + 1;
+      const i2 = i0 + 2;
+      const a = projectVertex(i0);
+      const b = projectVertex(i1);
+      const c = projectVertex(i2);
+      const tint = colorAt(face);
+      if (normalFormat === 0x0300 && hasNormals) {
+        applyNormal(a, readNormal(i0));
+        applyNormal(b, readNormal(i1));
+        applyNormal(c, readNormal(i2));
+      } else {
+        const n =
+          normalFormat === 0x0200 && hasNormals
+            ? readNormal(face)
+            : rawFaceNormal(i0, i1, i2);
+        applyNormal(a, n);
+        applyNormal(b, n);
+        applyNormal(c, n);
+      }
+      drawTriangle(surface, a, b, c, tint, texture, depth, {
+        mat: pattr,
+        clip: null,
+        sphere: activeSphere,
+      });
     }
   } else if (kind === 0x04000000) {
-    for (let i = 0; i + 3 < count * 4; i += 4) {
-      drawTriangle(surface, vertexAt(i), vertexAt(i + 1), vertexAt(i + 2), tint, texture, depth);
-      drawTriangle(surface, vertexAt(i), vertexAt(i + 2), vertexAt(i + 3), tint, texture, depth);
+    for (let face = 0; face < count; face += 1) {
+      const i0 = face * 4;
+      const i1 = i0 + 1;
+      const i2 = i0 + 2;
+      const i3 = i0 + 3;
+      const a = projectVertex(i0);
+      const b = projectVertex(i1);
+      const c = projectVertex(i2);
+      const d = projectVertex(i3);
+      const tint = colorAt(face);
+      if (normalFormat === 0x0300 && hasNormals) {
+        applyNormal(a, readNormal(i0));
+        applyNormal(b, readNormal(i1));
+        applyNormal(c, readNormal(i2));
+        applyNormal(d, readNormal(i3));
+      } else {
+        const n =
+          normalFormat === 0x0200 && hasNormals
+            ? readNormal(face)
+            : rawFaceNormal(i0, i1, i2);
+        applyNormal(a, n);
+        applyNormal(b, n);
+        applyNormal(c, n);
+        applyNormal(d, n);
+      }
+      drawTriangle(surface, a, b, c, tint, texture, depth, {
+        mat: pattr,
+        clip: null,
+        sphere: activeSphere,
+      });
+      drawTriangle(surface, a, c, d, tint, texture, depth, {
+        mat: pattr,
+        clip: null,
+        sphere: activeSphere,
+        skipThirdEdge: true,
+      });
     }
   } else if (kind === 0x02000000) {
-    for (let i = 0; i + 1 < count * 2; i += 2) {
-      drawTriangle(surface, vertexAt(i), vertexAt(i + 1), vertexAt(i + 1), tint, texture, depth);
+    for (let prim = 0; prim < count; prim += 1) {
+      const a = projectVertex(prim * 2);
+      const b = projectVertex(prim * 2 + 1);
+      drawLine(surface, a, b, colorAt(prim), depth, { mat: pattr, clip: null });
+    }
+  } else if (kind === 0x01000000) {
+    for (let prim = 0; prim < count; prim += 1) {
+      drawPoint(surface, projectVertex(prim), colorAt(prim), depth, { mat: pattr, clip: null });
+    }
+  } else if (kind === 0x05000000) {
+    for (let prim = 0; prim < count; prim += 1) {
+      let params: readonly number[] | null = null;
+      if (textureCoords.length >= count * 8) {
+        params = textureCoords.slice(prim * 8, prim * 8 + 8);
+      } else if (textureCoords.length >= 8) {
+        params = textureCoords.slice(0, 8);
+      }
+      if (!params) continue;
+      const base = prim * 3;
+      drawPointSprite(
+        layout,
+        centerX,
+        centerY,
+        {
+          x: vertices[base] ?? 0,
+          y: vertices[base + 1] ?? 0,
+          z: vertices[base + 2] ?? 0,
+        },
+        params,
+        texture,
+        colorAt(prim),
+        surface,
+        depth,
+        null,
+        pattr,
+      );
     }
   }
 }
@@ -782,6 +1337,7 @@ function drawFigureModel(
   const graphics = runtime.hostAt<Graphics>(graphicsHandle);
   const surface = graphics.surface;
   const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
+  const effect = effectStateOf(runtime, effectHandle);
   const action =
     state.activeAction >= 0 && state.activeAction < state.actionTable.length
       ? state.actionTable[state.activeAction]
@@ -816,6 +1372,19 @@ function drawFigureModel(
       z: model.vertices[base + 2] ?? 0,
     });
   }
+  const vertexNormal = (index: number): Normal3 | null => {
+    if (!model.normals || model.normals.length < (index + 1) * 3) return null;
+    const base = index * 3;
+    const nx = model.normals[base] ?? 0;
+    const ny = model.normals[base + 1] ?? 0;
+    const nz = model.normals[base + 2] ?? 0;
+    const matrix = vertexBone[index] ?? identity;
+    return normalizeVector(
+      matrix[0]! * nx + matrix[1]! * ny + matrix[2]! * nz,
+      matrix[4]! * nx + matrix[5]! * ny + matrix[6]! * nz,
+      matrix[8]! * nx + matrix[9]! * ny + matrix[10]! * nz,
+    );
+  };
   const centerX = layout.centerX + x;
   const centerY = layout.centerY + y;
   const projectVertex = (index: number, u = 0, v = 0): Projected | null => {
@@ -825,16 +1394,68 @@ function drawFigureModel(
   };
   const drawPoly = (poly: MbacPoly, tint: number, textured: boolean): void => {
     const verts = poly.verts;
-    const a = projectVertex(verts[0]!, textured ? (poly.uvs?.[0] ?? 0) : 0, textured ? (poly.uvs?.[1] ?? 0) : 0);
-    const b = projectVertex(verts[1]!, textured ? (poly.uvs?.[2] ?? 0) : 0, textured ? (poly.uvs?.[3] ?? 0) : 0);
-    const c = projectVertex(verts[2]!, textured ? (poly.uvs?.[4] ?? 0) : 0, textured ? (poly.uvs?.[5] ?? 0) : 0);
-    if (!a || !b || !c) return;
-    const activeTexture = textured ? texture : null;
-    drawTriangle(surface, a, b, c, tint, activeTexture, depth);
-    if (verts.length === 4) {
-      const d = projectVertex(verts[3]!, textured ? (poly.uvs?.[6] ?? 0) : 0, textured ? (poly.uvs?.[7] ?? 0) : 0);
-      if (d) drawTriangle(surface, a, c, d, tint, activeTexture, depth);
-    }
+    const lighting = effect.light !== null && (poly.mat & 0x01) !== 0;
+    const sphereActive = effect.sphere !== null && (poly.mat & 0x02) !== 0;
+    const projAt = (corner: number): Projected | null => {
+      const index = verts[corner];
+      if (index === undefined) return null;
+      const u = textured ? (poly.uvs?.[corner * 2] ?? 0) : 0;
+      const v = textured ? (poly.uvs?.[corner * 2 + 1] ?? 0) : 0;
+      return projectVertex(index, u, v);
+    };
+    const normalsAt = verts.map((index) => vertexNormal(index));
+    const drawFaceTri = (c0: number, c1: number, c2: number, skipThirdEdge = false): void => {
+      const a = projAt(c0);
+      const b = projAt(c1);
+      const c = projAt(c2);
+      if (!a || !b || !c) return;
+      let n0 = normalsAt[c0] ?? null;
+      let n1 = normalsAt[c1] ?? null;
+      let n2 = normalsAt[c2] ?? null;
+      if (!n0 || !n1 || !n2) {
+        const i0 = verts[c0];
+        const i1 = verts[c1];
+        const i2 = verts[c2];
+        const p0 = i0 === undefined ? undefined : transformed[i0];
+        const p1 = i1 === undefined ? undefined : transformed[i1];
+        const p2 = i2 === undefined ? undefined : transformed[i2];
+        const face =
+          p0 && p1 && p2
+            ? faceNormal(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z)
+            : null;
+        if (!n0) n0 = face;
+        if (!n1) n1 = face;
+        if (!n2) n2 = face;
+      }
+      const apply = (point: Projected, normal: Normal3 | null): void => {
+        if (normal) {
+          point.nx = normal.x;
+          point.ny = normal.y;
+          point.nz = normal.z;
+        }
+        if (lighting) {
+          point.shade = shadingFactor(
+            effect.light,
+            normal,
+            effect.shading === 1,
+            effect.threshold,
+            effect.high,
+            effect.low,
+          );
+        }
+      };
+      apply(a, n0);
+      apply(b, n1);
+      apply(c, n2);
+      drawTriangle(surface, a, b, c, tint, textured ? texture : null, depth, {
+        mat: poly.mat,
+        clip: null,
+        sphere: sphereActive ? effect.sphere : null,
+        skipThirdEdge,
+      });
+    };
+    drawFaceTri(0, 1, 2);
+    if (verts.length === 4) drawFaceTri(0, 2, 3, true);
   };
   for (const poly of model.polysC3) {
     const color = (model.colors[poly.colorIndex ?? 0] ?? 0xffffff) & 0xffffff;
@@ -884,36 +1505,71 @@ function drawCommandListModel(
   const graphics = runtime.hostAt<Graphics>(graphicsHandle);
   const surface = graphics.surface;
   const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
+  const effect = effectStateOf(runtime, effectHandle);
+  let currentLight: LightState | null = effect.light ? { ...effect.light } : null;
+  let threshold = effect.threshold;
+  let high = effect.high;
+  let low = effect.low;
+  let thresholdSet = false;
+  let envAttr = 0;
+  let clip: ClipRect | null = null;
   let currentTexture = textureHandle;
   const textureArray = texturesArrayHandle ? runtime.arrayAt(texturesArrayHandle).values : null;
+  const clampByte = (value: number): number => Math.max(0, Math.min(255, value));
   const drawPrimitiveList = (
-    cmdHigh: number,
+    kind: number,
     cmd: number,
     numPrims: number,
     payloadStart: number,
   ): number => {
+    const pattr = cmd & 0xff;
     const numVtx =
-      cmdHigh === 0x02000000
+      kind === 0x02000000
         ? numPrims * 2
-        : cmdHigh === 0x03000000
+        : kind === 0x03000000
           ? numPrims * 3
-          : cmdHigh === 0x04000000
+          : kind === 0x04000000
             ? numPrims * 4
             : numPrims;
     const vtxOffset = payloadStart;
-    const normalType = cmd & 0x0300;
-    const normalSize = normalType === 0x0200 ? numPrims * 3 : normalType === 0x0300 ? numVtx * 3 : 0;
-    const texCoordOffset = vtxOffset + numVtx * 3 + normalSize;
-    const hasTexCoord = (cmd & 0x3000) === 0x3000;
-    const texCoordSize = hasTexCoord && cmdHigh !== 0x05000000 ? numVtx * 2 : 0;
-    const colorsOffset = texCoordOffset + texCoordSize;
+    const normalType =
+      kind === 0x03000000 || kind === 0x04000000 ? cmd & 0x0300 : 0;
+    const normalSize =
+      normalType === 0x0200 ? numPrims * 3 : normalType === 0x0300 ? numVtx * 3 : 0;
+    const normalOffset = vtxOffset + numVtx * 3;
+    const texCoordOffset = normalOffset + normalSize;
+    let hasTexCoord = false;
+    let spriteParamType = 0;
+    let dataSize = 0;
+    if (kind === 0x05000000) {
+      spriteParamType = cmd & 0x3000;
+      if (spriteParamType === 0x1000) dataSize = 8;
+      else if (spriteParamType === 0x2000 || spriteParamType === 0x3000) {
+        dataSize = numPrims * 8;
+      }
+    } else {
+      hasTexCoord = (cmd & 0x3000) === 0x3000;
+      dataSize = hasTexCoord ? numVtx * 2 : 0;
+    }
+    const colorsOffset = texCoordOffset + dataSize;
     const colorType = cmd & 0x0c00;
     const colorsSize = colorType === 0x0400 ? 1 : colorType === 0x0800 ? numPrims : 0;
     const end = colorsOffset + colorsSize;
     if (end > commands.length) {
       throwJava(runtime, "java/lang/IllegalArgumentException", "图元命令数据越界");
     }
-    const readVertex = (vertexIndex: number, faceIndex: number): ColorProjected => {
+    const colorAt = (face: number): number => {
+      if (colorType === 0x0400) return (commands[colorsOffset] ?? 0xffffff) & 0xffffff;
+      if (colorType === 0x0800) return (commands[colorsOffset + face] ?? 0xffffff) & 0xffffff;
+      return 0xffffff;
+    };
+    const readNormal = (normalIndex: number): Normal3 | null => {
+      if (normalSize === 0) return null;
+      const base = normalOffset + normalIndex * 3;
+      if (base + 2 >= commands.length) return null;
+      return normalizeVector(commands[base] ?? 0, commands[base + 1] ?? 0, commands[base + 2] ?? 0);
+    };
+    const readVertex = (vertexIndex: number, faceIndex: number): Projected => {
       const base = vtxOffset + vertexIndex * 3;
       const u = hasTexCoord ? commands[texCoordOffset + vertexIndex * 2] ?? 0 : 0;
       const v = hasTexCoord ? commands[texCoordOffset + vertexIndex * 2 + 1] ?? 0 : 0;
@@ -924,42 +1580,150 @@ function drawCommandListModel(
         { x: commands[base] ?? 0, y: commands[base + 1] ?? 0, z: commands[base + 2] ?? 0 },
         u,
         v,
-      ) as ColorProjected;
-      let color = 0xffffff;
-      if (colorType === 0x0400) color = (commands[colorsOffset] ?? 0xffffff) & 0xffffff;
-      else if (colorType === 0x0800) color = (commands[colorsOffset + faceIndex] ?? 0xffffff) & 0xffffff;
-      projected.color = color;
+      );
+      projected.color = colorAt(faceIndex);
       return projected;
     };
+    const rawFaceNormal = (i0: number, i1: number, i2: number): Normal3 => {
+      const a = vtxOffset + i0 * 3;
+      const b = vtxOffset + i1 * 3;
+      const c = vtxOffset + i2 * 3;
+      return faceNormal(
+        commands[a] ?? 0,
+        commands[a + 1] ?? 0,
+        commands[a + 2] ?? 0,
+        commands[b] ?? 0,
+        commands[b + 1] ?? 0,
+        commands[b + 2] ?? 0,
+        commands[c] ?? 0,
+        commands[c + 1] ?? 0,
+        commands[c + 2] ?? 0,
+      );
+    };
+    const lighting =
+      currentLight !== null && ((pattr & 0x01) !== 0 || (envAttr & 0x01) !== 0);
+    const sphereTexture =
+      effect.sphere !== null &&
+      ((pattr & 0x02) !== 0 || (envAttr & 0x02) !== 0)
+        ? effect.sphere
+        : null;
+    const toon = effect.shading === 1 || (envAttr & 0x04) !== 0 || thresholdSet;
+    const applyNormal = (point: Projected, normal: Normal3 | null): void => {
+      if (normal) {
+        point.nx = normal.x;
+        point.ny = normal.y;
+        point.nz = normal.z;
+      }
+      if (lighting) {
+        point.shade = shadingFactor(currentLight, normal, toon, threshold, high, low);
+      }
+    };
     const texture = textureOf(runtime, currentTexture);
-    if (cmdHigh === 0x03000000) {
+    if (kind === 0x03000000) {
       for (let face = 0; face < numPrims; face += 1) {
-        const a = readVertex(face * 3, face);
-        const b = readVertex(face * 3 + 1, face);
-        const c = readVertex(face * 3 + 2, face);
-        drawTriangle(surface, a, b, c, a.color ?? 0xffffff, texture, depth);
+        const i0 = face * 3;
+        const i1 = i0 + 1;
+        const i2 = i0 + 2;
+        const a = readVertex(i0, face);
+        const b = readVertex(i1, face);
+        const c = readVertex(i2, face);
+        if (normalType === 0x0300 && normalSize > 0) {
+          applyNormal(a, readNormal(i0));
+          applyNormal(b, readNormal(i1));
+          applyNormal(c, readNormal(i2));
+        } else {
+          const n =
+            normalType === 0x0200 && normalSize > 0
+              ? readNormal(face)
+              : rawFaceNormal(i0, i1, i2);
+          applyNormal(a, n);
+          applyNormal(b, n);
+          applyNormal(c, n);
+        }
+        drawTriangle(surface, a, b, c, colorAt(face), texture, depth, {
+          mat: pattr,
+          clip,
+          sphere: sphereTexture,
+        });
       }
-    } else if (cmdHigh === 0x04000000) {
+    } else if (kind === 0x04000000) {
       for (let face = 0; face < numPrims; face += 1) {
-        const a = readVertex(face * 4, face);
-        const b = readVertex(face * 4 + 1, face);
-        const c = readVertex(face * 4 + 2, face);
-        const d = readVertex(face * 4 + 3, face);
-        drawTriangle(surface, a, b, c, a.color ?? 0xffffff, texture, depth);
-        drawTriangle(surface, a, c, d, a.color ?? 0xffffff, texture, depth);
+        const i0 = face * 4;
+        const i1 = i0 + 1;
+        const i2 = i0 + 2;
+        const i3 = i0 + 3;
+        const a = readVertex(i0, face);
+        const b = readVertex(i1, face);
+        const c = readVertex(i2, face);
+        const d = readVertex(i3, face);
+        if (normalType === 0x0300 && normalSize > 0) {
+          applyNormal(a, readNormal(i0));
+          applyNormal(b, readNormal(i1));
+          applyNormal(c, readNormal(i2));
+          applyNormal(d, readNormal(i3));
+        } else {
+          const n =
+            normalType === 0x0200 && normalSize > 0
+              ? readNormal(face)
+              : rawFaceNormal(i0, i1, i2);
+          applyNormal(a, n);
+          applyNormal(b, n);
+          applyNormal(c, n);
+          applyNormal(d, n);
+        }
+        drawTriangle(surface, a, b, c, colorAt(face), texture, depth, {
+          mat: pattr,
+          clip,
+          sphere: sphereTexture,
+        });
+        drawTriangle(surface, a, c, d, colorAt(face), texture, depth, {
+          mat: pattr,
+          clip,
+          sphere: sphereTexture,
+          skipThirdEdge: true,
+        });
       }
-    } else if (cmdHigh === 0x01000000 || cmdHigh === 0x05000000) {
+    } else if (kind === 0x02000000) {
       for (let prim = 0; prim < numPrims; prim += 1) {
-        const point = readVertex(prim, prim);
-        const px = Math.round(point.x);
-        const py = Math.round(point.y);
-        if (px < 0 || py < 0 || px >= surface.width || py >= surface.height) continue;
-        const target = (py * surface.width + px) * 4;
-        const color = point.color ?? 0xffffff;
-        surface.pixels[target] = (color >> 16) & 0xff;
-        surface.pixels[target + 1] = (color >> 8) & 0xff;
-        surface.pixels[target + 2] = color & 0xff;
-        surface.pixels[target + 3] = 255;
+        const a = readVertex(prim * 2, prim);
+        const b = readVertex(prim * 2 + 1, prim);
+        drawLine(surface, a, b, colorAt(prim), depth, { mat: pattr, clip });
+      }
+    } else if (kind === 0x01000000) {
+      for (let prim = 0; prim < numPrims; prim += 1) {
+        drawPoint(surface, readVertex(prim, prim), colorAt(prim), depth, {
+          mat: pattr,
+          clip,
+        });
+      }
+    } else if (kind === 0x05000000) {
+      for (let prim = 0; prim < numPrims; prim += 1) {
+        let params: readonly number[] | null = null;
+        if (spriteParamType === 0x1000) {
+          params = commands.slice(texCoordOffset, texCoordOffset + 8);
+        } else if (spriteParamType === 0x2000 || spriteParamType === 0x3000) {
+          const base = texCoordOffset + prim * 8;
+          params = commands.slice(base, base + 8);
+        }
+        if (!params || params.length < 8) continue;
+        const base = vtxOffset + prim * 3;
+        drawPointSprite(
+          layout,
+          layout.centerX,
+          layout.centerY,
+          {
+            x: commands[base] ?? 0,
+            y: commands[base + 1] ?? 0,
+            z: commands[base + 2] ?? 0,
+          },
+          params,
+          texture,
+          colorAt(prim),
+          surface,
+          depth,
+          clip,
+          pattr,
+        );
       }
     }
     return end;
@@ -977,16 +1741,15 @@ function drawCommandListModel(
       case 0x82000000:
         break;
       case 0x83000000: {
-        const attrs = cmd & 0x000000ff;
-        void attrs;
+        envAttr = cmd & 0x000000ff;
         break;
       }
       case 0x84000000: {
-        // CLIP: 消费 x1,y1,x2,y2；裁剪在软件光栅器里以当前 surface 为边界。
-        next();
-        next();
-        next();
-        next();
+        const x1 = next();
+        const y1 = next();
+        const x2 = next();
+        const y2 = next();
+        clip = normalizeClip(x1, y1, x2, y2);
         break;
       }
       case 0x85000000: {
@@ -1039,20 +1802,30 @@ function drawCommandListModel(
         layout.projection = 0x93000000;
         break;
       }
-      case 0xa0000000:
-        next();
+      case 0xa0000000: {
+        const ambient = next();
+        currentLight = currentLight
+          ? { ...currentLight, ambIntensity: ambient }
+          : { x: 0, y: 0, z: 1, dirIntensity: 0, ambIntensity: ambient };
         break;
-      case 0xa1000000:
-        next();
-        next();
-        next();
-        next();
+      }
+      case 0xa1000000: {
+        const dx = next();
+        const dy = next();
+        const dz = next();
+        const intensity = next();
+        const dir = normalizeVector(dx, dy, dz);
+        const base = currentLight ?? { x: 0, y: 0, z: 1, dirIntensity: 0, ambIntensity: 0 };
+        currentLight = { ...base, x: dir.x, y: dir.y, z: dir.z, dirIntensity: intensity };
         break;
-      case 0xaf000000:
-        next();
-        next();
-        next();
+      }
+      case 0xaf000000: {
+        threshold = clampByte(next());
+        high = clampByte(next());
+        low = clampByte(next());
+        thresholdSet = true;
         break;
+      }
       case 0x01000000:
       case 0x02000000:
       case 0x03000000:
@@ -1066,10 +1839,6 @@ function drawCommandListModel(
         throwJava(runtime, "java/lang/IllegalArgumentException", `不支持的命令：0x${cmd.toString(16)}`);
     }
   }
-}
-
-interface ColorProjected extends Projected {
-  color?: number;
 }
 
 /** 把 M3D 类形状与原生实现装进 runtime；重复调用幂等。 */
@@ -1747,23 +2516,25 @@ handler(
   "renderPrimitives",
   `(${TEXTURE}II${LAYOUT}${EFFECT}II[I[I[I[I)V`,
   (runtime, args) => {
-    const graphics = runtime.getField(args[0], "__graphics");
-    if (!graphics) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
+    const graphicsHandle = runtime.getField(args[0], "__graphics");
+    if (!graphicsHandle) throwJava(runtime, "java/lang/IllegalStateException", "Graphics3D 没有绑定目标");
     const layout = layoutState(runtime, requireHandle(runtime, args[4], "FigureLayout"));
-    requireHandle(runtime, args[5], "Effect3D");
+    const effect = effectStateOf(runtime, requireHandle(runtime, args[5], "Effect3D"));
     const texture = textureOf(runtime, args[1]);
+    const surface = runtime.hostAt<Graphics>(graphicsHandle).surface;
     drawPrimitives(
-      runtime,
-      graphics,
       layout,
       args[2],
       args[3],
+      effect,
       args[6],
       args[7],
       intArray(runtime, requireHandle(runtime, args[8], "vertexCoords"), "vertexCoords"),
+      intArray(runtime, requireHandle(runtime, args[9], "normals"), "normals"),
       intArray(runtime, requireHandle(runtime, args[10], "textureCoords"), "textureCoords"),
       intArray(runtime, requireHandle(runtime, args[11], "colors"), "colors"),
       texture,
+      surface,
     );
     return undefined;
   },

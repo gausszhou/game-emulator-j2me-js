@@ -19,6 +19,12 @@ import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
 import { localStorageFileStorage } from "../emulator/fileStorage.ts";
 import { localStoragePimStorage } from "../emulator/pimStorage.ts";
+import {
+  getBrowserHostServices,
+  requestBrowserSensorPermission,
+  type BrowserBluetoothBackend,
+} from "../emulator/browserServices.ts";
+import type { BluetoothDeviceInfo } from "@gausszhou/j2me";
 import { Font, type TextPainter } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
@@ -140,7 +146,7 @@ export class OsHost {
     );
     this.fileStorage = options.fileStorage ?? localStorageFileStorage;
     this.pimStorage = options.pimStorage ?? localStoragePimStorage;
-    this.services = options.services;
+    this.services = options.services ?? getBrowserHostServices();
     this.audioStyle = loadAudioStyle();
     this.audioVolume = loadVolume();
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
@@ -190,6 +196,21 @@ export class OsHost {
 
   get currentSession(): RuntimeSession | undefined {
     return this.session;
+  }
+
+  /**
+   * 请求用户选择一台 Web Bluetooth 设备；必须在用户手势（点击/按键）中调用。
+   * 非浏览器蓝牙后端或未注入蓝牙时返回 undefined。
+   */
+  async requestBluetoothDevice(): Promise<BluetoothDeviceInfo | undefined> {
+    const backend = this.services?.bluetooth as BrowserBluetoothBackend | undefined;
+    if (typeof backend?.requestDevice !== "function") return undefined;
+    return backend.requestDevice();
+  }
+
+  /** iOS 等平台在用户手势中请求传感器权限；无权限 API 时直接返回 granted。 */
+  async requestSensorPermission(): Promise<"granted" | "denied"> {
+    return requestBrowserSensorPermission();
   }
 
   /** 前台会话当前读到的 `microedition.platform`（无会话时为 undefined）。 */

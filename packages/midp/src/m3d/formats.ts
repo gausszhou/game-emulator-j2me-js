@@ -400,7 +400,7 @@ export function parseMbac(bytes: Uint8Array): MbacModel {
       for (let index = 0; index < numPolyT4; index += 1) {
         const material = loader.readUShort();
         const mat =
-          (material & 4 ? 0x10 : 0) | (material & 4 ? 0x1 : 0);
+          (material & 4 ? 0x10 : 0) | (material & 2 ? 0x1 : 0);
         const a = loader.readUShort();
         const b = loader.readUShort();
         const c = loader.readUShort();

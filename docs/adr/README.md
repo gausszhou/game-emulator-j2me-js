@@ -32,6 +32,7 @@
 | [ADR-0026](./0026-profile-resolution-settings-panel.md) | 分辨率由设备档案决定，设备档案收敛为三档，设置面板分组与缩放迁移，截图目标修正 | 接受 |
 | [ADR-0027](./0027-pim-calendar-events-todos.md) | JSR-75 PIM 增加 EVENT_LIST / TODO_LIST、vCalendar 串行格式与事件/待办持久化 | 接受 |
 | [ADR-0028](./0028-zrender-symbian-ui.md) | Symbian UI 改用 zrender：OS 层只留快照与纯布局，新增浏览器渲染包 `symbian-ui`；OS 界面点击由 zrender 接管，MIDlet 触屏暂缓 | 接受 |
+| [ADR-0029](./0029-browser-host-services-and-service-details.md) | 浏览器默认映射传感器/摄像头/已授权蓝牙；补全 MMAPI 采集与视频生命周期、WMA 端口/MMS/CBS、M3D 光照/材质/裁剪/点精灵 | 接受（修订 ADR-0024） |
 
 ## 写作约定
 

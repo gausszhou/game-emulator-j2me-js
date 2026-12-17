@@ -493,7 +493,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > [ADR-0014](docs/adr/0014-extend-scope-optional-packages.md)。MMAPI 不是可选包——
 > MIDP 2.0 要求一个子集。目标是「95% 的 2D 游戏声音完整可控」。
 > 当前状态：播放器状态机、事件队列、主要控制器、多格式音频、
-> `resource://`/`file://` 定位器、`VideoControl` 直接视频帧覆盖显示与 `RecordControl` 录制写入均已实现。
+> `resource://`/`file://`/`capture://` 定位器、协议/类型查询、`VideoControl` 直接视频帧覆盖显示、
+> 视频播放生命周期/跳转回调与 `RecordControl` 录制写入均已实现（ADR-0024 / ADR-0029）。
 
 ### 8.1 Player 状态机严格化 · P0
 
@@ -501,7 +502,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       `start()` 按规范允许隐式 `realize + prefetch`，`CLOSED` 后的
       `realize` / `prefetch` / `start` / `stop` / `deallocate` 抛 `IllegalStateException`；
 - [x] `getState()` 返回 `Player` 常量值，与规范一致；
-- [x] `setLoopCount`、`getMediaTime`/`setMediaTime`、`getDuration`
+- [x] `setLoopCount`、`getMediaTime`/`setMediaTime`（关闭后抛 `IllegalStateException`，
+      负值跳到结尾，并通知宿主 `videoSeek`）、`getDuration`
       （PCM / MIDI / SP-MIDI / TTL 可离线算时长，视频可经 `MediaBackend.videoDurationMs`
       提供时长，编码格式未知时回 `TIME_UNKNOWN = -1`）。
 
@@ -533,10 +535,10 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
       （8/16/24/32-bit PCM、32/64-bit float、G.711 A-law/μ-law、IMA ADPCM、WAVE_FORMAT_EXTENSIBLE）；
 - [x] `audio/mpeg` / `audio/aac` / `audio/mp4` / `audio/ogg` / `audio/flac` / `audio/amr` 等
       交给宿主 `decodeAudioData` 解码；宿主不支持时记录诊断并静默降级；
-- [x] `Manager.playTone`、`getSupportedContentTypes`、`getSupportedProtocols`；
-- [x] `Manager.createPlayer(String locator)`：`resource://`（JAR 内资源）、`file://`（共享虚拟盘）、`device://tone`；缺失资源抛 `IOException`。
+- [x] `Manager.playTone`、`getSupportedContentTypes`、`getSupportedProtocols`（按协议/类型过滤，含 `capture`）；
+- [x] `Manager.createPlayer(String locator)`：`resource://`（JAR 内资源）、`file://`（共享虚拟盘）、`device://tone`、`capture://video`（宿主 `captureContentType` 解析）；缺失/不支持资源抛 `IOException`。
 
-**验收**：TTL / WAV / MIDI / SP-MIDI 与 MP3 已有单测覆盖；`resource://` 取 JAR 内资源与 `file://` 共享虚拟盘已有单测覆盖，视频/录制支持 PAL `MediaBackend` 注入（ADR-0024）。
+**验收**：TTL / WAV / MIDI / SP-MIDI 与 MP3 已有单测覆盖；`resource://` 取 JAR 内资源与 `file://` 共享虚拟盘已有单测覆盖，视频/录制/采集支持 PAL `MediaBackend` 注入（ADR-0024 / ADR-0029）。
 
 ---
 
@@ -627,8 +629,9 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > 已以独立模块 `packages/midp/src/m3d/` 接入（定点数数学、布局、纹理与绘制入口）；
 > **《浴火银河.jar》**（`com.mascotcapsule.micro3d.v3.*`）已纳入 `scripts/e2e-samples.mjs` 并通过；
 > 已补 `packages/midp/test/m3d.test.ts` 覆盖数学/布局/纹理/绘制；并已实现 MBAC 模型 /
-> MTRA 动作表解析（骨骼链与关键帧插值）、Figure 软件光栅化与 drawCommandList 命令列表图元渲染；
-> 真实资源的未公开字段、部分光照/材质/点精灵细节仍安全降级。
+> MTRA 动作表解析（骨骼链与关键帧插值）、Figure 软件光栅化与 drawCommandList 命令列表图元渲染，
+> 支持光照/卡通着色、材质 colorkey/blend、sphere map 近似、`COMMAND_CLIP` 裁剪、
+> 线段与点精灵；真实资源的未公开/加密字段仍安全降级（ADR-0029）。
 
 ---
 
@@ -684,7 +687,8 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 > JSR-75 FileConnection 虚拟盘宿主持久化（ADR-0021）、PIM 联系人/事件/待办字段、vCard/vCalendar 与
 > `PimStorage` 宿主持久化（ADR-0022/0023/0027）、JSR-82 无无线电降级与 PAL `BluetoothBackend`、
 > JSR-256 无硬件降级与 PAL `SensorProvider`、MMAPI Video/Record 的 PAL `MediaBackend`
-> 窗口、WMA MultipartMessage parts 透传与虚拟盘目录元数据均已实现（ADR-0024）。
+> 窗口与 `capture://` 采集、WMA `sms://`/`mms://`/`cbs://` 地址端口路由与 MultipartMessage
+> 透传、虚拟盘目录元数据均已实现（ADR-0024）；Web 宿主默认映射浏览器传感器、摄像头采集与已授权 Web Bluetooth 设备。
 
 ### 12.1 WMA 1.0（JSR-120，Wireless Messaging API）· 规模 M · 基础实现完成
 
@@ -696,8 +700,9 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
   - `MessageListener` 回调走事件队列，不重入解释器；
   - 权限/网络边界：不访问真实运营商网络，默认走可注入的 PAL `MessagingGateway`
     （浏览器/Node 均可注入假实现；未配置时发送失败或投递到本地回环收件箱）。
-- **状态**：✅ 基础实现完成（`packages/midp/src/WirelessMessaging.ts`）：`sms://` 连接、文本/二进制/多部分消息、
-  `MessageListener` 事件队列、本地回环队列与 PAL `MessagingGateway` 注入（ADR-0024）；单测 `jsr75.test.ts` / `host-services.test.ts` 覆盖。
+- **状态**：✅ 实现完成（`packages/midp/src/WirelessMessaging.ts`）：`sms://`/`mms://`/`cbs://` 连接与地址/端口/通配路由、
+  文本/二进制/多部分消息、MMS 仅 multipart、CBS 只接收、编码感知分片、`MessageListener` 事件队列、
+  本地回环队列与 PAL `MessagingGateway`（含 protocol/port）注入（ADR-0024）；单测 `wma.test.ts` / `jsr75.test.ts` / `host-services.test.ts` 覆盖。
 - **验收**：
   - 单测覆盖 URI 解析、文本/二进制消息往返、分片、`MessageListener` 回调顺序；
   - 至少一个发送/接收短信的 MIDlet 样本能在 Node 与浏览器宿主中跑通本地回环；
@@ -764,7 +769,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 | M10-1 | M3G 优雅失败 | S | 依赖 3D 的样本给出明确提示 | ✅ 完成 |
 | M10-2 | M3G 静态场景 | XL | 静态场景 golden + `pnpm bench:m3g` ≥ 20 FPS（实测 66.0 FPS） | ✅ 完成 |
 | M10-3 | M3G 动画与光照 | XL | 动画/光照/蒙皮单测 + 《狂野飙车3/4》真实样本 e2e | ✅ 完成 |
-| M-3D | Mascot Capsule Micro3D v3 | L | 《浴火银河》e2e；MBAC/MTRA 动画骨骼与命令列表已实现，剩余细节近似降级 | 🚧 部分完成 |
+| M-3D | Mascot Capsule Micro3D v3 | L | 《浴火银河》e2e；MBAC/MTRA 动画骨骼、光照/材质/裁剪/线段/点精灵已实现，未公开/加密字段降级 | ✅ 完成 |
 
 **关键路径**：M1 → M2 → M3 串行（M3 依赖 M2 的类库与线程）；M4 与 M5 可在 M3 后半段并行；
 M6 依赖真实 JAR 反馈，最后做；M7 收尾。
@@ -773,9 +778,9 @@ M6 依赖真实 JAR 反馈，最后做；M7 收尾。
 它复用 `j2me` 的平台装配能力，因此必须排在阶段 0.5（包拆分）之后。
 
 **v1.1 扩展（M8–M10，不阻塞 v1）**：M10 三档与 M3D 已接入（MBAC/MTRA、骨骼动画、
-命令列表与软件光栅化）；M8 定位器与 Video/Record 形状已完成并支持 PAL `MediaBackend`
-（源尺寸/截图/录制写入）；M9 的 DirectGraphics 像素运算、FullCanvas 自动全屏与
-DeviceControl/SoftkeyCodes 均已完成。
+光照/卡通/材质混合、裁剪、线段/点精灵与软件光栅化）；M8 定位器、协议查询与 Video/Record
+已完成并支持 PAL `MediaBackend`（源尺寸/截图/生命周期/跳转/采集/录制写入）；
+M9 的 DirectGraphics 像素运算、FullCanvas 自动全屏与 DeviceControl/SoftkeyCodes 均已完成。
 
 ---
 
@@ -806,11 +811,12 @@ DeviceControl/SoftkeyCodes 均已完成。
 | [0021](docs/adr/0021-virtual-file-storage.md) | JSR-75 虚拟盘通过 PAL `FileStorage` 按命名空间持久化 | ✅ 已实施 |
 | [0022](docs/adr/0022-pim-contact-storage.md) | JSR-75 PIM：联系人有值存储、属性/类别/枚举/监听器与 vCard | ✅ 已实施（事件/待办由 0027 扩展） |
 | [0023](docs/adr/0023-pim-host-persistence.md) | PIM 联系人通过 PAL `PimStorage` 按命名空间持久化 | ✅ 已实施（事件/待办由 0027 扩展） |
-| [0024](docs/adr/0024-optional-host-services.md) | 蓝牙/传感器/WMA/MMAPI 通过 PAL `HostServices` 注入；M3D 解析 MBAC/MTRA 与命令列表 | ✅ 已实施 |
+| [0024](docs/adr/0024-optional-host-services.md) | 蓝牙/传感器/WMA/MMAPI 通过 PAL `HostServices` 注入；M3D 解析 MBAC/MTRA 与命令列表 | ✅ 已实施（部分由 0029 修订） |
 | [0025](docs/adr/0025-screen-scope-portrait-240x320.md) | 屏幕档案收敛为最大 240×320 竖屏，移除 320×240/360×640 | ✅ 已实施（档案集合由 0026 收敛为三档） |
 | [0026](docs/adr/0026-profile-resolution-settings-panel.md) | 分辨率由设备档案决定，设备档案收敛为三档，设置面板分组/缩放迁移与截图目标修正 | ✅ 已实施 |
 | [0027](docs/adr/0027-pim-calendar-events-todos.md) | JSR-75 PIM 增加 EVENT_LIST / TODO_LIST、vCalendar 串行格式与事件/待办持久化 | ✅ 已实施 |
 | [0028](docs/adr/0028-zrender-symbian-ui.md) | Symbian UI 用 zrender 重绘：OS 层只留快照与纯布局，新增浏览器渲染包；OS 界面点击、MIDlet 触屏暂缓 | ✅ 已实施 |
+| [0029](docs/adr/0029-browser-host-services-and-service-details.md) | 浏览器默认硬件映射；MMAPI 采集/视频生命周期、WMA 端口/MMS/CBS、M3D 光照/材质/裁剪/点精灵 | ✅ 已实施（修订 0024） |
 
 ---
 
@@ -905,7 +911,7 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
 5. JSR-75/82/120/135/256 的离线基础能力已实现（阶段 8 与 12，ADR-0021～0024）；
    `Connector` 网络协议仍只保留占位并抛 `ConnectionNotFoundException`；
-   PIM 的完整时区/重复规则与扩展字段、Web 默认硬件映射与 M3D 部分光照/材质细节仍未实现。
+   PIM 的完整时区/重复规则与扩展字段、Web Bluetooth GATT 通知同步流与 M3D 未公开资源字段仍未实现。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用，会延长对象寿命）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`）；`Connector` 实现为立即抛 `IOException`，

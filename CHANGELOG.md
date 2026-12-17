@@ -9,6 +9,15 @@
 
 ### Added 新增
 
+- **Web 默认硬件映射**：`browserServices.ts` 将浏览器 DeviceMotion/DeviceOrientation 映射到 JSR-256 传感器，
+  `getUserMedia` 映射到 `capture://video` 采集与 `MediaRecorder` 录制，Web Bluetooth 仅暴露已授权设备并支持
+  用户手势请求新设备；不伪造硬件、不默认注入消息网关（ADR-0024 修订）
+- **MMAPI 宿主媒体链路**：新增 `MediaBackend.videoStart`/`videoStop`/`videoSeek`、
+  `captureContentTypes`/`captureContentType`，支持 `capture://` 定位器与 `getSupportedProtocols`/
+  `getSupportedContentTypes` 按协议过滤，`setMediaTime` 关闭后抛 `IllegalStateException` 并支持负值跳转结尾
+- **WMA 协议补全**：`sms://`/`mms://`/`cbs://` 地址与端口/服务器通配路由、MMS 仅 multipart、CBS 只接收、
+  GSM 7-bit/UCS-2/二进制/multipart 分片计数、`MessagingGateway` 透传 protocol/port 与按端口投递/监听
+- **M3D 渲染细节**：光照/卡通着色、材质 colorkey/blend、sphere map 近似、命令列表裁剪与线段/点精灵图元
 - **Symbian UI 重构为 zrender**：`packages/symbian` 只保留状态机、只读 `ShellSnapshot`
   与纯几何布局；新增浏览器专用的 `packages/symbian-ui` 渲染器，由 zrender 绘制
   待机/菜单/安装/任务/设置/商店/应用视图并接管 OS 界面点击（ADR-0028）。

@@ -1,6 +1,6 @@
 # ADR-0024：可选包硬件/服务能力通过 PAL 注入
 
-- 状态：接受
+- 状态：接受（浏览器默认映射与细节补全由 [ADR-0029](./0029-browser-host-services-and-service-details.md) 修订）
 - 日期：2026-12-16
 - 关联：补充 [ADR-0014](./0014-extend-scope-optional-packages.md)、[ADR-0021](./0021-virtual-file-storage.md)
 

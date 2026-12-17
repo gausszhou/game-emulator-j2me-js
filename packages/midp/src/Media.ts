@@ -230,6 +230,38 @@ function requestMediaRepaint(runtime: Runtime): void {
   mediaStates.get(runtime)?.requestRepaint?.();
 }
 
+function isVideoType(type: string): boolean {
+  return type.toLowerCase().startsWith("video/");
+}
+
+/** 通知宿主视频生命周期（失败不影响播放器状态机）。 */
+function notifyVideoStart(runtime: Runtime, player: PlayerState): void {
+  if (!isVideoType(player.type)) return;
+  try {
+    mediaStates.get(runtime)?.backend?.videoStart?.(player.locator ?? "", player.type);
+  } catch {
+    // 宿主动作失败不改变核心播放器状态
+  }
+}
+
+function notifyVideoStop(runtime: Runtime, player: PlayerState): void {
+  if (!isVideoType(player.type)) return;
+  try {
+    mediaStates.get(runtime)?.backend?.videoStop?.(player.locator ?? "", player.type);
+  } catch {
+    // 宿主动作失败不改变核心播放器状态
+  }
+}
+
+function notifyVideoSeek(runtime: Runtime, player: PlayerState, timeMs: number): void {
+  if (!isVideoType(player.type)) return;
+  try {
+    mediaStates.get(runtime)?.backend?.videoSeek?.(player.locator ?? "", player.type, timeMs);
+  } catch {
+    // 宿主动作失败不改变核心播放器状态
+  }
+}
+
 /** 把 PlayerListener 事件排入队列；实际回调留给宿主事件循环，避免原生方法重入 Java。 */
 function postPlayerEvent(
   runtime: Runtime,
@@ -290,6 +322,7 @@ export function dispatchMediaEvents(interpreter: Interpreter): number {
       player.playsRemaining = 0;
       player.endEmitted = true;
       if (player.loop) stopPlayerChannelFor(state.output, player);
+      notifyVideoStop(runtime, player);
       continue;
     }
     // 按规范：每次到达结尾都发 END_OF_MEDIA；若还有剩余循环次数，
@@ -317,6 +350,7 @@ export function dispatchMediaEvents(interpreter: Interpreter): number {
       player.mediaTime = duration;
       player.endEmitted = true;
       if (player.loop) stopPlayerChannelFor(state.output, player);
+      notifyVideoStop(runtime, player);
       break;
     }
   }
@@ -877,17 +911,68 @@ const ENCODED_CONTENT_TYPES = [
   "audio/basic",
 ] as const;
 
+function normalizeContentType(type: string): string {
+  return type.split(";")[0]!.trim().toLowerCase();
+}
+
+function captureContentTypesOf(mediaBackend?: MediaBackend): string[] {
+  try {
+    return (mediaBackend?.captureContentTypes?.() ?? [])
+      .map((type) => normalizeContentType(type))
+      .filter((type) => type.length > 0);
+  } catch {
+    return [];
+  }
+}
+
 function supportedContentTypes(output?: AudioOutput, mediaBackend?: MediaBackend): string[] {
   const supported: string[] = [...CORE_CONTENT_TYPES];
   for (const type of ENCODED_CONTENT_TYPES) {
     if (!output?.supportsContentType || output.supportsContentType(type)) supported.push(type);
   }
   if (mediaBackend) supported.push(...VIDEO_CONTENT_TYPES);
+  for (const type of captureContentTypesOf(mediaBackend)) {
+    if (!supported.includes(type)) supported.push(type);
+  }
   return supported;
 }
 
-function normalizeContentType(type: string): string {
-  return type.split(";")[0]!.trim().toLowerCase();
+/** 按协议过滤 `Manager.getSupportedContentTypes` 的结果。 */
+function typesForProtocol(
+  protocol: string,
+  output?: AudioOutput,
+  mediaBackend?: MediaBackend,
+): string[] {
+  const normalized = protocol.trim().toLowerCase().replace(/:$/, "");
+  if (!normalized) return supportedContentTypes(output, mediaBackend);
+  if (normalized === "capture") return captureContentTypesOf(mediaBackend);
+  if (normalized === "device") {
+    return supportedContentTypes(output, mediaBackend).filter((type) => type === "audio/x-tone-seq");
+  }
+  if (normalized === "file" || normalized === "resource") {
+    const capture = new Set(captureContentTypesOf(mediaBackend));
+    return supportedContentTypes(output, mediaBackend).filter((type) => !capture.has(type));
+  }
+  return [];
+}
+
+function protocolsForContentType(
+  contentType: string,
+  output?: AudioOutput,
+  mediaBackend?: MediaBackend,
+): string[] {
+  const types = supportedContentTypes(output, mediaBackend);
+  const normalized = normalizeContentType(contentType);
+  if (!normalized) {
+    const protocols = ["device", "file", "resource"];
+    if (captureContentTypesOf(mediaBackend).length > 0) protocols.push("capture");
+    return protocols;
+  }
+  const protocols: string[] = [];
+  if (normalized === "audio/x-tone-seq") protocols.push("device");
+  if (types.includes(normalized)) protocols.push("file", "resource");
+  if (captureContentTypesOf(mediaBackend).includes(normalized)) protocols.push("capture");
+  return protocols;
 }
 
 export function installMedia(
@@ -1174,8 +1259,7 @@ export function installMedia(
     "(Ljava/lang/String;)[Ljava/lang/String;",
     (runtime_, args) => {
       const protocol = args[0] ? runtime_.stringAt(args[0]) : "";
-      void protocol;
-      const types = supportedContentTypes(output, mediaBackend);
+      const types = typesForProtocol(protocol, output, mediaBackend);
       const array = runtime_.allocateArray("Ljava/lang/String;", types.length);
       const values = runtime_.arrayAt(array).values;
       for (let i = 0; i < types.length; i += 1) values[i] = runtime_.internString(types[i]!);
@@ -1186,9 +1270,12 @@ export function installMedia(
     MANAGER,
     "getSupportedProtocols",
     "(Ljava/lang/String;)[Ljava/lang/String;",
-    (runtime_) => {
-      // 离线模拟器不打开任何协议
-      const array = runtime_.allocateArray("Ljava/lang/String;", 0);
+    (runtime_, args) => {
+      const contentType = args[0] ? runtime_.stringAt(args[0]) : "";
+      const protocols = protocolsForContentType(contentType, output, mediaBackend);
+      const array = runtime_.allocateArray("Ljava/lang/String;", protocols.length);
+      const values = runtime_.arrayAt(array).values;
+      for (let i = 0; i < protocols.length; i += 1) values[i] = runtime_.internString(protocols[i]!);
       return array;
     },
   );
@@ -1275,6 +1362,18 @@ export function installMedia(
           throwMediaJava(runtime_, "java/io/IOException", `找不到文件：${rawLocator}`);
         }
         return createPlayer(runtime_, bytes, inferContentType(path, bytes), rawLocator);
+      }
+      if (/^capture:\/\//i.test(rawLocator)) {
+        let type: string | undefined;
+        try {
+          type = mediaBackend?.captureContentType?.(rawLocator);
+        } catch {
+          type = undefined;
+        }
+        if (!type) {
+          throwMediaJava(runtime_, "java/io/IOException", `不支持的采集源：${rawLocator}`);
+        }
+        return createPlayer(runtime_, new Uint8Array(0), normalizeContentType(type), rawLocator);
       }
       // 其余定位器保持占位语义（网络协议明确不支持，不打开连接）。
       return createPlayer(runtime_, new Uint8Array(0), "audio/x-wav", rawLocator);
@@ -1391,6 +1490,7 @@ export function installMedia(
         player.playDurationMs = -1;
         player.duration = -1;
       }
+      notifyVideoStart(runtime_, player);
       requestMediaRepaint(runtime_);
     } else if (output?.playEncoded) {
       output.playEncoded(player.data, kind, player.loop);
@@ -1421,8 +1521,9 @@ export function installMedia(
       player.state = PLAYER_PREFETCHED;
       player.mediaTime = currentMediaTime(player);
       stopPlayerChannel(player);
+      notifyVideoStop(runtime_, player);
       postPlayerEvent(runtime_, handle, player, "stopped");
-      if (player.type.toLowerCase().startsWith("video/")) requestMediaRepaint(runtime_);
+      if (isVideoType(player.type)) requestMediaRepaint(runtime_);
     }
     return undefined;
   });
@@ -1434,11 +1535,13 @@ export function installMedia(
     stopPlayerChannel(player);
     if (wasStarted) {
       player.mediaTime = currentMediaTime(player);
+      notifyVideoStop(runtime_, player);
       postPlayerEvent(runtime_, handle, player, "stopped");
     }
     if (player.state === PLAYER_REALIZED || player.state === PLAYER_PREFETCHED || player.state === PLAYER_STARTED) {
       player.state = PLAYER_UNREALIZED;
     }
+    if (isVideoType(player.type)) requestMediaRepaint(runtime_);
     return undefined;
   });
   runtime.registerNative(PLAYER, "close", "()V", (runtime_, args) => {
@@ -1446,9 +1549,10 @@ export function installMedia(
     const player = playerOf(runtime_, handle);
     const wasClosed = player.state === PLAYER_CLOSED;
     stopPlayerChannel(player);
+    if (!wasClosed) notifyVideoStop(runtime_, player);
     player.state = PLAYER_CLOSED;
     if (!wasClosed) postPlayerEvent(runtime_, handle, player, "closed");
-    if (player.type.toLowerCase().startsWith("video/")) requestMediaRepaint(runtime_);
+    if (isVideoType(player.type)) requestMediaRepaint(runtime_);
     return undefined;
   });
   const controlHandle = (
@@ -1782,17 +1886,19 @@ export function installMedia(
   );
   runtime.registerNative(PLAYER, "setMediaTime", "(J)J", (runtime_, args) => {
     const player = playerOf(runtime_, args[0]);
-    // 参数是 long（hi/lo 两槽），返回设置后的时间
+    if (player.state === PLAYER_CLOSED) throwMediaState(runtime_, "setMediaTime");
+    // 参数是 long（hi/lo 两槽），返回设置后的时间；负值表示跳到结尾。
     const requested = args[1] * 4294967296 + (args[2] >>> 0);
     const duration = player.playDurationMs ?? player.duration;
-    const target = Math.max(
-      0,
-      duration !== undefined && duration >= 0 ? Math.min(duration, requested) : requested,
-    );
+    const resolved =
+      requested < 0 && duration !== undefined && duration >= 0 ? duration : Math.max(0, requested);
+    const target =
+      duration !== undefined && duration >= 0 ? Math.min(duration, resolved) : resolved;
     player.mediaTime = target;
     if (player.state === PLAYER_STARTED) player.startedAt = Date.now() - target;
     player.endEmitted = false;
     player.playsRemaining = player.loopCount === -1 ? -1 : player.loopCount;
+    notifyVideoSeek(runtime_, player, target);
     return target;
   });
 

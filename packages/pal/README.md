@@ -17,7 +17,7 @@ J2ME 模拟器的 **平台抽象层（PAL）**：宿主必须实现的最小能�
 | `RecordStorage` | RMS 持久化：`load` / `save` / `remove` / `list` | 内存存档，刷新即丢 |
 | `FileStorage` | JSR-75 虚拟盘持久化：`load` / `save` / `remove`（按命名空间保存快照） | 内存虚拟盘，刷新即丢 |
 | `PimStorage` | JSR-75 PIM 联系人持久化：`load` / `save` / `remove`（按命名空间保存 JSON 快照） | 内存联系人库，刷新即丢 |
-| `HostServices` | 可选硬件/服务注入：`BluetoothBackend` / `SensorProvider` / `MessagingGateway`（含 MultipartMessage parts）/ `MediaBackend` | 离线安全降级（无蓝牙/传感器、WMA 本地回环、录制回退源数据） |
+| `HostServices` | 可选硬件/服务注入：`BluetoothBackend` / `SensorProvider` / `MessagingGateway`（含 MultipartMessage parts、protocol/port）/ `MediaBackend`（帧/截图/生命周期/采集 `capture://`/录制） | 离线安全降级（无蓝牙/传感器、WMA 本地回环、录制回退源数据） |
 | `LogSink` | 诊断日志去处 | 打到 console |
 | `Platform` | 上面几项的聚合 | — |
 

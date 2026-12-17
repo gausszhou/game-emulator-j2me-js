@@ -33,12 +33,12 @@
 | 缺失项 | 影响 | 为什么不补 |
 |---|---|---|
 | `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
-| 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图、`videoDurationMs` 时长与 `USE_DIRECT_VIDEO` 实时帧覆盖绘制（按位置/尺寸/全屏）；`Player.setLoopCount` 按次数触发 `END_OF_MEDIA` / 再次 `STARTED`；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024 |
+| 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图、`videoDurationMs` 时长与 `USE_DIRECT_VIDEO` 实时帧覆盖绘制（按位置/尺寸/全屏）；`videoStart`/`videoStop`/`videoSeek` 生命周期与跳转回调；`capture://` 采集定位器与 `Manager.getSupportedProtocols`/`getSupportedContentTypes` 按协议过滤；`Player.setLoopCount` 按次数触发 `END_OF_MEDIA` / 再次 `STARTED`；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024；浏览器默认适配器支持摄像头采集取帧与 `MediaRecorder` 尽力录制 |
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | M3G 1.1 三档已实现：类形状、静态场景软件光栅器、关键帧动画/蒙皮/光照/拾取（ADR-0017 与阶段 10） | OpenGL ES 不在范围 |
 | `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
 | JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、目录隐藏/只读/修改时间元数据、`FileSystemRegistry`（含 `FileSystemListener.rootChanged(int,String)` 签名）、PIM 联系人/事件/待办字段、属性/类别/vCard/vCalendar 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
-| JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关（MultipartMessage 的 subject/contentType/parts 与头部完整透传）、Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException |
+| JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关（MultipartMessage 的 subject/contentType/parts 与头部完整透传）；`sms://`/`mms://`/`cbs://` URI 与 `address:port`/服务器 `:port`/通配 `*` 路由、MMS 仅 multipart、CBS 只接收、编码感知的分片计数、网关 protocol/port 透传；Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException；CBS `send` 抛 IOException |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
 | MIDP 触屏指针事件 | `Canvas`/`GameCanvas` 的 `pointerPressed`/`pointerDragged`/`pointerReleased` 为空实现，`hasPointerEvents`/`hasPointerMotionEvents` 固定返回 false；`List`/`Form` 等高级屏幕也没有点击命中 | 已列入 ROADMAP 暂缓（ADR-0028）；本次只实现 Symbian OS 界面的点击 |
 
@@ -141,6 +141,13 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 5. JSR-75/82/120/135/256 与 Sprint/Samsung 提供离线可用的基础实现或安全降级；真实网络/运营商/
    蓝牙无线电/传感器硬件未内置，宿主可通过 PAL `HostServices`（`BluetoothBackend` /
    `SensorProvider` / `MessagingGateway` / `MediaBackend`，ADR-0024）注入。
+   Web 宿主默认按浏览器能力探测注入适配器（`apps/web/src/emulator/browserServices.ts`）：
+   DeviceMotion/DeviceOrientation 传感器、`getUserMedia` 的 `capture://video` 摄像头采集与
+   `MediaRecorder` 尽力录制、Web Bluetooth 已授权设备（新设备需用户手势调用
+   `OsHost.requestBluetoothDevice()`，iOS 传感器权限用 `OsHost.requestSensorPermission()`）；
+   不在加载时弹权限框，浏览器无运营商消息 API 因此不默认注入 `MessagingGateway`；
+   Web Bluetooth 不暴露本机地址且 GATT 通知无法同步回填当前内存流，录制末尾分片可能因
+   `MediaRecorder` 异步交付而缺失。
    JSR-75 FileConnection 虚拟盘、PIM 联系人库分别可通过宿主 `FileStorage` / `PimStorage`
    持久化（浏览器 localStorage `j2me:fs:<name>` / `j2me:pim:<name>`，直接模式命名空间 `direct`、
    OS 模式按应用 uid 隔离）；OS 外壳卸载应用（未选择保留数据）时同步清理对应快照；
@@ -152,11 +159,16 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
    均随 `PimStorage` 快照持久化；完整时区/重复规则、扩展属性与其他串行格式未实现。
    MMAPI `VideoControl` 在 `USE_DIRECT_VIDEO`、可见且播放器 `STARTED` 时把宿主
    `MediaBackend.videoFrame` 按显示位置/尺寸/全屏绘制到显示缓冲并持续请求重绘；
-   `MediaBackend.videoDurationMs` 可提供视频时长，`setLoopCount` 有限/无限循环按规范
-   每次到达结尾发 `END_OF_MEDIA`，回到开头时补发 `STARTED`，有限循环最终回到 `PREFETCHED`；
-   WMA `MessagingGateway` 透传 MultipartMessage 的 parts/subject/contentType/header；
-   M3D 已解析 MBAC 模型与 MTRA 动作表（骨骼/关键帧动画）并实现命令列表图元渲染；
-   真实样本的未公开字段与部分光照/材质细节仍近似降级。
+   `MediaBackend.videoDurationMs` 可提供视频时长，`videoStart`/`videoStop`/`videoSeek`
+   通知宿主视频生命周期与跳转，`capture://` 采集定位器与协议/类型查询已接通；
+   `setLoopCount` 有限/无限循环按规范每次到达结尾发 `END_OF_MEDIA`，回到开头时补发
+   `STARTED`，有限循环最终回到 `PREFETCHED`；
+   WMA `MessagingGateway` 透传 MultipartMessage 的 parts/subject/contentType/header
+   以及 `protocol`/`port`，支持 `sms://`/`mms://`/`cbs://` 地址端口解析、服务器端口路由、
+   MMS 仅 multipart、CBS 只收与编码感知分片；
+   M3D 已解析 MBAC 模型与 MTRA 动作表（骨骼/关键帧动画）并实现命令列表图元渲染，
+   支持光照/卡通着色、材质 colorkey/blend、sphere map 近似、裁剪与点精灵；
+   真实样本的未公开字段仍近似或可读降级。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用）。
 8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能不可用。

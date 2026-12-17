@@ -30,9 +30,23 @@ const MESSAGE_CONNECTION = "javax/wireless/messaging/MessageConnection";
 const MESSAGE_LISTENER = "javax/wireless/messaging/MessageListener";
 const CONNECTION = "javax/microedition/io/Connection";
 const CONNECTION_CLOSED = "javax/microedition/io/ConnectionClosedException";
+const ILLEGAL_ARGUMENT = "java/lang/IllegalArgumentException";
+
+type WmaProtocol = "sms" | "mms" | "cbs";
+
+interface ParsedWmaUri {
+  readonly protocol: WmaProtocol;
+  readonly host: string;
+  readonly port: number;
+  readonly explicitPort: boolean;
+  readonly address: string;
+}
 
 interface MessageState {
   address: string;
+  protocol: WmaProtocol;
+  host: string;
+  port: number;
   timestamp: number;
   kind: "text" | "binary" | "multipart";
   text: string;
@@ -55,9 +69,13 @@ interface MessageConnectionState {
   readonly runtime: Runtime;
   readonly address: string;
   readonly url: string;
+  readonly protocol: WmaProtocol;
+  readonly host: string;
+  readonly port: number;
   handle: number;
   listener: number;
   closed: boolean;
+  readonly queue: number[];
 }
 
 interface PendingEvent {
@@ -69,7 +87,6 @@ interface WmaRuntimeState {
   readonly messages: Map<number, MessageState>;
   readonly parts: Map<number, MessagePartState>;
   readonly connections: Map<number, MessageConnectionState>;
-  readonly queues: Map<string, number[]>;
   readonly events: PendingEvent[];
   gateway?: MessagingGateway;
 }
@@ -83,7 +100,6 @@ function wmaStateOf(runtime: Runtime): WmaRuntimeState {
       messages: new Map(),
       parts: new Map(),
       connections: new Map(),
-      queues: new Map(),
       events: [],
     };
     states.set(runtime, state);
@@ -147,9 +163,95 @@ function longAt(args: readonly number[], index: number): number {
   return (args[index] ?? 0) * 4294967296 + ((args[index + 1] ?? 0) >>> 0);
 }
 
-function normalizeAddress(address: string): string {
-  const trimmed = address.trim();
-  return trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;
+const WMA_PROTOCOLS: ReadonlySet<string> = new Set(["sms", "mms", "cbs"]);
+
+function parsePort(runtime: Runtime, text: string): number {
+  if (!/^\d+$/.test(text)) {
+    throwJava(runtime, ILLEGAL_ARGUMENT, `非法的 WMA 端口：${text}`);
+  }
+  const port = Number(text);
+  if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
+    throwJava(runtime, ILLEGAL_ARGUMENT, `WMA 端口超出范围：${text}`);
+  }
+  return port;
+}
+
+function formatWmaAddress(
+  protocol: WmaProtocol,
+  host: string,
+  port: number,
+  includePort: boolean,
+): string {
+  return `${protocol}://${host}${includePort ? `:${port}` : ""}`;
+}
+
+function parseWmaUri(runtime: Runtime, input: string): ParsedWmaUri {
+  const trimmed = typeof input === "string" ? input.trim() : "";
+  const match = /^([A-Za-z]+):\/\/(.*)$/.exec(trimmed);
+  if (!match) {
+    throwJava(runtime, ILLEGAL_ARGUMENT, `非法的 WMA 地址：${input}`);
+  }
+  const protocol = match[1].toLowerCase();
+  if (!WMA_PROTOCOLS.has(protocol)) {
+    throwJava(runtime, ILLEGAL_ARGUMENT, `不支持的 WMA 协议：${protocol}`);
+  }
+  const rest = match[2].replace(/\/+$/, "");
+  if (!rest || /[\s/\\?#@]/.test(rest)) {
+    throwJava(runtime, ILLEGAL_ARGUMENT, `非法的 WMA 地址：${input}`);
+  }
+  let host = rest;
+  let port = 0;
+  let explicitPort = false;
+  const colon = rest.indexOf(":");
+  if (colon >= 0) {
+    if (rest.indexOf(":", colon + 1) >= 0) {
+      throwJava(runtime, ILLEGAL_ARGUMENT, `非法的 WMA 地址：${input}`);
+    }
+    host = rest.slice(0, colon);
+    const portText = rest.slice(colon + 1);
+    if (!portText) {
+      throwJava(runtime, ILLEGAL_ARGUMENT, `非法的 WMA 地址：${input}`);
+    }
+    port = parsePort(runtime, portText);
+    explicitPort = true;
+  }
+  if (host !== "" && host !== "*" && !/^[A-Za-z0-9+*#._-]+$/.test(host)) {
+    throwJava(runtime, ILLEGAL_ARGUMENT, `非法的 WMA 地址：${input}`);
+  }
+  if (host === "" && !explicitPort) {
+    throwJava(runtime, ILLEGAL_ARGUMENT, `非法的 WMA 地址：${input}`);
+  }
+  return {
+    protocol: protocol as WmaProtocol,
+    host,
+    port,
+    explicitPort,
+    address: formatWmaAddress(protocol as WmaProtocol, host, port, explicitPort),
+  };
+}
+
+function connectionMatches(
+  conn: MessageConnectionState,
+  protocol: WmaProtocol,
+  host: string,
+  port: number,
+): boolean {
+  if (conn.protocol !== protocol) return false;
+  if (conn.host !== "" && conn.host !== "*" && conn.host !== host) return false;
+  if (conn.port !== 0 && conn.port !== port) return false;
+  return true;
+}
+
+const GSM_BASIC_CHARS: ReadonlySet<string> = new Set(Array.from(
+  "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡" +
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà",
+));
+
+function isGsm7BitBasic(text: string): boolean {
+  for (const char of text) {
+    if (!GSM_BASIC_CHARS.has(char)) return false;
+  }
+  return true;
 }
 
 function deliverInboundMessage(
@@ -157,15 +259,56 @@ function deliverInboundMessage(
   handle: number,
   message: MessageState,
 ): void {
-  const key = normalizeAddress(message.address);
-  if (!state.queues.has(key)) state.queues.set(key, []);
-  state.queues.get(key)!.push(handle);
   for (const target of state.connections.values()) {
-    if (target.closed || target.listener === 0) continue;
-    if (!target.address || target.address === "*" || target.address === key) {
+    if (target.closed) continue;
+    if (!connectionMatches(target, message.protocol, message.host, message.port)) continue;
+    target.queue.push(handle);
+    if (target.listener !== 0) {
       state.events.push({ listener: target.listener, connection: target.handle });
     }
   }
+}
+
+function resolveInboundAddress(
+  runtime: Runtime,
+  raw: MessagingGatewayMessage,
+): ParsedWmaUri | undefined {
+  if (!raw || typeof raw.address !== "string") return undefined;
+  const overrideProtocol =
+    raw.protocol === "sms" || raw.protocol === "mms" || raw.protocol === "cbs"
+      ? raw.protocol
+      : undefined;
+  let parsed: ParsedWmaUri | undefined;
+  try {
+    parsed = parseWmaUri(runtime, raw.address);
+  } catch {
+    parsed = undefined;
+  }
+  if (!parsed && overrideProtocol) {
+    try {
+      parsed = parseWmaUri(runtime, `${overrideProtocol}://${raw.address}`);
+    } catch {
+      parsed = undefined;
+    }
+  }
+  if (!parsed) return undefined;
+  const protocol = overrideProtocol ?? parsed.protocol;
+  const portOverride =
+    typeof raw.port === "number" &&
+    Number.isInteger(raw.port) &&
+    raw.port >= 0 &&
+    raw.port <= 65535
+      ? raw.port
+      : undefined;
+  const port = portOverride ?? parsed.port;
+  const includePort = parsed.explicitPort || portOverride !== undefined;
+  return {
+    protocol,
+    host: parsed.host,
+    port,
+    explicitPort: includePort,
+    address: formatWmaAddress(protocol, parsed.host, port, includePort),
+  };
 }
 
 function pollGateway(runtime: Runtime, state: WmaRuntimeState): void {
@@ -181,6 +324,8 @@ function pollGateway(runtime: Runtime, state: WmaRuntimeState): void {
   const list = Array.isArray(incoming) ? incoming : [incoming as MessagingGatewayMessage];
   for (const raw of list) {
     if (!raw || typeof raw.address !== "string") continue;
+    const resolved = resolveInboundAddress(runtime, raw);
+    if (!resolved) continue;
     const kind = raw.type === "binary" ? "binary" : raw.type === "multipart" ? "multipart" : "text";
     const className =
       kind === "text" ? TEXT_MESSAGE : kind === "binary" ? BINARY_MESSAGE : MULTIPART_MESSAGE;
@@ -212,7 +357,10 @@ function pollGateway(runtime: Runtime, state: WmaRuntimeState): void {
       }
     }
     const message: MessageState = {
-      address: normalizeAddress(raw.address),
+      address: resolved.address,
+      protocol: resolved.protocol,
+      host: resolved.host,
+      port: resolved.port,
       timestamp: raw.timestamp ?? Date.now(),
       kind,
       text: raw.text ?? "",
@@ -231,13 +379,18 @@ function pollGateway(runtime: Runtime, state: WmaRuntimeState): void {
 
 function openMessageConnection(runtime: Runtime, url: string): number {
   const state = wmaStateOf(runtime);
+  const parsed = parseWmaUri(runtime, url);
   const handle = runtime.allocateNative(MESSAGE_CONNECTION, {
     runtime,
-    address: normalizeAddress(url),
+    address: parsed.address,
     url,
+    protocol: parsed.protocol,
+    host: parsed.host,
+    port: parsed.port,
     handle: 0,
     listener: 0,
     closed: false,
+    queue: [],
   } satisfies MessageConnectionState);
   const conn = runtime.hostAt<MessageConnectionState>(handle);
   conn.handle = handle;
@@ -388,11 +541,14 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
     runtime_: Runtime,
     kind: "text" | "binary" | "multipart",
     className: string,
-    address = "",
+    parsed?: ParsedWmaUri,
   ): number => {
     const handle = runtime_.allocateObject(className);
     stateOf(runtime_).messages.set(handle, {
-      address,
+      address: parsed?.address ?? "",
+      protocol: parsed?.protocol ?? "sms",
+      host: parsed?.host ?? "",
+      port: parsed?.port ?? 0,
       timestamp: Date.now(),
       kind,
       text: "",
@@ -411,9 +567,13 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
       runtime: runtime_,
       address: "",
       url: "",
+      protocol: "sms",
+      host: "",
+      port: 0,
       handle: args[0],
       listener: 0,
       closed: false,
+      queue: [],
     };
     state.connections.set(args[0], conn);
     return undefined;
@@ -429,23 +589,46 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
     return newMessageByType(runtime_, conn, type, address);
   });
   runtime.registerNative(MESSAGE_CONNECTION, "numberOfSegments", "(Ljavax/wireless/messaging/Message;)I", (runtime_, args) => {
-    if (args[1] === 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "Message 为 null");
+    if (args[1] === 0) throwJava(runtime_, ILLEGAL_ARGUMENT, "Message 为 null");
     const message = messageOf(runtime_, args[1]);
-    if (message.kind === "text") return Math.max(1, Math.ceil(message.text.length / 160));
-    if (message.kind === "binary") return Math.max(1, Math.ceil(message.bytes.length / 140));
-    return 1;
+    if (message.kind === "text") {
+      const limit = isGsm7BitBasic(message.text) ? 160 : 70;
+      return Math.max(1, Math.ceil(message.text.length / limit));
+    }
+    if (message.kind === "binary") {
+      return Math.max(1, Math.ceil(message.bytes.length / 140));
+    }
+    const state = stateOf(runtime_);
+    let totalBytes = 0;
+    for (const partHandle of message.parts) {
+      totalBytes += state.parts.get(partHandle)?.data.length ?? 0;
+    }
+    return Math.max(1, Math.ceil(totalBytes / 140));
   });
   runtime.registerNative(MESSAGE_CONNECTION, "send", "(Ljavax/wireless/messaging/Message;)V", (runtime_, args) => {
     const conn = connOf(runtime_, args[0]);
-    if (args[1] === 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "Message 为 null");
+    if (conn.protocol === "cbs") {
+      throwJava(runtime_, "java/io/IOException", "CBS 连接只支持接收消息");
+    }
+    if (args[1] === 0) throwJava(runtime_, ILLEGAL_ARGUMENT, "Message 为 null");
     const message = messageOf(runtime_, args[1]);
+    if (conn.protocol === "mms" && message.kind !== "multipart") {
+      throwJava(runtime_, ILLEGAL_ARGUMENT, "MMS 连接只支持 MultipartMessage");
+    }
     if (!message.address) message.address = conn.address;
-    if (!message.address) throwJava(runtime_, "java/lang/IllegalArgumentException", "消息没有目标地址");
+    if (!message.address) throwJava(runtime_, ILLEGAL_ARGUMENT, "消息没有目标地址");
+    const target = parseWmaUri(runtime_, message.address);
+    message.address = target.address;
+    message.protocol = target.protocol;
+    message.host = target.host;
+    message.port = target.port;
     message.timestamp = Date.now();
     const state = stateOf(runtime_);
     if (state.gateway) {
       const gatewayMessage: MessagingGatewayMessage = {
         address: message.address,
+        protocol: message.protocol,
+        port: message.port,
         type: message.kind,
         text: message.text,
         payload: message.bytes.slice(),
@@ -486,12 +669,7 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
     const conn = connOf(runtime_, args[0]);
     const state = stateOf(runtime_);
     pollGateway(runtime_, state);
-    const key = normalizeAddress(conn.address);
-    const keys = conn.address ? [key] : [...state.queues.keys()];
-    for (const queueKey of keys) {
-      const queue = state.queues.get(queueKey);
-      if (queue && queue.length > 0) return queue.shift()!;
-    }
+    if (conn.queue.length > 0) return conn.queue.shift()!;
     throwJava(runtime_, "java/io/IOException", "没有待接收的消息");
   });
   runtime.registerNative(MESSAGE_CONNECTION, "setMessageListener", "(Ljavax/wireless/messaging/MessageListener;)V", (runtime_, args) => {
@@ -512,17 +690,26 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
     address: string,
   ): number {
     const normalized = type.toLowerCase();
-    const withAddress = address || conn.address;
+    let kind: "text" | "binary" | "multipart" | undefined;
+    let className = "";
     if (normalized === "text" || normalized === "text/plain") {
-      return allocateMessage(runtime_, "text", TEXT_MESSAGE, withAddress);
+      kind = "text";
+      className = TEXT_MESSAGE;
+    } else if (normalized === "binary" || normalized === "application/octet-stream") {
+      kind = "binary";
+      className = BINARY_MESSAGE;
+    } else if (normalized === "multipart" || normalized === "multipart/mixed") {
+      kind = "multipart";
+      className = MULTIPART_MESSAGE;
+    } else {
+      throwJava(runtime_, ILLEGAL_ARGUMENT, `不支持的消息类型：${type}`);
     }
-    if (normalized === "binary" || normalized === "application/octet-stream") {
-      return allocateMessage(runtime_, "binary", BINARY_MESSAGE, withAddress);
+    if (conn.protocol === "mms" && kind !== "multipart") {
+      throwJava(runtime_, ILLEGAL_ARGUMENT, "MMS 连接只支持 MultipartMessage");
     }
-    if (normalized === "multipart" || normalized === "multipart/mixed") {
-      return allocateMessage(runtime_, "multipart", MULTIPART_MESSAGE, withAddress);
-    }
-    throwJava(runtime_, "java/lang/IllegalArgumentException", `不支持的消息类型：${type}`);
+    const withAddress = address || conn.address;
+    const parsed = withAddress ? parseWmaUri(runtime_, withAddress) : undefined;
+    return allocateMessage(runtime_, kind, className, parsed);
   }
 
   runtime.registerNative(MESSAGE, "getAddress", "()Ljava/lang/String;", (runtime_, args) => {
@@ -531,8 +718,12 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
   });
   runtime.registerNative(MESSAGE, "setAddress", "(Ljava/lang/String;)V", (runtime_, args) => {
     const message = messageOf(runtime_, args[0]);
-    if (args[1] === 0) throwJava(runtime_, "java/lang/IllegalArgumentException", "消息地址为 null");
-    message.address = runtime_.stringAt(args[1]);
+    if (args[1] === 0) throwJava(runtime_, ILLEGAL_ARGUMENT, "消息地址为 null");
+    const parsed = parseWmaUri(runtime_, runtime_.stringAt(args[1]));
+    message.address = parsed.address;
+    message.protocol = parsed.protocol;
+    message.host = parsed.host;
+    message.port = parsed.port;
     return undefined;
   });
   runtime.registerNative(MESSAGE, "getTimestamp", "()J", (runtime_, args) => messageOf(runtime_, args[0]).timestamp);
@@ -667,6 +858,9 @@ export function installWirelessMessaging(runtime: Runtime, gateway?: MessagingGa
     runtime.registerNative(MULTIPART_MESSAGE, "<init>", descriptor, (runtime_, args) => {
       stateOf(runtime_).messages.set(args[0], {
         address: "",
+        protocol: "sms",
+        host: "",
+        port: 0,
         timestamp: Date.now(),
         kind: "multipart",
         text: "",

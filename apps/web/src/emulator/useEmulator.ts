@@ -41,6 +41,7 @@ import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilte
 import { localStorageRms } from "./rms.ts";
 import { localStorageFileStorage } from "./fileStorage.ts";
 import { localStoragePimStorage } from "./pimStorage.ts";
+import { getBrowserHostServices } from "./browserServices.ts";
 import { paintSkeleton } from "./skeleton.ts";
 import { ZOOM_LEVELS } from "./zoom.ts";
 import {
@@ -327,6 +328,7 @@ export function useEmulator(canvas: Ref<HTMLCanvasElement | null>) {
         "direct",
         localStoragePimStorage,
         "direct",
+        getBrowserHostServices(),
       );
       appHost.enableEventThread();
       installLcdui(runtime, appHost);

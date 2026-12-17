@@ -320,6 +320,10 @@ export interface MessagingGatewayMessagePart {
 /** WMA 网关消息（文本/二进制/多部分统一形状）。 */
 export interface MessagingGatewayMessage {
   address: string;
+  /** 协议名；缺省由 address 的 scheme 推断。 */
+  protocol?: "sms" | "mms" | "cbs";
+  /** 目标端口；缺省由 address 的 `:port` 后缀解析。 */
+  port?: number;
   type: "text" | "binary" | "multipart";
   text?: string;
   payload?: Uint8Array;
@@ -354,6 +358,16 @@ export interface MediaBackend {
   videoDurationMs?(locator: string, contentType: string): number | undefined;
   /** 宿主可直接提供截图编码（PNG/JPEG）；不实现则用 videoFrame 编 PNG。 */
   videoSnapshot?(locator: string, contentType: string, imageType: string): Uint8Array | undefined;
+  /** 播放器进入 STARTED 时通知宿主开始/恢复视频源播放。 */
+  videoStart?(locator: string, contentType: string): void;
+  /** 播放器离开 STARTED（stop/deallocate/close/播放结束）时通知宿主暂停或释放视频源。 */
+  videoStop?(locator: string, contentType: string): void;
+  /** Player.setMediaTime 对视频跳转时通知宿主。 */
+  videoSeek?(locator: string, contentType: string, timeMs: number): void;
+  /** 可采集的内容类型列表（例如 `["video/3gpp"]`）；不实现则不支持 `capture://`。 */
+  captureContentTypes?(): readonly string[];
+  /** 把 `capture://...` 定位器解析为内容类型；undefined 表示不支持该采集源。 */
+  captureContentType?(locator: string): string | undefined;
   /** RecordControl.startRecord 时通知宿主开始录制。 */
   startRecording?(info: { locator: string; contentType: string }): void;
   /** RecordControl.stopRecord 时取回录制字节。 */

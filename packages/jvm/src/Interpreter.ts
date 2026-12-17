@@ -544,6 +544,19 @@ export class Interpreter {
   runSlice(budget: number = INSTRUCTION_BUDGET): number {
     this.yieldsInSlice = 0;
     this.yieldAbort = false;
+    try {
+      return this.runSliceInner(budget);
+    } finally {
+      // 让出中止只对本次切片有效，不能泄漏给切片后的宿主回调。
+      // 否则紧接着的 paint/keyPressed/各类事件回调走 invokeNested 时，会因为
+      // yieldAbort 仍为 true 而一条指令都不执行，却把待执行帧留在游戏线程栈上，
+      // 下一拍再被 runSlice 中途打断——表现为画面只画一半、来回闪屏。
+      this.yieldAbort = false;
+      this.yieldsInSlice = 0;
+    }
+  }
+
+  private runSliceInner(budget: number): number {
     for (const task of this.runtime.dueTimerTasks(Date.now())) {
       try {
         this.invokeVirtual(task, "run", "()V");

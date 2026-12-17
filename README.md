@@ -150,7 +150,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **RMS**：记录读写/删除、`RecordEnumeration`（含 `RecordFilter` / `RecordComparator` 回调）、`RecordStore.listRecordStores`、localStorage 持久化；
 - **media**：`Player` 状态机、WAV（PCM 8/16/24/32-bit、float、A-law/μ-law、IMA ADPCM）、MIDI、TTL 音序、`Tempo/Pitch/Rate/MIDIControl`，以及经宿主解码的 MP3/AAC/Ogg 等编码音频；`VideoControl` 支持宿主帧实时覆盖显示与截图、`RecordControl` 支持录制写入；
 - **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `DeviceControl`）、`com.nokia.mid.sound.Sound`（TTL/WAV 播放）、Sprint `Clip`/`Player`、Samsung `AudioClip`/`Vibration`/`LCDLight`/`SM`/`SMS` 等。
-- **可选包**：JSR-75 FileConnection 虚拟盘（含目录元数据）与 PIM 联系人/事件/待办（vCard/vCalendar）、JSR-82 蓝牙、JSR-120/205 WMA（含 MultipartMessage parts 透传）、JSR-256 Sensor；真实硬件/运营商能力经 PAL `HostServices` 由宿主注入。
+- **可选包**：JSR-75 FileConnection 虚拟盘（含目录元数据）与 PIM 联系人/事件/待办（vCard/vCalendar）、JSR-82 蓝牙、JSR-120/205 WMA（含 `sms://`/`mms://`/`cbs://` 地址端口路由、MMS/CBS 限制与 MultipartMessage 透传）、JSR-256 Sensor；真实硬件/运营商能力经 PAL `HostServices` 由宿主注入，Web 宿主默认映射 DeviceMotion/DeviceOrientation 传感器、`getUserMedia` 摄像头采集与已授权 Web Bluetooth 设备（权限按需/用户手势触发）。
 
 未实现/受限：真实网络（`Connector` 不做网络）、PIM 完整时区/重复规则与扩展字段、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
 详见 [COMPATIBILITY.md](./COMPATIBILITY.md) 与 [ROADMAP.md](./ROADMAP.md)。
