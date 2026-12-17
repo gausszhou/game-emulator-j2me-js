@@ -2650,9 +2650,41 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     fitPolicy: number;
     selectCommand: number;
   }
+  const choiceOf = (runtime_: Runtime, handle: number): ChoiceState =>
+    runtime_.hostAt<ChoiceState>(handle);
+  const requireChoiceIndex = (
+    _runtime: Runtime,
+    state: ChoiceState,
+    index: number,
+    allowEnd: boolean,
+    what: string,
+  ): void => {
+    if (!Number.isInteger(index) || index < 0 || index > state.items.length - (allowEnd ? 0 : 1)) {
+      throwJava(
+        "java/lang/IndexOutOfBoundsException",
+        `${what} 下标越界：${index} / ${state.items.length}`,
+      );
+    }
+  };
+  /** 维护选中游标与 flags 的一致性（EXCLUSIVE/POPUP 只有一个选中项）。 */
+  const normalizeChoice = (runtime_: Runtime, handle: number, state: ChoiceState): void => {
+    if (state.items.length === 0) {
+      state.selected = 0;
+      state.flags = [];
+      return;
+    }
+    state.selected = Math.max(0, Math.min(state.selected, state.items.length - 1));
+    if (runtime_.getField(handle, "__type") !== 2) {
+      state.flags = state.items.map((_, index) => index === state.selected);
+    }
+  };
   runtime.registerNative(CHOICE_GROUP, "<init>", "(Ljava/lang/String;I)V", (runtime_, args) => {
+    const type = args[2];
+    if (type !== 1 && type !== 2 && type !== 3) {
+      throwJava("java/lang/IllegalArgumentException", `ChoiceGroup 类型非法：${type}`);
+    }
     runtime_.setField(args[0], "__label", args[1]);
-    runtime_.setField(args[0], "__type", args[2]);
+    runtime_.setField(args[0], "__type", type);
     runtime_.setHost(args[0], {
       items: [],
       selected: 0,
@@ -2669,20 +2701,28 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "<init>",
     "(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;)V",
     (runtime_, args) => {
+      const type = args[2];
+      if (type !== 1 && type !== 2 && type !== 3) {
+        throwJava("java/lang/IllegalArgumentException", `ChoiceGroup 类型非法：${type}`);
+      }
+      const stringArray = args[3] === 0 ? undefined : runtime_.arrayAt(args[3]).values;
+      const imageArray = args[4] === 0 ? undefined : runtime_.arrayAt(args[4]).values;
+      if (stringArray && imageArray && stringArray.length !== imageArray.length) {
+        throwJava("java/lang/IllegalArgumentException", "ChoiceGroup 的字符串与图片数组长度不一致");
+      }
+      const items = (stringArray ?? []).map((handle) => (handle === 0 ? "" : runtime_.stringAt(handle)));
       runtime_.setField(args[0], "__label", args[1]);
-      runtime_.setField(args[0], "__type", args[2]);
-      const strings = args[3] === 0 ? [] : runtime_.arrayAt(args[3]).values;
-      const images = args[4] === 0 ? [] : runtime_.arrayAt(args[4]).values;
-      const items = strings.map((handle) => (handle === 0 ? "" : runtime_.stringAt(handle)));
+      runtime_.setField(args[0], "__type", type);
       runtime_.setHost(args[0], {
         items,
         selected: 0,
         flags: items.map(() => false),
-        images: items.map((_, index) => images[index] ?? 0),
+        images: items.map((_, index) => imageArray?.[index] ?? 0),
         fonts: items.map(() => undefined),
         fitPolicy: 0,
         selectCommand: 0,
       } satisfies ChoiceState);
+      normalizeChoice(runtime_, args[0], choiceOf(runtime_, args[0]));
       return undefined;
     },
   );
@@ -2691,11 +2731,12 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "append",
     "(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I",
     (runtime_, args) => {
-      const state = runtime_.hostAt<ChoiceState>(args[0]);
+      const state = choiceOf(runtime_, args[0]);
       state.items.push(args[1] === 0 ? "" : runtime_.stringAt(args[1]));
       state.flags.push(false);
       state.images.push(args[2]);
       state.fonts.push(undefined);
+      normalizeChoice(runtime_, args[0], state);
       return state.items.length - 1;
     },
   );
@@ -2704,85 +2745,125 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "insert",
     "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V",
     (runtime_, args) => {
-      const state = runtime_.hostAt<ChoiceState>(args[0]);
+      const state = choiceOf(runtime_, args[0]);
+      requireChoiceIndex(runtime_, state, args[1], true, "ChoiceGroup.insert");
+      const previousLength = state.items.length;
       state.items.splice(args[1], 0, args[2] === 0 ? "" : runtime_.stringAt(args[2]));
       state.flags.splice(args[1], 0, false);
       state.images.splice(args[1], 0, args[3]);
       state.fonts.splice(args[1], 0, undefined);
+      if (previousLength > 0 && args[1] <= state.selected) state.selected += 1;
+      normalizeChoice(runtime_, args[0], state);
       return undefined;
     },
   );
   runtime.registerNative(CHOICE_GROUP, "delete", "(I)V", (runtime_, args) => {
-    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.delete");
     state.items.splice(args[1], 1);
     state.flags.splice(args[1], 1);
     state.images.splice(args[1], 1);
     state.fonts.splice(args[1], 1);
+    if (args[1] < state.selected) state.selected -= 1;
+    normalizeChoice(runtime_, args[0], state);
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "deleteAll", "()V", (runtime_, args) => {
-    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    const state = choiceOf(runtime_, args[0]);
     state.items.length = 0;
     state.flags.length = 0;
     state.images.length = 0;
     state.fonts.length = 0;
+    state.selected = 0;
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "size", "()I", (runtime_, args) =>
-    runtime_.hostAt<ChoiceState>(args[0]).items.length,
+    choiceOf(runtime_, args[0]).items.length,
   );
   runtime.registerNative(CHOICE_GROUP, "getString", "(I)Ljava/lang/String;", (runtime_, args) => {
-    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.getString");
     return runtime_.allocateString(state.items[args[1]] ?? "");
   });
   runtime.registerNative(CHOICE_GROUP, "setString", "(ILjava/lang/String;)V", (runtime_, args) => {
-    runtime_.hostAt<ChoiceState>(args[0]).items[args[1]] = runtime_.stringAt(args[2]);
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.setString");
+    state.items[args[1]] = runtime_.stringAt(args[2]);
     return undefined;
   });
-  runtime.registerNative(CHOICE_GROUP, "getSelectedIndex", "()I", (runtime_, args) =>
-    runtime_.hostAt<ChoiceState>(args[0]).selected,
-  );
+  runtime.registerNative(CHOICE_GROUP, "getSelectedIndex", "()I", (runtime_, args) => {
+    const state = choiceOf(runtime_, args[0]);
+    if (runtime_.getField(args[0], "__type") === 2) {
+      return state.flags.findIndex(Boolean);
+    }
+    return state.items.length === 0 ? 0 : state.selected;
+  });
   runtime.registerNative(CHOICE_GROUP, "setSelectedIndex", "(I)V", (runtime_, args) => {
-    const state = runtime_.hostAt<ChoiceState>(args[0]);
-    state.selected = Math.max(0, Math.min(args[1], Math.max(0, state.items.length - 1)));
-    state.flags = state.flags.map((_, index) => index === state.selected);
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.setSelectedIndex");
+    state.selected = args[1];
+    state.flags = state.items.map((_, index) => index === state.selected);
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "setSelectedIndex", "(IZ)V", (runtime_, args) => {
-    const state = runtime_.hostAt<ChoiceState>(args[0]);
-    const index = args[1] | 0;
-    if (index < 0 || index >= state.items.length) {
-      throwJava("java/lang/IndexOutOfBoundsException", `ChoiceGroup.setSelectedIndex 下标越界：${index}`);
-    }
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.setSelectedIndex");
     const selected = args[2] !== 0;
     const type = runtime_.getField(args[0], "__type");
-    if (selected) {
-      if (type === 2) state.flags[index] = true; // MULTIPLE
-      else state.flags = state.flags.map((_, i) => i === index);
-      state.selected = index;
-    } else if (type === 2) {
-      state.flags[index] = false;
+    if (type === 2) {
+      state.flags[args[1]] = selected;
+      if (selected) state.selected = args[1];
+    } else if (selected) {
+      state.selected = args[1];
+      state.flags = state.items.map((_, index) => index === state.selected);
     }
     return undefined;
   });
-  runtime.registerNative(CHOICE_GROUP, "isSelected", "(I)Z", (runtime_, args) =>
-    runtime_.hostAt<ChoiceState>(args[0]).flags[args[1]] ? 1 : 0,
+  runtime.registerNative(
+    CHOICE_GROUP,
+    "isSelected",
+    "(I)Z",
+    (runtime_, args) => {
+      const state = choiceOf(runtime_, args[0]);
+      requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.isSelected");
+      const type = runtime_.getField(args[0], "__type");
+      if (type === 2) return state.flags[args[1]] ? 1 : 0;
+      return state.selected === args[1] ? 1 : 0;
+    },
   );
   runtime.registerNative(CHOICE_GROUP, "setSelectedFlags", "([Z)V", (runtime_, args) => {
-    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    const state = choiceOf(runtime_, args[0]);
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "ChoiceGroup.setSelectedFlags 数组为 null");
     const array = runtime_.arrayAt(args[1]);
-    state.flags = state.flags.map((_, index) => (array.values[index] ?? 0) !== 0);
-    const first = state.flags.findIndex(Boolean);
-    if (first >= 0) state.selected = first;
+    if (array.values.length < state.items.length) {
+      throwJava("java/lang/IllegalArgumentException", "ChoiceGroup.setSelectedFlags 数组长度不足");
+    }
+    const type = runtime_.getField(args[0], "__type");
+    const next = state.items.map((_, index) => (array.values[index] ?? 0) !== 0);
+    if (type === 2) {
+      state.flags = next;
+      const first = next.findIndex(Boolean);
+      state.selected = first >= 0 ? first : 0;
+    } else {
+      const first = next.findIndex(Boolean);
+      state.selected = first >= 0 ? first : 0;
+      state.flags = state.items.map((_, index) => index === state.selected);
+    }
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "getSelectedFlags", "([Z)I", (runtime_, args) => {
-    const state = runtime_.hostAt<ChoiceState>(args[0]);
+    const state = choiceOf(runtime_, args[0]);
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "ChoiceGroup.getSelectedFlags 数组为 null");
     const array = runtime_.arrayAt(args[1]);
+    if (array.values.length < state.items.length) {
+      throwJava("java/lang/IllegalArgumentException", "ChoiceGroup.getSelectedFlags 数组长度不足");
+    }
+    const type = runtime_.getField(args[0], "__type");
     let count = 0;
     for (let i = 0; i < array.values.length; i += 1) {
-      array.values[i] = state.flags[i] ? 1 : 0;
-      if (state.flags[i]) count += 1;
+      const chosen = i < state.items.length && (type === 2 ? Boolean(state.flags[i]) : i === state.selected);
+      array.values[i] = chosen ? 1 : 0;
+      if (chosen) count += 1;
     }
     return count;
   });
@@ -2790,33 +2871,38 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     runtime_.getField(args[0], "__type"),
   );
   runtime.registerNative(CHOICE_GROUP, "set", "(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V", (runtime_, args) => {
-    const state = runtime_.hostAt<ChoiceState>(args[0]);
-    if (args[1] < 0 || args[1] >= state.items.length) {
-      throwJava("java/lang/IndexOutOfBoundsException", `ChoiceGroup.set 下标越界：${args[1]}`);
-    }
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.set");
     state.items[args[1]] = args[2] === 0 ? "" : runtime_.stringAt(args[2]);
     state.images[args[1]] = args[3];
     return undefined;
   });
-  runtime.registerNative(CHOICE_GROUP, "getImage", "(I)Ljavax/microedition/lcdui/Image;", (runtime_, args) =>
-    runtime_.hostAt<ChoiceState>(args[0]).images[args[1]] ?? 0,
-  );
+  runtime.registerNative(CHOICE_GROUP, "getImage", "(I)Ljavax/microedition/lcdui/Image;", (runtime_, args) => {
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.getImage");
+    return state.images[args[1]] ?? 0;
+  });
   runtime.registerNative(CHOICE_GROUP, "getFitPolicy", "()I", (runtime_, args) =>
-    runtime_.hostAt<ChoiceState>(args[0]).fitPolicy,
+    choiceOf(runtime_, args[0]).fitPolicy,
   );
   runtime.registerNative(CHOICE_GROUP, "setFitPolicy", "(I)V", (runtime_, args) => {
-    runtime_.hostAt<ChoiceState>(args[0]).fitPolicy = args[1];
+    choiceOf(runtime_, args[0]).fitPolicy = args[1];
     return undefined;
   });
-  runtime.registerNative(CHOICE_GROUP, "getFont", "(I)Ljavax/microedition/lcdui/Font;", (runtime_, args) =>
-    runtime_.hostAt<ChoiceState>(args[0]).fonts[args[1]] ?? 0,
-  );
+  runtime.registerNative(CHOICE_GROUP, "getFont", "(I)Ljavax/microedition/lcdui/Font;", (runtime_, args) => {
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.getFont");
+    return state.fonts[args[1]] ?? 0;
+  });
   runtime.registerNative(CHOICE_GROUP, "setFont", "(ILjavax/microedition/lcdui/Font;)V", (runtime_, args) => {
-    runtime_.hostAt<ChoiceState>(args[0]).fonts[args[1]] = args[2] === 0 ? undefined : args[2];
+    const state = choiceOf(runtime_, args[0]);
+    requireChoiceIndex(runtime_, state, args[1], false, "ChoiceGroup.setFont");
+    state.fonts[args[1]] = args[2] === 0 ? undefined : args[2];
     return undefined;
   });
   runtime.registerNative(CHOICE_GROUP, "setSelectCommand", "(Ljavax/microedition/lcdui/Command;)V", (runtime_, args) => {
-    runtime_.hostAt<ChoiceState>(args[0]).selectCommand = args[1];
+    const state = choiceOf(runtime_, args[0]);
+    state.selectCommand = args[1];
     runtime_.setField(args[0], "__selectCommand", args[1]);
     return undefined;
   });
@@ -2877,19 +2963,49 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     scroll: number;
     focus: number;
   }
+  const formOf = (runtime_: Runtime, handle: number): FormState =>
+    runtime_.hostAt<FormState>(handle);
+  const requireFormIndex = (
+    _runtime: Runtime,
+    state: FormState,
+    index: number,
+    allowEnd: boolean,
+    what: string,
+  ): void => {
+    if (!Number.isInteger(index) || index < 0 || index > state.items.length - (allowEnd ? 0 : 1)) {
+      throwJava(
+        "java/lang/IndexOutOfBoundsException",
+        `${what} 下标越界：${index} / ${state.items.length}`,
+      );
+    }
+  };
+  const requireAttachableItem = (
+    runtime_: Runtime,
+    item: number,
+    form: number,
+    allowSame = false,
+  ): void => {
+    if (item === 0) throwJava("java/lang/NullPointerException", "Form 的 Item 为 null");
+    const owner = runtime_.getField(item, "__form");
+    if (owner !== 0 && !(allowSame && owner === form)) {
+      throwJava("java/lang/IllegalStateException", "Item 已经属于另一个 Form");
+    }
+  };
   runtime.registerNative(FORM, "<init>", "(Ljava/lang/String;)V", (runtime_, args) => {
     runtime_.setField(args[0], "__title", args[1]);
-    runtime_.setHost(args[0], { items: [] as number[], scroll: 0, focus: 0 });
+    runtime_.setField(args[0], "__layout", 0);
+    runtime_.setHost(args[0], { items: [] as number[], scroll: 0, focus: 0 } satisfies FormState);
     return undefined;
   });
   runtime.registerNative(FORM, "append", `(L${ITEM};)I`, (runtime_, args) => {
-    const state = runtime_.hostAt<FormState>(args[0]);
+    const state = formOf(runtime_, args[0]);
+    requireAttachableItem(runtime_, args[1], args[0]);
     state.items.push(args[1]);
     runtime_.setField(args[1], "__form", args[0]);
     return state.items.length - 1;
   });
   runtime.registerNative(FORM, "append", "(Ljava/lang/String;)I", (runtime_, args) => {
-    const state = runtime_.hostAt<FormState>(args[0]);
+    const state = formOf(runtime_, args[0]);
     const item = runtime_.allocateObject(STRING_ITEM);
     initStringItem(runtime_, item, 0, args[1], 0);
     runtime_.setField(item, "__form", args[0]);
@@ -2897,7 +3013,8 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return state.items.length - 1;
   });
   runtime.registerNative(FORM, "append", "(Ljavax/microedition/lcdui/Image;)I", (runtime_, args) => {
-    const state = runtime_.hostAt<FormState>(args[0]);
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "Form.append(Image) 的图片为 null");
+    const state = formOf(runtime_, args[0]);
     const item = runtime_.allocateObject(IMAGE_ITEM);
     runtime_.setField(item, "__label", 0);
     runtime_.setField(item, "__image", args[1]);
@@ -2908,20 +3025,30 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return state.items.length - 1;
   });
   runtime.registerNative(FORM, "insert", `(IL${ITEM};)V`, (runtime_, args) => {
-    const state = runtime_.hostAt<FormState>(args[0]);
+    const state = formOf(runtime_, args[0]);
+    requireFormIndex(runtime_, state, args[1], true, "Form.insert");
+    requireAttachableItem(runtime_, args[2], args[0]);
     state.items.splice(args[1], 0, args[2]);
     runtime_.setField(args[2], "__form", args[0]);
+    if (state.focus >= args[1]) state.focus += 1;
     return undefined;
   });
   runtime.registerNative(FORM, "delete", "(I)V", (runtime_, args) => {
-    const [removed] = runtime_.hostAt<FormState>(args[0]).items.splice(args[1], 1);
+    const state = formOf(runtime_, args[0]);
+    requireFormIndex(runtime_, state, args[1], false, "Form.delete");
+    const [removed] = state.items.splice(args[1], 1);
     if (removed !== undefined) runtime_.setField(removed, "__form", 0);
+    if (state.items.length === 0) state.focus = 0;
+    else if (args[1] < state.focus) state.focus -= 1;
+    else state.focus = Math.min(state.focus, state.items.length - 1);
     return undefined;
   });
   runtime.registerNative(FORM, "deleteAll", "()V", (runtime_, args) => {
-    const state = runtime_.hostAt<FormState>(args[0]);
+    const state = formOf(runtime_, args[0]);
     for (const item of state.items) runtime_.setField(item, "__form", 0);
     state.items.length = 0;
+    state.focus = 0;
+    state.scroll = 0;
     return undefined;
   });
   // 布局与首选尺寸只影响排版，我们按默认值存取
@@ -2935,16 +3062,19 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   runtime.registerNative(FORM, "getPreferredWidth", "()I", () => host.width);
   runtime.registerNative(FORM, "getPreferredHeight", "()I", () => host.height);
   runtime.registerNative(FORM, "size", "()I", (runtime_, args) =>
-    runtime_.hostAt<FormState>(args[0]).items.length,
+    formOf(runtime_, args[0]).items.length,
   );
   runtime.registerNative(FORM, "get", `(I)L${ITEM};`, (runtime_, args) => {
-    const state = runtime_.hostAt<FormState>(args[0]);
+    const state = formOf(runtime_, args[0]);
+    requireFormIndex(runtime_, state, args[1], false, "Form.get");
     return state.items[args[1]] ?? 0;
   });
   runtime.registerNative(FORM, "set", `(I L${ITEM};)V`.replace(" ", ""), (runtime_, args) => {
-    const state = runtime_.hostAt<FormState>(args[0]);
+    const state = formOf(runtime_, args[0]);
+    requireFormIndex(runtime_, state, args[1], false, "Form.set");
+    requireAttachableItem(runtime_, args[2], args[0]);
     const previous = state.items[args[1]];
-    if (previous !== undefined) runtime_.setField(previous, "__form", 0);
+    if (previous !== undefined && previous !== args[2]) runtime_.setField(previous, "__form", 0);
     state.items[args[1]] = args[2];
     runtime_.setField(args[2], "__form", args[0]);
     return undefined;
@@ -3301,14 +3431,33 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     "createImage",
     `(L${IMAGE};IIIII)L${IMAGE};`,
     (runtime_, args) => {
+      if (args[0] === 0) throwJava("java/lang/NullPointerException", "Image.createImage 的源图为 null");
       const source = imageOf(args[0]);
+      const x = args[1];
+      const y = args[2];
       const width = args[3];
       const height = args[4];
       const transform = args[5];
-      const image = Image.createImage(width, height);
+      if (width <= 0 || height <= 0) {
+        throwJava("java/lang/IllegalArgumentException", `Image.createImage 的尺寸非法：${width}×${height}`);
+      }
+      if (!Number.isInteger(transform) || transform < 0 || transform > 7) {
+        throwJava("java/lang/IllegalArgumentException", `Image.createImage 的变换非法：${transform}`);
+      }
+      if (x < 0 || y < 0 || x + width > source.width || y + height > source.height) {
+        throwJava(
+          "java/lang/IllegalArgumentException",
+          `Image.createImage 的源区域越界：(${x},${y},${width},${height}) / ${source.width}×${source.height}`,
+        );
+      }
+      // 旋转类变换会交换输出的宽高（TRANS_ROT90 / ROT270 / MIRROR_ROT90 / MIRROR_ROT270）。
+      const rotated = transform === 4 || transform === 5 || transform === 6 || transform === 7;
+      const outWidth = rotated ? height : width;
+      const outHeight = rotated ? width : height;
+      const image = Image.createImage(outWidth, outHeight);
       image
         .getGraphics()
-        .drawRegion(source, args[1], args[2], width, height, transform, 0, 0, Graphics.TOP | Graphics.LEFT);
+        .drawRegion(source, x, y, width, height, transform, 0, 0, Graphics.TOP | Graphics.LEFT);
       return runtime_.allocateNative(IMAGE, image);
     },
   );
@@ -3317,10 +3466,26 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     return runtime_.allocateNative(IMAGE, image);
   });
   runtime.registerNative(IMAGE, "createImage", `([BII)L${IMAGE};`, (runtime_, args) => {
-    const array = runtime_.arrayAt(args[0]);
+    if (args[0] === 0) {
+      throwJava("java/lang/NullPointerException", "Image.createImage(byte[]) 的数组为 null");
+    }
+    const values = runtime_.arrayAt(args[0]).values;
     const offset = args[1];
     const length = args[2];
-    const bytes = Uint8Array.from(array.values.slice(offset, offset + length), (value) => value & 0xff);
+    if (
+      !Number.isInteger(offset) ||
+      !Number.isInteger(length) ||
+      offset < 0 ||
+      length <= 0 ||
+      offset >= values.length ||
+      offset > values.length - length
+    ) {
+      throwJava(
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `Image.createImage(byte[],${offset},${length}) 区间非法 / ${values.length}`,
+      );
+    }
+    const bytes = Uint8Array.from(values.slice(offset, offset + length), (value) => value & 0xff);
     return runtime_.allocateNative(IMAGE, decodeImage(bytes));
   });
   runtime.registerNative(IMAGE, "createRGBImage", `([IIIZ)L${IMAGE};`, (runtime_, args) => {
@@ -3330,16 +3495,21 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const width = args[1];
     const height = args[2];
     const processAlpha = args[3] !== 0;
+    // 规范：width/height <= 0 抛 IllegalArgumentException，数组不足抛
+    // ArrayIndexOutOfBoundsException（不是 IllegalArgumentException）。
+    if (width <= 0 || height <= 0) {
+      throwJava("java/lang/IllegalArgumentException", `createRGBImage 尺寸非法：${width}×${height}`);
+    }
+    if (rgb.length < width * height) {
+      throwJava(
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `createRGBImage 的像素数组不足：${rgb.length} < ${width * height}`,
+      );
+    }
     const image = javaValue(() => {
       checkImageDimensions(width, height);
       return Image.createImage(width, height);
     });
-    if (rgb.length < width * height) {
-      throwJava(
-        "java/lang/IllegalArgumentException",
-        `createRGBImage 的像素数组不足：${rgb.length} < ${width * height}`,
-      );
-    }
     const target = image.pixels;
     for (let row = 0; row < height; row += 1) {
       for (let column = 0; column < width; column += 1) {
@@ -3355,6 +3525,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
   });
   runtime.registerNative(IMAGE, "getRGB", "([IIIIIII)V", (runtime_, args) => {
     // getRGB(int[] rgb, int offset, int scanlength, int x, int y, int width, int height)
+    if (args[1] === 0) throwJava("java/lang/NullPointerException", "Image.getRGB 的数组为 null");
     const image = imageOf(args[0]);
     const target = runtime_.arrayAt(args[1]).values;
     const offset = args[2];
@@ -3363,21 +3534,46 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
     const originY = args[5];
     const width = args[6];
     const height = args[7];
+    if (
+      originX < 0 ||
+      originY < 0 ||
+      originX + width > image.width ||
+      originY + height > image.height
+    ) {
+      throwJava(
+        "java/lang/IllegalArgumentException",
+        `Image.getRGB 的源区域越界：(${originX},${originY},${width},${height}) / ${image.width}×${image.height}`,
+      );
+    }
+    // width/height <= 0：规范要求不抛异常、不复制像素（只要源区域条件满足）。
+    if (width <= 0 || height <= 0) return undefined;
+    if (Math.abs(scanlength) < width) {
+      throwJava("java/lang/IllegalArgumentException", `Image.getRGB 的 scanlength 过小：${scanlength} < ${width}`);
+    }
+    // 先校验所有目标下标都在数组范围内，越界时保持数组内容不变。
+    let minIndex = offset;
+    let maxIndex = offset + width - 1;
+    const lastRow = offset + (height - 1) * scanlength;
+    minIndex = Math.min(minIndex, lastRow);
+    maxIndex = Math.max(maxIndex, lastRow + width - 1);
+    if (minIndex < 0 || maxIndex >= target.length) {
+      throwJava(
+        "java/lang/ArrayIndexOutOfBoundsException",
+        `Image.getRGB 的目标数组越界：[${minIndex}, ${maxIndex}] / ${target.length}`,
+      );
+    }
     for (let row = 0; row < height; row += 1) {
       for (let column = 0; column < width; column += 1) {
         const sx = originX + column;
         const sy = originY + row;
-        let argb = 0;
-        if (sx >= 0 && sx < image.width && sy >= 0 && sy < image.height) {
-          const index = (sy * image.width + sx) * 4;
-          const alpha = image.pixels[index + 3] ?? 255;
-          argb =
-            ((alpha << 24) |
-              ((image.pixels[index] ?? 0) << 16) |
-              ((image.pixels[index + 1] ?? 0) << 8) |
-              (image.pixels[index + 2] ?? 0)) >>>
-            0;
-        }
+        const index = (sy * image.width + sx) * 4;
+        const alpha = image.pixels[index + 3] ?? 255;
+        const argb =
+          ((alpha << 24) |
+            ((image.pixels[index] ?? 0) << 16) |
+            ((image.pixels[index + 1] ?? 0) << 8) |
+            (image.pixels[index + 2] ?? 0)) >>>
+          0;
         target[offset + row * scanlength + column] = argb | 0;
       }
     }

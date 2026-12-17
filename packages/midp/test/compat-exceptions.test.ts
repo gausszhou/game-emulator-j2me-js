@@ -55,7 +55,7 @@ describe("兼容矩阵异常语义（nano_j2me 对照）", () => {
       caughtClass(runtime, () =>
         interpreter.invokeStatic(IMAGE, "createRGBImage", `([IIIZ)L${IMAGE};`, [rgb, 2, 2, 0]),
       ),
-    ).toBe("java/lang/IllegalArgumentException");
+    ).toBe("java/lang/ArrayIndexOutOfBoundsException");
   });
 
   it("Manager.createPlayer 对 null 流 / null 类型 / 不支持类型抛 IllegalArgumentException", () => {
