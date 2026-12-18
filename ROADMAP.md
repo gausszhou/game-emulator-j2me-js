@@ -850,6 +850,7 @@ M9 的 DirectGraphics 像素运算、FullCanvas 自动全屏与 DeviceControl/So
 | [0033](docs/adr/0033-gpu-overlay-and-host-owned-canvas.md) | GPU 透明叠加层标记、M3G 后端热切换槽、context lost 回落与宿主 canvas 归属 | ✅ 已实施 |
 | [0034](docs/adr/0034-webgl-m3g-vertex-shader-and-vbo-cache.md) | M3G WebGL2 顶点着色器变换/光照、静态几何 VBO/IBO 缓存与 revision 失效 | ✅ 已实施 |
 | [0043](docs/adr/0043-webgl1-shared-context-and-pixel-source.md) | WebGL1 共享上下文 GPU 后端（GLSL ES 1.00 变体/打包 uniform/VAO 回退）、直接合成与像素权威源直传 | ✅ 已实施 |
+| [0044](docs/adr/0044-webgl2-rendering-pipeline-optimizations.md) | WebGL2 渲染管线分阶段优化：overlay 跳过/不可变纹理、M3G 合并投影与状态/变体缓存、Micro3D 单次 VBO 与懒同步 | ✅ 已实施 |
 
 ---
 

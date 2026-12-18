@@ -67,7 +67,9 @@ src/
 - **`RgbaSurface.pixels` 的像素顺序是 R、G、B、A**，取值 0–255，行优先；
   坐标原点在左上角。普通 Surface 的 alpha 是 source-over 合成后的结果；
   只有宿主 GPU 直接合成路径会设置 `overlay = true`，此时像素是未预乘的直通 RGBA
-  叠加层，`overlayDirty` 记录叠加层是否被 CPU 2D 绘制改写过。
+  叠加层，`overlayDirty` 记录叠加层是否被 CPU 2D 绘制改写过，`overlayRevision`
+  记录叠加层修订号（CPU 2D 绘制/直接合成清空/迁移时递增），`overlayEmpty` 标记
+  叠加层是否确定为全透明，呈现器据此跳过未变化或空 overlay 的纹理上传（ADR-0044）。
 - 浏览器容器的隐藏 Canvas2D 后端通过 `Surface.setPixelSync` 注册按需回读：
   读取 `pixels` 前先同步 canvas，`peekPixels()` 跳过回读只取 CPU 原始缓冲；
   热路径上的键查找/纹理关联用 `peekPixels()`，普通读取必须走 `pixels`。
