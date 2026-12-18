@@ -203,6 +203,128 @@ describe("Runnable 线程", () => {
   });
 });
 
+describe("Runnable 线程的 join", () => {
+  it("join 等到 Runnable.run 结束，期间让出线程而不是立即返回", async () => {
+    const runnable = buildClassWithMethods({
+      name: "SleepyRunnable",
+      superClass: "java/lang/Object",
+      fields: [{ name: "done", descriptor: "I", access: 0x0009 }],
+      methods: [
+        {
+          name: "<init>",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ methodRefTo }) => [
+            0x2a,
+            0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"),
+            0xb1,
+          ],
+        },
+        {
+          name: "run",
+          descriptor: "()V",
+          maxStack: 2,
+          maxLocals: 1,
+          code: ({ fieldRef, methodRefTo }) => [
+            0x10, 0x14, // bipush 20
+            0x85, // i2l
+            0xb8, 0x00, methodRefTo("java/lang/Thread", "sleep", "(J)V"),
+            0x04,
+            0xb3, 0x00, fieldRef("done", "I"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+
+    const joiner = buildClassWithMethods({
+      name: "Joiner",
+      superClass: "java/lang/Object",
+      fields: [{ name: "joined", descriptor: "I", access: 0x0009 }],
+      methods: [
+        {
+          name: "<init>",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ methodRefTo }) => [
+            0x2a,
+            0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"),
+            0xb1,
+          ],
+        },
+        {
+          name: "run",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          code: ({ fieldRef, fieldRefTo, methodRefTo }) => [
+            0xb2, 0x00, fieldRefTo("Main", "worker", "Ljava/lang/Thread;"),
+            0xb6, 0x00, methodRefTo("java/lang/Thread", "join", "()V"),
+            0x04,
+            0xb3, 0x00, fieldRef("joined", "I"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+
+    const main = buildClassWithMethods({
+      name: "Main",
+      fields: [{ name: "worker", descriptor: "Ljava/lang/Thread;", access: 0x0009 }],
+      methods: [
+        {
+          name: "go",
+          descriptor: "()V",
+          maxStack: 4,
+          maxLocals: 0,
+          code: ({ classIndex, fieldRefTo, methodRefTo }) => [
+            // Main.worker = new Thread(new SleepyRunnable()); worker.start();
+            0xbb, 0x00, classIndex("java/lang/Thread"),
+            0x59,
+            0xbb, 0x00, classIndex("SleepyRunnable"),
+            0x59,
+            0xb7, 0x00, methodRefTo("SleepyRunnable", "<init>", "()V"),
+            0xb7, 0x00, methodRefTo("java/lang/Thread", "<init>", "(Ljava/lang/Runnable;)V"),
+            0x59,
+            0xb3, 0x00, fieldRefTo("Main", "worker", "Ljava/lang/Thread;"),
+            0xb6, 0x00, methodRefTo("java/lang/Thread", "start", "()V"),
+            // new Thread(new Joiner()).start();
+            0xbb, 0x00, classIndex("java/lang/Thread"),
+            0x59,
+            0xbb, 0x00, classIndex("Joiner"),
+            0x59,
+            0xb7, 0x00, methodRefTo("Joiner", "<init>", "()V"),
+            0xb7, 0x00, methodRefTo("java/lang/Thread", "<init>", "(Ljava/lang/Runnable;)V"),
+            0xb6, 0x00, methodRefTo("java/lang/Thread", "start", "()V"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+
+    const runtime = createRuntime();
+    runtime.defineClass(ClassFile.parse(runnable.bytes));
+    runtime.defineClass(ClassFile.parse(joiner.bytes));
+    runtime.defineClass(ClassFile.parse(main.bytes));
+    const interpreter = new Interpreter(runtime);
+    const doneKey = runtime.staticKey("SleepyRunnable", "done", "I");
+    const joinedKey = runtime.staticKey("Joiner", "joined", "I");
+
+    interpreter.invokeStatic("Main", "go", "()V");
+    interpreter.runSlice(1000);
+    // 目标线程仍在 sleep：join 必须保持阻塞，不能立即把 joiner 跑完。
+    expect(runtime.getStatic(doneKey)).toBe(0);
+    expect(runtime.getStatic(joinedKey)).toBe(0);
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    interpreter.runSlice(1000);
+    expect(runtime.getStatic(doneKey)).toBe(1);
+    expect(runtime.getStatic(joinedKey)).toBe(1);
+  });
+});
+
 describe("Timer 调度（M6）", () => {
   it("按到期时间顺序触发，单次任务移除，周期任务顺延", () => {
     const runtime = createRuntime();

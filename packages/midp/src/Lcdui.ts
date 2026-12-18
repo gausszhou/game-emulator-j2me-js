@@ -399,10 +399,18 @@ export class DisplayHost {
     this.serialQueue.push(runnable);
   }
 
-  /** 执行排队的 callSerially 回调；返回执行个数。 */
+  /**
+   * 执行本拍开始前已排队的 callSerially 回调；返回执行个数。
+   *
+   * 只处理进入本方法时已在队列里的任务，执行期间新入队的任务留到下一拍。
+   * 否则像 JBenchmark 这类在 `run()` 末尾重新 `callSerially(this)` 的动画循环，
+   * 会在同一次 dispatchSerial 里连续跑到 256 次上限，把中间的 repaint/paint
+   * 全部饿死，导致它按帧计时的测试直接跳过。
+   */
   dispatchSerial(interpreter: Interpreter): number {
+    const pending = Math.min(this.serialQueue.length, 256);
     let count = 0;
-    while (this.serialQueue.length > 0 && count < 256) {
+    while (count < pending) {
       const runnable = this.serialQueue.shift();
       if (runnable === undefined) break;
       interpreter.invokeNested(runnable, "run", "()V");

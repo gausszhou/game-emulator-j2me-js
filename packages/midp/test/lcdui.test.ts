@@ -699,4 +699,64 @@ describe("Display.callSerially", () => {
     expect(host.dispatchSerial(interpreter)).toBe(1);
     expect(runtime.getStatic(runtime.staticKey("QueuedTask", "flag", "I"))).toBe(1);
   });
+
+  it("run() 内重新 callSerially(this) 只留到下一拍执行，不在同一次派发里饿死渲染", () => {
+    const built = buildClassWithMethods({
+      name: "RequeueTask",
+      superClass: "java/lang/Object",
+      fields: [
+        { name: "display", descriptor: `L${DISPLAY};` },
+        { name: "runs", descriptor: "I", access: 0x0009 },
+      ],
+      methods: [
+        {
+          name: "<init>",
+          descriptor: `(L${DISPLAY};)V`,
+          maxStack: 2,
+          maxLocals: 2,
+          code: ({ fieldRef, methodRefTo }) => [
+            0x2a,
+            0xb7, 0x00, methodRefTo("java/lang/Object", "<init>", "()V"),
+            0x2a,
+            0x2b,
+            0xb5, 0x00, fieldRef("display", `L${DISPLAY};`),
+            0xb1,
+          ],
+        },
+        {
+          name: "run",
+          descriptor: "()V",
+          maxStack: 3,
+          maxLocals: 1,
+          code: ({ fieldRef, fieldRefTo, methodRefTo }) => [
+            0xb2, 0x00, fieldRefTo("RequeueTask", "runs", "I"),
+            0x04,
+            0x60,
+            0xb3, 0x00, fieldRefTo("RequeueTask", "runs", "I"),
+            0x2a,
+            0xb4, 0x00, fieldRef("display", `L${DISPLAY};`),
+            0x2a,
+            0xb6, 0x00, methodRefTo(DISPLAY, "callSerially", "(Ljava/lang/Runnable;)V"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+
+    const runtime = createRuntime();
+    const host = new DisplayHost(16, 16);
+    installLcdui(runtime, host);
+    runtime.defineClass(ClassFile.parse(built.bytes));
+    const interpreter = new Interpreter(runtime);
+    const display = runtime.allocateNative(DISPLAY, host);
+    const task = interpreter.newInstance("RequeueTask", `(L${DISPLAY};)V`, [display]);
+    const runsKey = runtime.staticKey("RequeueTask", "runs", "I");
+
+    host.callSerially(task);
+    expect(host.dispatchSerial(interpreter)).toBe(1);
+    expect(runtime.getStatic(runsKey)).toBe(1);
+    // 新入队的那一次必须留到下一拍，而不是在当前 while 循环里继续跑。
+    expect(host.dispatchSerial(interpreter)).toBe(1);
+    expect(runtime.getStatic(runsKey)).toBe(2);
+  });
 });
