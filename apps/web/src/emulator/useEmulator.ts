@@ -40,6 +40,7 @@ import {
 import { applyRenderFilter, loadRenderFilter, saveRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import {
   createFramePresenter,
+  presenterPreferenceForRendererMode,
   type FramePresenter,
   type PixelSurface,
 } from "./presenter.ts";
@@ -213,7 +214,7 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
     if (!presenter) {
       presenter = createFramePresenter(
         target,
-        rendererMode.value === "webgl" ? "webgl" : "2d",
+        presenterPreferenceForRendererMode(rendererMode.value),
       );
       if (presenter.canvas !== target) {
         target.replaceWith(presenter.canvas);

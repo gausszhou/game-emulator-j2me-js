@@ -38,6 +38,7 @@
 | [ADR-0032](./0032-default-canvas2d-presenter.md) | Web 宿主默认 Canvas2D 呈现器：设置缺省 2D、presenter 默认不探测 WebGL，WebGL/M3G GPU 显式开启 | 接受 |
 | [ADR-0033](./0033-gpu-overlay-and-host-owned-canvas.md) | GPU 透明叠加层标记、M3G 后端热切换槽、context lost 回落与宿主持有 canvas 的 2D 回落 | 接受 |
 | [ADR-0034](./0034-webgl-m3g-vertex-shader-and-vbo-cache.md) | M3G WebGL2 顶点着色器变换/光照、静态 VBO/IBO 缓存与几何 revision 失效 | 接受 |
+| [ADR-0035](./0035-explicit-webgl1-webgl2-renderer-setting.md) | 渲染器设置区分 WebGL1 / WebGL2，显式版本只探测对应上下文，旧值 `webgl` 兼容映射为 `webgl2` | 接受 |
 
 ## 写作约定
 

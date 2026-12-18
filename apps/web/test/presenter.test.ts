@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createFramePresenter,
+  presenterPreferenceForRendererMode,
   resolveRendererPreference,
   type PixelSurface,
 } from "../src/emulator/presenter.ts";
@@ -45,11 +46,15 @@ afterEach(() => {
 describe("呈现器选择", () => {
   it("解析 ?renderer= 参数并回落到 Canvas2D 默认", () => {
     expect(resolveRendererPreference("2d")).toBe("2d");
-    expect(resolveRendererPreference(" WebGL2 ")).toBe("webgl");
-    expect(resolveRendererPreference("webgl1")).toBe("webgl");
+    expect(resolveRendererPreference(" WebGL2 ")).toBe("webgl2");
+    expect(resolveRendererPreference("webgl1")).toBe("webgl1");
+    expect(resolveRendererPreference("webgl")).toBe("webgl");
     expect(resolveRendererPreference("auto")).toBe("auto");
     expect(resolveRendererPreference("unknown")).toBe("2d");
     expect(resolveRendererPreference(null)).toBe("2d");
+    expect(presenterPreferenceForRendererMode("canvas2d")).toBe("2d");
+    expect(presenterPreferenceForRendererMode("webgl1")).toBe("webgl1");
+    expect(presenterPreferenceForRendererMode("webgl2")).toBe("webgl2");
   });
 
   it("默认使用 Canvas2D，不探测 WebGL", () => {
@@ -82,7 +87,21 @@ describe("呈现器选择", () => {
     expect(calls).toEqual(["2d"]);
   });
 
-  it("显式 webgl 偏好仍会探测 WebGL 并在不可用时回落 2D", () => {
+  it("显式 webgl1 只探测 WebGL1，不可用时回落 2D", () => {
+    const { canvas, calls } = makeCanvas();
+    const presenter = createFramePresenter(canvas, "webgl1");
+    expect(presenter.kind).toBe("2d");
+    expect(calls).toEqual(["webgl", "2d"]);
+  });
+
+  it("显式 webgl2 只探测 WebGL2，不可用时回落 2D", () => {
+    const { canvas, calls } = makeCanvas();
+    const presenter = createFramePresenter(canvas, "webgl2");
+    expect(presenter.kind).toBe("2d");
+    expect(calls).toEqual(["webgl2", "2d"]);
+  });
+
+  it("旧版 webgl 偏好仍会探测 WebGL2 与 WebGL1 并回落 2D", () => {
     const { canvas, calls } = makeCanvas();
     const presenter = createFramePresenter(canvas, "webgl");
     expect(presenter.kind).toBe("2d");
@@ -123,7 +142,7 @@ describe("呈现器选择", () => {
     };
     const presenter = createFramePresenter(
       canvas as unknown as HTMLCanvasElement,
-      "webgl",
+      "webgl2",
     );
     expect(presenter.kind).toBe("2d");
     expect(presenter.canvas).toBe(fresh as unknown as HTMLCanvasElement);

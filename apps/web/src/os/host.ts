@@ -17,6 +17,7 @@ import { BrowserAudio, loadAudioStyle, loadVolume, type AudioStyle } from "../em
 import { applyRenderFilter, loadRenderFilter, type RenderFilter } from "../emulator/renderFilter.ts";
 import {
   createOffscreenPresenter,
+  presenterPreferenceForRendererMode,
   type FramePresenter,
 } from "../emulator/presenter.ts";
 import {
@@ -83,7 +84,7 @@ export interface OsHostOptions {
   readonly onTaskEvicted?: (name: string) => void;
   /** 设备档案 id（platform 字符串来源），缺省 Sony Ericsson S700。 */
   readonly deviceProfile?: string;
-  /** 应用帧呈现器：Canvas2D 或 WebGL；缺省读取持久化设置。 */
+  /** 应用帧呈现器：Canvas2D / WebGL1 / WebGL2；缺省读取持久化设置。 */
   readonly rendererMode?: RendererMode;
   /** JSR-75 虚拟盘存储适配器；缺省使用浏览器 localStorage 适配器。 */
   readonly fileStorage?: FileStorage;
@@ -198,7 +199,7 @@ export class OsHost {
     });
     this.rendererMode = options.rendererMode ?? loadRendererMode();
     this.appFramePresenter = createOffscreenPresenter(
-      this.rendererMode === "webgl" ? "webgl" : "2d",
+      presenterPreferenceForRendererMode(this.rendererMode),
     );
     syncM3gBackend(this.m3gSlot, this.rendererMode, this.appFramePresenter);
     this.ui = new SymbianUi(this.canvas, {
@@ -311,12 +312,14 @@ export class OsHost {
     this.present();
   }
 
-  /** 切换应用帧渲染器（Canvas2D / WebGL）并立即重绘当前 OS 画面。 */
+  /** 切换应用帧渲染器（Canvas2D / WebGL1 / WebGL2）并立即重绘当前 OS 画面。 */
   setRendererMode(mode: RendererMode): void {
     if (mode === this.rendererMode) return;
     this.rendererMode = mode;
     this.appFramePresenter.dispose();
-    this.appFramePresenter = createOffscreenPresenter(mode === "webgl" ? "webgl" : "2d");
+    this.appFramePresenter = createOffscreenPresenter(
+      presenterPreferenceForRendererMode(mode),
+    );
     syncM3gBackend(this.m3gSlot, mode, this.appFramePresenter);
     this.present();
   }

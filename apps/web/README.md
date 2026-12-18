@@ -17,7 +17,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 |---|---|
 | 装载 | 拖放 JAR / 文件选择 / `?jar=` 远程地址 / IndexedDB 游戏库；多 MIDlet 时出选择列表 |
 | 运行 | `requestAnimationFrame` 驱动解释器，固定字节码预算，事件在拍间统一派发 |
-| 上屏 | 直接模式 RGBA surface → Canvas2D 呈现器（默认，`putImageData`）；可选 WebGL2/WebGL1 零拷贝纹理上传 + shader LCD 滤镜。OS 模式由 `symbian-ui` + zrender 绘制，应用帧由宿主 Canvas2D/WebGL 呈现器写入后作为 Image 源；设置面板可在 Canvas2D / WebGL 间即时切换并持久化，未设置默认 Canvas2D |
+| 上屏 | 直接模式 RGBA surface → Canvas2D 呈现器（默认，`putImageData`）；可选 WebGL2 / WebGL1 零拷贝纹理上传 + shader LCD 滤镜。OS 模式由 `symbian-ui` + zrender 绘制，应用帧由宿主 Canvas2D/WebGL 呈现器写入后作为 Image 源；设置面板可在 Canvas2D / WebGL1 / WebGL2 间即时切换并持久化，未设置默认 Canvas2D |
 | 输入 | 键盘 / 触屏 / Gamepad，映射可编辑并持久化，折算成 MIDP 键码 |
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
@@ -50,9 +50,9 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/textPainter.ts` | 文字渲染：默认 Ark Pixel 点阵字体、备选浏览器系统字体；应用字号由设置统一为 12/14/16px 三档（外壳紧凑档 10/12/16px），支持粗体/斜体/下划线/裁剪 |
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：browser（默认）/ pixel，持久化到 `localStorage` 的 `j2me:font-render` |
 | `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |
-| `src/emulator/presenter.ts` | 帧呈现器：默认 Canvas2D；显式 `webgl` / `auto` 时优先 WebGL2/WebGL1 零拷贝纹理上传 + shader LCD 滤镜，不可用自动回落 2D Canvas；宿主显式传 `2d` 走 Canvas2D |
+| `src/emulator/presenter.ts` | 帧呈现器：默认 Canvas2D；显式 `webgl2` / `webgl1` 只探测对应版本，旧版 `webgl` / `auto` 依次尝试 WebGL2 → WebGL1 零拷贝纹理上传 + shader LCD 滤镜，不可用自动回落 2D Canvas；宿主显式传 `2d` 走 Canvas2D |
 | `src/emulator/m3gBackend.ts` | M3G 可选 WebGL2 光栅化后端：静态几何 VAO/VBO/IBO 缓存、顶点着色器完成变换与光照（形态键/蒙皮/平直着色等回落 CPU 准备），GPU 做深度/纹理/雾/混合；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；默认 Canvas2D 下不启用，`?m3g=software` 可关闭，软件 GL 自动回落软件；`window.__j2me.m3gStats` 暴露快/慢路径绘制统计 |
-| `src/emulator/rendererMode.ts` | 渲染器设置：Canvas2D（默认）/ WebGL 选择与持久化（`localStorage` 的 `j2me:renderer`），支持 `?renderer=` 覆盖 |
+| `src/emulator/rendererMode.ts` | 渲染器设置：Canvas2D（默认）/ WebGL1 / WebGL2 选择与持久化（`localStorage` 的 `j2me:renderer`），支持 `?renderer=` 覆盖；旧值 `webgl` 迁移为 `webgl2` |
 | `src/emulator/skeleton.ts` | 未加载游戏时的占位画面 |
 | `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器：挂载 zrender 渲染器、转发按键/点击意图、管理任务 |
 | `src/os/idb.ts` | OS 模式的存储：IndexedDB 五张表（`packages` / `blobs` / `apps` / `rms` / `settings`） |
@@ -114,7 +114,7 @@ Shell.snapshot()
 | `?os=1` | 进入 OS 模式（S60 外壳：待机屏、应用网格、安装/卸载） |
 | `?settings` / `?keymap` | 打开设置面板（`?keymap` 为旧参数，兼容保留） |
 | `?capture` | 隐藏工具栏（带任意值即可），配合无头浏览器截图做布局验收 |
-| `?renderer=2d` / `?renderer=webgl` | 强制 2D Canvas / WebGL 呈现器（默认 Canvas2D，WebGL 不可用时回落 2D） |
+| `?renderer=2d` / `?renderer=webgl1` / `?renderer=webgl2` | 强制 Canvas2D / WebGL1 / WebGL2 呈现器（默认 Canvas2D，`webgl1`/`webgl2` 不可用时回落 2D；旧参数 `?renderer=webgl` 按 WebGL2 处理） |
 | `?m3g=webgl` / `?m3g=software` | 强制 M3G WebGL2 后端 / 软件光栅器（默认 Canvas2D 下使用软件路径；WebGL 呈现器下硬件 GPU 才自动启用，软件 GL 自动回落软件） |
 
 ## 两套存储，别搞混

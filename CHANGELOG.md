@@ -11,8 +11,9 @@
 
 - **Web 默认渲染器改为 Canvas2D**：`rendererMode` 缺失/非法时默认 `canvas2d`，
   `createFramePresenter` / `createOffscreenPresenter` 缺省走 2D，`?renderer=` 缺失/未知也回落 2D；
-  WebGL 呈现器与 M3G WebGL2 后端仅在用户显式选择 WebGL（或 `?renderer=webgl`）时启用；
-  呈现器 API 显式传入 `auto` 时仍按 WebGL2 → WebGL1 → 2D 探测（ADR-0032）
+  WebGL 呈现器与 M3G WebGL2 后端仅在用户显式选择 WebGL（或 `?renderer=webgl1` / `?renderer=webgl2`）时启用；
+  渲染器设置区分 WebGL1 与 WebGL2，显式选项只创建对应版本上下文；呈现器 API 显式传入
+  `auto` 或旧版 `webgl` 时仍按 WebGL2 → WebGL1 → 2D 探测（ADR-0032 / ADR-0035）
 - **长按不触发文本选择**：Web UI 禁用按钮/手机外壳的文本选择与长按系统菜单，
   子元素补齐 `user-select` / `-webkit-touch-callout`，导航键取消 `touch-action` pan 手势
 - **字体**：移除 `packages/midp` 内置的 5×7 点阵字形数据（`classic5x7.ts`、`Font.glyph`/`glyphHeight`
@@ -30,8 +31,8 @@
   热路径不再整帧 `readPixels`；半透明叠加层保持直通 alpha（ADR-0033）
 - **Web 可读性**：页面与设备外壳字体栈统一为
   `system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif`
-- **Web 渲染器设置**：设置面板「画面设置」新增渲染器切换（Canvas2D / WebGL），即时替换 canvas 并重放当前画面，
-  持久化到 `localStorage` 的 `j2me:renderer`；OS 模式同步切换应用帧呈现器
+- **Web 渲染器设置**：设置面板「画面设置」新增渲染器切换（Canvas2D / WebGL1 / WebGL2），即时替换 canvas 并重放当前画面，
+  持久化到 `localStorage` 的 `j2me:renderer`；OS 模式同步切换应用帧呈现器；旧值 `webgl` 兼容迁移为 `webgl2`
 - **WebGL 帧呈现器**：新增 `apps/web/src/emulator/presenter.ts`，直接模式与 OS 模式应用帧
   在显式选择 WebGL 时走 WebGL2/WebGL1（零拷贝 `texSubImage2D` + shader LCD 滤镜，`NEAREST` 采样），
   WebGL 不可用或初始化/上下文丢失时安全回落 2D Canvas（构造失败且目标 canvas 已占用时改用新 canvas），

@@ -1,6 +1,6 @@
 import { applyRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import { createGlProgram, type AnyGl } from "./glShaders.ts";
-import { resolveRendererMode } from "./rendererMode.ts";
+import type { RendererMode } from "./rendererMode.ts";
 
 /** 渲染目标的最小像素源（RGBA，行优先）。 */
 export interface PixelSurface {
@@ -10,7 +10,13 @@ export interface PixelSurface {
 }
 
 export type PresenterKind = "webgl2" | "webgl" | "2d";
-export type RendererPreference = "auto" | "webgl" | "2d";
+/** `auto` / 旧版 `webgl` 依次尝试 WebGL2 → WebGL1 → 2D；显式版本只探测对应上下文。 */
+export type RendererPreference = "auto" | "webgl" | "webgl1" | "webgl2" | "2d";
+
+/** 把持久化的渲染器设置映射为呈现器偏好。 */
+export function presenterPreferenceForRendererMode(mode: RendererMode): RendererPreference {
+  return mode === "canvas2d" ? "2d" : mode;
+}
 
 /** 由 M3G GPU 后端持有的场景纹理；与呈现器共享 WebGL 上下文时可直接合成。 */
 export interface GpuTextureFrame {
@@ -43,7 +49,11 @@ export interface FramePresenter {
 export function resolveRendererPreference(raw: string | null | undefined): RendererPreference {
   const value = (raw ?? "").trim().toLowerCase();
   if (value === "auto") return "auto";
-  return resolveRendererMode(value) === "webgl" ? "webgl" : "2d";
+  // `?renderer=webgl` 保留旧版语义：依次探测 WebGL2 与 WebGL1。
+  if (value === "webgl") return "webgl";
+  if (value === "webgl1") return "webgl1";
+  if (value === "webgl2") return "webgl2";
+  return "2d";
 }
 
 /**
@@ -460,7 +470,8 @@ class WebGlFramePresenter implements FramePresenter {
 /**
  * 在给定 canvas 上创建呈现器。
  *
- * 默认走 Canvas2D；显式 `auto` 依次尝试 WebGL2 → WebGL1 → 2D，`2d` 强制走 2D。
+ * 默认走 Canvas2D；显式 `auto` / 旧版 `webgl` 依次尝试 WebGL2 → WebGL1 → 2D，
+ * `webgl2` / `webgl1` 只探测对应版本并在不可用时回落 2D，`2d` 强制走 2D。
  * 注意同一个 canvas 一旦拿到 WebGL context，就不能再切回 2D。
  */
 export function createFramePresenter(
@@ -477,14 +488,22 @@ export function createFramePresenter(
       preserveDrawingBuffer: false,
       powerPreference: "high-performance",
     };
+    const candidates: ReadonlyArray<"webgl2" | "webgl"> =
+      preference === "webgl1"
+        ? ["webgl"]
+        : preference === "webgl2"
+          ? ["webgl2"]
+          : ["webgl2", "webgl"];
     try {
-      const gl2 = canvas.getContext("webgl2", attributes) as WebGL2RenderingContext | null;
-      if (gl2) {
-        return new WebGlFramePresenter(canvas, gl2, true, "webgl2");
-      }
-      const gl1 = canvas.getContext("webgl", attributes) as WebGLRenderingContext | null;
-      if (gl1) {
-        return new WebGlFramePresenter(canvas, gl1, false, "webgl");
+      for (const contextId of candidates) {
+        const gl =
+          contextId === "webgl2"
+            ? canvas.getContext("webgl2", attributes)
+            : canvas.getContext("webgl", attributes);
+        if (gl) {
+          const webgl2 = contextId === "webgl2";
+          return new WebGlFramePresenter(canvas, gl, webgl2, webgl2 ? "webgl2" : "webgl");
+        }
       }
     } catch (error) {
       console.warn("[j2me] WebGL 初始化失败，回退 2D canvas", error);

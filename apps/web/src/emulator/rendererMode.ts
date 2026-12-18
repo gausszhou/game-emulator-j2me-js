@@ -1,9 +1,10 @@
-/** 宿主上屏渲染器：Canvas2D 兼容路径或 WebGL 加速路径。 */
-export type RendererMode = "canvas2d" | "webgl";
+/** 宿主上屏渲染器：Canvas2D 兼容路径或指定版本的 WebGL 加速路径。 */
+export type RendererMode = "canvas2d" | "webgl1" | "webgl2";
 
 export const RENDERER_MODES: ReadonlyArray<{ id: RendererMode; label: string }> = [
   { id: "canvas2d", label: "Canvas2D" },
-  { id: "webgl", label: "WebGL" },
+  { id: "webgl1", label: "WebGL1" },
+  { id: "webgl2", label: "WebGL2" },
 ];
 
 const STORAGE_KEY = "j2me:renderer";
@@ -12,7 +13,9 @@ const STORAGE_KEY = "j2me:renderer";
 export function resolveRendererMode(raw: string | null | undefined): RendererMode | null {
   const value = (raw ?? "").trim().toLowerCase();
   if (value === "2d" || value === "canvas2d" || value === "canvas") return "canvas2d";
-  if (value === "webgl" || value === "webgl1" || value === "webgl2") return "webgl";
+  if (value === "webgl1") return "webgl1";
+  // 旧版通用的 `webgl` 选项优先使用 WebGL2，兼容既有 URL 与 localStorage。
+  if (value === "webgl" || value === "webgl2") return "webgl2";
   return null;
 }
 

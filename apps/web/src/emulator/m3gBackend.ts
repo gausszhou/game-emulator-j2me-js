@@ -1188,7 +1188,7 @@ export function createM3gBackendSlot(): WebM3gBackendSlot {
 /**
  * 按渲染器设置把 M3G 后端同步到槽里。
  *
- * Canvas2D 默认不创建 GPU 后端；用户切到 WebGL 后才按 `?m3g=` 启动，
+ * Canvas2D 默认不创建 GPU 后端；用户切到任一 WebGL 渲染器后按 `?m3g=` 启动，
  * 已装有槽的后端会话无需重建运行时就立即生效。
  */
 export function syncM3gBackend(
@@ -1196,7 +1196,7 @@ export function syncM3gBackend(
   rendererMode: RendererMode,
   presenter: FramePresenter | null,
 ): void {
-  if (rendererMode !== "webgl") {
+  if (rendererMode === "canvas2d") {
     slot.set(null);
     return;
   }
