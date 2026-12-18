@@ -565,18 +565,6 @@ function onWindowDrop(event: DragEvent): void {
           >
             <ToolIcon name="settings" />
           </button>
-          <button type="button" aria-label="截图" title="截图" @click="captureScreenshot">
-            <ToolIcon name="camera" />
-          </button>
-          <button
-            v-if="fullscreenAvailable"
-            type="button"
-            aria-label="全屏"
-            title="全屏"
-            @click="requestFullscreen"
-          >
-            <ToolIcon name="fullscreen" />
-          </button>
           <button
             type="button"
             :aria-label="keymapOpen ? '关闭按键映射' : '按键映射'"
@@ -603,6 +591,18 @@ function onWindowDrop(event: DragEvent): void {
             @click="cycleVolume"
           >
             <ToolIcon :name="volume === 0 ? 'mute' : volume < 50 ? 'volume-down' : 'volume-up'" />
+          </button>
+          <button type="button" aria-label="截图" title="截图" @click="captureScreenshot">
+            <ToolIcon name="camera" />
+          </button>
+          <button
+            v-if="fullscreenAvailable"
+            type="button"
+            aria-label="全屏"
+            title="全屏"
+            @click="requestFullscreen"
+          >
+            <ToolIcon name="fullscreen" />
           </button>
         </div>
       </header>
