@@ -41,6 +41,7 @@
 
 ### Added 新增
 
+- **IFPS 真实帧率显示**：机身左上角在原有 `FPS`（宿主 rAF 刷新率）旁新增 `IFPS`（每秒实际发生渲染/应用重绘的游戏帧数），直接模式与 OS 模式均统计；`window.__j2me.ifps` 同步暴露，暂停或静态画面时 IFPS 会自然降到 0。
 - **运行错误弹窗（移动端可复制）**：直接模式与 OS 模式运行期异常/启动失败统一弹出错误提示，展示摘要、错误详情与最近诊断；主按钮复制完整错误报告（优先 Clipboard API，失败回退 `execCommand("copy")`），移动端支持长按文本手动复制/选择，弹窗打开时屏蔽游戏键盘输入并支持 Esc/关闭按钮关闭；报告包含时间、场景、页面、UA、堆栈与诊断日志尾部并带长度上限
 - **显式 JAR 文件选择入口**：顶部工具栏新增「选择 JAR 文件」按钮与 file 图标，直接模式（含运行中）与 OS 模式都可打开系统文件选择器；直接模式未运行时点击屏幕的快捷入口保留，运行中不再抢占游戏点击；隐藏 input 接受 `.jar,application/java-archive` 并在每次选择后清空值以便重复选择同一文件
 - **Micro3D 共享 WebGL2 上下文直接合成（ADR-0039）**：Web 宿主新增 `WebM3dBackendSlot`，按呈现器在共享 WebGL2 / 独立回读上下文间同步；共享 WebGL2 时 Micro3D 渲染到持久 FBO 纹理，不再每帧 `readPixels` 回写，CPU 2D 使用透明叠加层（`Surface.overlayDirty`），下次 3D 绘制前按 source-over 合入 GPU 底图；呈现器合成支持 `GpuTextureFrame.flipY` 翻转 FBO 行序；软件回退/dispose/渲染器切换通过 `releaseGpuFrame` 按需回写，`GameCanvas.flushGraphics` 迁移 GPU 帧关联；独立上下文路径保持原回读实现

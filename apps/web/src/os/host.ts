@@ -72,8 +72,10 @@ export interface OsHostOptions {
   readonly storage: OsStorage;
   readonly width?: number;
   readonly height?: number;
-  /** 每秒回报一次实际帧率，供界面状态行显示。 */
+  /** 每秒回报一次宿主 rAF 刷新率，供界面状态行显示。 */
   readonly onFps?: (fps: number) => void;
+  /** 每秒回报一次游戏真实绘制帧率（IFPS），只统计实际发生应用重绘的帧。 */
+  readonly onIfps?: (ifps: number) => void;
   /** 应用运行期未捕获异常（例如 M3G 暂不支持）：关闭应用并交给宿主提示。 */
   readonly onError?: (error: unknown) => void;
   readonly renderFilter?: RenderFilter;
@@ -132,7 +134,9 @@ export class OsHost {
   private lastClockMinute = -1;
   private fpsWindowStart = performance.now();
   private fpsFrames = 0;
+  private ifpsFrames = 0;
   private readonly onFps: ((fps: number) => void) | undefined;
+  private readonly onIfps: ((ifps: number) => void) | undefined;
   private readonly onError: ((error: unknown) => void) | undefined;
   private renderFilter: RenderFilter;
   private fontRenderMode: FontRenderMode;
@@ -158,6 +162,7 @@ export class OsHost {
     this.canvas = options.canvas;
     this.storage = options.storage;
     this.onFps = options.onFps;
+    this.onIfps = options.onIfps;
     this.onError = options.onError;
     this.onTaskEvicted = options.onTaskEvicted;
     this.maxTasks = Math.max(2, Math.floor(options.maxTasks ?? DEFAULT_MAX_TASKS));
@@ -899,10 +904,14 @@ export class OsHost {
 
       this.fpsFrames += 1;
       if (now - this.fpsWindowStart >= 1000) {
-        const fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsWindowStart));
+        const elapsed = now - this.fpsWindowStart;
+        const fps = Math.round((this.fpsFrames * 1000) / elapsed);
+        const ifps = Math.round((this.ifpsFrames * 1000) / elapsed);
         this.fpsFrames = 0;
+        this.ifpsFrames = 0;
         this.fpsWindowStart = now;
         this.onFps?.(fps);
+        this.onIfps?.(ifps);
       }
 
       // 用时间累加把应用推进限制在 60Hz：高刷新率屏幕/无节制 rAF 不会让
@@ -944,7 +953,10 @@ export class OsHost {
             break;
           }
         }
-        if (appPainted) this.needsPresent = true;
+        if (appPainted) {
+          this.needsPresent = true;
+          this.ifpsFrames += 1;
+        }
       }
 
       const clockMinute = Math.floor(Date.now() / 60000);

@@ -92,6 +92,7 @@ let unmounted = false;
 const {
   status,
   fps,
+  ifps,
   fullscreenAvailable,
   zoom,
   midlets,
@@ -489,6 +490,9 @@ onMounted(async () => {
       onFps: (value) => {
         fps.value = value;
       },
+      onIfps: (value) => {
+        ifps.value = value;
+      },
       onTaskEvicted: (name) => {
         showToast(`后台任务过多，已关闭「${name}」`);
       },
@@ -616,7 +620,7 @@ function onWindowDrop(event: DragEvent): void {
         @pointerup="onPointerUp"
         @pointercancel="onPointerCancel"
       >
-        <p class="debug device__fps" aria-label="帧率">FPS {{ fps }}</p>
+        <p class="debug device__fps" aria-label="帧率">FPS {{ fps }} · IFPS {{ ifps }}</p>
         <div class="device__screen">
           <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
           <div v-else ref="screenHost" class="device__screen__host" @click="pickFile" />

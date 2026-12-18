@@ -92,7 +92,10 @@ export function useEmulator(
   const canvas = ref<HTMLCanvasElement | null>(null);
   const status = ref("");
   const paused = ref(false);
+  /** 宿主 rAF 刷新率（浏览器呈现循环频率，不代表游戏逻辑频率）。 */
   const fps = ref(0);
+  /** 游戏真实帧率（IFPS）：每秒实际触发渲染/绘制的新帧数。 */
+  const ifps = ref(0);
   const initialZoom = Number(new URLSearchParams(window.location.search).get("zoom"));
   const zoom = ref<number>(
     (ZOOM_LEVELS as readonly number[]).includes(initialZoom) ? initialZoom : 1,
@@ -129,6 +132,7 @@ export function useEmulator(
   let loopStarted = false;
   let frameId = 0;
   let frameCount = 0;
+  let paintedCount = 0;
   let fpsWindowStart = performance.now();
   let listenersAttached = false;
   /** 启动序号：等字体加载期间又切了游戏/重置时，丢弃过期的启动。 */
@@ -176,6 +180,9 @@ export function useEmulator(
     (window as unknown as { __j2me: unknown }).__j2me = {
       get fps() {
         return fps.value;
+      },
+      get ifps() {
+        return ifps.value;
       },
       get status() {
         return status.value;
@@ -381,8 +388,11 @@ export function useEmulator(
     frameCount += 1;
     const now = performance.now();
     if (now - fpsWindowStart >= 1000) {
-      fps.value = Math.round((frameCount * 1000) / (now - fpsWindowStart));
+      const elapsed = now - fpsWindowStart;
+      fps.value = Math.round((frameCount * 1000) / elapsed);
+      ifps.value = Math.round((paintedCount * 1000) / elapsed);
       frameCount = 0;
+      paintedCount = 0;
       fpsWindowStart = now;
     }
 
@@ -399,6 +409,7 @@ export function useEmulator(
         try {
           host.render(interpreter);
           present();
+          paintedCount += 1;
         } catch (error) {
           fail(error);
           return;
@@ -526,7 +537,11 @@ export function useEmulator(
 
   function togglePause(): void {
     paused.value = !paused.value;
-    if (!paused.value) fpsWindowStart = performance.now();
+    if (!paused.value) {
+      frameCount = 0;
+      paintedCount = 0;
+      fpsWindowStart = performance.now();
+    }
   }
 
   function setAudioStyle(style: AudioStyle): void {
@@ -998,6 +1013,7 @@ export function useEmulator(
     status,
     paused,
     fps,
+    ifps,
     zoom,
     running,
     fullscreen,

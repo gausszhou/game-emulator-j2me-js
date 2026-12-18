@@ -22,7 +22,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
-| 观测 | FPS 叠在机身左上角，机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
+| 观测 | 机身左上角显示 `FPS`（宿主 rAF 刷新率）与 `IFPS`（游戏真实绘制帧率），机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
 | OS 模式 | `?os=1` 切到 S60 外壳：待机屏、应用网格、安装 / 卸载；手机底部「返回 / 主页 / 任务列表」导航键 |
 
 ## 快速开始
