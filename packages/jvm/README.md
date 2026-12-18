@@ -9,12 +9,13 @@ J2ME 模拟器的 **JVM 内核**：class 文件解析、字节码解释器、对
 
 | 模块 | 内容 |
 |---|---|
-| 类文件 | 常量池（含 long/double 双槽）、字段/方法表、属性、异常表；版本校验；`Code` 属性解析 |
-| 解释器 | 195 个操作码：整数/长整型/浮点运算、数组、对象、分支（含 `tableswitch` / `lookupswitch`）、监视器（`monitorenter` / `monitorexit`）、`wide` 与 `goto_w`；`invokedynamic` 与 `jsr/ret` 不支持（J2ME 用不到） |
-| 对象堆 | 对象、数组、字符串三类实体；句柄是数字；字段以 `名字:描述符` 为键 |
-| 线程 | 协作式调度：每线程有指令预算，`runSlice` 轮转执行；`sleep` / `join` / `yield` / `Timer` 到期唤醒 |
+| 类文件 | 常量池（含 long/double 双槽）、字段/方法表、属性、异常表；版本校验；`Code` 属性解析与结构检查（指令边界、分支目标、`StackMap` 存在性） |
+| 解释器 | J2ME 字节码全集（除 `invokedynamic` 与 `jsr/ret`）：整数/长整型/浮点运算、数组（含 `multianewarray`）、对象、分支（含 `tableswitch` / `lookupswitch`）、`wide` / `goto_w`、`monitorenter` / `monitorexit`、`ACC_SYNCHRONIZED` 方法级监视器 |
+| 数值 | `int` 32 位回绕；`long` 用 hi/lo 双槽（ADR-0007）；`float` 逐运算 `Math.fround`；`double` 用两个槽保存 IEEE-754 位模式（ADR-0008） |
+| 对象堆 | 对象、数组、字符串三类实体；句柄是数字；字段以 `名字:描述符` 为键；数组支持协变与运行时类型检查 |
+| 线程 | 解释器内显式调用栈 + 协作式调度：每线程有指令预算，`runSlice` 轮转执行；`sleep` / `join` / `yield` / `interrupt` / `Timer` 到期唤醒；监视器争用会让出时间片 |
 | 原生方法 | 类库用 `registerNative` 挂 TS 函数；原生里可以经 `Runtime.callVirtual` 回调 Java 方法（带嵌套返回边界，返回值不会丢） |
-| 诊断 | `diagnostics` 事件流：线程死亡、被吞掉的异常、TimerTask 失败等「游戏莫名卡住」的线索 |
+| 诊断 | `diagnostics` 事件流：线程死亡、被吞掉的异常、TimerTask 失败、资源缺失、忙等让出等「游戏莫名卡住」的线索，支持监听器与快照导出 |
 | 工具 | `inflateRaw`（zlib 原始流解压）、`crc32`、`BinaryReader` |
 
 ## 快速使用
@@ -30,7 +31,8 @@ const vm = new Interpreter(runtime);
 vm.invokeStatic("TestClass", "main", "()I");
 ```
 
-要能跑真实程序，需要注入类库（这正是 `@gausszhou/j2me-cldc` 做的事）：
+运行真实程序通常把类库通过 `ClassLibrary` 注入；`@gausszhou/j2me-cldc`
+负责提供 CLDC 1.1 类库：
 
 ```ts
 import { createRuntime } from "@gausszhou/j2me-cldc";
@@ -42,10 +44,10 @@ const runtime = createRuntime();            // Runtime + cldc11 类库
 
 ```
 src/
-├── ClassFile.ts      # class 文件解析与访问器
+├── ClassFile.ts      # class 文件解析、结构校验与访问器
 ├── Runtime.ts        # 对象堆、类注册、原生方法注册、静态字段、Timer 队列
-├── Interpreter.ts    # 字节码执行、帧栈、异常分派、线程调度入口
-├── Scheduler.ts      # 协作调度：时间片、阻塞与唤醒
+├── Interpreter.ts    # 字节码执行、帧栈、异常分派、线程调度与监视器
+├── Scheduler.ts      # 节拍计数辅助（线程调度已集中在 Interpreter）
 ├── ClassLibrary.ts   # 可插拔类库的接口
 ├── ProgramSource.ts  # 类查找接口（JAR / 目录 / 内存桩都能满足）
 ├── Diagnostics.ts    # 诊断事件
@@ -88,15 +90,18 @@ pnpm vitest run packages/jvm
 ## 已知限制
 
 - 不支持 `invokedynamic`（Java 7+ 字节码）、`jsr/ret`（老式子程序）；
-- `ACC_SYNCHRONIZED` 方法级隐式加锁未实现：只有 `synchronized` 代码块会走
-  `monitorenter`/`monitorexit`，声明为 `synchronized` 的方法等价于未加锁；
-- 监视器只有「互斥 + 可重入」，没有等待队列（CLDC 没有 `Object.wait/notify`，
-  交互式等待靠 `Thread.sleep` 轮询）；
+- 监视器支持 `synchronized` 方法与 `monitorenter` / `monitorexit`，语义是「互斥 + 可重入」，
+  没有等待队列（CLDC 没有 `Object.wait/notify`，交互式等待靠 `Thread.sleep` 轮询）；
 - 没有垃圾回收：对象存活到运行时销毁，`System.gc()` 是空操作；
-- 浮点遵循 JS 的 IEEE-754 双精度，`strictfp` 语义未特意处理。
+- `float` 每次运算后按 `Math.fround` 舍入，`double` 以两个槽位保存 IEEE-754 位模式；
+  不保留 NaN payload / `-0.0` 的位级细节；`strictfp` 语义未特意处理；
+- `long` 在槽位上按 hi/lo 双槽表示，内部算术用 JS `number`，超过 2⁵³ 的值会损失精度；
+  进制解析与格式化（`Long.parseLong` / `toString` 等）用 BigInt 保证精确。
 
 ## 相关文档
 
 - [ADR-0003](../../docs/adr/0003-explicit-stack-cooperative-scheduling.md)：协作调度与指令预算
+- [ADR-0004](../../docs/adr/0004-trust-preverified-structural-check.md)：信任 preverified，只做结构校验
 - [ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)：long/double 的双槽表示
+- [ADR-0008](../../docs/adr/0008-float-double-representation.md)：float / double 的表示与运算语义
 - [ADR-0012](../../docs/adr/0012-split-jvm-package.md)：内核与类库的拆分

@@ -10,12 +10,13 @@ J2ME 模拟器的 **CLDC 1.1 类库**：`java.lang` / `java.io` / `java.util` �
 
 | 包 | 内容 |
 |---|---|
-| `java.lang` | `Object`、`String`（含 `regionMatches`）、`StringBuffer` / `StringBuilder`、`Math`（含 `round`）、`System`（`arraycopy` / `currentTimeMillis` / `getProperty`）、`Runtime`、`Class`、`Throwable` 家族 |
-| 装箱类 | `Boolean` `Byte` `Short` `Character` `Integer` `Long`，含 `parseXxx` / `valueOf` / `equals` / `hashCode` |
-| `java.io` | `InputStream` / `OutputStream` 及 `ByteArray*` / `Data*Stream`；CLDC 1.1 的字符流 `Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`；`PrintStream` |
-| `java.util` | `Hashtable`（按 `equals`/`hashCode` 语义）、`Vector`、`Stack`、`Enumeration`、`Random`、`Date`、`Calendar`、`TimeZone`、`Timer` / `TimerTask` |
+| `java.lang` | `Object`、`String`（含 `regionMatches`、编码转换）、`StringBuffer` / `StringBuilder`、`Math`（含 `round`）、`System`（`arraycopy` / `currentTimeMillis` / `getProperty` / 数组类型检查）、`Runtime`、`Class`（`forName` / 反射查询 / `newInstance`）、`Throwable` 家族与栈轨迹 |
+| 装箱类 | `Boolean` `Byte` `Short` `Character` `Integer` `Long`，含 `parseXxx` / `valueOf` / `equals` / `hashCode` / 进制转换与数值转换 |
+| `java.io` | `InputStream` / `OutputStream` 及 `ByteArray*` / `Data*Stream`；CLDC 1.1 的字符流 `Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`；`PrintStream`；修改版 UTF-8 `readUTF` / `writeUTF` |
+| `java.util` | `Hashtable`（按 `equals`/`hashCode` 语义）、`Vector`（边界检查与相等语义）、`Stack`、`Enumeration`、`Random`（与 Java 序列逐位一致）、`Date`、`Calendar`、`TimeZone`、`Timer` / `TimerTask` |
 | `java.lang.ref` | `Reference` / `WeakReference`（CLDC 1.1 增补） |
-| 线程 | `Thread`（`start` / `run` / `sleep` / `join` / `yield` / `currentThread` / 优先级）、`Runnable` |
+| 线程 | `Thread`（`start` / `run` / `sleep` / `join` / `yield` / `interrupt` / `currentThread` / 优先级 / `activeCount` / `exit`）、`Runnable` |
+| 编码转换 | `String(byte[], String)` / `getBytes(String)`：支持 `UTF-8`、`ISO-8859-1`（含常见别名）与 `US-ASCII`；未知编码抛 `UnsupportedEncodingException` |
 
 ## 快速使用
 
@@ -49,6 +50,7 @@ src/
 ├── ThreadClasses.ts / ThreadNatives.ts
 ├── RefClasses.ts / RefNatives.ts          # Reference / WeakReference
 ├── PrintClasses.ts / PrintNatives.ts      # System.out / System.err
+├── format.ts                              # Java 风格数值/字符串格式化
 ├── errors.ts                              # 抛 Java 异常的统一入口
 └── index.ts                               # cldc11 类库装配 + createRuntime
 ```
@@ -59,17 +61,21 @@ src/
 
 ## 规范用例
 
-`test/spec/SPEC-cldc11.md` 按 JSR-139 条目列了用例表，`test/spec/cldc11.test.ts`
-逐条落地（当前 46 条）。写用例时遵守两条约定：
+`test/spec/SPEC-cldc11.md` 按 JSR-139 条目列了用例表（含各轮补充与 API 审计记录），
+`test/spec/cldc11.test.ts` 逐条落地（当前 120+ 条）。写用例时遵守两条约定：
 
 1. 用例是对规范要求的**改写**，不引用原文；
 2. 只断言规范明确要求的行为，实现自由的（`random` 分布、`WeakReference` 回收时机、
    线程调度顺序）不断言。
 
-这套用例建立时抓出过 6 个真实缺陷，例如：
-- `System.arraycopy` 越界抛的是宿主 `Error`，MIDlet 的 `catch` 接不住；
+这套用例与 `scripts/api-spec-gap.mjs` / `api-descriptor-gap.mjs` 的规范扫描一起，
+抓出并修复了多批真实缺陷，例如：
+- `System.arraycopy` 越界抛的是宿主 `Error`，MIDlet 的 `catch` 接不住；并补上数组协变类型检查；
 - `Timer.schedule` 的 long 参数只取高 32 位、周期恒为 0 → **周期任务永不重复**；
-- `WeakReference` 完全缺失（CLDC 1.1 增补项）。
+- `WeakReference` 完全缺失（CLDC 1.1 增补项）；
+- `Integer/Long.parseXxx` 的 trim、前导 `+` 与范围校验偏差；
+- 字符串编码参数被忽略、`readUTF` 不校验畸形字节，以及 `StringBuffer` / `Vector` 越界静默夹取；
+- `Hashtable` / `Vector` / `Stack` / `Integer` 比较走对象身份而不是 `equals()`。
 
 ## 一个必须守住的约定：抛 Java 异常，不是宿主 Error
 
@@ -91,10 +97,15 @@ pnpm vitest run packages/cldc
 - 没有 `java.util.Collections` 框架（CLDC 本来就没有）；
 - `Calendar` 只做本地时区的基本字段换算，夏令时依赖宿主时区库；
 - `Math.round(double)` 在超出 `long` 范围时只保证饱和方向，低位受 JS 双精度限制；
+- `long` 的内部算术用 JS `number`，超过 2⁵³ 的值会损失低位精度；`parseLong` / `Long.toString` 等解析与格式化路径使用 BigInt 保证精确；
+- 编码只支持 `UTF-8`、`ISO-8859-1` / `US-ASCII`，默认编码为 `UTF-8`（规范允许平台默认由实现决定）；
+  其他编码（如 `GBK`）抛 `UnsupportedEncodingException`；
 - `RecordStore` 不在本包（属于 MIDP 的 RMS）。
 
 ## 相关文档
 
 - [SPEC-cldc11.md](test/spec/SPEC-cldc11.md)：CLDC 1.1 规范用例表
-- [ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)：long/double 的双槽表示
+- [ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)：long 的 hi/lo 双槽表示
+- [ADR-0008](../../docs/adr/0008-float-double-representation.md)：float / double 的位模式表示
 - [ADR-0012](../../docs/adr/0012-split-jvm-package.md)：类库与内核的拆分
+- [ADR-0018](../../docs/adr/0018-layer-chain-midp-cldc.md)：`j2me → midp → cldc → jvm` 依赖主链

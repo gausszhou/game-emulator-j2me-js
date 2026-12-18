@@ -9,15 +9,15 @@ J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canv
 | 模块 | 内容 |
 |---|---|
 | MIDlet | `MIDlet` 生命周期、`Display.getDisplay` / `setCurrent`、`notifyDestroyed`、JAD/manifest 属性 |
-| LCDUI | `Displayable`、`Canvas`（`paint` / 按键 / `showNotify` / `hideNotify`）、`Graphics`（矩形、线、三角形、文字、图片、裁剪、alpha）、`Font`（由宿主 `TextPainter` 提供字形与度量）、`Image`（可变 / PNG/GIF/JPEG / 离屏 `getGraphics`）、`Command` 与软键 |
-| PNG | 8 位非隔行颜色类型 0/2/3/4/6，zlib + Adler-32，滤波 0–4；编码用于 golden |
-| JPEG | 基线顺序模式（SOF0/SOF1）、8 位 1/3 分量、4:4:4/4:2:2/4:2:0 等采样、重启间隔；渐进式暂不支持 |
+| LCDUI | `Displayable`、`Canvas`（`paint` / 按键 / `showNotify` / `hideNotify` / 全屏切换）、`Graphics`（矩形、线、三角形、文字、图片、裁剪、alpha、`drawRegion` 八种变换）、`Font`（由宿主 `TextPainter` 提供字形与度量）、`Image`（可变 / PNG/GIF/JPEG / 离屏 `getGraphics`）、`Command` 与软键；高级界面 `Form` / `List` / `TextBox` / `Alert`（含超时）/ `ChoiceGroup` / `Gauge` / `DateField` / `Ticker` / 各类 `Item` |
+| lcdui.game | `GameCanvas`（按键状态、`flushGraphics` 含区域重载）、`Layer`、`Sprite`（帧序列、变换、碰撞）、`TiledLayer`、`LayerManager` |
+| PNG / GIF / JPEG | PNG 8 位非隔行颜色类型 0/2/3/4/6（zlib + Adler-32、滤波 0–4，附编码用于 golden）；GIF 多帧解码；JPEG 基线顺序模式（1/3 分量、4:4:4/4:2:2/4:2:0、重启间隔；渐进式暂不支持） |
 | RMS | `RecordStore` 全 API、持久化适配器、RecordEnumeration / 过滤器 / 排序器 / RecordListener |
 | Media | `Manager` / `Player` 状态机、PlayerListener 事件队列、WAV/MIDI/SP-MIDI/TTL、音频控制器、编码音频经宿主解码；`capture://` 采集定位器、协议/类型查询；Video/Record 支持 PAL `MediaBackend` 帧/截图/生命周期/跳转/录制与输出流/虚拟盘写入 |
 | JSR-75 / 82 / 120 / 256 | FileConnection 虚拟盘 + `FileStorage`、PIM 联系人/事件/待办字段、vCard/vCalendar 与 `PimStorage`、蓝牙/传感器/WMA 本地回环或 PAL `HostServices` 注入；WMA 支持 `sms://`/`mms://`/`cbs://` 地址端口路由、MMS 仅 multipart、CBS 只收与编码感知分片 |
 | M3G / M3D | JSR-184 M3G 软件光栅器三档 + 可选 `M3gRenderBackend`；M3D 独立模块（MBAC/MTRA 解析、骨骼动画、光照/卡通着色、材质 colorkey/blend、sphere map 近似、裁剪、线段/点/点精灵与软件光栅化）+ 可选 `M3dRenderBackend`（Web 宿主提供 WebGL2 实现；共享呈现器上下文时直接合成，不逐帧回读） |
-| 事件 | `Display.callSerially` 与媒体事件队列；`keyPressed` / `keyReleased` 由宿主注入 |
-| 浏览器 Canvas2D | 宿主可安装 `Canvas2DGraphics` 隐藏 canvas 后端：`Graphics` 原语直接走 Canvas2D，`Surface.pixels` 按需回读，不可变源图缓存跨目标共享并支持 `drawRegion` 恒等快路径（ADR-0036 / ADR-0038） |
+| 事件 | `Display.callSerially`、媒体事件队列与 `DisplayHost` 指针事件入口；`keyPressed` / `keyReleased` 由宿主注入 |
+| 浏览器 Canvas2D | 宿主可安装 `Canvas2DGraphics` 隐藏 canvas 后端（`setCanvas2DFactory`）：`Graphics` 原语直接走 Canvas2D，`Surface.pixels` 按需回读，`paintCanvas` 让文字/图像复用同一后端；不可变源图缓存跨目标共享并支持 `drawRegion` 恒等快路径（ADR-0036 / ADR-0038） |
 
 ## 快速使用
 
@@ -51,16 +51,18 @@ host.render(vm);
 
 ```
 src/
-├── Lcdui.ts        # MIDlet / Display / Canvas / Graphics / Font / Image 的类定义与原生绑定
-├── Graphics.ts     # RGBA 绘制（裁剪、alpha、文字、图片）
-├── Font.ts         # 字体度量与宿主 TextPainter 接口
-├── Image.ts        # 可变图像与 PNG/GIF/JPEG 图像
-├── png.ts          # PNG 解码 / 编码
-├── jpeg.ts         # JPEG 基线解码
-├── Rms.ts          # RecordStore / 枚举器 / 过滤排序 / 监听器
-├── Media.ts        # MMAPI 播放器、音频解码与事件队列
-├── midi.ts         # SMF / SP-MIDI / RMID 解析
-├── Displayable.ts / Canvas.ts / Display.ts   # 宿主侧骨架
+├── Lcdui.ts / Displayable.ts / Canvas.ts / Display.ts   # MIDP 生命周期与 LCDUI 宿主
+├── Graphics.ts / Canvas2DGraphics.ts / Font.ts         # RGBA / Canvas2D 绘制与宿主 TextPainter
+├── Image.ts / png.ts / gif.ts / jpeg.ts                # 可变图像与 PNG/GIF/JPEG 编解码
+├── Game.ts                                             # lcdui.game（GameCanvas / Sprite / TiledLayer / LayerManager）
+├── Rms.ts                                              # RecordStore / 枚举器 / 过滤排序 / 监听器
+├── Media.ts / midi.ts                                  # MMAPI 播放器、音频解码、MIDI/TTL 与事件队列
+├── FileConnection.ts / FileSystem.ts                   # JSR-75 虚拟文件系统
+├── Pim.ts                                              # JSR-75 PIM 联系人 / 事件 / 待办与 vCard/vCalendar
+├── Bluetooth.ts / Sensor.ts / WirelessMessaging.ts     # JSR-82 / JSR-256 / WMA
+├── Io.ts / LegacyVendor.ts / Vendor.ts                 # 连接器、旧版与 Nokia UI 垫片
+├── m3g/                                                # JSR-184 M3G 软件光栅器与可选 GPU 接口
+└── m3d/                                                # Mascot Capsule Micro3D 解析、软件光栅化与后端接口
 ```
 
 （渲染目标 `Surface` 与平台契约定义在 `@gausszhou/j2me-pal`，本包再导出。）
@@ -92,9 +94,8 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 
 ## 已知限制
 
-- 图形只支持整数平移/裁剪与 alpha 混合，没有旋转、缩放、`drawRegion` 的变换矩阵；
-- 核心不内置字形数据：宿主需调用 `Font.setTextPainter()` 注入绘制器（Web 端使用 Ark Pixel / 系统字体）；
-  未注入时只保留占位度量且不绘制文字，中文覆盖取决于宿主字体；
+- `Graphics` 没有通用仿射矩阵/任意旋转缩放（MIDP 2.0 本身也没有），但 `drawRegion` 支持规范定义的 8 种 90° 变换/镜像，`Sprite` 与 `TiledLayer` 基于它实现；
+- 核心不内置字形数据：宿主需调用 `Font.setTextPainter()` 注入绘制器（Web 端默认使用 Ark Pixel 点阵字体，可切换浏览器字体）；未注入时只保留占位度量且不绘制文字；
 - RMS 容量上限 1MB；`RecordStore` 按同步 API 语义实现，监听器同步回调；
 - `Connector`（网络）仅保留接口形状并立即失败；
 - 视频编解码与真实摄像头/麦克风由宿主 `MediaBackend` 注入，核心不内置编解码器；
@@ -103,8 +104,8 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 - M3D 的 sphere map 等细节为近似，真实样本未公开/加密资源字段仍可读降级；
 - M3D 支持宿主注入可选 `M3dRenderBackend`（Web 宿主提供 WebGL2 实现，浏览器可用 `?m3d=webgl` / `?m3d=software` 切换；共享 WebGL2 呈现器时由 FBO 纹理直接合成、CPU 2D 作为透明叠加层，失败/释放时按需回写软件基线，见 ADR-0037 / ADR-0039）；
   无后端或后端失败时自动回落软件光栅器，Node 与测试仍走软件基线；
-- M3G 支持宿主注入可选 `M3gRenderBackend`（Web 宿主提供 WebGL2 实现，浏览器可用 `?m3g=webgl` / `?m3g=software` 切换，见 ADR-0031/0034）；
-  核心另导出 `prepareM3gBackendGeometry` / `prepareM3gBackendTextures` / `prepareM3gBackendLighting`
+- M3G 支持宿主注入可选 `M3gRenderBackend`（Web 宿主提供 WebGL2 实现，浏览器可用 `?m3g=webgl` / `?m3g=software` 切换，见 ADR-0031 / ADR-0034）；
+  核心另导出 `prepareM3gBackendGeometry` / `prepareM3gBackendTextures` / `prepareM3gBackendLighting` 与 `prepareM3gBackendDraw`
   供后端缓存静态几何并在顶点着色器完成变换/光照，核心仍保持 DOM-free。
   无后端或后端不支持某帧时自动回落软件光栅器，Node 与测试仍走软件基线。
 
@@ -113,3 +114,8 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 - [ROADMAP.md](../../ROADMAP.md)：里程碑与验收标准
 - [COMPATIBILITY.md](../../COMPATIBILITY.md)：真实 JAR 兼容性与偏差
 - [ADR-0005](../../docs/adr/0005-rgba-surface-bitmap-fonts.md)：RGBA surface 与字体策略
+- [ADR-0016](../../docs/adr/0016-audio-channels.md)：音乐/音效双声道
+- [ADR-0017](../../docs/adr/0017-m3g-renderer.md) / [ADR-0037](../../docs/adr/0037-micro3d-gles2-webgl2-backend.md)：M3G / M3D 渲染
+- [ADR-0021](../../docs/adr/0021-virtual-file-storage.md) / [ADR-0027](../../docs/adr/0027-pim-calendar-events-todos.md)：虚拟盘与 PIM
+- [ADR-0029](../../docs/adr/0029-browser-host-services-and-service-details.md)：宿主服务与 MMAPI/WMA 细节
+- [ADR-0036](../../docs/adr/0036-browser-2d-hidden-canvas2d-backend.md) / [ADR-0038](../../docs/adr/0038-rendering-pipeline-optimizations.md)：Canvas2D 后端与渲染管线优化

@@ -14,18 +14,18 @@ J2ME 模拟器的 **Symbian S60 OS 层**：应用安装管理（AMS）、系统�
 
 | 模块 | 内容 |
 |---|---|
-| 状态机 | `Shell`：待机 / 菜单 / 应用 / 选项 / 安装 / 任务 / 设置 / 商店，接收按键与点击意图 |
-| 只读快照 | `Shell.snapshot()`：当前视图、屏幕、状态栏、软键文案与各视图数据来源 |
-| 纯布局 | `layout/*`：状态栏、软键、标题、列表/宫格、安装框、任务/设置/商店行、主菜单滚动 |
-| 点击 | `Shell.activate(target, index)` 与 `perform()`：把渲染器的语义意图变成状态变更 |
-| 输入映射 | `KEY` / `keyToAction` / `actionToKey`：S60 设备键 ↔ OS 动作 |
+| 状态机 | `Shell`：待机 / 菜单 / 应用 / 选项 / 安装 / 任务 / 设置 / 商店，接收按键与点击意图；支持安装确认、下载/安装进度、结果页与商店安装状态 |
+| 只读快照 | `Shell.snapshot()`：当前视图、屏幕、状态栏、软键文案与各视图数据来源；渲染器只读消费，不修改 Shell |
+| 纯布局 | `layout/*`：状态栏、软键、标题、列表/宫格、安装框、任务/设置/商店/选项行、主菜单滚动；系统栏固定 10/12/16px 紧凑字号 |
+| 点击 | `Shell.activate(target, index)` 与 `perform()`：把渲染器的语义意图变成状态变更；`target` 覆盖菜单 / 选项 / 任务 / 设置 / 商店 |
+| 输入映射 | `KEY` / `keyToAction` / `actionToKey`：S60 设备键 ↔ OS 动作（数字键 / `*` / `#` 也保留） |
 | 应用身份 | `appUid(jar)`：`sha1(jar)` 的前 8 字节，16 位十六进制，用作稳定 UID |
-| AMS | 安装 / 卸载 / 枚举：校验 ZIP、解析 JAD 清单、检查 MIDlet 类是否存在、拒绝版本降级、升级失败回滚、卸载可保留存档 |
-| 商店选项 | 已安装条目左软键为“选项”，复用打开/卸载/卸载并保留存档/取消；中心键直接启动 |
-| 会话 | `RuntimeSession`：给一个已安装应用建 `DisplayHost`、推进 `runSlice`、处理按键与全屏切换、`pauseApp`/`startApp` 生命周期 |
-| 多任务 | `Shell` 的任务列表 + 宿主管理 `RuntimeSession`；默认最多保留 4 个任务（宿主可按 LRU 淘汰） |
-| 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储 |
-| 主题/度量 | `S60` / `METRICS`：配色与布局常量 |
+| AMS | 安装 / 卸载 / 枚举：校验 ZIP 与 JAR 清单、检查 MIDlet 主类存在、拒绝版本降级、同版本返回 `unchanged`、升级失败回滚旧包与菜单项；卸载可保留 RMS 存档；class 主版本超过 Java 8 拒绝 |
+| 商店 | 商店视图数据、安装状态（`安装` / `安装中…` / `已安装`）、空态与消息；已安装条目左软键为“选项”，复用打开/卸载/卸载并保留存档/取消；中心键直接启动 |
+| 会话 | `RuntimeSession`：给一个已安装应用建独立 `DisplayHost`/`Runtime`，推进 `runSlice`、处理按键、全屏切换、`pauseApp`/`startApp` 生命周期、设备档案/屏幕尺寸更新；`cachedRecordStorage` 把异步存储桥接成同步 `RecordStorage` |
+| 多任务 | `Shell` 的任务列表 + 宿主管理 `RuntimeSession`；宿主默认最多保留 4 个任务（可按 LRU 淘汰），挂断切后台保留会话 |
+| 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储，按 uid 幂等、失败不标记、不删旧库 |
+| 主题/度量 | `S60` / `METRICS`：配色与布局常量；`types.ts` 管五种竖屏尺寸档案（最大 240×320） |
 
 ## 快速使用
 
@@ -43,6 +43,7 @@ shell.activate("menu", 0);          // 选中并激活第 1 个菜单项
 shell.perform("soft-left");         // 执行左软键
 
 shell.beginInstall("Demo", "1.0");  // 安装确认页；宿主再调用 installProgress/finishInstall
+shell.startInstall("Demo");         // 开始/下载阶段：startInstall / downloadInstall
 shell.openTasks(cells, "Demo");     // 打开任务列表
 shell.openSettings([{ key: "menuLayout", label: "应用列表布局", value: "列表" }]);
 
@@ -52,7 +53,8 @@ const session = new RuntimeSession({
   app,
   jar,
   storage,
-  platform: "SonyEricssonS700", // 写入 microedition.platform
+  deviceProfile,                    // 注入平台串、键码表与字体集系统属性
+  screenSize: "240x320",
 });
 session.start();
 session.keyPressed(-5);             // FIRE
@@ -77,6 +79,8 @@ await uninstall(storage, result.uid, { keepRms: true });
 src/
 ├── layout/
 │   ├── chrome.ts      # 状态栏、软键栏、标题带、内容区
+│   ├── primitives.ts  # Rect / TextLayout / 字体角色等布局原语
+│   ├── typography.ts  # 外壳固定紧凑字号与行高
 │   ├── menu.ts        # 列表/宫格、列数、可见行数、滚动修正
 │   ├── standby.ts     # 待机界面
 │   ├── options.ts     # 选项页
@@ -119,8 +123,11 @@ Node 里完整测试；视觉与点击由真实浏览器 e2e 覆盖（ADR-0028�
 - **状态机不碰像素**：`handleKey` / `activate` / `perform` 只改状态并触发回调；
   界面由 `snapshot()` 描述，布局由 `layout/*` 描述；
 - **安装与运行分离**：`ams.ts` 只做校验与登记，启动应用是会话层的事；
+- `show()` 在离开安装页时清掉对话框状态，避免下一次安装沿用旧应用名；
 - **挂断切后台**：`Shell.hangup()` 调 `pauseApp()` 并回主菜单，任务保留在后台，
   不销毁会话；真正退出走 `closeApp()` 或应用自身的 `notifyDestroyed()`；
+- **商店可缺席**：`storeEnabled` 默认关闭，`setStoreItems` / `setStoreMessage` 由宿主注入目录与状态；
+  空目录显示不可用提示，不影响菜单/运行；
 - **图标解码**复用 MIDP 的 PNG/GIF 解码器（`decodePng` / `decodeGif`），不另写一份。
 
 ## 开发
@@ -136,11 +143,18 @@ pnpm vitest run packages/symbian
 
 ## 已知限制
 
-- 低层支持五套竖屏分辨率档案，设备档案决定实际三档（Sony Ericsson S700 240×320、
-  Nokia N-Gage 176×208、Nokia 6600 176×220）；分辨率不再是独立的用户设置（ADR-0026）；
+- 低层支持五套竖屏分辨率档案（128×160、176×208、176×220、208×208、240×320），
+  设备档案决定实际三档（Sony Ericsson S700 240×320、Nokia N-Gage 176×208、Nokia 6600 176×220）；
+  分辨率不再是独立的用户设置（ADR-0026）；
 - 菜单没有文件夹与长按菜单；
 - 输入映射覆盖 S60 的常用键，缺少拨号盘长按、音量键等次要按键；
 - 同一时刻只有一个应用在前台；后台默认最多保留 3 个暂停的 Runtime（总数
   `maxTasks` 默认 4，可配置），超出按 LRU 销毁最久未用的后台任务并提示；
-- MIDP 的触屏指针事件（`Canvas`/`GameCanvas` 的 `pointer*` 与高级屏幕点击命中）尚未实现，
+- MIDP 的触屏指针事件（`Canvas`/`GameCanvas` 的 `pointer*` 与高级屏幕点击命中）尚未在 OS 外壳接入，
   已列入 `ROADMAP.md`。
+
+## 相关文档
+
+- [ADR-0015](../../docs/adr/0015-symbian-shell-and-ams.md) / [ADR-0028](../../docs/adr/0028-zrender-symbian-ui.md)：OS 外壳与渲染边界
+- [ADR-0019](../../docs/adr/0019-screen-resolution-profiles.md) / [ADR-0020](../../docs/adr/0020-device-profiles-and-extended-screens.md) / [ADR-0026](../../docs/adr/0026-profile-resolution-settings-panel.md)：屏幕档案与设备档案
+- [ADR-0038](../../docs/adr/0038-rendering-pipeline-optimizations.md)：OS 按脏标记上屏

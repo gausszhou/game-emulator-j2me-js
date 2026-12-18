@@ -13,15 +13,16 @@ J2ME 模拟器的 **平台抽象层（PAL）**：宿主必须实现的最小能�
 |---|---|---|
 | `RgbaSurface` | 渲染目标：`width` / `height` / `pixels`（每像素 4 字节，行优先） | 必须实现 |
 | `Clock` | 平台时钟，`now(): number` | 用 `Date.now` |
-| `AudioSink` | `playPcm` / `playTone` / `playMidi?` / `stop`，**都必须非阻塞** | 静音 |
+| `AudioSink` | PCM / TTL 音调 / 单音 `playBeep?` / MIDI / 编码音频 `playEncoded?`，以及 `stop`、`stopMusic?`、`stopTone?`、`suspend?` / `resume?` 声道与生命周期控制，**都必须非阻塞** | 静音 |
+| `DeviceSink` | 可选设备能力：振动、闪灯/背光、电量查询（`setLights?` / `flashLights?` / `startVibra?` / `stopVibra?` / `getBatteryLevel?`） | 静默 no-op |
 | `RecordStorage` | RMS 持久化：`load` / `save` / `remove` / `list` | 内存存档，刷新即丢 |
-| `FileStorage` | JSR-75 虚拟盘持久化：`load` / `save` / `remove`（按命名空间保存快照） | 内存虚拟盘，刷新即丢 |
-| `PimStorage` | JSR-75 PIM 联系人持久化：`load` / `save` / `remove`（按命名空间保存 JSON 快照） | 内存联系人库，刷新即丢 |
-| `HostServices` | 可选硬件/服务注入：`BluetoothBackend` / `SensorProvider` / `MessagingGateway`（含 MultipartMessage parts、protocol/port）/ `MediaBackend`（帧/截图/生命周期/采集 `capture://`/录制） | 离线安全降级（无蓝牙/传感器、WMA 本地回环、录制回退源数据） |
+| `FileStorage` | JSR-75 虚拟盘持久化：`load` / `save` / `remove`（按命名空间保存 `PersistedFileSystem` 快照，含目录元数据） | 内存虚拟盘，刷新即丢 |
+| `PimStorage` | JSR-75 PIM 持久化：`load` / `save` / `remove`（一个命名空间内的联系人 / 事件 / 待办快照） | 内存 PIM 库，刷新即丢 |
+| `HostServices` | 可选硬件/服务注入：`bluetooth?`（`BluetoothBackend`）、`sensor?`（`SensorProvider`）、`messaging?`（`MessagingGateway`，含 Multipart parts / 协议与端口）、`media?`（`MediaBackend`，视频帧/截图/生命周期/采集/录制） | 离线安全降级（无蓝牙/传感器、WMA 本地回环、录制回退源数据） |
 | `LogSink` | 诊断日志去处 | 打到 console |
-| `Platform` | 上面几项的聚合 | — |
+| `Platform` | 核心必需项的聚合：`screen` 加上可选的 `clock` / `audio` / `storage` / `log` | — |
 
-另附一块现成的 `Surface` 实现（纯内存 RGBA 缓冲，带 `fill` / `blit` / 缩放）。
+另附一块现成的 `Surface` 实现（纯内存 RGBA 缓冲，带 `fill` / `clear`、隐藏 Canvas2D 按需回读挂接 `setPixelSync`、无回读读取 `peekPixels`，以及 `overlay` / `overlayDirty` 透明叠加层标记）。
 
 ## 快速使用
 
@@ -64,11 +65,17 @@ src/
 
 - **音频方法必须非阻塞**：宿主内部排队播放。卡住调用方等于卡住解释器。
 - **`RgbaSurface.pixels` 的像素顺序是 R、G、B、A**，取值 0–255，行优先；
-  坐标原点在左上角。
+  坐标原点在左上角。普通 Surface 的 alpha 是 source-over 合成后的结果；
+  只有宿主 GPU 直接合成路径会设置 `overlay = true`，此时像素是未预乘的直通 RGBA
+  叠加层，`overlayDirty` 记录叠加层是否被 CPU 2D 绘制改写过。
+- 浏览器容器的隐藏 Canvas2D 后端通过 `Surface.setPixelSync` 注册按需回读：
+  读取 `pixels` 前先同步 canvas，`peekPixels()` 跳过回读只取 CPU 原始缓冲；
+  热路径上的键查找/纹理关联用 `peekPixels()`，普通读取必须走 `pixels`。
 - `RecordStorage.save` 之后必须能 `load` 回来同一份数据——这是 RMS 持久化的唯一契约。
 - `FileStorage.save` 之后必须能 `load` 回来同一份 `PersistedFileSystem` 快照——这是
   JSR-75 FileConnection 持久化的契约（快照只含 JSON 可序列化字段）。
-- `PimStorage.save` 之后必须能 `load` 回来同一份 `PersistedPimStore` 快照——二进制字段在
+- `PimStorage.save` 之后必须能 `load` 回来同一份 `PersistedPimStore` 快照——联系人
+  在顶层 `categories` / `items`，事件与待办在可选 `events` / `todos`；二进制字段在
   快照中表示为字节数组 `number[]`，其余字段保持 JSON 可序列化。
 
 ## 开发
@@ -84,4 +91,7 @@ pnpm --filter @gausszhou/j2me-pal build
 ## 相关文档
 
 - [ADR-0005](../../docs/adr/0005-rgba-surface-bitmap-fonts.md)：RGBA surface 与字体策略
+- [ADR-0009](../../docs/adr/0009-rms-persistence.md) / [ADR-0021](../../docs/adr/0021-virtual-file-storage.md) / [ADR-0022](../../docs/adr/0022-pim-contact-storage.md) / [ADR-0023](../../docs/adr/0023-pim-host-persistence.md)：存储适配器
 - [ADR-0012](../../docs/adr/0012-split-jvm-package.md)：内核与类库的拆分
+- [ADR-0024](../../docs/adr/0024-optional-host-services.md) / [ADR-0029](../../docs/adr/0029-browser-host-services-and-service-details.md)：可选宿主服务
+- [ADR-0033](../../docs/adr/0033-gpu-overlay-and-host-owned-canvas.md) / [ADR-0036](../../docs/adr/0036-browser-2d-hidden-canvas2d-backend.md) / [ADR-0038](../../docs/adr/0038-rendering-pipeline-optimizations.md)：透明叠加层与隐藏 Canvas2D 按需回读
