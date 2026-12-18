@@ -617,7 +617,10 @@ export class Interpreter {
           }
           steps += 1;
           executed += 1;
-          if (thread.sleepUntil > Date.now()) break;
+          if (thread.sleepUntil !== 0) {
+            if (thread.sleepUntil > Date.now()) break;
+            thread.sleepUntil = 0;
+          }
         }
         progressed = true;
         if (thread.frames.length === 0 && index !== 0) {
@@ -633,7 +636,10 @@ export class Interpreter {
 
   private isRunnable(thread: ThreadState, now: number): boolean {
     if (!thread.alive || thread.frames.length === 0) return false;
-    if (thread.sleepUntil > now) return false;
+    if (thread.sleepUntil !== 0) {
+      if (thread.sleepUntil > now) return false;
+      thread.sleepUntil = 0;
+    }
     if (thread.waitingFor !== undefined) {
       const target = this.threads.find((candidate) => candidate.handle === thread.waitingFor);
       if (target && target.alive && target.frames.length > 0) return false;
