@@ -49,9 +49,9 @@ export interface ShellOptions {
   onInstallConfirm?: () => void;
   onInstallCancel?: () => void;
   onInstallDismiss?: () => void;
-  /** 任务列表切换/清空/取消回调。 */
+  /** 任务列表切换/关闭选中任务/取消回调。 */
   onTaskSelect?: (index: number) => void;
-  onTaskClear?: () => void;
+  onTaskClose?: (index: number) => void;
   onTaskCancel?: () => void;
   /** 待机页进入设置、设置项修改回调。 */
   onOpenSettings?: () => void;
@@ -103,7 +103,7 @@ export class Shell {
   private readonly onInstallCancel: (() => void) | undefined;
   private readonly onInstallDismiss: (() => void) | undefined;
   private readonly onTaskSelect: ((index: number) => void) | undefined;
-  private readonly onTaskClear: (() => void) | undefined;
+  private readonly onTaskClose: ((index: number) => void) | undefined;
   private readonly onTaskCancel: (() => void) | undefined;
   private readonly onOpenSettings: (() => void) | undefined;
   private readonly onSettingSelect: ((key: string) => void) | undefined;
@@ -142,7 +142,7 @@ export class Shell {
     this.onInstallCancel = options.onInstallCancel;
     this.onInstallDismiss = options.onInstallDismiss;
     this.onTaskSelect = options.onTaskSelect;
-    this.onTaskClear = options.onTaskClear;
+    this.onTaskClose = options.onTaskClose;
     this.onTaskCancel = options.onTaskCancel;
     this.onOpenSettings = options.onOpenSettings;
     this.onSettingSelect = options.onSettingSelect;
@@ -485,8 +485,8 @@ export class Shell {
     else if (action === "down" && count > 0) this.taskSelected = (this.taskSelected + 1) % count;
     else if (action === "select" && count > 0) {
       this.onTaskSelect?.(this.taskSelected);
-    } else if (action === "soft-left") {
-      this.onTaskClear?.();
+    } else if (action === "soft-left" && count > 0) {
+      this.onTaskClose?.(this.taskSelected);
     } else if (action === "soft-right") {
       if (this.onTaskCancel) this.onTaskCancel();
       else this.view = this.app ? "app" : "menu";
@@ -781,7 +781,7 @@ export class Shell {
         return {
           ...base,
           view: "tasks",
-          softkeys: { left: "清空", right: "返回" },
+          softkeys: { left: "关闭", right: "返回" },
           tasks: {
             labels: this.taskCells.map((cell) => cell.label),
             selected: this.taskSelected,

@@ -224,24 +224,25 @@ describe("Shell 安装 / 任务 / 设置", () => {
     expect(shell.currentInstall).toBeUndefined();
   });
 
-  it("任务列表上下选择、OK 切换、左软键清空与右软键取消回调", () => {
+  it("任务列表上下选择、OK 切换、左软键关闭选中任务与右软键取消回调", () => {
     const onTaskSelect = vi.fn();
-    const onTaskClear = vi.fn();
+    const onTaskClose = vi.fn();
     const onTaskCancel = vi.fn();
     const shell = new Shell({
       clock: () => FIXED,
       onTaskSelect,
-      onTaskClear,
+      onTaskClose,
       onTaskCancel,
     });
     shell.openTasks(cells(3), "应用 1");
     expect(shell.currentView).toBe("tasks");
+    expect(expectView(shell.snapshot(), "tasks").softkeys.left).toBe("关闭");
     shell.handleKey(KEY.down);
     expect(shell.selectedTaskIndex).toBe(1);
     shell.handleKey(KEY.select);
     expect(onTaskSelect).toHaveBeenCalledWith(1);
     shell.handleKey(KEY.softLeft);
-    expect(onTaskClear).toHaveBeenCalledTimes(1);
+    expect(onTaskClose).toHaveBeenCalledWith(1);
     expect(onTaskSelect).toHaveBeenCalledTimes(1);
     shell.clearTasks();
     expect(shell.currentTasks).toHaveLength(0);
@@ -403,7 +404,7 @@ describe("Shell 点击与快照", () => {
     const taskShell = new Shell({
       clock: () => FIXED,
       onTaskSelect: tasks,
-      onTaskClear: () => undefined,
+      onTaskClose: () => undefined,
       onTaskCancel: () => undefined,
     });
     taskShell.openTasks(cells(3), "应用 1");

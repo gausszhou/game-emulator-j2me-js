@@ -194,7 +194,7 @@ export class OsHost {
       onInstallCancel: () => this.resolveInstallConfirm(false),
       onInstallDismiss: () => this.resolveInstallDismiss(),
       onTaskSelect: (index) => void this.switchTask(index),
-      onTaskClear: () => this.clearTaskList(),
+      onTaskClose: (index) => this.closeTask(index),
       onTaskCancel: () => this.cancelTaskList(),
       onOpenSettings: () => void this.openSettings(),
       onSettingSelect: (key) => void this.selectSetting(key),
@@ -776,8 +776,24 @@ export class OsHost {
     this.activateTask(task);
   }
 
-  /** 任务列表左软键「清空」：结束并移除全部前台/后台任务，留在空列表。 */
-  private clearTaskList(): void {
+  /** 任务列表左软键「关闭」：结束并移除当前选中的任务，留在任务列表。 */
+  private closeTask(index: number): void {
+    const task = this.tasks[index];
+    if (!task) return;
+    const wasActive = this.activeTaskId === task.app.id;
+    this.destroyTask(task);
+    if (wasActive) {
+      // 前台任务已销毁：丢掉外壳里的旧引用，返回时不能回到不存在的应用视图。
+      if (this.tasksReturnView === "app") this.tasksReturnView = "menu";
+      this.shell.clearTasks();
+    }
+    const active = this.tasks.find((candidate) => candidate.app.id === this.activeTaskId);
+    this.shell.setTasks(this.taskCells(), active?.app.midletName);
+    this.needsPresent = true;
+  }
+
+  /** 任务列表页主页键「清空」：结束并移除全部前台/后台任务，留在空列表。 */
+  clearTasks(): void {
     for (const task of [...this.tasks]) this.destroyTask(task);
     this.tasks = [];
     this.tasksPausedActive = false;

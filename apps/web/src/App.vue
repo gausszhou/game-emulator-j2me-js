@@ -203,7 +203,13 @@ function openTasks(): void {
 function goHome(): void {
   settingsOpen.value = false;
   keymapOpen.value = false;
-  if (osHost?.goHome()) showToast("已转入后台运行");
+  if (!osHost) return;
+  // 任务列表页的主页键改为清空全部任务；应用内仍挂起当前任务并回主菜单。
+  if (osHost.shell.currentView === "tasks") {
+    osHost.clearTasks();
+    return;
+  }
+  if (osHost.goHome()) showToast("已转入后台运行");
 }
 
 /** 底部导航「返回」：复用右软键的返回/取消语义；待机页没有上一级。 */
@@ -725,7 +731,7 @@ function onWindowDrop(event: DragEvent): void {
               <path d="M14.5 5 7 12l7.5 7z" fill="currentColor" stroke="none" />
             </svg>
           </button>
-          <button type="button" class="device__nav-key" aria-label="主页" title="主页（返回主菜单）" @click="goHome">
+          <button type="button" class="device__nav-key" aria-label="主页" title="主页（应用内回主菜单 / 任务列表页清空任务）" @click="goHome">
             <svg class="device__nav-icon" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="6.5" />
             </svg>

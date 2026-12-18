@@ -23,7 +23,7 @@ J2ME 模拟器的 **Symbian S60 OS 层**：应用安装管理（AMS）、系统�
 | AMS | 安装 / 卸载 / 枚举：校验 ZIP 与 JAR 清单、检查 MIDlet 主类存在、拒绝版本降级、同版本返回 `unchanged`、升级失败回滚旧包与菜单项；卸载可保留 RMS 存档；class 主版本超过 Java 8 拒绝；`sortApps` 按最近启动时间或名称（中文按拼音、英文忽略大小写）稳定排序菜单项 |
 | 商店 | 商店视图数据、安装状态（`安装` / `安装中…` / `已安装`）、空态与消息；已安装条目左软键为“选项”，复用打开/卸载/卸载并保留存档/取消；中心键直接启动 |
 | 会话 | `RuntimeSession`：给一个已安装应用建独立 `DisplayHost`/`Runtime`，推进 `runSlice`、处理按键、全屏切换、`pauseApp`/`startApp` 生命周期、设备档案/屏幕尺寸更新；`cachedRecordStorage` 把异步存储桥接成同步 `RecordStorage` |
-| 多任务 | `Shell` 的任务列表 + 宿主管理 `RuntimeSession`；宿主默认最多保留 4 个任务（可按 LRU 淘汰），挂断切后台保留会话 |
+| 多任务 | `Shell` 的任务列表（左右软键切换/关闭选中任务、取消返回）+ 宿主管理 `RuntimeSession`；宿主默认最多保留 4 个任务（可按 LRU 淘汰），挂断切后台保留会话；任务列表页清空全部由宿主处理 |
 | 迁移 | `migrateLegacy`：把旧版宿主（浏览器 IndexedDB）里的游戏搬进新的 OS 存储，按 uid 幂等、失败不标记、不删旧库 |
 | 主题/度量 | `S60` / `METRICS`：配色与布局常量；`types.ts` 管五种竖屏尺寸档案（最大 240×320） |
 

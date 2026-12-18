@@ -764,7 +764,41 @@ try {
   await evaluate(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await delay(150);
 
-  console.log("8b. 任务列表左软键清空全部任务，OK 仍负责切换");
+  console.log("8b. 任务列表：左软键关闭选中任务，主页键清空全部");
+  // 刚才的商店卸载销毁了一个会话，这里重新装回 hello-canvas 以凑出两个任务。
+  await evaluate(`window.__os?.shell.show("menu")`);
+  await delay(150);
+  await evaluate(`(async () => {
+    const response = await fetch("hello-canvas.jar");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    window.__osPendingInstall = window.__os.install(bytes);
+    return response.ok;
+  })()`);
+  for (let i = 0; i < 50; i += 1) {
+    await delay(100);
+    const phase = await evaluate("window.__os?.shell.currentInstall?.phase ?? null");
+    if (phase === "confirm") break;
+  }
+  await evaluate("window.__os.shell.handleKey(-5)");
+  for (let i = 0; i < 50; i += 1) {
+    await delay(100);
+    const phase = await evaluate("window.__os?.shell.currentInstall?.phase ?? null");
+    if (phase === "done" || phase === "error") break;
+  }
+  await evaluate("window.__os.shell.handleKey(-5)");
+  await delay(400);
+  const twoTasks = await evaluate(`(async () => {
+    const os = window.__os;
+    for (const name of ["Hello", "Hello2"]) {
+      const index = os.apps.findIndex((app) => app.midletName === name);
+      if (index >= 0) await os.launch(index);
+    }
+    return os.taskCount;
+  })()`);
+  if (twoTasks !== 2) {
+    console.error(`准备两个任务失败，实际 ${twoTasks}`);
+    process.exitCode = 1;
+  }
   await evaluate(`document.querySelector('button[aria-label="任务列表"]')?.click()`);
   await delay(300);
   const tasksViewForClear = await evaluate("window.__os?.shell.currentView ?? null");
@@ -774,15 +808,38 @@ try {
   }
   await evaluate("window.__os?.shell.handleKey(-6)");
   await delay(400);
+  const closedState = await evaluate(`(() => ({
+    view: window.__os?.shell.currentView ?? null,
+    tasks: window.__os?.taskCount ?? -1,
+    rows: window.__os?.shell.currentTasks?.length ?? -1,
+    left: window.__os?.shell.snapshot()?.softkeys?.left ?? null,
+  }))()`);
+  console.log(`   左软键关闭后：${JSON.stringify(closedState)}`);
+  if (
+    closedState.view !== "tasks" ||
+    closedState.tasks !== 1 ||
+    closedState.rows !== 1 ||
+    closedState.left !== "关闭"
+  ) {
+    console.error("左软键关闭选中任务后任务列表状态不正确");
+    process.exitCode = 1;
+  }
+  await evaluate(`document.querySelector('button[aria-label="主页"]')?.click()`);
+  await delay(400);
   const clearedState = await evaluate(`(() => ({
     view: window.__os?.shell.currentView ?? null,
     tasks: window.__os?.taskCount ?? -1,
     rows: window.__os?.shell.currentTasks?.length ?? -1,
     foreground: window.__os?.foregroundTaskId ?? null,
   }))()`);
-  console.log(`   清空后视图：${clearedState.view}，任务数：${clearedState.tasks}，行数：${clearedState.rows}`);
-  if (clearedState.view !== "tasks" || clearedState.tasks !== 0 || clearedState.rows !== 0 || clearedState.foreground !== null) {
-    console.error("左软键清空后任务列表或前台引用不正确");
+  console.log(`   主页键清空后：${JSON.stringify(clearedState)}`);
+  if (
+    clearedState.view !== "tasks" ||
+    clearedState.tasks !== 0 ||
+    clearedState.rows !== 0 ||
+    clearedState.foreground !== null
+  ) {
+    console.error("主页键清空后任务列表或前台引用不正确");
     process.exitCode = 1;
   }
   await evaluate("window.__os?.shell.handleKey(-7)");
