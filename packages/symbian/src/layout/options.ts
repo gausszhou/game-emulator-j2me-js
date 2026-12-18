@@ -2,8 +2,25 @@ import { SOFTKEY_BAR_HEIGHT, STATUS_BAR_HEIGHT, type ScreenSize } from "../types
 import { contentArea, layoutHeader, type HeaderLayout } from "./chrome.ts";
 import type { Rect, TextLayout } from "./primitives.ts";
 
-/** 应用选项页的条目。顺序与 Shell 的选项索引一致。 */
-export const OPTION_ITEMS = ["打开应用", "卸载应用", "卸载并保留存档", "取消"] as const;
+/** 主菜单应用选项页的条目。顺序与 Shell 的选项索引一致。 */
+export const MENU_OPTION_ITEMS = [
+  "打开应用",
+  "导出应用",
+  "卸载应用",
+  "卸载并保留存档",
+  "取消",
+] as const;
+
+/** 商店已安装条目的选项页：不提供导出。 */
+export const STORE_OPTION_ITEMS = [
+  "打开应用",
+  "卸载应用",
+  "卸载并保留存档",
+  "取消",
+] as const;
+
+/** 默认选项条目（主菜单应用选项）。 */
+export const OPTION_ITEMS = MENU_OPTION_ITEMS;
 
 export type OptionsSource = "menu" | "store";
 
@@ -33,7 +50,7 @@ export function layoutOptions(size: ScreenSize, data: OptionsData): OptionsScene
   const top = STATUS_BAR_HEIGHT + 20;
   const bottom = size.height - SOFTKEY_BAR_HEIGHT;
   const count = Math.max(1, data.items.length);
-  const rowHeight = Math.min(42, Math.max(20, Math.floor((bottom - top) / count)));
+  const rowHeight = Math.min(42, Math.max(16, Math.floor((bottom - top) / count)));
   const rows: OptionRowLayout[] = data.items.map((label, index) => {
     const y = top + index * rowHeight;
     const selected = index === data.selected;

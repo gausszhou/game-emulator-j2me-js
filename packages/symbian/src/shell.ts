@@ -7,7 +7,11 @@ import {
   type GridCell,
   type MenuLayout,
 } from "./layout/menu.ts";
-import { OPTION_ITEMS, type OptionsSource } from "./layout/options.ts";
+import {
+  MENU_OPTION_ITEMS,
+  STORE_OPTION_ITEMS,
+  type OptionsSource,
+} from "./layout/options.ts";
 import type { SettingsItem } from "./layout/settings.ts";
 import { storeSoftkeyLeft, type StoreItem } from "./layout/store.ts";
 import type { AppData, ShellSnapshot, ShellSurface, ShellView } from "./snapshot.ts";
@@ -37,6 +41,8 @@ export interface ShellOptions {
   onSelect?: (index: number) => void;
   /** `soft-left` 在菜单里打开选项页前回调，宿主可记录意图。 */
   onOptions?: () => void;
+  /** 主菜单选项页选择「导出应用」时回调，参数是当前菜单项索引。 */
+  onExport?: (index: number) => void;
   /** 选项页选择「卸载应用」时回调，参数是当前菜单项索引。 */
   onUninstall?: (index: number, keepRms: boolean) => void;
   /** 安装确认/取消/结果确认回调。 */
@@ -91,6 +97,7 @@ export class Shell {
   private readonly battery: number;
   private readonly onSelect: ((index: number) => void) | undefined;
   private readonly onOptions: (() => void) | undefined;
+  private readonly onExport: ((index: number) => void) | undefined;
   private readonly onUninstall: ((index: number, keepRms: boolean) => void) | undefined;
   private readonly onInstallConfirm: (() => void) | undefined;
   private readonly onInstallCancel: (() => void) | undefined;
@@ -129,6 +136,7 @@ export class Shell {
     this.battery = options.battery ?? 100;
     this.onSelect = options.onSelect;
     this.onOptions = options.onOptions;
+    this.onExport = options.onExport;
     this.onUninstall = options.onUninstall;
     this.onInstallConfirm = options.onInstallConfirm;
     this.onInstallCancel = options.onInstallCancel;
@@ -566,8 +574,12 @@ export class Shell {
     this.view = "options";
   }
 
+  private optionItems(): readonly string[] {
+    return this.optionSource === "store" ? STORE_OPTION_ITEMS : MENU_OPTION_ITEMS;
+  }
+
   private performOptions(action: OsAction): void {
-    const count = OPTION_ITEMS.length;
+    const count = this.optionItems().length;
     switch (action) {
       case "up":
         this.optionSelected = (this.optionSelected + count - 1) % count;
@@ -617,8 +629,10 @@ export class Shell {
     if (option === 0) {
       this.onSelect?.(index);
     } else if (option === 1) {
-      this.onUninstall?.(index, false);
+      this.onExport?.(index);
     } else if (option === 2) {
+      this.onUninstall?.(index, false);
+    } else if (option === 3) {
       this.onUninstall?.(index, true);
     }
   }
@@ -675,7 +689,7 @@ export class Shell {
         return true;
       }
       case "options": {
-        if (this.view !== "options" || index >= OPTION_ITEMS.length) return false;
+        if (this.view !== "options" || index >= this.optionItems().length) return false;
         this.optionSelected = index;
         this.chooseOption();
         return true;
@@ -751,7 +765,7 @@ export class Shell {
             appLabel: this.optionAppLabel(),
             selected: this.optionSelected,
             source: this.optionSource,
-            items: OPTION_ITEMS,
+            items: this.optionItems(),
           },
         };
       case "install": {

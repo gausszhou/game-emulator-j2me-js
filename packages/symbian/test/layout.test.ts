@@ -171,7 +171,7 @@ describe("其余页面布局", () => {
       appLabel: "Demo",
       selected: 0,
       source: "menu",
-      items: ["打开应用", "卸载应用", "卸载并保留存档", "取消"],
+      items: ["打开应用", "导出应用", "卸载应用", "卸载并保留存档", "取消"],
     });
     expect(options.rows.every((row) => row.rect.y + row.rect.height <= bottom)).toBe(true);
 

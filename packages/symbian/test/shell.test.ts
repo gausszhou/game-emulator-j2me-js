@@ -126,33 +126,45 @@ describe("Shell 状态机", () => {
     expect(shell.currentView).toBe("menu");
   });
 
-  it("选项页的打开/卸载分别回调 onSelect / onUninstall", () => {
+  it("菜单选项页的打开/导出/卸载分别回调 onSelect / onExport / onUninstall", () => {
     const onSelect = vi.fn();
+    const onExport = vi.fn();
     const onUninstall = vi.fn();
-    const openShell = new Shell({ clock: () => FIXED, onSelect, onUninstall });
-    openShell.setApps(cells(2));
-    openShell.show("menu");
-    openShell.handleKey(KEY.softLeft);
-    openShell.handleKey(KEY.select);
+    const shell = new Shell({ clock: () => FIXED, onSelect, onExport, onUninstall });
+    shell.setApps(cells(2));
+    shell.show("menu");
+    shell.handleKey(KEY.softLeft);
+    const options = expectView(shell.snapshot(), "options");
+    expect(options.options.items).toEqual([
+      "打开应用",
+      "导出应用",
+      "卸载应用",
+      "卸载并保留存档",
+      "取消",
+    ]);
+    shell.handleKey(KEY.select);
     expect(onSelect).toHaveBeenCalledWith(0);
+    expect(onExport).not.toHaveBeenCalled();
     expect(onUninstall).not.toHaveBeenCalled();
 
-    const removeShell = new Shell({ clock: () => FIXED, onSelect, onUninstall });
-    removeShell.setApps(cells(2));
-    removeShell.show("menu");
-    removeShell.handleKey(KEY.softLeft);
-    removeShell.handleKey(KEY.down);
-    removeShell.handleKey(KEY.select);
-    expect(onUninstall).toHaveBeenCalledWith(0, false);
-    expect(removeShell.currentView).toBe("menu");
+    shell.handleKey(KEY.softLeft);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.select);
+    expect(onExport).toHaveBeenCalledWith(0);
+    expect(shell.currentView).toBe("menu");
 
-    const keepShell = new Shell({ clock: () => FIXED, onSelect, onUninstall });
-    keepShell.setApps(cells(2));
-    keepShell.show("menu");
-    keepShell.handleKey(KEY.softLeft);
-    keepShell.handleKey(KEY.down);
-    keepShell.handleKey(KEY.down);
-    keepShell.handleKey(KEY.select);
+    shell.handleKey(KEY.softLeft);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.select);
+    expect(onUninstall).toHaveBeenLastCalledWith(0, false);
+    expect(shell.currentView).toBe("menu");
+
+    shell.handleKey(KEY.softLeft);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.down);
+    shell.handleKey(KEY.select);
     expect(onUninstall).toHaveBeenLastCalledWith(0, true);
   });
 

@@ -40,7 +40,7 @@ import type { BluetoothDeviceInfo } from "@gausszhou/j2me";
 import { Font, canvas2dCanvasOf, type TextPainter } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
-import { formatBytes, readResponseBytes } from "./download.ts";
+import { downloadJarFile, formatBytes, readResponseBytes } from "./download.ts";
 import {
   deviceProfileSizeId,
   normalizeDeviceProfileId,
@@ -185,6 +185,7 @@ export class OsHost {
     this.shell = new Shell({
       clock: () => new Date(),
       onSelect: (index) => void this.launch(index),
+      onExport: (index) => void this.exportApp(index),
       onUninstall: (index, keepRms) => void this.uninstall(index, keepRms),
       onInstallConfirm: () => this.resolveInstallConfirm(true),
       onInstallCancel: () => this.resolveInstallConfirm(false),
@@ -419,6 +420,21 @@ export class OsHost {
     this.shell.setApps(cells);
     this.refreshStoreState();
     this.needsPresent = true;
+  }
+
+  /** 主菜单选项页「导出应用」：把该应用所属套件的 JAR 下载到本地。 */
+  private async exportApp(index: number): Promise<void> {
+    const app = this.apps[index];
+    if (!app) return;
+    try {
+      const jar = await this.storage.getJar(app.uid);
+      if (!jar) throw new Error("缺少 JAR 数据");
+      downloadJarFile(app.midletName, jar);
+    } catch (error) {
+      const message = this.errorText(error, "导出应用失败");
+      diagnostics.error("symbian", "导出应用失败", { app: app.midletName, message });
+      console.error("[symbian] 导出应用失败：", error);
+    }
   }
 
   /** 选项页「卸载应用」：卸载整个套件并刷新菜单；可选保留 RMS。 */

@@ -77,6 +77,8 @@ export {
 } from "./layout/menu.ts";
 export {
   OPTION_ITEMS,
+  MENU_OPTION_ITEMS,
+  STORE_OPTION_ITEMS,
   layoutOptions,
   type OptionsData,
   type OptionsSource,

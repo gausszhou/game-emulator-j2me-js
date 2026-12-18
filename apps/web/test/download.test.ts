@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, readResponseBytes } from "../src/os/download.ts";
+import { formatBytes, jarFilename, readResponseBytes } from "../src/os/download.ts";
 
 describe("商店下载进度", () => {
   it("流式读取时逐块回报 loaded/total，并拼出完整字节", async () => {
@@ -35,5 +35,12 @@ describe("商店下载进度", () => {
     expect(formatBytes(512)).toBe("512B");
     expect(formatBytes(2048)).toBe("2KB");
     expect(formatBytes(3 * 1024 * 1024)).toBe("3.0MB");
+  });
+
+  it("导出 JAR 文件名清理非法字符并确保 .jar 后缀", () => {
+    expect(jarFilename("狂野飙车 4")).toBe("狂野飙车 4.jar");
+    expect(jarFilename("a/b:c*?")).toBe("a_b_c_.jar");
+    expect(jarFilename("game.JAR")).toBe("game.JAR");
+    expect(jarFilename("  ")).toBe("app.jar");
   });
 });

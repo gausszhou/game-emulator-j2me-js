@@ -51,6 +51,33 @@ export async function readResponseBytes(
   return bytes;
 }
 
+/** 生成安全的 JAR 下载文件名：清理路径非法字符并确保 `.jar` 后缀。 */
+export function jarFilename(name: string): string {
+  const base =
+    name
+      .trim()
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_")
+      .replace(/[. ]+$/g, "") || "app";
+  return base.toLowerCase().endsWith(".jar") ? base : `${base}.jar`;
+}
+
+/** 用 Blob URL + `<a download>` 把 JAR 字节导出到本地文件。 */
+export function downloadJarFile(name: string, bytes: Uint8Array): void {
+  const url = URL.createObjectURL(
+    new Blob([bytes.slice().buffer], { type: "application/java-archive" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = jarFilename(name);
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 /** 把字节数格式化成便于展示的 KB/MB 文案。 */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`;
