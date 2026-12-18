@@ -141,7 +141,7 @@ function makeFakeWebGl1(options: { vertexUniforms?: number; fragmentUniforms?: n
         if (prop === "checkFramebufferStatus") return () => constants.FRAMEBUFFER_COMPLETE!;
         if (prop === "getShaderParameter" || prop === "getProgramParameter") return () => true;
         if (prop === "getShaderInfoLog" || prop === "getProgramInfoLog") return () => "";
-        if (prop === "getUniformLocation") return () => ({ location: prop });
+        if (prop === "getUniformLocation") return (_program: unknown, name: string) => ({ location: name });
         if (prop === "getAttribLocation") return () => 0;
         if (prop.startsWith("create")) {
           return (...args: unknown[]) => {
@@ -279,4 +279,110 @@ describe("M3G WebGL1 共享上下文", () => {
     expect(slot.kind).toBe("none");
     expect(createElement).not.toHaveBeenCalled();
   });
+
+  it("fast 顶点路径合并 uViewProjection 并去重逐 draw uniform", () => {
+    const fake = makeFakeWebGl1();
+    const backend = createM3gWebGl1Fast(fake.gl);
+    const surface = new Surface(2, 2);
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const positions = {
+      revision: 0,
+      data: new Int8Array([0, 0, 0, 2, 0, 0, 0, 2, 0]),
+      componentSize: 1,
+    };
+    const vertices = {
+      positions,
+      positionScale: 1,
+      positionBias: [0, 0, 0],
+      normals: null,
+      colors: null,
+      texCoords: [null, null],
+      defaultColor: 0xffffffff,
+      vertexCount: () => 3,
+    };
+    const triangles = { triangles: new Uint16Array([0, 1, 2]), revision: 0 };
+    const appearance = {
+      polygonMode: { shading: 165, culling: 160, winding: 168 },
+      compositingMode: {
+        blending: 68,
+        alphaThreshold: 0,
+        depthTest: true,
+        depthWrite: true,
+        colorWrite: true,
+        alphaWrite: true,
+      },
+      fog: null,
+      material: null,
+      textures: [null, null],
+    };
+    const draw = {
+      vertices,
+      triangles,
+      appearance,
+      modelMatrix: identity,
+      alphaFactor: 1,
+      layer: 0,
+      blended: false,
+    };
+    const view = {
+      runtime: {} as never,
+      target: {
+        pixels: surface.peekPixels(),
+        surface,
+        width: 2,
+        height: 2,
+        depth: new Float32Array(4),
+        depthEnabled: false,
+        gpuComposable: true,
+      },
+      viewport: { x: 0, y: 0, width: 2, height: 2, clipX: 0, clipY: 0, clipWidth: 2, clipHeight: 2 },
+      depthNear: 0,
+      depthFar: 1,
+      viewMatrix: identity,
+      projection: identity,
+    };
+    const frame = {
+      target: view.target,
+      view,
+      draws: [draw, draw],
+      sprites: [],
+      clear: { colorClear: true, depthClear: false, argb: 0xff000000, hasBackgroundImage: false },
+    };
+    expect(backend.renderFrame(frame as never)).toBe(true);
+
+    const sources = fake.calls
+      .filter((call) => call.name === "shaderSource")
+      .map((call) => String(call.args[1]));
+    const fastVertex = sources.find((source) => source.includes("aPosition"));
+    expect(fastVertex).toContain("uniform mat4 uViewProjection;");
+    expect(fastVertex).not.toContain("uniform mat4 uProjection;");
+    expect(fastVertex).not.toContain("uniform mat4 uViewMatrix;");
+
+    const matrixUploads = (name: string) =>
+      fake.calls.filter(
+        (call) =>
+          call.name === "uniformMatrix4fv" &&
+          (call.args[0] as { location?: string } | null)?.location === name,
+      ).length;
+    expect(matrixUploads("uViewProjection")).toBe(1);
+    expect(matrixUploads("uModelMatrix")).toBe(1);
+    const uniformCalls = (name: string) =>
+      fake.calls.filter(
+        (call) =>
+          (call.args[0] as { location?: string } | null)?.location === name,
+      ).length;
+    // 两次完全相同的 draw 共享状态，uniform 只设置一次。
+    expect(uniformCalls("uAlphaParams")).toBe(1);
+    expect(uniformCalls("uColorMode")).toBe(1);
+    expect(uniformCalls("uMaterialDiffuse")).toBe(1);
+    expect(fake.calls.filter((call) => call.name === "drawElements")).toHaveLength(2);
+    expect(backend.getStats?.()).toMatchObject({ fastDraws: 2, legacyDraws: 0 });
+    backend.dispose();
+  });
 });
+
+function createM3gWebGl1Fast(gl: AnyGl) {
+  const backend = createM3gWebGlBackend("webgl", { gl, webgl2: false });
+  if (!backend) throw new Error("共享 WebGL1 后端未创建");
+  return backend;
+}

@@ -20,6 +20,11 @@
 
 ### Changed 变更
 
+- **M3G WebGL2 热路径矩阵合并与 uniform/纹理状态缓存（ADR-0044 阶段 2）**：
+  fast 顶点着色器改为每帧合并的 `uViewProjection * uModelMatrix`，每 draw 只上传模型矩阵；
+  按 program 按值缓存 uniform（帧级 uniform、alpha/fog/纹理元数据/矩阵/混合色、模型与材质矩阵、
+  光照 uniform 数组），未变化不再调用 GL；共享上下文每帧复位纹理单元/绑定缓存并跳过重复
+  `activeTexture`/`bindTexture`；`prepareM3gBackendTextures` 支持复用纹理单元描述符避免每 draw 分配。
 - **WebGL2 呈现器 overlay 跳过与不可变纹理（ADR-0044 阶段 1）**：
   `Surface` 新增 `overlayRevision` / `overlayEmpty`，GPU 直接合成清空叠加层、`Graphics`
   overlay 2D 绘制与 `GameCanvas.flushGraphics` 迁移 GPU 帧时同步更新；`WebGlFramePresenter`

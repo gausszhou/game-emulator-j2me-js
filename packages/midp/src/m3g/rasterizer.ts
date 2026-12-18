@@ -174,6 +174,10 @@ export interface TextureUnitInfo {
   readonly format: number;
 }
 
+type MutableTextureUnitInfo = {
+  -readonly [K in keyof TextureUnitInfo]: TextureUnitInfo[K];
+};
+
 const DEFAULT_POLYGON = new PolygonModeState(0);
 const DEFAULT_COMPOSITING = new CompositingModeState(0);
 const CLIP_NEAR: readonly [number, number, number, number] = [0, 0, 1, 1];
@@ -468,8 +472,9 @@ function clamp01(value: number): number {
 }
 
 /** 每个绘制调用预计算一次纹理单元，避免每个三角形重复构造对象。 */
-function buildTextureUnits(call: DrawCall): TextureUnitInfo[] {
-  const textures: TextureUnitInfo[] = [];
+function buildTextureUnits(call: DrawCall, reuse?: TextureUnitInfo[]): TextureUnitInfo[] {
+  const textures: TextureUnitInfo[] = reuse ?? [];
+  let count = 0;
   for (const tex of call.appearance.textures) {
     if (!tex || !tex.image) continue;
     const blendColor = tex.blendColor;
@@ -485,32 +490,59 @@ function buildTextureUnits(call: DrawCall): TextureUnitInfo[] {
       matrix[13] === 0 &&
       matrix[15] === 1;
     const affine = matrix[12] === 0 && matrix[13] === 0 && matrix[15] === 1;
-    textures.push({
-      state: tex,
-      image: tex.image,
-      matrix,
-      identity,
-      affine,
-      pixels: tex.image.pixels,
-      width: tex.image.width,
-      height: tex.image.height,
-      repeatS: tex.wrapS === 241,
-      repeatT: tex.wrapT === 241,
-      blend: tex.blending,
-      blendR: ((blendColor >>> 16) & 0xff) / 255,
-      blendG: ((blendColor >>> 8) & 0xff) / 255,
-      blendB: (blendColor & 0xff) / 255,
-      wrapS: tex.wrapS,
-      wrapT: tex.wrapT,
-      format: tex.image.format,
-    });
+    let target = textures[count] as MutableTextureUnitInfo | undefined;
+    if (!target) {
+      target = {
+        state: tex,
+        image: tex.image,
+        matrix,
+        identity,
+        affine,
+        pixels: tex.image.pixels,
+        width: tex.image.width,
+        height: tex.image.height,
+        repeatS: tex.wrapS === 241,
+        repeatT: tex.wrapT === 241,
+        blend: tex.blending,
+        blendR: ((blendColor >>> 16) & 0xff) / 255,
+        blendG: ((blendColor >>> 8) & 0xff) / 255,
+        blendB: (blendColor & 0xff) / 255,
+        wrapS: tex.wrapS,
+        wrapT: tex.wrapT,
+        format: tex.image.format,
+      };
+      textures.push(target);
+    } else {
+      target.state = tex;
+      target.image = tex.image;
+      target.matrix = matrix;
+      target.identity = identity;
+      target.affine = affine;
+      target.pixels = tex.image.pixels;
+      target.width = tex.image.width;
+      target.height = tex.image.height;
+      target.repeatS = tex.wrapS === 241;
+      target.repeatT = tex.wrapT === 241;
+      target.blend = tex.blending;
+      target.blendR = ((blendColor >>> 16) & 0xff) / 255;
+      target.blendG = ((blendColor >>> 8) & 0xff) / 255;
+      target.blendB = (blendColor & 0xff) / 255;
+      target.wrapS = tex.wrapS;
+      target.wrapT = tex.wrapT;
+      target.format = tex.image.format;
+    }
+    count += 1;
   }
+  textures.length = count;
   return textures;
 }
 
 /** 供 WebGL 后端单独读取纹理单元信息（走 GPU 顶点路径时无需 CPU 顶点准备）。 */
-export function prepareM3gBackendTextures(call: DrawCall): readonly TextureUnitInfo[] {
-  return buildTextureUnits(call);
+export function prepareM3gBackendTextures(
+  call: DrawCall,
+  reuse?: TextureUnitInfo[],
+): readonly TextureUnitInfo[] {
+  return buildTextureUnits(call, reuse);
 }
 
 export interface M3gBackendGeometryData {
