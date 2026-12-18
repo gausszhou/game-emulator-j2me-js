@@ -22,6 +22,9 @@ interface GridCell {
   index: number;
 }
 
+/** 宫格选中框圆角：小圆角更接近 S60 原生的方正高亮。 */
+const GRID_SELECTED_RADIUS = 4;
+
 /** 主菜单：单列列表与宫格，两者共用常驻行/格对象池。 */
 export function createMenuScene(context: SceneContext): ViewScene {
   const root = new Group();
@@ -133,7 +136,7 @@ export function createMenuScene(context: SceneContext): ViewScene {
           y: item.highlight.y,
           width: item.highlight.width,
           height: item.highlight.height,
-          r: 10,
+          r: GRID_SELECTED_RADIUS,
         });
         cell.highlight.setStyle({ fill: hex(S60.cellSelectedBg) });
         setIgnored(cell.highlight, !item.selected);
@@ -142,7 +145,7 @@ export function createMenuScene(context: SceneContext): ViewScene {
           y: item.highlight.y,
           width: item.highlight.width,
           height: item.highlight.height,
-          r: 10,
+          r: GRID_SELECTED_RADIUS,
         });
         setIgnored(cell.border, !item.selected);
         cell.icon.update(snapshot.menu.cells[item.index]?.icon, item.icon, item.selected, {
