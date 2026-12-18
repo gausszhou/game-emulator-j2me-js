@@ -697,7 +697,7 @@ export class Interpreter {
           frames: [this.createFrame(target.classFile, target.method, [runnable])],
           alive: true,
           name: classFile.name,
-          handle: runnable,
+          handle,
           sleepUntil: 0,
         });
         continue;
@@ -1022,6 +1022,11 @@ export class Interpreter {
             if (checkSleep && thread.sleepUntil !== 0) {
               if (thread.sleepUntil > Date.now()) return executed;
               thread.sleepUntil = 0;
+            }
+            if (checkSleep && thread.waitingFor !== undefined) {
+              const target = this.threadByHandle(thread.waitingFor);
+              if (target && target.alive && target.frames.length > 0) return executed;
+              thread.waitingFor = undefined;
             }
             if (trackSteps && seenYieldEpoch !== this.yieldEpoch) {
               stepsSinceYield = 0;
