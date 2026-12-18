@@ -56,6 +56,9 @@ const M3G_FAST_VERTEX_UNIFORM_VECTORS = 71;
 /** 片元着色器打包后的 uniform 向量需求（WebGL1 下限为 16）。 */
 const M3G_FRAGMENT_UNIFORM_VECTORS = 15;
 
+/** 片元 shader 懒编译变体上限；超过后回退通用 uniform 分支程序。 */
+const M3G_SHADER_VARIANT_LIMIT = 32;
+
 const BASE_ATTRIB_BINDINGS: readonly GlAttribBinding[] = [
   { location: 0, name: "aClip" },
   { location: 1, name: "aColor" },
@@ -106,31 +109,22 @@ void main() {
  * uAlphaParams 含 (alphaFactor, alphaThreshold)，uFogParams 含
  * (fogMode, near, far, density)。总计 samplers 2 + vec4×4 + mat3×2 + vec3 + vec2 = 15。
  */
-function fragmentShaderSource(webgl2: boolean): string {
+interface FragmentShaderVariant {
+  readonly tex0: { readonly format: number; readonly blend: number } | null;
+  readonly tex1: { readonly format: number; readonly blend: number } | null;
+  /** 0=无雾 1=线性 2=指数。 */
+  readonly fog: 0 | 1 | 2;
+  readonly alphaTest: boolean;
+}
+
+function fragmentShaderSource(webgl2: boolean, variant?: FragmentShaderVariant): string {
   const header = webgl2
     ? "#version 300 es\nprecision highp float;"
     : GLSL1_FRAGMENT_PRECISION;
   const outputDecl = webgl2 ? "out vec4 outColor;" : "";
   const assignOutput = webgl2 ? "outColor = color;" : "gl_FragColor = color;";
   const sample = webgl2 ? "texture" : "texture2D";
-  return `${header}
-${fragmentInputDecl(webgl2, "vec4", "vColor")}
-${fragmentInputDecl(webgl2, "vec2", "vUv0")}
-${fragmentInputDecl(webgl2, "vec2", "vUv1")}
-${fragmentInputDecl(webgl2, "float", "vDistance")}
-uniform sampler2D uTex0;
-uniform sampler2D uTex1;
-uniform vec4 uTexMeta0;
-uniform vec4 uTexMeta1;
-uniform mat3 uTexMatrix0;
-uniform mat3 uTexMatrix1;
-uniform vec4 uTexColor0;
-uniform vec4 uTexColor1;
-uniform vec2 uAlphaParams;
-uniform vec4 uFogParams;
-uniform vec3 uFogColor;
-${outputDecl}
-
+  const textureFunctions = `
 vec4 sampleTexture(sampler2D tex, vec2 uv, mat3 matrix, int format) {
   vec3 coord = matrix * vec3(uv, 1.0);
   vec2 st = abs(coord.z) > 1e-12 ? coord.xy / coord.z : coord.xy;
@@ -211,7 +205,25 @@ vec4 combineTexture(vec4 base, vec4 tex, int format, int mode, vec3 blendColor) 
     }
   }
   return clamp(vec4(fr, fg, fb, fa), 0.0, 1.0);
-}
+}`;
+  if (!variant) {
+    return `${header}
+${fragmentInputDecl(webgl2, "vec4", "vColor")}
+${fragmentInputDecl(webgl2, "vec2", "vUv0")}
+${fragmentInputDecl(webgl2, "vec2", "vUv1")}
+${fragmentInputDecl(webgl2, "float", "vDistance")}
+uniform sampler2D uTex0;
+uniform sampler2D uTex1;
+uniform vec4 uTexMeta0;
+uniform vec4 uTexMeta1;
+uniform mat3 uTexMatrix0;
+uniform mat3 uTexMatrix1;
+uniform vec4 uTexColor0;
+uniform vec4 uTexColor1;
+uniform vec2 uAlphaParams;
+uniform vec4 uFogParams;
+uniform vec3 uFogColor;
+${outputDecl}${textureFunctions}
 
 void main() {
   vec4 color = vColor;
@@ -245,6 +257,76 @@ void main() {
   if (uAlphaParams.y > 0.0 && color.a < uAlphaParams.y) discard;
   ${assignOutput}
 }`;
+  }
+  const tex0 = variant.tex0;
+  const tex1 = variant.tex1;
+  const declarations: string[] = [
+    fragmentInputDecl(webgl2, "vec4", "vColor"),
+    fragmentInputDecl(webgl2, "vec2", "vUv0"),
+    fragmentInputDecl(webgl2, "vec2", "vUv1"),
+    fragmentInputDecl(webgl2, "float", "vDistance"),
+  ];
+  if (tex0) {
+    declarations.push("uniform sampler2D uTex0;");
+    declarations.push("uniform mat3 uTexMatrix0;");
+    declarations.push("uniform vec4 uTexColor0;");
+  }
+  if (tex1) {
+    declarations.push("uniform sampler2D uTex1;");
+    declarations.push("uniform mat3 uTexMatrix1;");
+    declarations.push("uniform vec4 uTexColor1;");
+  }
+  declarations.push("uniform vec2 uAlphaParams;");
+  if (variant.fog !== 0) {
+    declarations.push("uniform vec4 uFogParams;");
+    declarations.push("uniform vec3 uFogColor;");
+  }
+  const lines: string[] = [
+    header,
+    ...declarations,
+    outputDecl,
+    textureFunctions,
+    "",
+    "void main() {",
+    "  vec4 color = vColor;",
+  ];
+  if (tex0) {
+    lines.push(
+      `  vec4 t0 = sampleTexture(uTex0, vUv0, uTexMatrix0, ${tex0.format});`,
+      `  color = combineTexture(color, t0, ${tex0.format}, ${tex0.blend}, uTexColor0.rgb);`,
+    );
+  }
+  if (tex1) {
+    lines.push(
+      `  vec4 t1 = sampleTexture(uTex1, vUv1, uTexMatrix1, ${tex1.format});`,
+      `  color = combineTexture(color, t1, ${tex1.format}, ${tex1.blend}, uTexColor1.rgb);`,
+    );
+  }
+  if (variant.fog === 1) {
+    lines.push(
+      "  if (vDistance > 1e-12) {",
+      "    float fogFactor = clamp(",
+      "      (uFogParams.z - vDistance) / max(1e-9, uFogParams.z - uFogParams.y),",
+      "      0.0,",
+      "      1.0",
+      "    );",
+      "    color.rgb = color.rgb * fogFactor + uFogColor * (1.0 - fogFactor);",
+      "  }",
+    );
+  } else if (variant.fog === 2) {
+    lines.push(
+      "  if (vDistance > 1e-12) {",
+      "    float fogFactor = exp(-uFogParams.w * vDistance);",
+      "    color.rgb = color.rgb * fogFactor + uFogColor * (1.0 - fogFactor);",
+      "  }",
+    );
+  }
+  lines.push("  color.a *= uAlphaParams.x;");
+  if (variant.alphaTest) {
+    lines.push("  if (uAlphaParams.y > 0.0 && color.a < uAlphaParams.y) discard;");
+  }
+  lines.push(`  ${assignOutput}`, "}");
+  return lines.join("\n");
 }
 
 /**
@@ -431,6 +513,9 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
   private readonly matrix3Scratch = new Float32Array(9);
   private readonly viewProjectionScratch = new Float32Array(16);
   private readonly textureUnitsScratch: TextureUnitInfo[] = [];
+  private readonly variantPrograms = new Map<number, WebGLProgram>();
+  private variantsDisabled = false;
+  private legacyVboCapacity = 0;
   /** 当前帧内共享上下文的纹理单元/绑定缓存；每帧开头复位，避免被呈现器覆盖后失效。 */
   private activeTextureUnit: number | null = null;
   private readonly boundTextureByUnit: [WebGLTexture | null, WebGLTexture | null] = [null, null];
@@ -598,13 +683,17 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
   }
 
   private setUniform1i(program: WebGLProgram, name: string, value: number): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     const values = this.uniformValueMap(program);
     if (values.get(name) === value) return;
     values.set(name, value);
-    this.gl.uniform1i(this.uniform(program, name), value);
+    this.gl.uniform1i(location, value);
   }
 
   private setUniform2f(program: WebGLProgram, name: string, x: number, y: number): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     const values = this.uniformValueMap(program);
     const cached = values.get(name);
     if (
@@ -624,7 +713,7 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     }
     next[0] = x;
     next[1] = y;
-    this.gl.uniform2f(this.uniform(program, name), x, y);
+    this.gl.uniform2f(location, x, y);
   }
 
   private setUniform3f(
@@ -634,6 +723,8 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     y: number,
     z: number,
   ): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     const values = this.uniformValueMap(program);
     const cached = values.get(name);
     if (
@@ -655,7 +746,7 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     next[0] = x;
     next[1] = y;
     next[2] = z;
-    this.gl.uniform3f(this.uniform(program, name), x, y, z);
+    this.gl.uniform3f(location, x, y, z);
   }
 
   private setUniform4f(
@@ -666,6 +757,8 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     z: number,
     w: number,
   ): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     const values = this.uniformValueMap(program);
     const cached = values.get(name);
     if (
@@ -689,7 +782,7 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     next[1] = y;
     next[2] = z;
     next[3] = w;
-    this.gl.uniform4f(this.uniform(program, name), x, y, z, w);
+    this.gl.uniform4f(location, x, y, z, w);
   }
 
   /** 按值比较并上传 float 向量；返回 true 表示确实调用了一次 GL。 */
@@ -724,8 +817,10 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     name: string,
     values: ArrayLike<number>,
   ): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     if (!this.changedFloatVector(program, name, values, values.length)) return;
-    this.gl.uniform3fv(this.uniform(program, name), values as Float32List);
+    this.gl.uniform3fv(location, values as Float32List);
   }
 
   private setUniform2fv(
@@ -733,8 +828,10 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     name: string,
     values: ArrayLike<number>,
   ): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     if (!this.changedFloatVector(program, name, values, values.length)) return;
-    this.gl.uniform2fv(this.uniform(program, name), values as Float32List);
+    this.gl.uniform2fv(location, values as Float32List);
   }
 
   private setUniform1iv(
@@ -742,6 +839,8 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     name: string,
     values: Int32Array,
   ): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     const cache = this.uniformValueMap(program);
     const cached = cache.get(name);
     if (cached instanceof Int32Array && cached.length === values.length) {
@@ -757,11 +856,13 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     } else {
       cache.set(name, new Int32Array(values));
     }
-    this.gl.uniform1iv(this.uniform(program, name), values);
+    this.gl.uniform1iv(location, values);
   }
 
   /** 上传行主序 Mat4 到 GLSL 列主序 uniform mat4（按值去重）。 */
   private uploadMatrix(program: WebGLProgram, name: string, m: ArrayLike<number>): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     const a = this.matrixScratch;
     a[0] = m[0] ?? 0;
     a[1] = m[4] ?? 0;
@@ -780,7 +881,7 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     a[14] = m[11] ?? 0;
     a[15] = m[15] ?? 0;
     if (!this.changedFloatVector(program, name, a, 16)) return;
-    this.gl.uniformMatrix4fv(this.uniform(program, name), false, a);
+    this.gl.uniformMatrix4fv(location, false, a);
   }
 
   private uploadTextureMatrix(
@@ -788,6 +889,8 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     name: string,
     m: ArrayLike<number>,
   ): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
     const a = this.matrix3Scratch;
     a[0] = m[0] ?? 0;
     a[1] = m[4] ?? 0;
@@ -799,7 +902,7 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     a[7] = m[7] ?? 0;
     a[8] = m[15] ?? 0;
     if (!this.changedFloatVector(program, name, a, 9)) return;
-    this.gl.uniformMatrix3fv(this.uniform(program, name), false, a);
+    this.gl.uniformMatrix3fv(location, false, a);
   }
 
   private computeViewProjection(view: M3gRenderView): Float32Array {
@@ -1125,6 +1228,56 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     );
   }
 
+  /**
+   * 按当前 draw 的纹理格式/混合、雾与 alpha test 选择高频片元 shader 变体；
+   * 变体懒编译并缓存，超限或编译失败时回退通用程序。
+   */
+  private programForDraw(
+    isFast: boolean,
+    appearance: M3gDrawCall["appearance"] | undefined,
+    textures: readonly TextureUnitInfo[],
+  ): WebGLProgram {
+    const fallback = isFast && this.fastProgram ? this.fastProgram : this.program;
+    if (this.variantsDisabled) return fallback;
+    const t0 = textures[0] ?? null;
+    const t1 = textures[1] ?? null;
+    const alphaTest = (appearance?.compositingMode?.alphaThreshold ?? 0) > 0;
+    const fogValue = appearance?.fog;
+    const fog: 0 | 1 | 2 = fogValue ? (fogValue.mode === 81 ? 1 : 2) : 0;
+    const tex0Code = t0 ? ((t0.format & 0xff) << 4) | (t0.blend & 0xf) : 0;
+    const tex1Code = t1 ? ((t1.format & 0xff) << 4) | (t1.blend & 0xf) : 0;
+    const key =
+      (((isFast ? 1 : 0) * 65536 + tex0Code) * 65536 + tex1Code) * 8 +
+      fog * 2 +
+      (alphaTest ? 1 : 0);
+    const existing = this.variantPrograms.get(key);
+    if (existing) return existing;
+    if (this.variantPrograms.size >= M3G_SHADER_VARIANT_LIMIT) return fallback;
+    const spec: FragmentShaderVariant = {
+      tex0: t0 ? { format: t0.format, blend: t0.blend } : null,
+      tex1: t1 ? { format: t1.format, blend: t1.blend } : null,
+      fog,
+      alphaTest,
+    };
+    try {
+      const program = createGlProgram(
+        this.gl,
+        isFast
+          ? transformVertexShaderSource(this.caps.webgl2)
+          : baseVertexShaderSource(this.caps.webgl2),
+        fragmentShaderSource(this.caps.webgl2, spec),
+        "M3G WebGL variant",
+        isFast ? TRANSFORM_ATTRIB_BINDINGS : BASE_ATTRIB_BINDINGS,
+      );
+      this.variantPrograms.set(key, program);
+      return program;
+    } catch (error) {
+      this.variantsDisabled = true;
+      console.warn("[m3g] shader 变体编译失败，回退通用片元程序", error);
+      return fallback;
+    }
+  }
+
   renderFrame(frame: M3gRenderFrame): boolean {
     if (this.disposed || this.failed) return false;
     try {
@@ -1235,11 +1388,9 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
         this.uploadLightingUniforms(program, lightingData);
       }
     };
-    const baseProgram = this.program;
-    const fastProgram = this.fastProgram;
-    setupFrameUniforms(baseProgram, false);
-    if (fastProgram) setupFrameUniforms(fastProgram, true);
-    let activeProgram: WebGLProgram = fastProgram ?? baseProgram;
+    // 程序按需在首次使用时设置帧级 uniform；shader 变体只在被选中时初始化。
+    const framePrograms = new Set<WebGLProgram>();
+    let activeProgram: WebGLProgram | null = null;
 
     for (const draw of frame.draws) {
       const appearance = draw.appearance;
@@ -1271,8 +1422,12 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
       const isFast = geometry !== null;
       if (isFast) this.fastDraws += 1;
       else this.legacyDraws += 1;
-      const program = isFast && fastProgram ? fastProgram : baseProgram;
-      if (activeProgram !== program) {
+      const program = this.programForDraw(isFast, appearance, textures);
+      if (!framePrograms.has(program)) {
+        setupFrameUniforms(program, isFast);
+        framePrograms.add(program);
+        activeProgram = program;
+      } else if (activeProgram !== program) {
         gl.useProgram(program);
         activeProgram = program;
       }
@@ -1422,28 +1577,28 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
         );
       }
 
-      if (isFast && geometry && fastProgram) {
+      if (isFast && geometry) {
         const material = appearance.material;
         const hasColors = vertices.colors !== null;
         const tracking = material ? material.vertexColorTracking && hasColors : false;
         let colorMode: number;
         if (hasColors) colorMode = !material || tracking ? 0 : 1;
         else colorMode = material && !tracking ? 1 : 2;
-        this.uploadMatrix(fastProgram, "uModelMatrix", draw.modelMatrix);
-        this.setUniform1i(fastProgram, "uColorMode", colorMode);
+        this.uploadMatrix(program, "uModelMatrix", draw.modelMatrix);
+        this.setUniform1i(program, "uColorMode", colorMode);
         this.setRgbaUniform(
-          fastProgram,
+          program,
           "uMaterialDiffuse",
           material ? material.diffuse : 0,
         );
-        this.setRgbaUniform(fastProgram, "uDefaultColor", vertices.defaultColor);
+        this.setRgbaUniform(program, "uDefaultColor", vertices.defaultColor);
         this.setRgbaUniform(
-          fastProgram,
+          program,
           "uMaterialAmbient",
           material ? material.ambient : 0,
         );
         this.setRgbaUniform(
-          fastProgram,
+          program,
           "uMaterialEmissive",
           material ? material.emissive : 0,
         );
@@ -1459,7 +1614,13 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
         if (this.vao) this.caps.bindVertexArray(this.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
         if (!this.vao) this.configureLegacyAttributes();
-        gl.bufferData(gl.ARRAY_BUFFER, legacyPrepared.vertices, gl.DYNAMIC_DRAW);
+        const bytes = legacyPrepared.vertices.byteLength;
+        if (bytes > this.legacyVboCapacity) {
+          gl.bufferData(gl.ARRAY_BUFFER, legacyPrepared.vertices, gl.DYNAMIC_DRAW);
+          this.legacyVboCapacity = bytes;
+        } else {
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, legacyPrepared.vertices);
+        }
         gl.drawArrays(gl.TRIANGLES, 0, legacyPrepared.vertexCount);
       }
     }
@@ -1576,6 +1737,8 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     this.caps.deleteVertexArray(this.vao);
     gl.deleteProgram(this.program);
     if (this.fastProgram) gl.deleteProgram(this.fastProgram);
+    for (const program of this.variantPrograms.values()) gl.deleteProgram(program);
+    this.variantPrograms.clear();
     if (this.ownedCanvas) {
       this.ownedCanvas.width = 0;
       this.ownedCanvas.height = 0;

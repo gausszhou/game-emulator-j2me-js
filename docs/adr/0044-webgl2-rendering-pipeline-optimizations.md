@@ -48,16 +48,18 @@ WebGL1 共享上下文完成后，WebGL1/WebGL2 正常帧已不再整帧回读�
      光照 uniform 复用 typed array 并按值缓存；纹理单元准备避免每 draw 分配；
    - 高频片元 shader 组合按状态用 `#define` 变体懒编译并缓存，低频/异常组合保留
      通用 shader；
-   - 评估并接入 GPU 侧蒙皮/平直着色等此前回落 legacy 的常见组合（以不改变软件
-     光栅器语义与回落能力为前提）；legacy 路径复用顶点暂存缓冲与 `bufferSubData`。
+   - 评估 GPU 侧蒙皮/平直着色等此前回落 legacy 的常见组合：本轮保留 CPU 准备回落
+     （GPU 蒙皮/形态键需要扩展顶点属性与几何缓存键，平直着色光照需要面法线通路，
+     收益需样本实测与软件基线约束），legacy 路径复用 VBO 容量并优先 `bufferSubData`。
 3. **Micro3D WebGL2 热路径（P0/P1）**：
    - 顶点准备改为直接写入可扩容 `Float32Array`，批次状态比较避免每图元分配对象；
    - 每帧按绘制顺序收集所有批次顶点，一次 `bufferData`/`bufferSubData` 上传，各批次
      只切换状态/纹理并 `drawArrays` 指定区间，保持批次顺序与混合语义；
    - `createDrawFrame(surface, true)` 用 `peekPixels()` 不主动触发隐藏 Canvas2D
-     回读；直接合成首帧/叠加层合入需要背景像素时再通过显式同步回调按需回读；
+     回读；直接合成首帧/叠加层合入需要背景像素时再通过显式 `syncPixels` 回调按需回读；
    - 高频片元 shader 按 `hasTexture/hasSphere/colorKey/hasClip/skipEdge` 变体懒编译
-     缓存，并缓存 GL 状态减少冗余切换。
+     缓存，并缓存 GL 状态减少冗余切换；核心图元对象表示仍保持现有 `M3dRenderFrame`
+     结构（避免在未实测前改动核心接口与软件基线）。
 4. **WebGL2 专属实验保持可选（P2）**：不在本轮默认启用无 overlay 直绘默认
    framebuffer / PBO / UBO 合并；仅保留实测有收益时再单独立项的空间，避免破坏
    FBO 纹理与 `capture()` / 2D 叠加层关联。
@@ -73,6 +75,8 @@ WebGL1 共享上下文完成后，WebGL1/WebGL2 正常帧已不再整帧回读�
 - 代价：
   - `Surface` 与两个 GPU 后端需要维护 overlay 修订/空标记及迁移、失效路径；
   - shader 变体缓存增加程序数量与上下文重建时的清空逻辑；
+  - M3G GPU 蒙皮/形态键/平直着色仍走 legacy CPU 准备路径，相关场景 `legacyDraws`
+    暂未下降；Micro3D 图元描述对象仍由核心 `M3dRenderFrame` 表示分配；
   - 后台缓存必须保持保守：无法确定修订（缺少标记的测试替身或直接写像素）时回退
     整帧上传/通用 shader，不能出现陈旧画面。
 - 被否决：

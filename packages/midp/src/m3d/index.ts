@@ -8,7 +8,7 @@ import {
   type Runtime,
 } from "@gausszhou/j2me-cldc";
 import { Graphics } from "../Graphics.ts";
-import { markPixelBufferDirty } from "../Canvas2DGraphics.ts";
+import { markPixelBufferDirty, syncPixelBuffer } from "../Canvas2DGraphics.ts";
 import type {
   M3dBackendPrimitive,
   M3dBackendSurface,
@@ -825,6 +825,8 @@ interface M3dDrawFrame {
   readonly depth: Float32Array | null;
   /** 非 null 时只收集 GPU 图元，不执行 CPU 逐像素光栅化。 */
   readonly primitives: M3dBackendPrimitive[] | null;
+  /** collect 模式的懒同步回调：呈现器需要背景像素时再回读隐藏 Canvas2D。 */
+  readonly syncPixels?: () => void;
 }
 
 interface DrawOptions {
@@ -835,16 +837,23 @@ interface DrawOptions {
 }
 
 function createDrawFrame(
-  surface: { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray },
+  surface: {
+    readonly width: number;
+    readonly height: number;
+    readonly pixels: Uint8ClampedArray;
+    peekPixels?(): Uint8ClampedArray;
+  },
   collect: boolean,
 ): M3dDrawFrame {
-  const pixels = surface.pixels;
+  // GPU 收集模式不主动触发隐藏 Canvas2D 回读；需要背景像素时由后端调用 syncPixels。
+  const pixels = collect ? (surface.peekPixels?.() ?? surface.pixels) : surface.pixels;
   return {
     width: surface.width,
     height: surface.height,
     pixels,
     depth: collect ? null : new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY),
     primitives: collect ? [] : null,
+    syncPixels: collect ? () => syncPixelBuffer(surface) : undefined,
   };
 }
 
@@ -866,6 +875,7 @@ function submitM3dFrame(
       height: frame.height,
       pixels: frame.pixels,
       surface: surface as M3dBackendSurface,
+      ...(frame.syncPixels ? { syncPixels: frame.syncPixels } : {}),
     },
     primitives: frame.primitives,
   };

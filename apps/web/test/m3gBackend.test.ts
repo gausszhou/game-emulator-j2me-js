@@ -377,6 +377,40 @@ describe("M3G WebGL1 共享上下文", () => {
     expect(uniformCalls("uMaterialDiffuse")).toBe(1);
     expect(fake.calls.filter((call) => call.name === "drawElements")).toHaveLength(2);
     expect(backend.getStats?.()).toMatchObject({ fastDraws: 2, legacyDraws: 0 });
+    const shaderSourceCount = () =>
+      fake.calls.filter((call) => call.name === "shaderSource").length;
+    const afterFirstFrame = shaderSourceCount();
+    expect(afterFirstFrame).toBe(6);
+    const specialized = sources.find(
+      (source) => source.includes("out vec4 outColor") === false && source.includes("vColor"),
+    );
+    expect(sources.filter((source) => source.includes("uTexMeta0"))).toHaveLength(2);
+    expect(specialized).toBeDefined();
+
+    // 第二帧复用已编译的 shader 变体与 uniform 缓存。
+    expect(backend.renderFrame(frame as never)).toBe(true);
+    expect(shaderSourceCount()).toBe(afterFirstFrame);
+    expect(fake.calls.filter((call) => call.name === "drawElements")).toHaveLength(4);
+    expect(matrixUploads("uViewProjection")).toBe(1);
+    expect(matrixUploads("uModelMatrix")).toBe(1);
+
+    // 雾与 alpha test 状态变化时懒编译对应特化片元 shader。
+    const fogDraw = {
+      ...draw,
+      appearance: {
+        ...appearance,
+        fog: { mode: 81, near: 0.1, far: 0.5, density: 0, color: 0xffffff },
+        compositingMode: { ...appearance.compositingMode, alphaThreshold: 0.5 },
+      },
+    };
+    const fogFrame = { ...frame, draws: [fogDraw] };
+    expect(backend.renderFrame(fogFrame as never)).toBe(true);
+    expect(shaderSourceCount()).toBe(afterFirstFrame + 2);
+    const variantFragments = fake.calls
+      .filter((call) => call.name === "shaderSource")
+      .map((call) => String(call.args[1]))
+      .filter((source) => source.includes("vColor") && source.includes("void main() {") && !source.includes("uTexMeta0"));
+    expect(variantFragments.some((source) => source.includes("uFogParams") && source.includes("discard"))).toBe(true);
     backend.dispose();
   });
 });

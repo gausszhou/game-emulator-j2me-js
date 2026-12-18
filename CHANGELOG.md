@@ -20,6 +20,13 @@
 
 ### Changed 变更
 
+- **Micro3D WebGL2 零分配批次准备与单次 VBO 上传（ADR-0044 阶段 3）**：
+  顶点数据直接写入可扩容 `Float32Array`，批次状态比较原地复用 `BatchState` 不按图元分配；
+  一帧全部批次顶点只做一次 VBO 上传（容量内 `bufferSubData`），各批次按区间 `drawArrays`
+  并保持原绘制顺序/混合语义；片元 shader 按纹理/球面/colorkey/裁剪/跳边组合懒编译缓存；
+  共享上下文每帧复位纹理绑定/状态缓存，程序按需首次使用时设置帧级 uniform 并去重。
+  `createDrawFrame(..., true)` 用 `peekPixels()` 不触发隐藏 Canvas2D 回读，直接把懒同步
+  回调交给后端，仅直接合成首帧或合入 CPU 叠加层需要背景像素时才 `syncPixels`。
 - **M3G WebGL2 热路径矩阵合并与 uniform/纹理状态缓存（ADR-0044 阶段 2）**：
   fast 顶点着色器改为每帧合并的 `uViewProjection * uModelMatrix`，每 draw 只上传模型矩阵；
   按 program 按值缓存 uniform（帧级 uniform、alpha/fog/纹理元数据/矩阵/混合色、模型与材质矩阵、
@@ -80,6 +87,7 @@
 
 ### Added 新增
 
+- **Web 可选 FPS 浮层**：设置面板新增「显示 FPS」开关（默认关闭，持久化到 `localStorage`），开启后在页面左上角只显示模拟器实际绘制帧率（IFPS），不再显示宿主刷新率（FPS）。
 - **OS 主菜单导出应用**：主菜单应用选项页新增「导出应用」，选择后把该应用所属套件的 JAR 以 `<应用名>.jar` 下载到本地文件；商店选项页保持原有条目不变。
 - **IFPS 真实帧率显示**：机身左上角在原有 `FPS`（宿主 rAF 刷新率）旁新增 `IFPS`（每秒实际发生渲染/应用重绘的游戏帧数），直接模式与 OS 模式均统计；`window.__j2me.ifps` 同步暴露，暂停或静态画面时 IFPS 会自然降到 0。
 - **运行错误弹窗（移动端可复制）**：直接模式与 OS 模式运行期异常/启动失败统一弹出错误提示，展示摘要、错误详情与最近诊断；主按钮复制完整错误报告（优先 Clipboard API，失败回退 `execCommand("copy")`），移动端支持长按文本手动复制/选择，弹窗打开时屏蔽游戏键盘输入并支持 Esc/关闭按钮关闭；报告包含时间、场景、页面、UA、堆栈与诊断日志尾部并带长度上限

@@ -86,7 +86,15 @@ void main() {
 }`;
 }
 
-function fragmentShaderSource(webgl2: boolean): string {
+interface M3dFragmentVariant {
+  readonly hasTexture: boolean;
+  readonly hasSphere: boolean;
+  readonly colorKey: boolean;
+  readonly skipEdge: boolean;
+  readonly hasClip: boolean;
+}
+
+function fragmentShaderSource(webgl2: boolean, variant?: M3dFragmentVariant): string {
   const header = webgl2
     ? "#version 300 es\nprecision highp float;"
     : GLSL1_FRAGMENT_PRECISION;
@@ -115,7 +123,9 @@ function fragmentShaderSource(webgl2: boolean): string {
     vec4 sampleColor = texelFetch(uTexture, cell, 0);`
     : `vec2 cell = clamp(floor(vUv), vec2(0.0, 0.0), max(uTextureSize - 1.0, vec2(0.0, 0.0)));
     vec4 sampleColor = texture2D(uTexture, (cell + 0.5) / max(uTextureSize, vec2(1.0, 1.0)));`;
-  return `${header}
+
+  if (!variant) {
+    return `${header}
 ${fragmentInputDecl(webgl2, "vec2", "vUv")}
 ${fragmentInputDecl(webgl2, "vec3", "vColor")}
 ${fragmentInputDecl(webgl2, "float", "vShade")}
@@ -161,6 +171,70 @@ void main() {
   color *= vShade;
   ${assignOutput}
 }`;
+  }
+
+  const declarations: string[] = [fragmentInputDecl(webgl2, "vec3", "vColor")];
+  if (variant.hasTexture || variant.hasSphere) {
+    declarations.push("uniform sampler2D uTexture;");
+    declarations.push("uniform sampler2D uSphere;");
+  }
+  if (variant.hasTexture) {
+    declarations.push(fragmentInputDecl(webgl2, "vec2", "vUv"));
+    declarations.push("uniform vec2 uTextureSize;");
+  }
+  if (variant.hasSphere) {
+    declarations.push(fragmentInputDecl(webgl2, "vec3", "vNormal"));
+    declarations.push("uniform vec2 uSphereSize;");
+  }
+  declarations.push(fragmentInputDecl(webgl2, "float", "vShade"));
+  if (variant.skipEdge) {
+    declarations.push(fragmentInputDecl(webgl2, "vec3", "vBary"));
+  }
+  if (variant.hasClip) {
+    declarations.push("uniform vec4 uClip;");
+    declarations.push("uniform vec2 uTargetSize;");
+  }
+  const lines: string[] = [header, ...declarations, outputDecl];
+  if (variant.colorKey) {
+    lines.push(
+      "",
+      "bool keyed(vec4 color) {",
+      "  return color.a <= 0.0 || (color.r == 1.0 && color.g == 0.0 && color.b == 1.0);",
+      "}",
+    );
+  }
+  lines.push("", "void main() {");
+  if (variant.hasClip) {
+    lines.push(
+      "  float px = floor(gl_FragCoord.x);",
+      "  float py = floor(uTargetSize.y - gl_FragCoord.y);",
+      "  if (px < uClip.x || px > uClip.z || py < uClip.y || py > uClip.w) {",
+      "    discard;",
+      "  }",
+    );
+  }
+  if (variant.skipEdge) {
+    lines.push("  if (vBary.z <= 1e-6) discard;");
+  }
+  lines.push("  vec3 color = vColor;");
+  if (variant.hasSphere) {
+    lines.push(
+      "  vec3 n = normalize(vNormal);",
+      `  ${sphereSample}`,
+    );
+    if (variant.colorKey) {
+      lines.push("  if (keyed(sampleColor)) discard;");
+    }
+    lines.push("  color *= sampleColor.rgb;");
+  } else if (variant.hasTexture) {
+    lines.push(`  ${textureSample}`);
+    if (variant.colorKey) {
+      lines.push("  if (keyed(sampleColor)) discard;");
+    }
+    lines.push("  color = mix(color, sampleColor.rgb, sampleColor.a);");
+  }
+  lines.push("  color *= vShade;", `  ${assignOutput}`, "}");
+  return lines.join("\n");
 }
 
 function backgroundVertexShaderSource(webgl2: boolean): string {
@@ -210,32 +284,25 @@ const VERTEX_STRIDE_FLOATS = 15;
 const VERTEX_STRIDE_BYTES = VERTEX_STRIDE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 
 interface BatchState {
-  readonly mode: number;
-  readonly blendMode: number;
-  readonly colorKey: number;
-  readonly skipEdge: number;
-  readonly texture: M3dBackendTexture | null;
-  readonly sphere: M3dBackendTexture | null;
-  readonly clip: M3dBackendClip | null;
+  mode: number;
+  blendMode: number;
+  colorKey: number;
+  skipEdge: number;
+  texture: M3dBackendTexture | null;
+  sphere: M3dBackendTexture | null;
+  clip: M3dBackendClip | null;
+}
+
+interface DrawBatch {
+  readonly state: BatchState;
+  startVertex: number;
+  vertexCount: number;
 }
 
 function sameClip(a: M3dBackendClip | null, b: M3dBackendClip | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return a.x1 === b.x1 && a.y1 === b.y1 && a.x2 === b.x2 && a.y2 === b.y2;
-}
-
-function sameState(a: BatchState | null, b: BatchState): boolean {
-  if (!a) return false;
-  return (
-    a.mode === b.mode &&
-    a.blendMode === b.blendMode &&
-    a.colorKey === b.colorKey &&
-    a.skipEdge === b.skipEdge &&
-    a.texture === b.texture &&
-    a.sphere === b.sphere &&
-    sameClip(a.clip, b.clip)
-  );
 }
 
 function toBytes(pixels: Uint8ClampedArray): Uint8Array {
@@ -266,7 +333,23 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
   private readonly backgroundTexture: WebGLTexture;
   private readonly dummyTexture: WebGLTexture;
   private readonly textures = new WeakMap<object, { texture: WebGLTexture; width: number; height: number }>();
-  private readonly uniformCache = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
+  private readonly uniformLocations = new WeakMap<
+    WebGLProgram,
+    Map<string, WebGLUniformLocation | null>
+  >();
+  private readonly uniformValues = new WeakMap<
+    WebGLProgram,
+    Map<string, number | Float32Array>
+  >();
+  private readonly variantPrograms = new Map<number, WebGLProgram>();
+  private variantsDisabled = false;
+  private readonly batches: DrawBatch[] = [];
+  private batchCount = 0;
+  private vertexData = new Float32Array(VERTEX_STRIDE_FLOATS * 256);
+  private vertexLength = 0;
+  private vertexBufferCapacity = 0;
+  private activeTextureUnit: number | null = null;
+  private readonly boundTextureByUnit: [WebGLTexture | null, WebGLTexture | null] = [null, null];
   private readonly stats: M3dBackendStats = {
     frames: 0,
     drawCalls: 0,
@@ -369,7 +452,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     const gl = this.gl;
     const texture = gl.createTexture();
     if (!texture) throw new Error("M3D WebGL 创建纹理失败");
-    gl.bindTexture(gl.TEXTURE_2D, texture);
+    this.bindTextureUnit(0, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -434,7 +517,6 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     if (!entry) {
       const texture = this.createTexture();
       const gl = this.gl;
-      gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texImage2D(
         gl.TEXTURE_2D,
         0,
@@ -455,10 +537,10 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
   }
 
   private uniform(program: WebGLProgram, name: string): WebGLUniformLocation | null {
-    let byProgram = this.uniformCache.get(program);
+    let byProgram = this.uniformLocations.get(program);
     if (!byProgram) {
       byProgram = new Map();
-      this.uniformCache.set(program, byProgram);
+      this.uniformLocations.set(program, byProgram);
     }
     if (!byProgram.has(name)) {
       byProgram.set(name, this.gl.getUniformLocation(program, name));
@@ -466,181 +548,245 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     return byProgram.get(name) ?? null;
   }
 
-  private appendVertex(
-    out: number[],
+  private uniformValueMap(program: WebGLProgram): Map<string, number | Float32Array> {
+    let values = this.uniformValues.get(program);
+    if (!values) {
+      values = new Map();
+      this.uniformValues.set(program, values);
+    }
+    return values;
+  }
+
+  private setUniform1i(program: WebGLProgram, name: string, value: number): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
+    const values = this.uniformValueMap(program);
+    if (values.get(name) === value) return;
+    values.set(name, value);
+    this.gl.uniform1i(location, value);
+  }
+
+  private setUniform2f(program: WebGLProgram, name: string, x: number, y: number): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
+    const values = this.uniformValueMap(program);
+    const cached = values.get(name);
+    if (
+      cached instanceof Float32Array &&
+      cached.length === 2 &&
+      cached[0] === x &&
+      cached[1] === y
+    ) {
+      return;
+    }
+    let next: Float32Array;
+    if (cached instanceof Float32Array && cached.length === 2) {
+      next = cached;
+    } else {
+      next = new Float32Array(2);
+      values.set(name, next);
+    }
+    next[0] = x;
+    next[1] = y;
+    this.gl.uniform2f(location, x, y);
+  }
+
+  private setUniform4f(
+    program: WebGLProgram,
+    name: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+  ): void {
+    const location = this.uniform(program, name);
+    if (location === null) return;
+    const values = this.uniformValueMap(program);
+    const cached = values.get(name);
+    if (
+      cached instanceof Float32Array &&
+      cached.length === 4 &&
+      cached[0] === x &&
+      cached[1] === y &&
+      cached[2] === z &&
+      cached[3] === w
+    ) {
+      return;
+    }
+    let next: Float32Array;
+    if (cached instanceof Float32Array && cached.length === 4) {
+      next = cached;
+    } else {
+      next = new Float32Array(4);
+      values.set(name, next);
+    }
+    next[0] = x;
+    next[1] = y;
+    next[2] = z;
+    next[3] = w;
+    this.gl.uniform4f(location, x, y, z, w);
+  }
+
+  private bindTextureUnit(unit: 0 | 1, texture: WebGLTexture): void {
+    const gl = this.gl;
+    if (this.activeTextureUnit !== unit) {
+      gl.activeTexture(unit === 0 ? gl.TEXTURE0 : gl.TEXTURE1);
+      this.activeTextureUnit = unit;
+    }
+    if (this.boundTextureByUnit[unit] !== texture) {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      this.boundTextureByUnit[unit] = texture;
+    }
+  }
+
+  private resetFrameCaches(): void {
+    this.activeTextureUnit = null;
+    this.boundTextureByUnit[0] = null;
+    this.boundTextureByUnit[1] = null;
+  }
+
+  private programForState(state: BatchState): WebGLProgram {
+    if (this.variantsDisabled) return this.mainProgram;
+    const hasSphere = state.sphere !== null;
+    const hasTexture = !hasSphere && state.texture !== null;
+    const colorKey = state.colorKey === 1;
+    const skipEdge = state.skipEdge === 1;
+    const hasClip = state.clip !== null;
+    const key =
+      (hasSphere ? 1 : 0) |
+      (hasTexture ? 2 : 0) |
+      (colorKey ? 4 : 0) |
+      (skipEdge ? 8 : 0) |
+      (hasClip ? 16 : 0);
+    const existing = this.variantPrograms.get(key);
+    if (existing) return existing;
+    try {
+      const variant: M3dFragmentVariant = {
+        hasTexture,
+        hasSphere,
+        colorKey,
+        skipEdge,
+        hasClip,
+      };
+      const program = createGlProgram(
+        this.gl,
+        vertexShaderSource(this.caps.webgl2),
+        fragmentShaderSource(this.caps.webgl2, variant),
+        "M3D WebGL variant",
+        MAIN_ATTRIB_BINDINGS,
+      );
+      this.variantPrograms.set(key, program);
+      return program;
+    } catch (error) {
+      this.variantsDisabled = true;
+      console.warn("[m3d] shader 变体编译失败，回退通用片元程序", error);
+      return this.mainProgram;
+    }
+  }
+
+  private writeVertex(
+    offset: number,
     vertex: M3dBackendVertex,
     bary0: number,
     bary1: number,
     bary2: number,
   ): void {
-    out.push(
-      vertex.x,
-      vertex.y,
-      vertex.z,
-      vertex.u,
-      vertex.v,
-      ((vertex.tint >>> 16) & 0xff) / 255,
-      ((vertex.tint >>> 8) & 0xff) / 255,
-      (vertex.tint & 0xff) / 255,
-      vertex.shade,
-      vertex.nx,
-      vertex.ny,
-      vertex.nz,
-      bary0,
-      bary1,
-      bary2,
+    const data = this.vertexData;
+    data[offset] = vertex.x;
+    data[offset + 1] = vertex.y;
+    data[offset + 2] = vertex.z;
+    data[offset + 3] = vertex.u;
+    data[offset + 4] = vertex.v;
+    data[offset + 5] = ((vertex.tint >>> 16) & 0xff) / 255;
+    data[offset + 6] = ((vertex.tint >>> 8) & 0xff) / 255;
+    data[offset + 7] = (vertex.tint & 0xff) / 255;
+    data[offset + 8] = vertex.shade;
+    data[offset + 9] = vertex.nx;
+    data[offset + 10] = vertex.ny;
+    data[offset + 11] = vertex.nz;
+    data[offset + 12] = bary0;
+    data[offset + 13] = bary1;
+    data[offset + 14] = bary2;
+  }
+
+  private ensureVertexCapacity(extraFloats: number): void {
+    const needed = this.vertexLength + extraFloats;
+    if (needed <= this.vertexData.length) return;
+    let capacity = this.vertexData.length;
+    while (capacity < needed) capacity *= 2;
+    const next = new Float32Array(capacity);
+    next.set(this.vertexData.subarray(0, this.vertexLength));
+    this.vertexData = next;
+  }
+
+  private fillBatchState(state: BatchState, primitive: M3dBackendPrimitive): void {
+    const material = primitive.material;
+    state.blendMode = (material & 0x60) >> 5;
+    state.clip = primitive.clip;
+    if (primitive.kind === "triangle") {
+      state.mode = this.gl.TRIANGLES;
+      state.colorKey = (material & 0x10) !== 0 ? 1 : 0;
+      state.skipEdge = primitive.skipThirdEdge ? 1 : 0;
+      state.texture = primitive.sphere ? null : primitive.texture;
+      state.sphere = primitive.sphere;
+      return;
+    }
+    state.mode = primitive.kind === "line" ? this.gl.LINES : this.gl.POINTS;
+    state.colorKey = 0;
+    state.skipEdge = 0;
+    state.texture = null;
+    state.sphere = null;
+  }
+
+  private sameStateForPrimitive(state: BatchState | null, primitive: M3dBackendPrimitive): boolean {
+    if (!state) return false;
+    const material = primitive.material;
+    if (state.blendMode !== ((material & 0x60) >> 5)) return false;
+    if (!sameClip(state.clip, primitive.clip)) return false;
+    if (primitive.kind === "triangle") {
+      return (
+        state.mode === this.gl.TRIANGLES &&
+        state.colorKey === ((material & 0x10) !== 0 ? 1 : 0) &&
+        state.skipEdge === (primitive.skipThirdEdge ? 1 : 0) &&
+        state.texture === (primitive.sphere ? null : primitive.texture) &&
+        state.sphere === primitive.sphere
+      );
+    }
+    return (
+      state.mode === (primitive.kind === "line" ? this.gl.LINES : this.gl.POINTS) &&
+      state.colorKey === 0 &&
+      state.skipEdge === 0 &&
+      state.texture === null &&
+      state.sphere === null
     );
   }
 
-  private flushBatch(state: BatchState, vertices: number[], width: number, height: number, zMin: number, zSpan: number): void {
-    if (vertices.length === 0) return;
-    const gl = this.gl;
-    gl.useProgram(this.mainProgram);
-    if (this.vao) this.caps.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
-    const stride = VERTEX_STRIDE_BYTES;
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 3 * 4);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 5 * 4);
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 8 * 4);
-    gl.enableVertexAttribArray(4);
-    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, 9 * 4);
-    gl.enableVertexAttribArray(5);
-    gl.vertexAttribPointer(5, 3, gl.FLOAT, false, stride, 12 * 4);
-
-    gl.uniform2f(this.uniform(this.mainProgram, "uSize"), width, height);
-    gl.uniform2f(this.uniform(this.mainProgram, "uZRange"), zMin, zMin + zSpan);
-    gl.uniform2f(this.uniform(this.mainProgram, "uTargetSize"), width, height);
-    gl.uniform1i(this.uniform(this.mainProgram, "uColorKey"), state.colorKey);
-    gl.uniform1i(this.uniform(this.mainProgram, "uSkipEdge"), state.skipEdge);
-    if (state.clip) {
-      gl.uniform1i(this.uniform(this.mainProgram, "uHasClip"), 1);
-      gl.uniform4f(
-        this.uniform(this.mainProgram, "uClip"),
-        state.clip.x1,
-        state.clip.y1,
-        state.clip.x2,
-        state.clip.y2,
-      );
-    } else {
-      gl.uniform1i(this.uniform(this.mainProgram, "uHasClip"), 0);
-    }
-
-    gl.uniform1i(this.uniform(this.mainProgram, "uTexture"), 0);
-    gl.uniform1i(this.uniform(this.mainProgram, "uSphere"), 1);
-    const sphereEntry = state.sphere ? this.textureFor(state.sphere) : null;
-    if (sphereEntry) {
-      gl.uniform1i(this.uniform(this.mainProgram, "uHasSphere"), 1);
-      gl.uniform1i(this.uniform(this.mainProgram, "uHasTexture"), 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, sphereEntry.texture);
-      gl.uniform2f(this.uniform(this.mainProgram, "uSphereSize"), sphereEntry.width, sphereEntry.height);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.dummyTexture);
-      gl.uniform2f(this.uniform(this.mainProgram, "uTextureSize"), 1, 1);
-    } else if (state.texture) {
-      const textureEntry = this.textureFor(state.texture);
-      gl.uniform1i(this.uniform(this.mainProgram, "uHasSphere"), 0);
-      gl.uniform1i(this.uniform(this.mainProgram, "uHasTexture"), 1);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, textureEntry.texture);
-      gl.uniform2f(this.uniform(this.mainProgram, "uTextureSize"), textureEntry.width, textureEntry.height);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, this.dummyTexture);
-      gl.uniform2f(this.uniform(this.mainProgram, "uSphereSize"), 1, 1);
-      gl.activeTexture(gl.TEXTURE0);
-    } else {
-      gl.uniform1i(this.uniform(this.mainProgram, "uHasSphere"), 0);
-      gl.uniform1i(this.uniform(this.mainProgram, "uHasTexture"), 0);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.dummyTexture);
-      gl.uniform2f(this.uniform(this.mainProgram, "uTextureSize"), 1, 1);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, this.dummyTexture);
-      gl.uniform2f(this.uniform(this.mainProgram, "uSphereSize"), 1, 1);
-      gl.activeTexture(gl.TEXTURE0);
-    }
-
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
-    gl.depthMask(true);
-    switch (state.blendMode) {
-      case 1:
-        gl.enable(gl.BLEND);
-        gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
-        gl.blendFuncSeparate(gl.CONSTANT_ALPHA, gl.CONSTANT_ALPHA, gl.ONE, gl.ZERO);
-        gl.blendColor(0, 0, 0, 0.5);
-        break;
-      case 2:
-        gl.enable(gl.BLEND);
-        gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
-        gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ZERO);
-        break;
-      case 3:
-        gl.enable(gl.BLEND);
-        gl.blendEquationSeparate(gl.FUNC_REVERSE_SUBTRACT, gl.FUNC_ADD);
-        gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ZERO);
-        break;
-      default:
-        gl.disable(gl.BLEND);
-        break;
-    }
-    gl.drawArrays(state.mode, 0, vertices.length / VERTEX_STRIDE_FLOATS);
-    this.stats.drawCalls += 1;
-    this.stats.primitives += state.mode === gl.TRIANGLES
-      ? vertices.length / VERTEX_STRIDE_FLOATS / 3
-      : state.mode === gl.LINES
-        ? vertices.length / VERTEX_STRIDE_FLOATS / 2
-        : vertices.length / VERTEX_STRIDE_FLOATS;
-  }
-
-  private stateFor(primitive: M3dBackendPrimitive): BatchState {
-    const material = primitive.material;
+  private appendPrimitive(primitive: M3dBackendPrimitive): number {
+    const count = primitive.kind === "triangle" ? 3 : primitive.kind === "line" ? 2 : 1;
+    this.ensureVertexCapacity(count * VERTEX_STRIDE_FLOATS);
     if (primitive.kind === "triangle") {
-      return {
-        mode: this.gl.TRIANGLES,
-        blendMode: (material & 0x60) >> 5,
-        colorKey: (material & 0x10) !== 0 ? 1 : 0,
-        skipEdge: primitive.skipThirdEdge ? 1 : 0,
-        texture: primitive.sphere ? null : primitive.texture,
-        sphere: primitive.sphere,
-        clip: primitive.clip,
-      };
-    }
-    return {
-      mode: primitive.kind === "line" ? this.gl.LINES : this.gl.POINTS,
-      blendMode: (material & 0x60) >> 5,
-      colorKey: 0,
-      skipEdge: 0,
-      texture: null,
-      sphere: null,
-      clip: primitive.clip,
-    };
-  }
-
-  private appendPrimitive(out: number[], primitive: M3dBackendPrimitive): void {
-    if (primitive.kind === "triangle") {
-      this.appendVertex(out, primitive.a, 1, 0, 0);
-      this.appendVertex(out, primitive.b, 0, 1, 0);
-      this.appendVertex(out, primitive.c, 0, 0, 1);
+      this.writeVertex(this.vertexLength, primitive.a, 1, 0, 0);
+      this.vertexLength += VERTEX_STRIDE_FLOATS;
+      this.writeVertex(this.vertexLength, primitive.b, 0, 1, 0);
+      this.vertexLength += VERTEX_STRIDE_FLOATS;
+      this.writeVertex(this.vertexLength, primitive.c, 0, 0, 1);
+      this.vertexLength += VERTEX_STRIDE_FLOATS;
     } else if (primitive.kind === "line") {
-      this.appendVertex(out, primitive.a, 0, 0, 0);
-      this.appendVertex(out, primitive.b, 0, 0, 0);
+      this.writeVertex(this.vertexLength, primitive.a, 0, 0, 0);
+      this.vertexLength += VERTEX_STRIDE_FLOATS;
+      this.writeVertex(this.vertexLength, primitive.b, 0, 0, 0);
+      this.vertexLength += VERTEX_STRIDE_FLOATS;
     } else {
-      this.appendVertex(out, primitive.a, 0, 0, 0);
+      this.writeVertex(this.vertexLength, primitive.a, 0, 0, 0);
+      this.vertexLength += VERTEX_STRIDE_FLOATS;
     }
+    return count;
   }
 
   /** 把当前像素上传到 backgroundTexture（RGBA/RGBA8，必要时重建存储）。 */
   private uploadBackground(pixels: Uint8ClampedArray, width: number, height: number): void {
     const gl = this.gl;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.backgroundTexture);
+    this.bindTextureUnit(0, this.backgroundTexture);
     if (this.backgroundWidth !== width || this.backgroundHeight !== height) {
       gl.texImage2D(
         gl.TEXTURE_2D,
@@ -690,7 +836,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 4 * 4, 0);
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 4 * 4, 2 * 4);
-    gl.uniform1i(this.uniform(this.backgroundProgram, "uBackground"), 0);
+    this.setUniform1i(this.backgroundProgram, "uBackground", 0);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -722,19 +868,174 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     }
     const zSpan = Math.max(1e-6, zMax - zMin);
 
+    this.vertexLength = 0;
     let currentState: BatchState | null = null;
-    let batch: number[] = [];
+    let currentBatch: DrawBatch | null = null;
+    let batchCount = 0;
     for (const primitive of primitives) {
-      const state = this.stateFor(primitive);
-      if (!sameState(currentState, state)) {
-        if (currentState) this.flushBatch(currentState, batch, width, height, zMin, zSpan);
-        batch = [];
-        currentState = state;
+      if (!this.sameStateForPrimitive(currentState, primitive)) {
+        let batch = this.batches[batchCount];
+        if (!batch) {
+          batch = {
+            state: {
+              mode: 0,
+              blendMode: 0,
+              colorKey: 0,
+              skipEdge: 0,
+              texture: null,
+              sphere: null,
+              clip: null,
+            },
+            startVertex: 0,
+            vertexCount: 0,
+          };
+          this.batches[batchCount] = batch;
+        }
+        this.fillBatchState(batch.state, primitive);
+        batch.startVertex = this.vertexLength / VERTEX_STRIDE_FLOATS;
+        batch.vertexCount = 0;
+        currentState = batch.state;
+        currentBatch = batch;
+        batchCount += 1;
       }
-      this.appendPrimitive(batch, primitive);
+      const added = this.appendPrimitive(primitive);
+      currentBatch!.vertexCount += added;
     }
-    if (currentState) this.flushBatch(currentState, batch, width, height, zMin, zSpan);
+    this.batchCount = batchCount;
+    if (batchCount === 0) return;
+    this.drawBatches(width, height, zMin, zSpan);
     if (this.vao) this.caps.bindVertexArray(null);
+  }
+
+  /** 单次 VBO 上传本帧全部批次顶点，再按批次切状态/程序 drawArrays。 */
+  private drawBatches(
+    width: number,
+    height: number,
+    zMin: number,
+    zSpan: number,
+  ): void {
+    const gl = this.gl;
+    if (this.vao) this.caps.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+    const dataView =
+      this.vertexLength === this.vertexData.length
+        ? this.vertexData
+        : this.vertexData.subarray(0, this.vertexLength);
+    const bytes = dataView.byteLength;
+    if (bytes > this.vertexBufferCapacity) {
+      gl.bufferData(gl.ARRAY_BUFFER, dataView, gl.DYNAMIC_DRAW);
+      this.vertexBufferCapacity = bytes;
+    } else {
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, dataView);
+    }
+    const stride = VERTEX_STRIDE_BYTES;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 3 * 4);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 5 * 4);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 8 * 4);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, 9 * 4);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 3, gl.FLOAT, false, stride, 12 * 4);
+
+    let activeProgram: WebGLProgram | null = null;
+    let depthReady = false;
+    let blendMode: number | null = null;
+    for (let index = 0; index < this.batchCount; index += 1) {
+      const batch = this.batches[index]!;
+      const state = batch.state;
+      const program = this.programForState(state);
+      if (activeProgram !== program) {
+        gl.useProgram(program);
+        activeProgram = program;
+      }
+      this.setUniform2f(program, "uSize", width, height);
+      this.setUniform2f(program, "uZRange", zMin, zMin + zSpan);
+      this.setUniform2f(program, "uTargetSize", width, height);
+      this.setUniform1i(program, "uColorKey", state.colorKey);
+      this.setUniform1i(program, "uSkipEdge", state.skipEdge);
+      if (state.clip) {
+        this.setUniform1i(program, "uHasClip", 1);
+        this.setUniform4f(
+          program,
+          "uClip",
+          state.clip.x1,
+          state.clip.y1,
+          state.clip.x2,
+          state.clip.y2,
+        );
+      } else {
+        this.setUniform1i(program, "uHasClip", 0);
+      }
+      this.setUniform1i(program, "uTexture", 0);
+      this.setUniform1i(program, "uSphere", 1);
+      if (state.sphere) {
+        const sphereEntry = this.textureFor(state.sphere);
+        this.setUniform1i(program, "uHasSphere", 1);
+        this.setUniform1i(program, "uHasTexture", 0);
+        this.bindTextureUnit(1, sphereEntry.texture);
+        this.setUniform2f(program, "uSphereSize", sphereEntry.width, sphereEntry.height);
+        this.bindTextureUnit(0, this.dummyTexture);
+        this.setUniform2f(program, "uTextureSize", 1, 1);
+      } else if (state.texture) {
+        const textureEntry = this.textureFor(state.texture);
+        this.setUniform1i(program, "uHasSphere", 0);
+        this.setUniform1i(program, "uHasTexture", 1);
+        this.bindTextureUnit(0, textureEntry.texture);
+        this.setUniform2f(program, "uTextureSize", textureEntry.width, textureEntry.height);
+        this.bindTextureUnit(1, this.dummyTexture);
+        this.setUniform2f(program, "uSphereSize", 1, 1);
+      } else {
+        this.setUniform1i(program, "uHasSphere", 0);
+        this.setUniform1i(program, "uHasTexture", 0);
+        this.bindTextureUnit(0, this.dummyTexture);
+        this.setUniform2f(program, "uTextureSize", 1, 1);
+        this.bindTextureUnit(1, this.dummyTexture);
+        this.setUniform2f(program, "uSphereSize", 1, 1);
+      }
+      if (!depthReady) {
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        gl.depthMask(true);
+        depthReady = true;
+      }
+      if (blendMode !== state.blendMode) {
+        switch (state.blendMode) {
+          case 1:
+            gl.enable(gl.BLEND);
+            gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
+            gl.blendFuncSeparate(gl.CONSTANT_ALPHA, gl.CONSTANT_ALPHA, gl.ONE, gl.ZERO);
+            gl.blendColor(0, 0, 0, 0.5);
+            break;
+          case 2:
+            gl.enable(gl.BLEND);
+            gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
+            gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ZERO);
+            break;
+          case 3:
+            gl.enable(gl.BLEND);
+            gl.blendEquationSeparate(gl.FUNC_REVERSE_SUBTRACT, gl.FUNC_ADD);
+            gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ZERO);
+            break;
+          default:
+            gl.disable(gl.BLEND);
+            break;
+        }
+        blendMode = state.blendMode;
+      }
+      gl.drawArrays(state.mode, batch.startVertex, batch.vertexCount);
+      this.stats.drawCalls += 1;
+      this.stats.primitives +=
+        state.mode === gl.TRIANGLES
+          ? batch.vertexCount / 3
+          : state.mode === gl.LINES
+            ? batch.vertexCount / 2
+            : batch.vertexCount;
+    }
   }
 
   renderFrame(frame: M3dRenderFrame): boolean {
@@ -750,6 +1051,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
   /** 共享呈现器上下文：渲染到持久 FBO 纹理，不回读像素。 */
   private renderFrameDirect(frame: M3dRenderFrame, surface: M3dBackendSurface): boolean {
     const gl = this.gl;
+    this.resetFrameCaches();
     const { width, height, pixels } = frame.target;
     let target = this.surfaceFrames.get(pixels);
     const hadFrame = target !== undefined && target.width === width && target.height === height;
@@ -759,6 +1061,10 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
       this.surfaceFrames.set(pixels, target);
     }
     const targetFrame = target!;
+    if (!hadFrame || (surface.overlay && surface.overlayDirty !== false)) {
+      // 直接合成需要现有 CPU 像素作底图/叠加层时才按需同步隐藏 Canvas2D。
+      frame.target.syncPixels?.();
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, targetFrame.framebuffer);
     gl.viewport(0, 0, width, height);
     gl.disable(gl.SCISSOR_TEST);
@@ -810,6 +1116,8 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
   /** 独立上下文/非 Surface 目标：保持原有整帧读回像素路径。 */
   private renderFrameWithReadback(frame: M3dRenderFrame): boolean {
     const gl = this.gl;
+    this.resetFrameCaches();
+    frame.target.syncPixels?.();
     const { width, height, pixels } = frame.target;
     if (!this.sharedGl) {
       if (this.canvas.width !== width || this.canvas.height !== height) {
@@ -1019,6 +1327,8 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     const gl = this.gl;
     gl.deleteProgram(this.mainProgram);
     gl.deleteProgram(this.backgroundProgram);
+    for (const program of this.variantPrograms.values()) gl.deleteProgram(program);
+    this.variantPrograms.clear();
     gl.deleteBuffer(this.vertexBuffer);
     gl.deleteBuffer(this.backgroundBuffer);
     this.caps.deleteVertexArray(this.vao);

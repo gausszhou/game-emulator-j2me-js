@@ -23,6 +23,11 @@ export interface M3dBackendTarget {
   readonly pixels: Uint8ClampedArray;
   /** 普通 Surface 目标允许共享呈现器上下文的后端直接合成，不再回写 pixels。 */
   readonly surface?: M3dBackendSurface;
+  /**
+   * 按需把权威 CPU 像素同步进 pixels（例如隐藏 Canvas2D 回读）。
+   * 直接合成首帧或合入 CPU 叠加层时才调用，避免热路径每帧同步。
+   */
+  syncPixels?: () => void;
 }
 
 export interface M3dBackendClip {

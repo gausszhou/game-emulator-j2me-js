@@ -146,4 +146,30 @@ describe("Micro3D GPU 后端", () => {
     const index = (32 * 64 + 32) * 4;
     expect([...surface.pixels.slice(index, index + 4)]).toEqual([0, 255, 0, 255]);
   });
+
+  it("GPU 图元收集模式不触发 surface.pixels 同步，仅把懒同步回调交给后端", () => {
+    const frames: M3dRenderFrame[] = [];
+    const backend: M3dRenderBackend = {
+      kind: "fake",
+      renderFrame(frame) {
+        frames.push(frame);
+        return true;
+      },
+      dispose: () => undefined,
+    };
+    const { surface, drawTriangle } = setup(backend);
+    let syncCalls = 0;
+    surface.setPixelSync(() => {
+      syncCalls += 1;
+    });
+    drawTriangle(0x03010400);
+    expect(syncCalls).toBe(0);
+    expect(frames).toHaveLength(1);
+    expect(typeof frames[0]!.target.syncPixels).toBe("function");
+    frames[0]!.target.syncPixels?.();
+    // 无隐藏 Canvas2D 后端时懒同步为空操作；普通读取 pixels 才会触发 setPixelSync。
+    expect(syncCalls).toBe(0);
+    void surface.pixels;
+    expect(syncCalls).toBe(1);
+  });
 });

@@ -392,3 +392,97 @@ describe("Micro3D WebGL1 共享上下文", () => {
     expect(createElement).not.toHaveBeenCalled();
   });
 });
+
+describe("Micro3D WebGL2 单 VBO 与 shader 变体", () => {
+  function triangle(x: number, material: number) {
+    const vertex = (px: number) => ({
+      x: px,
+      y: 1,
+      z: 0,
+      u: 0,
+      v: 0,
+      shade: 1,
+      nx: 0,
+      ny: 0,
+      nz: 1,
+      tint: 0xffffff,
+    });
+    return {
+      kind: "triangle" as const,
+      a: vertex(x),
+      b: vertex(x + 1),
+      c: vertex(x + 2),
+      skipThirdEdge: false,
+      texture: null,
+      sphere: null,
+      material,
+      clip: null,
+    };
+  }
+
+  it("同帧多批次只上传一次 VBO，并按批次区间 drawArrays", () => {
+    const fake = makeFakeSharedGl();
+    const backend = createM3dWebGlBackend("webgl", {
+      gl: fake.gl as unknown as AnyGl,
+      webgl2: true,
+    });
+    if (!backend) throw new Error("共享 WebGL2 后端未创建");
+    const surface = new Surface(2, 2);
+    const frame: M3dRenderFrame = {
+      target: { width: 2, height: 2, pixels: surface.pixels, surface },
+      primitives: [triangle(0, 0), triangle(1, 0x20)],
+    };
+    expect(backend.renderFrame(frame)).toBe(true);
+
+    const vertexUploads = fake.calls.filter(
+      (call) =>
+        (call.name === "bufferData" || call.name === "bufferSubData") &&
+        call.args.some(
+          (arg) =>
+            (arg instanceof Float32Array && arg.length === 30 * 15) ||
+            (arg instanceof Float32Array && arg.length === 2 * 3 * 15),
+        ),
+    );
+    // 首次上传走 bufferData 完整 6 顶点一次；第二个批次不单独上传。
+    expect(
+      fake.calls.filter(
+        (call) =>
+          call.name === "bufferData" &&
+          call.args[1] instanceof Float32Array &&
+          call.args[1].length === 6 * 15,
+      ),
+    ).toHaveLength(1);
+    expect(vertexUploads.length).toBeGreaterThanOrEqual(1);
+    const draws = fake.calls.filter((call) => call.name === "drawArrays" && call.args[0] === 4);
+    expect(draws.map((call) => [call.args[1], call.args[2]])).toEqual([
+      [0, 3],
+      [3, 3],
+    ]);
+    expect(backend.getStats()).toMatchObject({ frames: 1, drawCalls: 2, primitives: 2 });
+
+    // 第二帧顶点数未增长时只做一次 bufferSubData 上传。
+    const subBefore = fake.calls.filter((call) => call.name === "bufferSubData").length;
+    expect(backend.renderFrame(frame)).toBe(true);
+    expect(fake.calls.filter((call) => call.name === "bufferSubData").length).toBe(subBefore + 1);
+
+    // 状态相同的 shader 变体只编译一次，第二帧复用。
+    const shaderSources = () =>
+      fake.calls.filter((call) => call.name === "shaderSource").length;
+    const compiled = shaderSources();
+    expect(compiled).toBe(6);
+    expect(backend.renderFrame(frame)).toBe(true);
+    expect(shaderSources()).toBe(compiled);
+    const fragments = fake.calls
+      .filter((call) => call.name === "shaderSource")
+      .map((call) => String(call.args[1]))
+      .filter(
+        (source) =>
+          source.includes("vShade") &&
+          source.includes("void main() {") &&
+          !source.includes("uHasTexture"),
+      );
+    expect(fragments.length).toBeGreaterThan(0);
+    expect(fragments.some((source) => source.includes("outColor"))).toBe(true);
+    backend.dispose();
+  });
+});
