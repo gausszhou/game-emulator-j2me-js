@@ -21,6 +21,8 @@
   --key-face-lo: #484650;
   --key-ink: #e2e0e5;
   --screen-w: 240px;
+  --screen-frame: 3px;
+  --screen-radius: 5px;
   --key-radius: 13px;
   --device-sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
 
@@ -87,30 +89,22 @@
 }
 
 /* ---------- 屏幕窗口 ---------- */
+/*
+ * 窗框画在画布外侧（padding 区），不叠加到画布上：
+ * 画布始终完整占用 --screen-w × 屏幕高度，实际显示区域不会被黑框盖住 3px。
+ * 顶边留白 = 左右边距：机身内容宽 309、含框屏幕宽 246，留白 31.5。
+ */
 .device__screen {
   position: relative;
-  width: var(--screen-w);
-  /* 顶边留白 = 左右边距：机身 315、屏幕 240、外框 3 */
-  margin: 34.5px auto 0;
-  padding: 0;
-  border-radius: 5px;
-  background: #000;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 7%);
-  /* 画布四角必须跟随屏幕窗框的内圆角，否则 canvas 的直角/小圆角会从窗框边角露出。 */
-  overflow: hidden;
-}
-
-/* 屏幕窗框用覆盖层画，画布本身正好 240×320，不产生 0.975 倍的非整数缩放。 */
-.device__screen::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 3px solid #131217;
-  border-radius: inherit;
-  pointer-events: none;
+  width: calc(var(--screen-w) + var(--screen-frame) * 2);
+  margin: 31.5px auto 0;
+  padding: var(--screen-frame);
+  border-radius: var(--screen-radius);
+  background: #131217;
   box-shadow:
     inset 0 0 0 1px #000,
-    inset 0 2px 6px rgb(0 0 0 / 85%);
+    inset 0 2px 6px rgb(0 0 0 / 85%),
+    0 1px 0 rgb(255 255 255 / 7%);
 }
 
 .device__screen__host {
@@ -123,13 +117,13 @@
   height: auto;
   /* 画布内在宽高比跟随分辨率档案（176×208 / 240×320）。 */
   aspect-ratio: auto;
-  border-radius: inherit;
+  border-radius: calc(var(--screen-radius) - var(--screen-frame));
   background: #000;
   image-rendering: pixelated;
   touch-action: none;
 }
 
-/* FPS / IFPS 分两行放在机身顶部 34.5px 留白内，不遮挡屏幕也不超出机身。 */
+/* FPS / IFPS 分两行放在机身顶部 31.5px 留白内，不遮挡屏幕也不超出机身。 */
 .device__fps {
   position: absolute;
   top: 7px;
