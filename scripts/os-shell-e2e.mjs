@@ -626,10 +626,11 @@ try {
     return true;
   })()`);
   await delay(250);
-  const fpsShown = await evaluate(`(() => {
+  const fpsShown = await evaluate(`(async () => {
     const toggle = document.querySelector('.settings__switch[aria-labelledby="show-fps-label"]');
     if (!toggle) return null;
     toggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 100));
     return toggle.getAttribute("aria-checked");
   })()`);
   await delay(150);
@@ -640,7 +641,12 @@ try {
     return { left: style.left, right: style.right, top: style.top, text: el.textContent?.trim() ?? "" };
   })()`);
   console.log(`   FPS 开关：${fpsShown}，位置：left=${fpsPosition?.left}, right=${fpsPosition?.right}, top=${fpsPosition?.top}`);
-  if (!fpsPosition || fpsPosition.left === "auto" || fpsPosition.right !== "auto" || !/^FPS\s*\d+$/.test(fpsPosition.text)) {
+  if (
+    !fpsPosition ||
+    fpsPosition.left === "auto" ||
+    fpsPosition.top === "auto" ||
+    !/^FPS\s*\d+$/.test(fpsPosition.text)
+  ) {
     console.error("FPS 开启后应位于页面左上角且只显示模拟器 IFPS");
     process.exitCode = 1;
   }
@@ -785,6 +791,68 @@ try {
   console.log(`   清空后返回视图：${afterClearBack}`);
   if (afterClearBack !== "menu") {
     console.error("清空全部任务后返回应回到主菜单");
+    process.exitCode = 1;
+  }
+
+  console.log("8c. OS 设置页：应用排序在按时间 / 按名称间切换并持久化");
+  const sortState = await evaluate(`(async () => {
+    const os = window.__os;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // 直接塞入有明确启动时间的条目，避免依赖前面安装流程留下的应用数量。
+    const uid = "sort-test";
+    const seed = [
+      { midletName: "Zeta", lastLaunched: 300, midletIndex: 0 },
+      { midletName: "alpha", lastLaunched: 200, midletIndex: 1 },
+      { midletName: "Beta", lastLaunched: 100, midletIndex: 2 },
+    ];
+    for (const item of seed) {
+      await os.storage.putApp({
+        id: uid + ":" + item.midletIndex,
+        uid,
+        midletName: item.midletName,
+        vendor: "测试",
+        version: "1.0",
+        className: "HelloCanvas",
+        midletIndex: item.midletIndex,
+        installedAt: 1,
+        lastLaunched: item.lastLaunched,
+      });
+    }
+    await os.load();
+    os.shell.show("standby");
+    os.shell.handleKey(-7);
+    await wait(250);
+    const readItems = () => os.shell.snapshot().settings?.items ?? [];
+    const sortAt = () => readItems().findIndex((item) => item.key === "menuSort");
+    const before = readItems()[sortAt()]?.value ?? null;
+    const timeOrder = os.shell.apps.map((cell) => cell.label).filter((label) => ["Zeta", "alpha", "Beta"].includes(label));
+    os.shell.activate("settings", sortAt());
+    await wait(350);
+    const toggled = readItems()[sortAt()]?.value ?? null;
+    const nameOrder = os.shell.apps.map((cell) => cell.label).filter((label) => ["Zeta", "alpha", "Beta"].includes(label));
+    os.shell.handleKey(-7);
+    await wait(150);
+    os.shell.handleKey(-7);
+    await wait(250);
+    const reopened = readItems()[sortAt()]?.value ?? null;
+    os.shell.activate("settings", sortAt());
+    await wait(350);
+    const restored = readItems()[sortAt()]?.value ?? null;
+    os.shell.handleKey(-7);
+    for (const item of seed) await os.storage.deleteApp(uid + ":" + item.midletIndex);
+    await os.load();
+    return { before, toggled, reopened, restored, timeOrder, nameOrder };
+  })()`);
+  console.log(`   排序：${JSON.stringify(sortState)}`);
+  if (
+    sortState.before !== "按时间" ||
+    sortState.toggled !== "按名称" ||
+    sortState.reopened !== "按名称" ||
+    sortState.restored !== "按时间" ||
+    sortState.timeOrder.join(",") !== "Zeta,alpha,Beta" ||
+    sortState.nameOrder.join(",") !== "alpha,Beta,Zeta"
+  ) {
+    console.error("OS 设置页应用排序切换、持久化或按名称刷新菜单顺序未生效");
     process.exitCode = 1;
   }
 

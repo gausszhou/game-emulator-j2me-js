@@ -327,3 +327,27 @@ export async function listInstalled(storage: OsStorage): Promise<InstalledPackag
       return b.package.lastLaunched - a.package.lastLaunched;
     });
 }
+
+/** 菜单应用的排序方式。 */
+export type AppSort = "time" | "name";
+
+/**
+ * 按指定顺序排序应用列表，返回新数组，不改动入参。
+ *
+ * - `time`：最近启动的在前（与存储层默认顺序一致）；
+ * - `name`：按 MIDlet 名称的本地化顺序（中文按拼音），忽略大小写。
+ *
+ * 主键相等时用名称、uid 与 midletIndex 兜底，保证同一份数据每次排序结果一致。
+ */
+export function sortApps(apps: readonly AppRecord[], sort: AppSort): AppRecord[] {
+  const byName = (a: AppRecord, b: AppRecord): number =>
+    a.midletName.localeCompare(b.midletName, "zh-CN", { sensitivity: "base" }) ||
+    a.uid.localeCompare(b.uid) ||
+    a.midletIndex - b.midletIndex;
+  const compare =
+    sort === "name"
+      ? byName
+      : (a: AppRecord, b: AppRecord): number =>
+          b.lastLaunched - a.lastLaunched || byName(a, b);
+  return [...apps].sort(compare);
+}

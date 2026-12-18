@@ -1,8 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { compareVersions, inspectJar, install, InstallError, listInstalled, uninstall } from "../src/ams.ts";
+import {
+  compareVersions,
+  inspectJar,
+  install,
+  InstallError,
+  listInstalled,
+  sortApps,
+  uninstall,
+} from "../src/ams.ts";
 import { MemoryStorage } from "../src/memory.ts";
+import type { AppRecord } from "../src/types.ts";
 
 const ROMS = join(process.cwd(), ".tmp", "roms");
 const SAMPLES = [
@@ -38,6 +47,55 @@ describe("compareVersions", () => {
   it("无法解析的段按 0 处理，不抛异常", () => {
     expect(compareVersions("abc", "0")).toBe(0);
     expect(compareVersions("1.0-beta", "1.0")).toBe(0);
+  });
+});
+
+describe("sortApps", () => {
+  const app = (id: string, midletName: string, lastLaunched: number): AppRecord => ({
+    id,
+    uid: id,
+    midletName,
+    vendor: "测试",
+    version: "1.0",
+    className: "Main",
+    midletIndex: 0,
+    installedAt: 0,
+    lastLaunched,
+  });
+
+  it("按时间排序：最近启动的在前，时间相同按名称", () => {
+    const apps = [app("a", "Beta", 1), app("b", "Alpha", 3), app("c", "Gamma", 1)];
+    expect(sortApps(apps, "time").map((item) => item.midletName)).toEqual([
+      "Alpha",
+      "Beta",
+      "Gamma",
+    ]);
+  });
+
+  it("按名称排序：中文按拼音顺序", () => {
+    const apps = [app("c", "彩虹城堡", 9), app("a", "阿凡达", 2), app("b", "波波", 5)];
+    expect(sortApps(apps, "name").map((item) => item.midletName)).toEqual([
+      "阿凡达",
+      "波波",
+      "彩虹城堡",
+    ]);
+  });
+
+  it("按名称排序：英文忽略大小写", () => {
+    const apps = [app("b", "beta", 1), app("a", "Alpha", 5), app("c", "Gamma", 3)];
+    expect(sortApps(apps, "name").map((item) => item.midletName)).toEqual([
+      "Alpha",
+      "beta",
+      "Gamma",
+    ]);
+  });
+
+  it("返回新数组且同名时按 uid 稳定排序", () => {
+    const apps = [app("b", "同名", 2), app("a", "同名", 2)];
+    const sorted = sortApps(apps, "name");
+    expect(apps.map((item) => item.id)).toEqual(["b", "a"]);
+    expect(sorted.map((item) => item.id)).toEqual(["a", "b"]);
+    expect(sortApps([...sorted].reverse(), "name").map((item) => item.id)).toEqual(["a", "b"]);
   });
 });
 

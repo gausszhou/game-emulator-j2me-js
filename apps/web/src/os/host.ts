@@ -4,6 +4,8 @@ import {
   RuntimeSession,
   decodeIcon,
   resolveScreenSize,
+  sortApps,
+  type AppSort,
   type DecodedIcon,
   type ScreenSize,
   type SessionStorage,
@@ -119,6 +121,7 @@ export class OsHost {
   private pendingInstallConfirm: ((confirmed: boolean) => void) | undefined;
   private pendingInstallDismiss: (() => void) | undefined;
   private settingsLayout: "list" | "grid" = "list";
+  private settingsSort: AppSort = "time";
   private settingsLoaded = false;
   private screenSizeValue: ScreenSize;
   private deviceProfileValue: string;
@@ -403,14 +406,12 @@ export class OsHost {
 
   /** 从系统存储载入已安装应用，填进菜单。 */
   async load(): Promise<void> {
-    const apps = await this.storage.listApps();
-    this.apps = apps;
     if (!this.settingsLoaded) {
       this.settingsLoaded = true;
-      const saved = await this.storage.getSetting<"list" | "grid">("custom:menuLayout");
-      this.settingsLayout = saved === "grid" ? "grid" : "list";
-      this.shell.setMenuLayout(this.settingsLayout);
+      await this.loadDisplaySettings();
     }
+    const apps = sortApps(await this.storage.listApps(), this.settingsSort);
+    this.apps = apps;
     this.appIcons.clear();
     const cells = apps.map((app) => {
       // 菜单要的是解好的图标；原始 PNG/GIF 字节在这里解码一次。
@@ -826,6 +827,11 @@ export class OsHost {
         value: this.settingsLayout === "grid" ? "宫格" : "列表",
       },
       {
+        key: "menuSort",
+        label: "应用排序",
+        value: this.settingsSort === "name" ? "按名称" : "按时间",
+      },
+      {
         key: "appCount",
         label: "已安装应用",
         value: `${this.apps.length}`,
@@ -834,21 +840,38 @@ export class OsHost {
   }
 
   private async openSettings(): Promise<void> {
-    const saved = await this.storage.getSetting<"list" | "grid">("custom:menuLayout");
-    this.settingsLayout = saved === "grid" ? "grid" : "list";
-    this.shell.setMenuLayout(this.settingsLayout);
+    await this.loadDisplaySettings();
     this.shell.setSettings(this.settingsItems());
     this.shell.openSettings();
     this.needsPresent = true;
   }
 
   private async selectSetting(key: string): Promise<void> {
-    if (key !== "menuLayout") return;
-    this.settingsLayout = this.settingsLayout === "grid" ? "list" : "grid";
-    this.shell.setMenuLayout(this.settingsLayout);
-    await this.storage.setSetting("custom:menuLayout", this.settingsLayout);
+    if (key === "menuLayout") {
+      this.settingsLayout = this.settingsLayout === "grid" ? "list" : "grid";
+      this.shell.setMenuLayout(this.settingsLayout);
+      await this.storage.setSetting("custom:menuLayout", this.settingsLayout);
+    } else if (key === "menuSort") {
+      this.settingsSort = this.settingsSort === "time" ? "name" : "time";
+      await this.storage.setSetting("custom:menuSort", this.settingsSort);
+      // 重新载入应用并按新顺序刷新主菜单条目，`this.apps` 与 cells 的下标保持一致。
+      await this.load();
+    } else {
+      return;
+    }
     this.shell.setSettings(this.settingsItems());
     this.needsPresent = true;
+  }
+
+  /** 读取主菜单布局与排序设置（每次打开设置页也重读，避免多标签页过期）。 */
+  private async loadDisplaySettings(): Promise<void> {
+    const [layout, sort] = await Promise.all([
+      this.storage.getSetting<"list" | "grid">("custom:menuLayout"),
+      this.storage.getSetting<AppSort>("custom:menuSort"),
+    ]);
+    this.settingsLayout = layout === "grid" ? "grid" : "list";
+    this.settingsSort = sort === "name" ? "name" : "time";
+    this.shell.setMenuLayout(this.settingsLayout);
   }
 
   /**
