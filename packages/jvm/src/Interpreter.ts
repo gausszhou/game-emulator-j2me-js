@@ -68,6 +68,31 @@ interface Frame {
   pc: number;
 }
 
+interface ResolvedField {
+  readonly className: string;
+  readonly classFile: ClassFile | undefined;
+  readonly name: string;
+  readonly descriptor: string;
+  /** 静态字段槽位键（含真正声明类）。 */
+  readonly key: string;
+  /** 实例字段槽位键（对象 Map 里按名字+描述符存）。 */
+  readonly instanceKey: string;
+}
+
+interface MethodTarget {
+  readonly classFile: ClassFile;
+  readonly method: MethodInfo;
+}
+
+interface ResolvedMethodRef {
+  readonly className: string;
+  readonly name: string;
+  readonly descriptor: string;
+  readonly classFile: ClassFile | null;
+  readonly slots: number;
+  staticTarget?: MethodTarget | null;
+}
+
 /**
  * 字节码解释器（M1.3 起步版）。
  *
@@ -84,6 +109,11 @@ export class Interpreter {
   ];
   private activeThread = 0;
   private readonly initialized = new Set<string>();
+  /** 常量池字段/方法引用解析缓存：静态字节码引用只解析一次。 */
+  private readonly fieldRefCache = new WeakMap<ClassFile, Map<number, ResolvedField>>();
+  private readonly methodRefCache = new WeakMap<ClassFile, Map<number, ResolvedMethodRef>>();
+  /** 按接收者实际类缓存虚方法查找结果（类定义后不会变化）。 */
+  private readonly virtualLookupCache = new WeakMap<ClassFile, Map<string, MethodTarget>>();
   private lastReturn: number | undefined;
 
   /**
@@ -168,6 +198,8 @@ export class Interpreter {
   private yieldThrottles = 0;
   /** 本次切片是否已因忙等被中止。 */
   private yieldAbort = false;
+  /** 上一次 runSlice 是否因 serviceRepaints 忙等让出上限而中止。 */
+  private lastYieldAborted = false;
   private lastYieldReport = 0;
 
   /** 当前线程的调用栈（所有既有帧操作都隐式作用于活动线程）。 */
@@ -237,6 +269,11 @@ export class Interpreter {
       ].filter(Boolean);
       return `#${index} ${thread.name} [${flags.join(" ")}] depth=${thread.frames.length} at ${where}`;
     });
+  }
+
+  /** 上一次 runSlice 是否因 serviceRepaints 忙等让出上限而提前返回。 */
+  get lastSliceYielded(): boolean {
+    return this.lastYieldAborted;
   }
 
   /** 当前存活的 Java 线程数（含 main）。 */
@@ -559,6 +596,7 @@ export class Interpreter {
   runSlice(budget: number = INSTRUCTION_BUDGET): number {
     this.yieldsInSlice = 0;
     this.yieldAbort = false;
+    this.lastYieldAborted = false;
     try {
       return this.runSliceInner(budget);
     } finally {
@@ -566,6 +604,7 @@ export class Interpreter {
       // 否则紧接着的 paint/keyPressed/各类事件回调走 invokeNested 时，会因为
       // yieldAbort 仍为 true 而一条指令都不执行，却把待执行帧留在游戏线程栈上，
       // 下一拍再被 runSlice 中途打断——表现为画面只画一半、来回闪屏。
+      this.lastYieldAborted = this.yieldAbort;
       this.yieldAbort = false;
       this.yieldsInSlice = 0;
     }
@@ -1343,7 +1382,7 @@ export class Interpreter {
       case 0xb2: { // getstatic
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const field = this.resolveField(frame, index);
-        this.ensureInitialized(this.runtime.requireClass(field.className));
+        this.ensureInitialized(field.classFile ?? this.runtime.requireClass(field.className));
         if (field.descriptor === "J" || field.descriptor === "D") {
           this.pushLong(stack, this.runtime.getStatic(field.key), this.runtime.getStatic(`${field.key}$lo`));
         } else {
@@ -1356,7 +1395,7 @@ export class Interpreter {
       case 0xb3: { // putstatic
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const field = this.resolveField(frame, index);
-        this.ensureInitialized(this.runtime.requireClass(field.className));
+        this.ensureInitialized(field.classFile ?? this.runtime.requireClass(field.className));
         if (field.descriptor === "J" || field.descriptor === "D") {
           const low = stack.pop() ?? 0;
           const high = stack.pop() ?? 0;
@@ -1379,7 +1418,7 @@ export class Interpreter {
           this.raiseJava("java/lang/NullPointerException", "空指针：getfield", pc);
           return;
         }
-        const key = `${field.name}:${field.descriptor}`;
+        const key = field.instanceKey;
         if (field.descriptor === "J" || field.descriptor === "D") {
           this.pushLong(stack, this.runtime.getField(receiver, key), this.runtime.getField(receiver, `${key}$lo`));
         } else {
@@ -1392,7 +1431,7 @@ export class Interpreter {
       case 0xb5: { // putfield
         const index = (code[pc + 1] << 8) | code[pc + 2];
         const field = this.resolveField(frame, index);
-        const key = `${field.name}:${field.descriptor}`;
+        const key = field.instanceKey;
         let value: number;
         let low: number | undefined;
         if (field.descriptor === "J" || field.descriptor === "D") {
@@ -1414,12 +1453,17 @@ export class Interpreter {
 
       case 0xb8: { // invokestatic
         const index = (code[pc + 1] << 8) | code[pc + 2];
-        const { className, name, descriptor } = this.resolveMethodRef(frame, index);
+        const ref = this.resolveMethodRef(frame, index);
+        const { className, name, descriptor } = ref;
         this.noteWatch(frame, `${className}.${name}`);
 
-        const classFile = this.runtime.requireClass(className);
+        const classFile = ref.classFile ?? this.runtime.requireClass(className);
         this.ensureInitialized(classFile);
-        const resolved = this.lookupMethodInHierarchy(classFile, name, descriptor);
+        let resolved = ref.staticTarget;
+        if (resolved === undefined) {
+          resolved = this.lookupMethodInHierarchy(classFile, name, descriptor) ?? null;
+          ref.staticTarget = resolved;
+        }
         if (!resolved) {
           this.raiseJava(
             "java/lang/NoSuchMethodError",
@@ -1439,7 +1483,7 @@ export class Interpreter {
         }
         if (resolved.classFile !== classFile) this.ensureInitialized(resolved.classFile);
 
-        const slots = argumentSlots(descriptor);
+        const slots = ref.slots;
         const args: number[] = [];
         for (let i = 0; i < slots; i += 1) {
           args.push(stack.pop() ?? 0);
@@ -1490,9 +1534,10 @@ export class Interpreter {
 
       case 0xb7: { // invokespecial
         const index = (code[pc + 1] << 8) | code[pc + 2];
-        const { className, name, descriptor } = this.resolveMethodRef(frame, index);
+        const ref = this.resolveMethodRef(frame, index);
+        const { className, name, descriptor } = ref;
 
-        const slots = argumentSlots(descriptor);
+        const slots = ref.slots;
         const args = new Array<number>(slots + 1).fill(0);
         for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
         args[0] = stack.pop() ?? 0;
@@ -1503,9 +1548,13 @@ export class Interpreter {
           return;
         }
 
-        const classFile = this.runtime.requireClass(className);
+        const classFile = ref.classFile ?? this.runtime.requireClass(className);
         this.ensureInitialized(classFile);
-        const resolved = this.lookupMethodInHierarchy(classFile, name, descriptor);
+        let resolved = ref.staticTarget;
+        if (resolved === undefined) {
+          resolved = this.lookupMethodInHierarchy(classFile, name, descriptor) ?? null;
+          ref.staticTarget = resolved;
+        }
         if (!resolved) {
           this.raiseJava(
             "java/lang/NoSuchMethodError",
@@ -1527,10 +1576,11 @@ export class Interpreter {
 
       case 0xb6: { // invokevirtual
         const index = (code[pc + 1] << 8) | code[pc + 2];
-        const { className, name, descriptor } = this.resolveMethodRef(frame, index);
+        const ref = this.resolveMethodRef(frame, index);
+        const { className, name, descriptor } = ref;
         this.noteWatch(frame, `${className}.${name}`);
 
-        const slots = argumentSlots(descriptor);
+        const slots = ref.slots;
         const args = new Array<number>(slots + 1).fill(0);
         for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
         args[0] = stack.pop() ?? 0;
@@ -1542,7 +1592,7 @@ export class Interpreter {
         }
 
         const receiverClass = this.classOf(args[0]);
-        const target = this.lookupVirtual(receiverClass, name, descriptor);
+        const target = this.lookupVirtualCached(receiverClass, name, descriptor);
         if (!target) {
           this.raiseJava(
             "java/lang/NoSuchMethodError",
@@ -1612,9 +1662,10 @@ export class Interpreter {
 
       case 0xb9: { // invokeinterface
         const index = (code[pc + 1] << 8) | code[pc + 2];
-        const { name, descriptor } = this.resolveMethodRef(frame, index);
+        const ref = this.resolveMethodRef(frame, index);
+        const { name, descriptor } = ref;
 
-        const slots = argumentSlots(descriptor);
+        const slots = ref.slots;
         const args = new Array<number>(slots + 1).fill(0);
         for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
         args[0] = stack.pop() ?? 0;
@@ -1626,7 +1677,7 @@ export class Interpreter {
         }
 
         const receiverClass = this.classOf(args[0]);
-        const target = this.lookupVirtual(receiverClass, name, descriptor);
+        const target = this.lookupVirtualCached(receiverClass, name, descriptor);
         if (!target) {
           this.raiseJava(
             "java/lang/NoSuchMethodError",
@@ -2589,9 +2640,9 @@ export class Interpreter {
     className: string,
     name: string,
     descriptor: string,
-  ): string | undefined {
+  ): ClassFile | undefined {
     const visited = new Set<string>();
-    const visit = (currentName: string): string | undefined => {
+    const visit = (currentName: string): ClassFile | undefined => {
       if (visited.has(currentName)) return undefined;
       visited.add(currentName);
       const classFile = this.runtime.getClass(currentName);
@@ -2601,7 +2652,7 @@ export class Interpreter {
           (field) => field.name === name && field.descriptor === descriptor,
         )
       ) {
-        return currentName;
+        return classFile;
       }
       // 规范顺序：先父接口，再父类。
       for (const iface of classFile.interfaces) {
@@ -2613,11 +2664,16 @@ export class Interpreter {
     return visit(className);
   }
 
-  private resolveField(
-    frame: Frame,
-    index: number,
-  ): { className: string; name: string; descriptor: string; key: string } {
-    const pool = frame.classFile.constantPool;
+  private resolveField(frame: Frame, index: number): ResolvedField {
+    const owner = frame.classFile;
+    let cache = this.fieldRefCache.get(owner);
+    if (!cache) {
+      cache = new Map();
+      this.fieldRefCache.set(owner, cache);
+    }
+    const cached = cache.get(index);
+    if (cached) return cached;
+    const pool = owner.constantPool;
     const entry = pool.entry(index);
     if (entry.tag !== 9 || entry.classIndex === undefined || entry.nameAndTypeIndex === undefined) {
       throw new Error(this.context(frame, `常量池 ${index} 不是 Fieldref`));
@@ -2626,21 +2682,30 @@ export class Interpreter {
     const nameAndType = pool.entry(entry.nameAndTypeIndex);
     const name = pool.utf8(nameAndType.nameIndex ?? 0);
     const descriptor = pool.utf8(nameAndType.nameAndTypeIndex ?? 0);
-    const className =
-      this.fieldDeclaringClass(referencedClass, name, descriptor) ?? referencedClass;
-    return {
+    const declaring = this.fieldDeclaringClass(referencedClass, name, descriptor);
+    const className = declaring?.name ?? referencedClass;
+    const resolved: ResolvedField = {
       className,
+      classFile: declaring ?? this.runtime.getClass(referencedClass),
       name,
       descriptor,
       key: this.runtime.staticKey(className, name, descriptor),
+      instanceKey: `${name}:${descriptor}`,
     };
+    cache.set(index, resolved);
+    return resolved;
   }
 
-  private resolveMethodRef(
-    frame: Frame,
-    index: number,
-  ): { className: string; name: string; descriptor: string } {
-    const pool = frame.classFile.constantPool;
+  private resolveMethodRef(frame: Frame, index: number): ResolvedMethodRef {
+    const owner = frame.classFile;
+    let cache = this.methodRefCache.get(owner);
+    if (!cache) {
+      cache = new Map();
+      this.methodRefCache.set(owner, cache);
+    }
+    const cached = cache.get(index);
+    if (cached) return cached;
+    const pool = owner.constantPool;
     const entry = pool.entry(index);
     if (
       (entry.tag !== 10 && entry.tag !== 11) ||
@@ -2653,7 +2718,15 @@ export class Interpreter {
     const nameAndType = pool.entry(entry.nameAndTypeIndex);
     const name = pool.utf8(nameAndType.nameIndex ?? 0);
     const descriptor = pool.utf8(nameAndType.nameAndTypeIndex ?? 0);
-    return { className, name, descriptor };
+    const resolved: ResolvedMethodRef = {
+      className,
+      name,
+      descriptor,
+      classFile: this.runtime.getClass(className) ?? null,
+      slots: argumentSlots(descriptor),
+    };
+    cache.set(index, resolved);
+    return resolved;
   }
 
   /**
@@ -2749,6 +2822,24 @@ export class Interpreter {
       current = current.superName ? this.runtime.getClass(current.superName) : undefined;
     }
     return undefined;
+  }
+
+  private lookupVirtualCached(
+    classFile: ClassFile,
+    name: string,
+    descriptor: string,
+  ): MethodTarget | undefined {
+    let cache = this.virtualLookupCache.get(classFile);
+    if (!cache) {
+      cache = new Map();
+      this.virtualLookupCache.set(classFile, cache);
+    }
+    const key = `${name}${descriptor}`;
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const found = this.lookupVirtual(classFile, name, descriptor);
+    if (found) cache.set(key, found);
+    return found;
   }
 
   private findVirtual(

@@ -85,6 +85,15 @@ export interface RuntimeSessionOptions {
 /** 应用的可观测状态，供 Shell 决定画什么。 */
 export type SessionState = "created" | "running" | "paused" | "destroyed";
 
+/** 单拍内推进应用线程的 CPU 预算；与 Web 直接模式保持一致。 */
+const FRAME_RUN_BUDGET_MS = 8;
+const MAX_FRAME_SLICES = 32;
+
+function elapsedNow(): number {
+  const perf = (globalThis as { performance?: { now?: () => number } }).performance;
+  return typeof perf?.now === "function" ? perf.now() : Date.now();
+}
+
 export class RuntimeSession {
   readonly record: PackageRecord;
   readonly app: AppRecord;
@@ -258,9 +267,14 @@ export class RuntimeSession {
     this.paintedInLastStep = false;
     if (this.state !== "running" || !this.interpreter) return false;
     const interpreter = this.interpreter;
-    // 与 Web 直接运行模式一致：每拍使用解释器默认预算，而不是放大预算，
-    // 否则同一款游戏在 OS 外壳里会比直接运行时快一截。
-    interpreter.runSlice();
+    // 与 Web 直接运行模式一致：在单帧 CPU 预算内连续切片推进，
+    // 线程睡着、忙等让出或超时就停，避免固定 10k 指令饿死动作游戏。
+    const startedAt = elapsedNow();
+    for (let slices = 0; slices < MAX_FRAME_SLICES; slices += 1) {
+      const executed = interpreter.runSlice();
+      if (executed === 0 || interpreter.lastSliceYielded) break;
+      if (elapsedNow() - startedAt >= FRAME_RUN_BUDGET_MS) break;
+    }
     this.display.dispatchEvents(interpreter);
     // 只有 MIDlet 请求过 repaint 才真正回调 paint，避免每拍空转重绘。
     if (this.display.repaintRequested) {

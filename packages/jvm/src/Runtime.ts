@@ -588,5 +588,6 @@ export class Runtime {
 }
 
 function normalize(name: string): string {
-  return name.replace(/\./g, "/");
+  // 字节码里的内部类名本来就带 `/`；只有宿主/清单传入的点分名才需要转换。
+  return name.includes(".") ? name.replace(/\./g, "/") : name;
 }

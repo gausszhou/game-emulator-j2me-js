@@ -43,6 +43,7 @@
 | [ADR-0037](./0037-micro3d-gles2-webgl2-backend.md) | Micro3D 可选 WebGL2（GLES2）后端：CPU 顶点准备 + GPU 光栅/纹理/混合，失败回退软件 | 接受 |
 | [ADR-0038](./0038-rendering-pipeline-optimizations.md) | 渲染管线优化：OS 按脏标记上屏、WebGL 直传隐藏 canvas、文本 LRU 缓存、共享源图与 drawRegion 快路径 | 接受 |
 | [ADR-0039](./0039-micro3d-shared-context-direct-composite.md) | Micro3D 共享 WebGL2 上下文直接合成：持久 FBO 纹理 + 透明 2D 叠加层，按需回写与 GameCanvas flush 迁移 | 接受 |
+| [ADR-0040](./0040-interpreter-hotpath-and-frame-budget.md) | 解释器热路径缓存与宿主帧内多切片：按需读钟、常量池/虚方法解析缓存、8ms 帧内连续切片 | 接受 |
 
 ## 写作约定
 

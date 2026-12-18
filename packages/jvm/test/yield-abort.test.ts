@@ -106,6 +106,7 @@ describe("runSlice 的让出中止不泄漏到切片之后", () => {
     interpreter.runSlice(10_000);
     const depthAfterSlice = interpreter.callDepth;
     expect(depthAfterSlice).toBeGreaterThan(0);
+    expect(interpreter.lastSliceYielded).toBe(true);
 
     interpreter.invokeNested(handle, "mark", "()V");
     expect(runtime.getField(handle, "marks:I")).toBe(1);
@@ -114,5 +115,6 @@ describe("runSlice 的让出中止不泄漏到切片之后", () => {
     // 下一拍正常从上次中断处继续，执行完剩余指令后线程帧清空。
     interpreter.runSlice(10_000);
     expect(interpreter.callDepth).toBe(0);
+    expect(interpreter.lastSliceYielded).toBe(false);
   });
 });

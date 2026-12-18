@@ -9,6 +9,12 @@
 
 ### Fixed 修复
 
+- **解释器热路径与游戏帧率**：
+  `Interpreter.runSliceInner` 只在 `sleepUntil !== 0` 时读 `Date.now()`（到期清零），不再每条字节码调用时钟；
+  按 `ClassFile` + 常量池下标缓存字段/方法引用解析（声明类、静态/实例槽位键、参数槽数、调用目标）与虚方法查找结果；
+  `Runtime.normalize` 对已是 `/` 分隔的内部类名跳过正则替换；
+  Web 直接模式与 `RuntimeSession.step()` 改为单帧 8ms CPU 预算内连续切片（上限 32 次），线程不可运行或 `serviceRepaints` 忙等让出即停，并暴露 `Interpreter.lastSliceYielded`。
+  真实套件（狂野飙车 3/4）实测解释器占用与加载/动画帧率明显改善（ADR-0040）。
 - **同步回调步数上限误判正常渲染**：将 `Interpreter` 单次同步回调（`paint` / `<init>` / `<clinit>`）的步数上限从 8M 提高到 64M。
   狂野飙车 4 在加载界面单次 `paint` 会逐像素生成 154 张精灵图（约 2200 万条字节码），旧上限会把它误判为死循环并关闭应用；新上限保留死循环保护，同时容纳这类真实长计算。
 

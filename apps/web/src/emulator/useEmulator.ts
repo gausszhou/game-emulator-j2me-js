@@ -75,6 +75,16 @@ interface LastBoot {
   index: number;
 }
 
+/**
+ * 单个 rAF 内推进 Java 线程的 CPU 预算（毫秒）。
+ *
+ * 固定 10k 字节码/帧对带工作线程的动作游戏太少（60Hz 下仅 600k 字节码/秒，
+ * 一帧绘制要跨越多个 rAF）；但放成固定大预算又会在忙等线程上卡住宿主。
+ * 宿主改为在时间预算内连续切片，额度用完或线程睡着/让出就停。
+ */
+const FRAME_RUN_BUDGET_MS = 8;
+const MAX_FRAME_SLICES = 32;
+
 export function useEmulator(
   screenHost: Ref<HTMLElement | null>,
   options: { readonly onError?: (error: unknown) => void } = {},
@@ -344,6 +354,16 @@ export function useEmulator(
     cancelAnimationFrame(frameId);
   }
 
+  /** 在单帧 CPU 预算内连续推进 Java 线程；线程睡着、忙等让出或超时就停。 */
+  function runSliceForFrame(vm: Interpreter): void {
+    const startedAt = performance.now();
+    for (let slices = 0; slices < MAX_FRAME_SLICES; slices += 1) {
+      const executed = vm.runSlice();
+      if (executed === 0 || vm.lastSliceYielded) return;
+      if (performance.now() - startedAt >= FRAME_RUN_BUDGET_MS) return;
+    }
+  }
+
   function frame(): void {
     if (!host || !interpreter) return;
     if (host.destroyed) {
@@ -369,7 +389,7 @@ export function useEmulator(
     if (!paused.value) {
       try {
         host.dispatchEvents(interpreter);
-        interpreter.runSlice();
+        runSliceForFrame(interpreter);
       } catch (error) {
         fail(error);
         return;
