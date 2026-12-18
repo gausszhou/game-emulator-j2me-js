@@ -129,10 +129,10 @@
   touch-action: none;
 }
 
-/* FPS 放在机身顶部留白里，不再占用机身外部的垂直空间。 */
+/* FPS 放在机身顶部留白里，不再占用机身外部的垂直空间；垂直居中于左上圆角。 */
 .device__fps {
   position: absolute;
-  top: 9px;
+  top: 15px;
   left: 14px;
   z-index: 3;
   margin: 0;
