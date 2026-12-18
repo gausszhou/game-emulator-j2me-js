@@ -1,4 +1,5 @@
 import { ArgumentError, Graphics, JavaError } from "./Graphics.ts";
+import { syncPixelBuffer } from "./Canvas2DGraphics.ts";
 import { isGif, decodeGif } from "./gif.ts";
 import { isJpeg, decodeJpeg } from "./jpeg.ts";
 import { decodePng } from "./png.ts";
@@ -29,7 +30,7 @@ export function checkImageDimensions(width: number, height: number): void {
 export class Image {
   readonly width: number;
   readonly height: number;
-  readonly pixels: Uint8ClampedArray;
+  private readonly pixelData: Uint8ClampedArray;
   private readonly mutable: boolean;
   private graphics: Graphics | null = null;
   /** 运行时侧缓存的 Graphics 句柄，避免每帧分配。 */
@@ -43,8 +44,14 @@ export class Image {
   ) {
     this.width = width;
     this.height = height;
-    this.pixels = pixels;
+    this.pixelData = pixels;
     this.mutable = mutable;
+  }
+
+  /** 像素缓冲；挂接隐藏 Canvas2D 后端时，读取前按需从 canvas 回读。 */
+  get pixels(): Uint8ClampedArray {
+    syncPixelBuffer(this);
+    return this.pixelData;
   }
 
   static createImage(width: number, height: number): Image;

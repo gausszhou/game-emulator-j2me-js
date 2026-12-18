@@ -8,6 +8,7 @@ import {
   applyDeviceProfile,
   type RecordStorage,
   type AudioSink,
+  type M3dRenderBackend,
   type M3gRenderBackend,
   type DeviceProfile,
   type PersistedStore,
@@ -77,6 +78,8 @@ export interface RuntimeSessionOptions {
   readonly services?: HostServices;
   /** 可选 M3G GPU 渲染后端（Web 宿主注入 WebGL2；无头环境省略走软件光栅器）。 */
   readonly m3gBackend?: M3gRenderBackend;
+  /** 可选 Micro3D GPU 渲染后端（Web 宿主注入 WebGL2；无头环境省略走软件光栅器）。 */
+  readonly m3dBackend?: M3dRenderBackend;
 }
 
 /** 应用的可观测状态，供 Shell 决定画什么。 */
@@ -94,6 +97,8 @@ export class RuntimeSession {
   private state: SessionState = "created";
   private fullscreen = false;
   private screenSize: ScreenSize;
+  /** 最近一次 step() 是否真正回调了应用显示渲染；宿主据此决定 OS 是否上屏。 */
+  private paintedInLastStep = false;
 
   constructor(options: RuntimeSessionOptions) {
     this.record = options.record;
@@ -116,6 +121,7 @@ export class RuntimeSession {
       options.pimStorageName ?? options.record.uid,
       options.services,
       options.m3gBackend,
+      options.m3dBackend,
     );
 
     // 全屏切换：应用调 setFullScreenMode 时改尺寸，并让 Shell 知道要重排。
@@ -238,12 +244,18 @@ export class RuntimeSession {
     });
   }
 
+  /** 最近一次 step() 是否产生了新的应用画面（没有 repaint 请求时为 false）。 */
+  get paintedLastStep(): boolean {
+    return this.paintedInLastStep;
+  }
+
   /**
    * 推进一帧：执行字节码 → 分发输入 → 渲染。
    *
    * 返回应用是否仍然存活（自己 `notifyDestroyed` 之后就返回 false）。
    */
   step(): boolean {
+    this.paintedInLastStep = false;
     if (this.state !== "running" || !this.interpreter) return false;
     const interpreter = this.interpreter;
     // 与 Web 直接运行模式一致：每拍使用解释器默认预算，而不是放大预算，
@@ -251,7 +263,10 @@ export class RuntimeSession {
     interpreter.runSlice();
     this.display.dispatchEvents(interpreter);
     // 只有 MIDlet 请求过 repaint 才真正回调 paint，避免每拍空转重绘。
-    if (this.display.repaintRequested) this.display.render(interpreter);
+    if (this.display.repaintRequested) {
+      this.display.render(interpreter);
+      this.paintedInLastStep = true;
+    }
     if (this.display.destroyed) {
       // 应用自己 notifyDestroyed 时 display 已标记销毁；这里补做宿主侧清场
       // （幂等：音频已停、事件队列已清空，不会再调 destroyApp）。

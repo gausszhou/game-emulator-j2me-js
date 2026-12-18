@@ -10,6 +10,7 @@ import {
 } from "@gausszhou/j2me-cldc";
 import { Font } from "./Font.ts";
 import { Graphics, JavaError } from "./Graphics.ts";
+import { markPixelBufferDirty } from "./Canvas2DGraphics.ts";
 import { Image, checkImageDimensions } from "./Image.ts";
 import { Surface, type DeviceSink, type FileStorage, type HostServices, type PimStorage } from "@gausszhou/j2me-pal";
 import { installGame } from "./Game.ts";
@@ -22,6 +23,7 @@ import { installLegacyVendor } from "./LegacyVendor.ts";
 import { installVendor } from "./Vendor.ts";
 import { installM3g } from "./m3g/index.ts";
 import type { M3gRenderBackend } from "./m3g/backend.ts";
+import type { M3dRenderBackend } from "./m3d/backend.ts";
 import { installM3d } from "./m3d/index.ts";
 import {
   clearMediaEvents,
@@ -211,6 +213,8 @@ export class DisplayHost {
   readonly services: HostServices | undefined;
   /** 可选 M3G GPU 渲染后端；未注入时由软件光栅器处理。 */
   readonly m3gBackend: M3gRenderBackend | undefined;
+  /** 可选 Micro3D GPU 渲染后端（WebGL2）；未注入时由软件光栅器处理。 */
+  readonly m3dBackend: M3dRenderBackend | undefined;
   /** FullCanvas 自动请求的全屏状态，切换回普通界面时要恢复。 */
   autoFullScreen = false;
   /** GameCanvas 的按键位图（Canvas.*_PRESSED）。 */
@@ -291,6 +295,7 @@ export class DisplayHost {
     pimStorageName?: string,
     services?: HostServices,
     m3gBackend?: M3gRenderBackend,
+    m3dBackend?: M3dRenderBackend,
   ) {
     this.width = width;
     this.height = height;
@@ -303,6 +308,7 @@ export class DisplayHost {
     this.pimStorageName = pimStorageName;
     this.services = services;
     this.m3gBackend = m3gBackend;
+    this.m3dBackend = m3dBackend;
     this.surface = new Surface(width, height);
     this.graphics = new Graphics(this.surface);
     this.uiGraphics = new Graphics(this.surface);
@@ -1358,7 +1364,7 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   installSensor(runtime, host.services?.sensor);
   installLegacyVendor(runtime, host.audio, host.device);
   installM3g(runtime, host.m3gBackend);
-  installM3d(runtime);
+  installM3d(runtime, host.m3dBackend);
 
   for (const [name, value] of CANVAS_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(CANVAS, name, "I"), value);
@@ -4333,6 +4339,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
         target[index + 3] = processAlpha ? (argb >>> 24) & 0xff : 255;
       }
     }
+    markPixelBufferDirty(image);
     return runtime_.allocateNative(IMAGE, image);
   });
   runtime.registerNative(IMAGE, "getRGB", "([IIIIIII)V", (runtime_, args) => {

@@ -9,6 +9,7 @@ import {
 } from "@gausszhou/j2me-cldc";
 import type { AudioSink, MediaBackend, MediaVideoFrame } from "@gausszhou/j2me-pal";
 import { parseMidi } from "./midi.ts";
+import { markPixelBufferDirty } from "./Canvas2DGraphics.ts";
 import { normalizeFsPath, readVirtualFile, writeVirtualFile } from "./FileSystem.ts";
 import { encodePng } from "./png.ts";
 
@@ -402,6 +403,7 @@ function drawVideoFrame(
 ): void {
   if (width <= 0 || height <= 0 || frame.width <= 0 || frame.height <= 0) return;
   const targetPixels = target.pixels;
+  markPixelBufferDirty(target);
   const sourcePixels = frame.pixels;
   for (let row = 0; row < height; row += 1) {
     const ty = y + row;

@@ -39,6 +39,10 @@
 | [ADR-0033](./0033-gpu-overlay-and-host-owned-canvas.md) | GPU 透明叠加层标记、M3G 后端热切换槽、context lost 回落与宿主持有 canvas 的 2D 回落 | 接受 |
 | [ADR-0034](./0034-webgl-m3g-vertex-shader-and-vbo-cache.md) | M3G WebGL2 顶点着色器变换/光照、静态 VBO/IBO 缓存与几何 revision 失效 | 接受 |
 | [ADR-0035](./0035-explicit-webgl1-webgl2-renderer-setting.md) | 渲染器设置区分 WebGL1 / WebGL2，显式版本只探测对应上下文，旧值 `webgl` 兼容映射为 `webgl2` | 接受 |
+| [ADR-0036](./0036-browser-2d-hidden-canvas2d-backend.md) | 浏览器 2D 改走隐藏 Canvas2D 后端：按需像素回读/上传、隐藏 canvas 直接上屏与 GameCanvas 复制 | 接受 |
+| [ADR-0037](./0037-micro3d-gles2-webgl2-backend.md) | Micro3D 可选 WebGL2（GLES2）后端：CPU 顶点准备 + GPU 光栅/纹理/混合，失败回退软件 | 接受 |
+| [ADR-0038](./0038-rendering-pipeline-optimizations.md) | 渲染管线优化：OS 按脏标记上屏、WebGL 直传隐藏 canvas、文本 LRU 缓存、共享源图与 drawRegion 快路径 | 接受 |
+| [ADR-0039](./0039-micro3d-shared-context-direct-composite.md) | Micro3D 共享 WebGL2 上下文直接合成：持久 FBO 纹理 + 透明 2D 叠加层，按需回写与 GameCanvas flush 迁移 | 接受 |
 
 ## 写作约定
 

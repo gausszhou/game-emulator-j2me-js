@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { sharpenGlyphs, slantGlyphs, type GlyphBuffer } from "../src/emulator/textPainter.ts";
+import {
+  BoundedCache,
+  sharpenGlyphs,
+  slantGlyphs,
+  type GlyphBuffer,
+} from "../src/emulator/textPainter.ts";
 
 /**
  * 点阵字体的粗体和斜体必须在位图上做。
@@ -57,5 +62,47 @@ describe("点阵字形：斜体", () => {
     slantGlyphs(image);
     expect(image.width).toBe(8);
     expect(image.height).toBe(12);
+  });
+});
+
+describe("字形缓存：条目与像素双上限", () => {
+  it("超过条目上限时淘汰最久未使用的条目", () => {
+    const cache = new BoundedCache<string>(2, 100, () => 1);
+    cache.set("a", "A");
+    cache.set("b", "B");
+    expect(cache.get("a")).toBe("A");
+    cache.set("c", "C");
+    expect(cache.size).toBe(2);
+    expect(cache.get("b")).toBeUndefined();
+    expect(cache.get("a")).toBe("A");
+    expect(cache.get("c")).toBe("C");
+  });
+
+  it("超过像素上限时淘汰旧条目，超大条目不入缓存", () => {
+    const evicted: number[] = [];
+    const cache = new BoundedCache<number>(10, 100, (value) => value, (value) => evicted.push(value));
+    cache.set("a", 60);
+    cache.set("b", 60);
+    expect(cache.size).toBe(1);
+    expect(cache.get("a")).toBeUndefined();
+    expect(cache.get("b")).toBe(60);
+    expect(evicted).toEqual([60]);
+
+    cache.set("huge", 101);
+    expect(cache.get("huge")).toBeUndefined();
+    expect(cache.cost).toBe(60);
+    // 未入缓存的超大值不触发清理回调，调用方仍可当帧使用该值。
+    expect(evicted).toEqual([60]);
+  });
+
+  it("clear 清空条目与代价并回调清理", () => {
+    const evicted: string[] = [];
+    const cache = new BoundedCache<string>(4, 100, () => 1, (value) => evicted.push(value));
+    cache.set("a", "A");
+    cache.set("b", "B");
+    cache.clear();
+    expect(cache.size).toBe(0);
+    expect(cache.cost).toBe(0);
+    expect(evicted).toEqual(["A", "B"]);
   });
 });

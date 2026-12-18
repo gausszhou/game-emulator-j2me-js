@@ -1,4 +1,9 @@
 import { Font } from "./Font.ts";
+import {
+  getOrCreateCanvasGraphics,
+  markPixelBufferDirty,
+  type CanvasGraphicsBackend,
+} from "./Canvas2DGraphics.ts";
 import type { Image } from "./Image.ts";
 
 /**
@@ -39,7 +44,9 @@ export interface PixelBuffer {
   readonly height: number;
   readonly pixels: Uint8ClampedArray;
   /** 仅 Surface 支持：GPU 直接合成时的透明叠加层标记。 */
-  readonly overlay?: boolean;
+  overlay?: boolean;
+  /** 叠加层被 CPU 2D 绘制改写过的脏标记；仅供 GPU 后端合成。 */
+  overlayDirty?: boolean;
 }
 
 /**
@@ -103,11 +110,32 @@ export class Graphics {
   private font = Font.getDefaultFont();
   /** 全局透明度，0 全透明、255 不透明；默认 255。 */
   private alpha = 255;
+  /** 宿主注入 Canvas2D 工厂后懒创建的隐藏 canvas 后端；Node 路径保持 null。 */
+  private canvasBackend: CanvasGraphicsBackend | null | undefined;
 
   constructor(surface: PixelBuffer) {
     this.surface = surface;
     this.clipWidth = surface.width;
     this.clipHeight = surface.height;
+  }
+
+  /**
+   * 取得当前绘制应使用的 Canvas2D 后端。
+   *
+   * GPU 直接合成时的透明叠加层必须留在 CPU 像素缓冲（供 WebGL 呈现器按
+   * source-over 与场景纹理合成），此时回退逐像素路径并标记像素已变更。
+   */
+  private backendForDraw(): CanvasGraphicsBackend | null {
+    if (this.surface.overlay) {
+      if (this.surface.overlayDirty !== undefined) this.surface.overlayDirty = true;
+      if (this.canvasBackend) markPixelBufferDirty(this.surface);
+      return null;
+    }
+    if (this.canvasBackend === undefined) {
+      this.canvasBackend = getOrCreateCanvasGraphics(this.surface);
+    }
+    this.canvasBackend?.prepareCanvas();
+    return this.canvasBackend;
   }
 
   /**
@@ -188,6 +216,11 @@ export class Graphics {
       throw new ArgumentError(
         `copyArea 源区域越界：(${deviceSrcX},${deviceSrcY},${width},${height}) / ${this.surface.width}×${this.surface.height}`,
       );
+    }
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.copyArea(deviceSrcX, deviceSrcY, width, height, deviceDstX, deviceDstY, this);
+      return;
     }
     const snapshot: number[] = [];
     const pixels = this.surface.pixels;
@@ -293,6 +326,11 @@ export class Graphics {
   fillRect(x: number, y: number, width: number, height: number): void {
     const left = x + this.translateX;
     const top = y + this.translateY;
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.fillRect(left, top, width, height, this);
+      return;
+    }
     this.fillDeviceRect(left, top, width, height);
   }
 
@@ -315,6 +353,11 @@ export class Graphics {
     const top = y + this.translateY;
     const spanX = width + 1;
     const spanY = height + 1;
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.drawRect(left, top, width, height, this);
+      return;
+    }
     this.fillDeviceRect(left, top, spanX, 1);
     this.fillDeviceRect(left, top + spanY - 1, spanX, 1);
     this.fillDeviceRect(left, top, 1, spanY);
@@ -326,6 +369,11 @@ export class Graphics {
     let y = y1 + this.translateY;
     const endX = x2 + this.translateX;
     const endY = y2 + this.translateY;
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.drawLine(x, y, endX, endY, this);
+      return;
+    }
 
     const dx = Math.abs(endX - x);
     const dy = Math.abs(endY - y);
@@ -438,6 +486,11 @@ export class Graphics {
     filled: boolean,
   ): void {
     if (width <= 0 || height <= 0) return;
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.arc(x, y, width, height, startAngle, arcAngle, filled, this);
+      return;
+    }
     const centerX = x + width / 2 + this.translateX;
     const centerY = y + height / 2 + this.translateY;
     const radiusX = width / 2;
@@ -502,6 +555,11 @@ export class Graphics {
     filled: boolean,
   ): void {
     if (width <= 0 || height <= 0) return;
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.roundRect(x, y, width, height, arcWidth, arcHeight, filled, this);
+      return;
+    }
     const left = x + this.translateX;
     const top = y + this.translateY;
     const radiusX = Math.max(0, Math.min(arcWidth, width) / 2);
@@ -559,6 +617,11 @@ export class Graphics {
 
     const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     if (area === 0) return;
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.fillTriangle(ax, ay, bx, by, cx, cy, this);
+      return;
+    }
     const sign = Math.sign(area);
 
     for (let y = minY; y <= maxY; y += 1) {
@@ -660,6 +723,11 @@ export class Graphics {
     else if ((anchor & Graphics.BOTTOM) !== 0) deviceY -= image.height;
     else if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(image.height / 2);
 
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.drawImage(image, deviceX, deviceY, this);
+      return;
+    }
     const source = image.pixels;
     for (let sy = 0; sy < image.height; sy += 1) {
       for (let sx = 0; sx < image.width; sx += 1) {
@@ -748,6 +816,11 @@ export class Graphics {
     else if ((anchor & Graphics.BOTTOM) !== 0) deviceY -= this.font.getHeight();
     else if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(this.font.getHeight() / 2);
 
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.drawString(text, deviceX, deviceY, this);
+      return;
+    }
     const painter = Font.getTextPainter();
     if (!painter) return;
     painter.paint(this.surface, text, deviceX, deviceY, this.getPaintColor(), this.font, {
@@ -788,6 +861,11 @@ export class Graphics {
         `drawRGB 的像素数组越界：[${minIndex}, ${maxIndex}] / ${data.length}`,
       );
     }
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.drawRGB(data, offset, scanlength, x, y, width, height, processAlpha, this);
+      return;
+    }
     for (let row = 0; row < height; row += 1) {
       const ty = y + row + this.translateY;
       for (let column = 0; column < width; column += 1) {
@@ -826,7 +904,8 @@ export class Graphics {
     if (!Number.isInteger(transform) || transform < 0 || transform > 7) {
       throw new ArgumentError(`drawRegion 的变换非法：${transform}`);
     }
-    if (image.pixels === this.surface.pixels) {
+    const backend = this.backendForDraw();
+    if ((image as unknown) === (this.surface as unknown) || (!backend && image.pixels === this.surface.pixels)) {
       throw new ArgumentError("drawRegion 的源图不能与绘制目标相同");
     }
     if (
@@ -852,6 +931,10 @@ export class Graphics {
     if ((anchor & Graphics.VCENTER) !== 0) deviceY -= Math.floor(outHeight / 2);
     else if ((anchor & Graphics.BOTTOM) !== 0) deviceY -= outHeight;
 
+    if (backend) {
+      backend.drawRegion(image, srcX, srcY, width, height, transform, deviceX, deviceY, this);
+      return;
+    }
     const source = image.pixels;
     for (let dy = 0; dy < outHeight; dy += 1) {
       for (let dx = 0; dx < outWidth; dx += 1) {
@@ -887,6 +970,11 @@ export class Graphics {
 
   /** 清成给定颜色（含 alpha 255），不受裁剪影响。 */
   clear(rgb = 0x000000): void {
+    const backend = this.backendForDraw();
+    if (backend) {
+      backend.clear(rgb);
+      return;
+    }
     const red = (rgb >> 16) & 0xff;
     const green = (rgb >> 8) & 0xff;
     const blue = rgb & 0xff;

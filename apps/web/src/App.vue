@@ -2,7 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import KeymapPanel from "./components/KeymapPanel.vue";
+import ErrorDialog from "./components/ErrorDialog.vue";
 import ToolIcon from "./components/ToolIcon.vue";
+import { diagnostics } from "@gausszhou/j2me";
+import { errorSummary, formatErrorReport, type ErrorDetails } from "./errorReport.ts";
 import { useEmulator } from "./emulator/useEmulator.ts";
 import { useLibrary } from "./useLibrary.ts";
 import type { SampleGame } from "./samples.ts";
@@ -55,6 +58,27 @@ function showToast(message: string): void {
  * OS 外壳模式（S3）：默认进入 Symbian 待机/菜单，拖入 JAR 变成「安装」。
  * `?os=0` 退回直接全屏运行；`?jar=` 仍保持快速试玩直达。
  */
+const errorDetails = ref<ErrorDetails | null>(null);
+
+/** 记录并弹出可复制的错误报告；相同错误不重复刷新弹窗内容。 */
+function showError(error: unknown, context = "运行游戏"): void {
+  const summary = errorSummary(error);
+  if (errorDetails.value?.summary === summary && errorDetails.value.context === context) return;
+  errorDetails.value = {
+    summary,
+    context,
+    report: formatErrorReport(error, {
+      context,
+      diagnosticsText: diagnostics.dump(),
+    }),
+  };
+  status.value = `错误：${summary}`;
+}
+
+function closeErrorDialog(): void {
+  errorDetails.value = null;
+}
+
 const startupParams = new URLSearchParams(window.location.search);
 const osMode = ref(
   startupParams.get("os") === "1" ||
@@ -100,7 +124,9 @@ const {
   loadJar,
   running,
   canvas,
-} = useEmulator(screenHost);
+} = useEmulator(screenHost, {
+  onError: (error) => showError(error, "运行游戏"),
+});
 
 const activeProfile = computed(() => resolveDeviceProfile(deviceProfile.value));
 
@@ -114,7 +140,7 @@ const library = useLibrary({
     loadJar(name, bytes);
   },
   onError: (error) => {
-    status.value = `错误：${error instanceof Error ? error.message : String(error)}`;
+    showError(error, "导入游戏");
   },
 });
 
@@ -367,7 +393,8 @@ function onOsKeyDown(event: KeyboardEvent): void {
   if (!osMode.value || !osHost) return;
   if (
     document.documentElement.classList.contains("settings-open") ||
-    document.documentElement.classList.contains("keymap-open")
+    document.documentElement.classList.contains("keymap-open") ||
+    document.documentElement.classList.contains("error-dialog-open")
   ) {
     return;
   }
@@ -383,7 +410,8 @@ function onOsKeyUp(event: KeyboardEvent): void {
   if (!osMode.value || !osHost) return;
   if (
     document.documentElement.classList.contains("settings-open") ||
-    document.documentElement.classList.contains("keymap-open")
+    document.documentElement.classList.contains("keymap-open") ||
+    document.documentElement.classList.contains("error-dialog-open")
   ) {
     return;
   }
@@ -397,8 +425,14 @@ function onMidletChange(event: Event): void {
   selectMidlet(Number((event.target as HTMLSelectElement).value));
 }
 
+/** 工具栏入口：任何模式下都显式打开文件选择器（直接模式运行中也可换 JAR）。 */
+function openFilePicker(): void {
+  fileInput.value?.click();
+}
+
+/** 直接模式未运行时点击空白屏幕的快捷入口：运行中保留屏幕点击给游戏。 */
 function pickFile(): void {
-  if (!running.value) fileInput.value?.click();
+  if (!running.value) openFilePicker();
 }
 
 async function importFile(file: File): Promise<void> {
@@ -408,7 +442,7 @@ async function importFile(file: File): Promise<void> {
       const result = await osHost.install(bytes);
       if (result !== "failed" && result !== "cancelled") await library.refresh();
     } catch (error) {
-      status.value = `错误：${error instanceof Error ? error.message : String(error)}`;
+      showError(error, "安装游戏");
     }
     return;
   }
@@ -451,7 +485,7 @@ onMounted(async () => {
         showToast(`后台任务过多，已关闭「${name}」`);
       },
       onError: (error) => {
-        status.value = `错误：${error instanceof Error ? error.message : String(error)}`;
+        showError(error, "OS 模式运行游戏");
       },
     });
     osHost.start();
@@ -503,6 +537,14 @@ function onWindowDrop(event: DragEvent): void {
     <div class="device-stage">
       <header class="toolbar">
         <div class="toolbar__actions">
+          <button
+            type="button"
+            aria-label="选择 JAR 文件"
+            title="选择 JAR 文件（也可拖入）"
+            @click="openFilePicker"
+          >
+            <ToolIcon name="file" />
+          </button>
           <button
             type="button"
             class="corner-tool"
@@ -713,6 +755,14 @@ function onWindowDrop(event: DragEvent): void {
 
     <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>
 
-    <input ref="fileInput" type="file" accept=".jar" hidden @change="onFileChange" />
+    <ErrorDialog v-if="errorDetails" :details="errorDetails" @close="closeErrorDialog" />
+
+    <input
+      ref="fileInput"
+      type="file"
+      accept=".jar,application/java-archive"
+      hidden
+      @change="onFileChange"
+    />
   </main>
 </template>

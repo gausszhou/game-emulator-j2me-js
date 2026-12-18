@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Graphics, Surface, setCanvas2DFactory } from "@gausszhou/j2me";
 import {
   createFramePresenter,
   presenterPreferenceForRendererMode,
@@ -40,6 +41,7 @@ function makeCanvas(gl: "none" | "throw" = "none") {
 }
 
 afterEach(() => {
+  setCanvas2DFactory(null);
   vi.unstubAllGlobals();
 });
 
@@ -177,5 +179,177 @@ describe("2D 回落呈现", () => {
     presenter.dispose();
     presenter.present(surface, "none");
     expect(context.lastImage).toBe(last);
+  });
+});
+
+describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
+  function makeFakeGl() {
+    const calls: Array<{ name: string; args: unknown[] }> = [];
+    const constants: Record<string, number> = {
+      TEXTURE_2D: 3553,
+      TEXTURE0: 33984,
+      RGBA: 6408,
+      UNSIGNED_BYTE: 5121,
+      RGBA8: 32856,
+      COMPILE_STATUS: 35713,
+      LINK_STATUS: 35714,
+      ARRAY_BUFFER: 34962,
+      FLOAT: 5126,
+      TRIANGLE_STRIP: 5,
+      FRAMEBUFFER: 36160,
+      DEPTH_TEST: 2929,
+      CULL_FACE: 2884,
+      SCISSOR_TEST: 3089,
+      BLEND: 3042,
+    };
+    const gl = new Proxy(
+      {},
+      {
+        get(_target, prop: string | symbol) {
+          if (typeof prop !== "string") return undefined;
+          if (prop in constants) return constants[prop];
+          return (...args: unknown[]) => {
+            calls.push({ name: prop, args });
+            if (prop.startsWith("create")) return { id: calls.length };
+            if (prop === "getShaderParameter" || prop === "getProgramParameter") return true;
+            if (prop === "getShaderInfoLog" || prop === "getProgramInfoLog") return "";
+            if (prop === "getAttribLocation") return 0;
+            if (prop === "getUniformLocation") return {};
+            return undefined;
+          };
+        },
+      },
+    );
+    return { gl: gl as unknown as WebGL2RenderingContext, calls };
+  }
+
+  function installFake2dFactory(getPixels: () => Uint8ClampedArray): {
+    readonly canvas: { width: number; height: number };
+  } {
+    let canvasRef: { width: number; height: number } = { width: 0, height: 0 };
+    const context = {
+      get canvas() {
+        return canvasRef;
+      },
+      fillStyle: "",
+      strokeStyle: "",
+      font: "",
+      textAlign: "left",
+      textBaseline: "top",
+      globalAlpha: 1,
+      globalCompositeOperation: "source-over",
+      lineWidth: 1,
+      imageSmoothingEnabled: false,
+      save() {},
+      restore() {},
+      createImageData(width: number, height: number) {
+        return { width, height, data: new Uint8ClampedArray(width * height * 4) };
+      },
+      putImageData() {},
+      fillRect() {},
+      getImageData(_x: number, _y: number, width: number, height: number) {
+        return { width, height, data: getPixels() };
+      },
+    };
+    setCanvas2DFactory({
+      createSurface(width, height) {
+        canvasRef = { width, height };
+        return {
+          canvas: canvasRef,
+          context: context as never,
+        };
+      },
+    });
+    return {
+      get canvas() {
+        return canvasRef;
+      },
+    };
+  }
+
+  it("存在隐藏 canvas 时直接上传 canvas，不触发 getImageData / surface.pixels", () => {
+    let readback = false;
+    const factory = installFake2dFactory(() => {
+      readback = true;
+      return new Uint8ClampedArray(8);
+    });
+    const surface = new Surface(2, 1);
+    new Graphics(surface).clear(0x112233);
+    const hidden = factory.canvas;
+    const { gl, calls } = makeFakeGl();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => gl,
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLCanvasElement;
+    const presenter = createFramePresenter(canvas, "webgl2");
+    expect(presenter.kind).toBe("webgl2");
+
+    presenter.present(surface, "none");
+
+    expect(readback).toBe(false);
+    const upload = calls.find((call) => call.name === "texImage2D");
+    expect(upload?.args).toHaveLength(6);
+    expect(upload?.args[5]).toBe(hidden);
+    presenter.dispose();
+  });
+
+  it("overlay 透明叠加层仍从像素缓冲上传，不复用隐藏 canvas", () => {
+    let readback = false;
+    installFake2dFactory(() => {
+      readback = true;
+      return new Uint8ClampedArray([1, 2, 3, 4, 5, 6, 7, 8]);
+    });
+    const surface = new Surface(2, 1);
+    new Graphics(surface).clear(0x112233);
+    surface.overlay = true;
+    const { gl, calls } = makeFakeGl();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => gl,
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLCanvasElement;
+    const presenter = createFramePresenter(canvas, "webgl2");
+    vi.stubGlobal("ImageData", FakeImageData);
+
+    presenter.present(surface, "none");
+
+    expect(readback).toBe(true);
+    const upload = calls.find((call) => call.name === "texImage2D");
+    expect(upload?.args).toHaveLength(9);
+    expect(upload?.args[8]).toBeInstanceOf(Uint8Array);
+    presenter.dispose();
+  });
+
+  it("GPU 帧 flipY 会打开合成 shader 的 uFlipBaseY", () => {
+    const { gl, calls } = makeFakeGl();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => gl,
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLCanvasElement;
+    const presenter = createFramePresenter(canvas, "webgl2");
+    const surface: PixelSurface = {
+      width: 2,
+      height: 1,
+      pixels: new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 0]),
+      overlay: true,
+    };
+    presenter.present(surface, "none", {
+      gl: gl as unknown as WebGL2RenderingContext,
+      texture: {} as WebGLTexture,
+      width: 2,
+      height: 1,
+      flipY: true,
+    });
+    const flip = calls.find((call) => call.name === "uniform1i" && call.args[1] === 1);
+    expect(flip).toBeDefined();
+    presenter.dispose();
   });
 });

@@ -1,4 +1,4 @@
-import { Font, type TextClip, type TextPainter } from "@gausszhou/j2me";
+import { Font, type Canvas2DContext, type TextClip, type TextPainter } from "@gausszhou/j2me";
 import { publicUrl } from "../publicUrl.ts";
 import type { FontRenderMode } from "./fontRender.ts";
 import { DEFAULT_FONT_SIZE, type FontSize } from "./fontSize.ts";
@@ -200,6 +200,83 @@ export function slantGlyphs(image: GlyphBuffer): void {
   }
 }
 
+/** 按条目数 + 代价（像素数）双上限淘汰的 LRU 缓存。 */
+export class BoundedCache<V> {
+  private readonly entries = new Map<string, { readonly value: V; readonly cost: number }>();
+  private readonly maxEntries: number;
+  private readonly maxCost: number;
+  private readonly costOf: (value: V) => number;
+  private readonly onEvict: ((value: V) => void) | undefined;
+  private totalCost = 0;
+
+  constructor(
+    maxEntries: number,
+    maxCost: number,
+    costOf: (value: V) => number,
+    onEvict?: (value: V) => void,
+  ) {
+    this.maxEntries = maxEntries;
+    this.maxCost = maxCost;
+    this.costOf = costOf;
+    this.onEvict = onEvict;
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  get cost(): number {
+    return this.totalCost;
+  }
+
+  get(key: string): V | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    // 刷新 LRU 顺序：Map 迭代顺序即插入顺序。
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.value;
+  }
+
+  set(key: string, value: V): void {
+    const cost = Math.max(0, this.costOf(value));
+    const existing = this.entries.get(key);
+    if (existing) {
+      this.entries.delete(key);
+      this.totalCost -= existing.cost;
+      if (existing.value !== value) this.onEvict?.(existing.value);
+    }
+    if (cost > this.maxCost) {
+      // 单条就超过像素预算：不缓存，但保留调用方手里的值可用（不能在这里清理）。
+      return;
+    }
+    while (
+      this.entries.size > 0 &&
+      (this.entries.size >= this.maxEntries || this.totalCost + cost > this.maxCost)
+    ) {
+      const oldestKey = this.entries.keys().next().value as string | undefined;
+      if (oldestKey === undefined) break;
+      const oldest = this.entries.get(oldestKey);
+      this.entries.delete(oldestKey);
+      if (!oldest) continue;
+      this.totalCost -= oldest.cost;
+      this.onEvict?.(oldest.value);
+    }
+    this.entries.set(key, { value, cost });
+    this.totalCost += cost;
+  }
+
+  clear(): void {
+    for (const entry of this.entries.values()) this.onEvict?.(entry.value);
+    this.entries.clear();
+    this.totalCost = 0;
+  }
+}
+
+/** 点阵/浏览器字形缓存上限：避免分数、计时器等动态文本无限堆积。 */
+export const GLYPH_CACHE_MAX_ENTRIES = 256;
+export const GLYPH_CACHE_MAX_PIXELS = 1_000_000;
+
 /** 按模式与字号创建 Canvas 文字绘制器；默认点阵字体、14px 字号。 */
 export function createCanvasTextPainter(
   mode: FontRenderMode = "pixel",
@@ -208,7 +285,21 @@ export function createCanvasTextPainter(
 ): TextPainter {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  const cache = new Map<string, ImageData>();
+  const cache = new BoundedCache<ImageData>(
+    GLYPH_CACHE_MAX_ENTRIES,
+    GLYPH_CACHE_MAX_PIXELS,
+    (image) => image.width * image.height,
+  );
+  /** Canvas2D 路径的着色字形画布缓存：key 含文本/字体/颜色。 */
+  const tintedCache = new BoundedCache<HTMLCanvasElement>(
+    GLYPH_CACHE_MAX_ENTRIES,
+    GLYPH_CACHE_MAX_PIXELS,
+    (element) => element.width * element.height,
+    (element) => {
+      element.width = 0;
+      element.height = 0;
+    },
+  );
 
   if (mode === "pixel") {
     ensurePixelFont();
@@ -218,7 +309,10 @@ export function createCanvasTextPainter(
         document.fonts.load(`${size}px ${family}`, "新的故事"),
       ),
     )
-      .then(() => cache.clear())
+      .then(() => {
+        cache.clear();
+        tintedCache.clear();
+      })
       .catch(() => undefined);
   }
 
@@ -339,6 +433,58 @@ export function createCanvasTextPainter(
     return glyphs;
   }
 
+  function glyphsFor(text: string, font: Font): ImageData | undefined {
+    const cacheKey = `${mode}|${text}|${font.face}:${font.size}:${font.style & 0x0f}`;
+    let glyphs = cache.get(cacheKey);
+    if (!glyphs) {
+      context!.font = fontSpec(sizeFor(font), font);
+      glyphs = render(text, font);
+      if (!glyphs) return undefined;
+      cache.set(cacheKey, glyphs);
+    }
+    return glyphs;
+  }
+
+  function paintCanvas(
+    target: Canvas2DContext,
+    text: string,
+    x: number,
+    y: number,
+    rgb: number,
+    font: Font,
+    _clip?: TextClip,
+  ): void {
+    if (!context || text.length === 0) return;
+    const glyphs = glyphsFor(text, font);
+    if (!glyphs) return;
+    const tintKey = `${mode}|${text}|${font.face}:${font.size}:${font.style & 0x0f}|${rgb >>> 0}`;
+    let tinted = tintedCache.get(tintKey);
+    if (!tinted) {
+      tinted = document.createElement("canvas");
+      tinted.width = glyphs.width;
+      tinted.height = glyphs.height;
+      const tintedContext = tinted.getContext("2d");
+      if (!tintedContext) return;
+      const image = tintedContext.createImageData(glyphs.width, glyphs.height);
+      const red = (rgb >>> 16) & 0xff;
+      const green = (rgb >>> 8) & 0xff;
+      const blue = rgb & 0xff;
+      const source = glyphs.data;
+      const output = image.data;
+      for (let index = 0; index < source.length; index += 4) {
+        const alpha = source[index + 3] ?? 0;
+        if (alpha === 0) continue;
+        output[index] = red;
+        output[index + 1] = green;
+        output[index + 2] = blue;
+        output[index + 3] = alpha;
+      }
+      tintedContext.putImageData(image, 0, 0);
+      tintedCache.set(tintKey, tinted);
+    }
+    target.drawImage(tinted, x, y);
+  }
+
   function paint(
     buffer: { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray },
     text: string,
@@ -349,14 +495,8 @@ export function createCanvasTextPainter(
     clip?: TextClip,
   ): void {
     if (!context || text.length === 0) return;
-    const cacheKey = `${mode}|${text}|${font.face}:${font.size}:${font.style & 0x0f}`;
-    let glyphs = cache.get(cacheKey);
-    if (!glyphs) {
-      context.font = fontSpec(sizeFor(font), font);
-      glyphs = render(text, font);
-      if (!glyphs) return;
-      cache.set(cacheKey, glyphs);
-    }
+    const glyphs = glyphsFor(text, font);
+    if (!glyphs) return;
 
     const clipX = clip?.x ?? 0;
     const clipY = clip?.y ?? 0;
@@ -405,5 +545,5 @@ export function createCanvasTextPainter(
     }
   }
 
-  return { measure, charWidth, height, baseline, paint };
+  return { measure, charWidth, height, baseline, paint, paintCanvas };
 }

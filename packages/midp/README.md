@@ -15,8 +15,9 @@ J2ME 模拟器的 **MIDP 层**：MIDlet 生命周期、LCDUI（`Display` / `Canv
 | RMS | `RecordStore` 全 API、持久化适配器、RecordEnumeration / 过滤器 / 排序器 / RecordListener |
 | Media | `Manager` / `Player` 状态机、PlayerListener 事件队列、WAV/MIDI/SP-MIDI/TTL、音频控制器、编码音频经宿主解码；`capture://` 采集定位器、协议/类型查询；Video/Record 支持 PAL `MediaBackend` 帧/截图/生命周期/跳转/录制与输出流/虚拟盘写入 |
 | JSR-75 / 82 / 120 / 256 | FileConnection 虚拟盘 + `FileStorage`、PIM 联系人/事件/待办字段、vCard/vCalendar 与 `PimStorage`、蓝牙/传感器/WMA 本地回环或 PAL `HostServices` 注入；WMA 支持 `sms://`/`mms://`/`cbs://` 地址端口路由、MMS 仅 multipart、CBS 只收与编码感知分片 |
-| M3G / M3D | JSR-184 M3G 软件光栅器三档；M3D 独立模块（MBAC/MTRA 解析、骨骼动画、光照/卡通着色、材质 colorkey/blend、sphere map 近似、裁剪、线段/点/点精灵与软件光栅化） |
+| M3G / M3D | JSR-184 M3G 软件光栅器三档 + 可选 `M3gRenderBackend`；M3D 独立模块（MBAC/MTRA 解析、骨骼动画、光照/卡通着色、材质 colorkey/blend、sphere map 近似、裁剪、线段/点/点精灵与软件光栅化）+ 可选 `M3dRenderBackend`（Web 宿主提供 WebGL2 实现；共享呈现器上下文时直接合成，不逐帧回读） |
 | 事件 | `Display.callSerially` 与媒体事件队列；`keyPressed` / `keyReleased` 由宿主注入 |
+| 浏览器 Canvas2D | 宿主可安装 `Canvas2DGraphics` 隐藏 canvas 后端：`Graphics` 原语直接走 Canvas2D，`Surface.pixels` 按需回读，不可变源图缓存跨目标共享并支持 `drawRegion` 恒等快路径（ADR-0036 / ADR-0038） |
 
 ## 快速使用
 
@@ -100,6 +101,8 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 - 蓝牙/传感器/WMA 真实硬件能力由宿主 `HostServices` 注入，默认走无硬件/本地回环降级；
 - PIM 支持联系人/事件/待办（vCard/vCalendar 与 `PimStorage` 持久化）；完整时区/重复规则、扩展字段与其他串行格式未实现；
 - M3D 的 sphere map 等细节为近似，真实样本未公开/加密资源字段仍可读降级；
+- M3D 支持宿主注入可选 `M3dRenderBackend`（Web 宿主提供 WebGL2 实现，浏览器可用 `?m3d=webgl` / `?m3d=software` 切换；共享 WebGL2 呈现器时由 FBO 纹理直接合成、CPU 2D 作为透明叠加层，失败/释放时按需回写软件基线，见 ADR-0037 / ADR-0039）；
+  无后端或后端失败时自动回落软件光栅器，Node 与测试仍走软件基线；
 - M3G 支持宿主注入可选 `M3gRenderBackend`（Web 宿主提供 WebGL2 实现，浏览器可用 `?m3g=webgl` / `?m3g=software` 切换，见 ADR-0031/0034）；
   核心另导出 `prepareM3gBackendGeometry` / `prepareM3gBackendTextures` / `prepareM3gBackendLighting`
   供后端缓存静态几何并在顶点着色器完成变换/光照，核心仍保持 DOM-free。

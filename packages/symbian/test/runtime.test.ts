@@ -232,10 +232,22 @@ describe("RuntimeSession：启动与帧推进", () => {
     session.start();
     const alive = session.step();
     expect(alive).toBe(true);
+    expect(session.paintedLastStep).toBe(true);
 
     const pixels = session.surface.pixels;
     const at = (10 * SCREEN.width + 10) * 4;
     expect([pixels[at], pixels[at + 1], pixels[at + 2]]).toEqual([0, 255, 0]);
+    session.destroy();
+  });
+
+  it("没有 repaint 请求的 step 不标记 paintedLastStep", () => {
+    const { session } = makeSession();
+    session.start();
+    expect(session.paintedLastStep).toBe(false);
+    session.step();
+    expect(session.paintedLastStep).toBe(true);
+    session.step();
+    expect(session.paintedLastStep).toBe(false);
     session.destroy();
   });
 

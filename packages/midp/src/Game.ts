@@ -1,8 +1,10 @@
 import { ClassFile, ConstantPool, JavaException, type MethodInfo, type Runtime } from "@gausszhou/j2me-cldc";
 import { Graphics } from "./Graphics.ts";
+import { copyCanvas2D, markPixelBufferDirty } from "./Canvas2DGraphics.ts";
 import { Surface } from "@gausszhou/j2me-pal";
 import type { Image } from "./Image.ts";
 import type { M3gRenderBackend } from "./m3g/backend.ts";
+import type { M3dRenderBackend } from "./m3d/backend.ts";
 
 /**
  * MIDP 2.0 `lcdui.game` 的游戏层（M4）。
@@ -92,6 +94,8 @@ export interface GameCanvasHost {
   repaintRequested: boolean;
   /** 可选 M3G 后端：flushGraphics 时迁移 GPU 帧关联。 */
   readonly m3gBackend?: M3gRenderBackend;
+  /** 可选 Micro3D 后端：flushGraphics 时迁移直接合成 GPU 帧关联。 */
+  readonly m3dBackend?: M3dRenderBackend;
 }
 
 export function installGame(
@@ -261,7 +265,16 @@ export function installGame(
     return undefined;
   });
   runtime.registerNative(GAME_CANVAS, "flushGraphics", "()V", (_runtime, args) => {
-    const source = surfaceFor(args[0]).pixels;
+    const sourceSurface = surfaceFor(args[0]);
+    if (
+      !sourceSurface.overlay &&
+      (!host.m3gBackend || host.m3gBackend.kind === "none") &&
+      copyCanvas2D(sourceSurface, host.surface)
+    ) {
+      host.repaintRequested = true;
+      return undefined;
+    }
+    const source = sourceSurface.pixels;
     const target = host.surface.pixels;
     // 整块 RGBA 缓冲直接走 TypedArray 原生拷贝：3D/高分游戏每帧都会 flush，
     // 逐元素循环会占掉明显的一截帧时间（DevTools profile 里约四分之一）。
@@ -272,7 +285,9 @@ export function installGame(
       target.set(source.length === length ? source : source.subarray(0, length));
       if (target.length > length) target.fill(0, length);
     }
+    markPixelBufferDirty(host.surface);
     host.m3gBackend?.transferGpuFrame?.(source, target, host.surface);
+    host.m3dBackend?.transferGpuFrame?.(source, target, host.surface);
     host.repaintRequested = true;
     return undefined;
   });

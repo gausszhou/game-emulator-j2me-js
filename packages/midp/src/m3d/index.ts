@@ -8,6 +8,14 @@ import {
   type Runtime,
 } from "@gausszhou/j2me-cldc";
 import { Graphics } from "../Graphics.ts";
+import { markPixelBufferDirty } from "../Canvas2DGraphics.ts";
+import type {
+  M3dBackendPrimitive,
+  M3dBackendSurface,
+  M3dBackendVertex,
+  M3dRenderBackend,
+  M3dRenderFrame,
+} from "./backend.ts";
 import {
   affineTransform,
   emptyMbacModel,
@@ -810,6 +818,15 @@ function writePixel(
   pixels[target + 3] = 255;
 }
 
+interface M3dDrawFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: Uint8ClampedArray;
+  readonly depth: Float32Array | null;
+  /** 非 null 时只收集 GPU 图元，不执行 CPU 逐像素光栅化。 */
+  readonly primitives: M3dBackendPrimitive[] | null;
+}
+
 interface DrawOptions {
   mat?: number;
   clip?: ClipRect | null;
@@ -817,16 +834,96 @@ interface DrawOptions {
   skipThirdEdge?: boolean;
 }
 
+function createDrawFrame(
+  surface: { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray },
+  collect: boolean,
+): M3dDrawFrame {
+  const pixels = surface.pixels;
+  return {
+    width: surface.width,
+    height: surface.height,
+    pixels,
+    depth: collect ? null : new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY),
+    primitives: collect ? [] : null,
+  };
+}
+
+const M3D_BACKENDS = new WeakMap<Runtime, M3dRenderBackend>();
+
+function m3dBackendOf(runtime: Runtime): M3dRenderBackend | undefined {
+  return M3D_BACKENDS.get(runtime);
+}
+
+function submitM3dFrame(
+  backend: M3dRenderBackend,
+  frame: M3dDrawFrame,
+  surface: object,
+): boolean {
+  if (!frame.primitives) return false;
+  const renderFrame: M3dRenderFrame = {
+    target: {
+      width: frame.width,
+      height: frame.height,
+      pixels: frame.pixels,
+      surface: surface as M3dBackendSurface,
+    },
+    primitives: frame.primitives,
+  };
+  try {
+    if (backend.renderFrame(renderFrame)) {
+      markPixelBufferDirty(surface);
+      return true;
+    }
+  } catch (error) {
+    diagnostics.warn("m3d", "M3D GPU 后端渲染失败，回落软件光栅器", {
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+  // 直接合成的旧 GPU 帧必须先回写，否则软件回退只会在空的叠加层上继续画。
+  backend.releaseGpuFrame?.(frame.pixels);
+  return false;
+}
+
+function backendVertex(point: Projected, tint: number): M3dBackendVertex {
+  return {
+    x: point.x,
+    y: point.y,
+    z: point.z,
+    u: point.u,
+    v: point.v,
+    shade: point.shade ?? 1,
+    nx: point.nx ?? 0,
+    ny: point.ny ?? 0,
+    nz: point.nz ?? 1,
+    tint,
+  };
+}
+
 function drawTriangle(
-  surface: { pixels: Uint8ClampedArray; width: number; height: number },
+  frame: M3dDrawFrame,
   a: Projected,
   b: Projected,
   c: Projected,
   tint: number,
   texture: TextureData | null,
-  depth: Float32Array | null,
   options?: DrawOptions,
 ): void {
+  if (frame.primitives) {
+    frame.primitives.push({
+      kind: "triangle",
+      a: backendVertex(a, tint),
+      b: backendVertex(b, tint),
+      c: backendVertex(c, tint),
+      texture,
+      sphere: options?.sphere ?? null,
+      material: options?.mat ?? 0,
+      clip: options?.clip ?? null,
+      skipThirdEdge: options?.skipThirdEdge ?? false,
+    });
+    return;
+  }
+  const surface = frame;
+  const depth = frame.depth;
   const clip = options?.clip ?? null;
   const mat = options?.mat ?? 0;
   const sphere = options?.sphere ?? null;
@@ -911,13 +1008,26 @@ function drawTriangle(
 }
 
 function drawLine(
-  surface: { pixels: Uint8ClampedArray; width: number; height: number },
+  frame: M3dDrawFrame,
   a: Projected,
   b: Projected,
   tint: number,
-  depth: Float32Array | null,
   options?: DrawOptions,
 ): void {
+  if (frame.primitives) {
+    frame.primitives.push({
+      kind: "line",
+      a: backendVertex(a, tint),
+      b: backendVertex(b, tint),
+      texture: null,
+      sphere: null,
+      material: options?.mat ?? 0,
+      clip: options?.clip ?? null,
+    });
+    return;
+  }
+  const surface = frame;
+  const depth = frame.depth;
   const clip = options?.clip ?? null;
   const mat = options?.mat ?? 0;
   const r = (tint >> 16) & 0xff;
@@ -947,12 +1057,24 @@ function drawLine(
 }
 
 function drawPoint(
-  surface: { pixels: Uint8ClampedArray; width: number; height: number },
+  frame: M3dDrawFrame,
   point: Projected,
   tint: number,
-  depth: Float32Array | null,
   options?: DrawOptions,
 ): void {
+  if (frame.primitives) {
+    frame.primitives.push({
+      kind: "point",
+      a: backendVertex(point, tint),
+      texture: null,
+      sphere: null,
+      material: options?.mat ?? 0,
+      clip: options?.clip ?? null,
+    });
+    return;
+  }
+  const surface = frame;
+  const depth = frame.depth;
   const clip = options?.clip ?? null;
   const mat = options?.mat ?? 0;
   const x = Math.round(point.x);
@@ -970,6 +1092,7 @@ function drawPoint(
 }
 
 function drawPointSprite(
+  frame: M3dDrawFrame,
   layout: LayoutState,
   centerX: number,
   centerY: number,
@@ -977,8 +1100,6 @@ function drawPointSprite(
   params: readonly number[],
   texture: TextureData | null,
   tint: number,
-  surface: { pixels: Uint8ClampedArray; width: number; height: number },
-  depth: Float32Array | null,
   clip: ClipRect | null,
   mat: number,
 ): void {
@@ -1033,11 +1154,12 @@ function drawPointSprite(
     shade: 1,
   }));
   const options: DrawOptions = { mat, clip, sphere: null };
-  drawTriangle(surface, projected[0]!, projected[1]!, projected[2]!, tint, texture, depth, options);
-  drawTriangle(surface, projected[0]!, projected[2]!, projected[3]!, tint, texture, depth, options);
+  drawTriangle(frame, projected[0]!, projected[1]!, projected[2]!, tint, texture, options);
+  drawTriangle(frame, projected[0]!, projected[2]!, projected[3]!, tint, texture, options);
 }
 
 function drawPrimitives(
+  frame: M3dDrawFrame,
   layout: LayoutState,
   x: number,
   y: number,
@@ -1049,9 +1171,7 @@ function drawPrimitives(
   textureCoords: readonly number[],
   colors: readonly number[],
   texture: TextureData | null,
-  surface: { pixels: Uint8ClampedArray; width: number; height: number },
 ): void {
-  const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
   const kind = (command & 0xff000000) >>> 0;
   const pattr = command & 0xff;
   const numVtx =
@@ -1168,7 +1288,7 @@ function drawPrimitives(
         applyNormal(b, n);
         applyNormal(c, n);
       }
-      drawTriangle(surface, a, b, c, tint, texture, depth, {
+      drawTriangle(frame, a, b, c, tint, texture, {
         mat: pattr,
         clip: null,
         sphere: activeSphere,
@@ -1200,12 +1320,12 @@ function drawPrimitives(
         applyNormal(c, n);
         applyNormal(d, n);
       }
-      drawTriangle(surface, a, b, c, tint, texture, depth, {
+      drawTriangle(frame, a, b, c, tint, texture, {
         mat: pattr,
         clip: null,
         sphere: activeSphere,
       });
-      drawTriangle(surface, a, c, d, tint, texture, depth, {
+      drawTriangle(frame, a, c, d, tint, texture, {
         mat: pattr,
         clip: null,
         sphere: activeSphere,
@@ -1216,11 +1336,11 @@ function drawPrimitives(
     for (let prim = 0; prim < count; prim += 1) {
       const a = projectVertex(prim * 2);
       const b = projectVertex(prim * 2 + 1);
-      drawLine(surface, a, b, colorAt(prim), depth, { mat: pattr, clip: null });
+      drawLine(frame, a, b, colorAt(prim), { mat: pattr, clip: null });
     }
   } else if (kind === 0x01000000) {
     for (let prim = 0; prim < count; prim += 1) {
-      drawPoint(surface, projectVertex(prim), colorAt(prim), depth, { mat: pattr, clip: null });
+      drawPoint(frame, projectVertex(prim), colorAt(prim), { mat: pattr, clip: null });
     }
   } else if (kind === 0x05000000) {
     for (let prim = 0; prim < count; prim += 1) {
@@ -1233,6 +1353,7 @@ function drawPrimitives(
       if (!params) continue;
       const base = prim * 3;
       drawPointSprite(
+        frame,
         layout,
         centerX,
         centerY,
@@ -1244,8 +1365,6 @@ function drawPrimitives(
         params,
         texture,
         colorAt(prim),
-        surface,
-        depth,
         null,
         pattr,
       );
@@ -1336,8 +1455,29 @@ function drawFigureModel(
   const layout = layoutState(runtime, layoutHandle);
   const graphics = runtime.hostAt<Graphics>(graphicsHandle);
   const surface = graphics.surface;
-  const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
   const effect = effectStateOf(runtime, effectHandle);
+  const backend = m3dBackendOf(runtime);
+  if (backend) {
+    const frame = createDrawFrame(surface, true);
+    renderFigureToFrame(runtime, figure, state, model, layout, effect, x, y, frame);
+    if (submitM3dFrame(backend, frame, surface)) return;
+  }
+  const frame = createDrawFrame(surface, false);
+  renderFigureToFrame(runtime, figure, state, model, layout, effect, x, y, frame);
+  markPixelBufferDirty(surface);
+}
+
+function renderFigureToFrame(
+  runtime: Runtime,
+  figure: number,
+  state: FigureHostState,
+  model: MbacModel,
+  layout: LayoutState,
+  effect: EffectState,
+  x: number,
+  y: number,
+  frame: M3dDrawFrame,
+): void {
   const action =
     state.activeAction >= 0 && state.activeAction < state.actionTable.length
       ? state.actionTable[state.activeAction]
@@ -1447,7 +1587,7 @@ function drawFigureModel(
       apply(a, n0);
       apply(b, n1);
       apply(c, n2);
-      drawTriangle(surface, a, b, c, tint, textured ? texture : null, depth, {
+      drawTriangle(frame, a, b, c, tint, textured ? texture : null, {
         mat: poly.mat,
         clip: null,
         sphere: sphereActive ? effect.sphere : null,
@@ -1492,6 +1632,51 @@ function drawCommandListModel(
     centerX: layoutHost.centerX + x,
     centerY: layoutHost.centerY + y,
   };
+  const graphics = runtime.hostAt<Graphics>(graphicsHandle);
+  const surface = graphics.surface;
+  const effect = effectStateOf(runtime, effectHandle);
+  const backend = m3dBackendOf(runtime);
+  if (backend) {
+    const frame = createDrawFrame(surface, true);
+    renderCommandListToFrame(
+      runtime,
+      textureHandle,
+      texturesArrayHandle,
+      x,
+      y,
+      layout,
+      effect,
+      commandListHandle,
+      frame,
+    );
+    if (submitM3dFrame(backend, frame, surface)) return;
+  }
+  const frame = createDrawFrame(surface, false);
+  renderCommandListToFrame(
+    runtime,
+    textureHandle,
+    texturesArrayHandle,
+    x,
+    y,
+    layout,
+    effect,
+    commandListHandle,
+    frame,
+  );
+  markPixelBufferDirty(surface);
+}
+
+function renderCommandListToFrame(
+  runtime: Runtime,
+  textureHandle: number,
+  texturesArrayHandle: number,
+  x: number,
+  y: number,
+  layout: ReturnType<typeof layoutState>,
+  effect: EffectState,
+  commandListHandle: number,
+  frame: M3dDrawFrame,
+): void {
   const commands = runtime.arrayAt(commandListHandle).values;
   let index = 0;
   const next = (): number => {
@@ -1502,10 +1687,6 @@ function drawCommandListModel(
   if (version !== 0xfe000001) {
     throwJava(runtime, "java/lang/IllegalArgumentException", `不支持的命令列表版本：0x${version.toString(16)}`);
   }
-  const graphics = runtime.hostAt<Graphics>(graphicsHandle);
-  const surface = graphics.surface;
-  const depth = new Float32Array(surface.width * surface.height).fill(Number.POSITIVE_INFINITY);
-  const effect = effectStateOf(runtime, effectHandle);
   let currentLight: LightState | null = effect.light ? { ...effect.light } : null;
   let threshold = effect.threshold;
   let high = effect.high;
@@ -1640,7 +1821,7 @@ function drawCommandListModel(
           applyNormal(b, n);
           applyNormal(c, n);
         }
-        drawTriangle(surface, a, b, c, colorAt(face), texture, depth, {
+        drawTriangle(frame, a, b, c, colorAt(face), texture, {
           mat: pattr,
           clip,
           sphere: sphereTexture,
@@ -1671,12 +1852,12 @@ function drawCommandListModel(
           applyNormal(c, n);
           applyNormal(d, n);
         }
-        drawTriangle(surface, a, b, c, colorAt(face), texture, depth, {
+        drawTriangle(frame, a, b, c, colorAt(face), texture, {
           mat: pattr,
           clip,
           sphere: sphereTexture,
         });
-        drawTriangle(surface, a, c, d, colorAt(face), texture, depth, {
+        drawTriangle(frame, a, c, d, colorAt(face), texture, {
           mat: pattr,
           clip,
           sphere: sphereTexture,
@@ -1687,11 +1868,11 @@ function drawCommandListModel(
       for (let prim = 0; prim < numPrims; prim += 1) {
         const a = readVertex(prim * 2, prim);
         const b = readVertex(prim * 2 + 1, prim);
-        drawLine(surface, a, b, colorAt(prim), depth, { mat: pattr, clip });
+        drawLine(frame, a, b, colorAt(prim), { mat: pattr, clip });
       }
     } else if (kind === 0x01000000) {
       for (let prim = 0; prim < numPrims; prim += 1) {
-        drawPoint(surface, readVertex(prim, prim), colorAt(prim), depth, {
+        drawPoint(frame, readVertex(prim, prim), colorAt(prim), {
           mat: pattr,
           clip,
         });
@@ -1708,6 +1889,7 @@ function drawCommandListModel(
         if (!params || params.length < 8) continue;
         const base = vtxOffset + prim * 3;
         drawPointSprite(
+          frame,
           layout,
           layout.centerX,
           layout.centerY,
@@ -1719,8 +1901,6 @@ function drawCommandListModel(
           params,
           texture,
           colorAt(prim),
-          surface,
-          depth,
           clip,
           pattr,
         );
@@ -1842,7 +2022,8 @@ function drawCommandListModel(
 }
 
 /** 把 M3D 类形状与原生实现装进 runtime；重复调用幂等。 */
-export function installM3d(runtime: Runtime): void {
+export function installM3d(runtime: Runtime, backend?: M3dRenderBackend): void {
+  if (backend !== undefined) M3D_BACKENDS.set(runtime, backend);
   if (runtime.getClass(`${PACKAGE}/Graphics3D`)) return;
 
   for (const name of CLASSES) runtime.defineCoreClass(SPECS[name]);
@@ -2522,20 +2703,45 @@ handler(
     const effect = effectStateOf(runtime, requireHandle(runtime, args[5], "Effect3D"));
     const texture = textureOf(runtime, args[1]);
     const surface = runtime.hostAt<Graphics>(graphicsHandle).surface;
+    const vertexCoords = intArray(runtime, requireHandle(runtime, args[8], "vertexCoords"), "vertexCoords");
+    const normals = intArray(runtime, requireHandle(runtime, args[9], "normals"), "normals");
+    const textureCoords = intArray(runtime, requireHandle(runtime, args[10], "textureCoords"), "textureCoords");
+    const colors = intArray(runtime, requireHandle(runtime, args[11], "colors"), "colors");
+    const backend = m3dBackendOf(runtime);
+    if (backend) {
+      const frame = createDrawFrame(surface, true);
+      drawPrimitives(
+        frame,
+        layout,
+        args[2],
+        args[3],
+        effect,
+        args[6],
+        args[7],
+        vertexCoords,
+        normals,
+        textureCoords,
+        colors,
+        texture,
+      );
+      if (submitM3dFrame(backend, frame, surface)) return undefined;
+    }
+    const frame = createDrawFrame(surface, false);
     drawPrimitives(
+      frame,
       layout,
       args[2],
       args[3],
       effect,
       args[6],
       args[7],
-      intArray(runtime, requireHandle(runtime, args[8], "vertexCoords"), "vertexCoords"),
-      intArray(runtime, requireHandle(runtime, args[9], "normals"), "normals"),
-      intArray(runtime, requireHandle(runtime, args[10], "textureCoords"), "textureCoords"),
-      intArray(runtime, requireHandle(runtime, args[11], "colors"), "colors"),
+      vertexCoords,
+      normals,
+      textureCoords,
+      colors,
       texture,
-      surface,
     );
+    markPixelBufferDirty(surface);
     return undefined;
   },
 );
@@ -2610,6 +2816,6 @@ function lookAt(runtime: Runtime, handle: number, posHandle: number, lookHandle:
   ]);
 }
 
-export function installM3dLibrary(runtime: Runtime): void {
-  installM3d(runtime);
+export function installM3dLibrary(runtime: Runtime, backend?: M3dRenderBackend): void {
+  installM3d(runtime, backend);
 }

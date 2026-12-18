@@ -25,6 +25,7 @@ import {
   syncM3gBackend,
   type WebM3gBackendSlot,
 } from "../emulator/m3gBackend.ts";
+import { createM3dBackendSlot, syncM3dBackend, type WebM3dBackendSlot } from "../emulator/m3dBackend.ts";
 import { loadRendererMode, type RendererMode } from "../emulator/rendererMode.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
@@ -36,7 +37,7 @@ import {
   type BrowserBluetoothBackend,
 } from "../emulator/browserServices.ts";
 import type { BluetoothDeviceInfo } from "@gausszhou/j2me";
-import { Font, type TextPainter } from "@gausszhou/j2me";
+import { Font, canvas2dCanvasOf, type TextPainter } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
 import { formatBytes, readResponseBytes } from "./download.ts";
@@ -100,6 +101,7 @@ export class OsHost {
   private readonly ui: SymbianUi;
   private appFramePresenter: FramePresenter;
   private readonly m3gSlot: WebM3gBackendSlot = createM3gBackendSlot();
+  private readonly m3dSlot: WebM3dBackendSlot = createM3dBackendSlot();
   private rendererMode: RendererMode;
   private readonly storage: OsStorage;
   private readonly maxTasks: number;
@@ -125,6 +127,9 @@ export class OsHost {
   private lastPaint = 0;
   private lastTick = 0;
   private stepAccumulator = 0;
+  /** 是否需要把 Shell 快照重新交给 zrender（应用重绘、壳状态变化或分钟变化）。 */
+  private needsPresent = true;
+  private lastClockMinute = -1;
   private fpsWindowStart = performance.now();
   private fpsFrames = 0;
   private readonly onFps: ((fps: number) => void) | undefined;
@@ -202,10 +207,21 @@ export class OsHost {
       presenterPreferenceForRendererMode(this.rendererMode),
     );
     syncM3gBackend(this.m3gSlot, this.rendererMode, this.appFramePresenter);
+    syncM3dBackend(this.m3dSlot, this.appFramePresenter);
     this.ui = new SymbianUi(this.canvas, {
       fontMode: this.fontRenderMode,
       presentAppFrame: (surface) => {
-        const gpuFrame = this.m3gSlot.getCompositedFrame(surface.pixels) ?? null;
+        const rawPixels = (surface as { peekPixels?: () => Uint8ClampedArray }).peekPixels?.();
+        const pixels = rawPixels ?? surface.pixels;
+        const gpuFrame =
+          (this.m3gSlot.active ? this.m3gSlot.getCompositedFrame(pixels) : null) ??
+          (this.m3dSlot.active ? this.m3dSlot.getCompositedFrame(pixels) : null);
+        // 无滤镜且没有 GPU 叠加帧时，隐藏 Canvas2D 本身就是最终应用帧，
+        // 直接作为 zrender Image 源，省掉一次到呈现器 canvas 的整帧拷贝。
+        if (!gpuFrame && this.renderFilter === "none") {
+          const hidden = canvas2dCanvasOf(surface);
+          if (hidden) return hidden as HTMLCanvasElement;
+        }
         this.appFramePresenter.present(surface, this.renderFilter, gpuFrame);
         return this.appFramePresenter.canvas;
       },
@@ -316,11 +332,14 @@ export class OsHost {
   setRendererMode(mode: RendererMode): void {
     if (mode === this.rendererMode) return;
     this.rendererMode = mode;
+    this.m3gSlot.set(null);
+    this.m3dSlot.set(null);
     this.appFramePresenter.dispose();
     this.appFramePresenter = createOffscreenPresenter(
       presenterPreferenceForRendererMode(mode),
     );
     syncM3gBackend(this.m3gSlot, mode, this.appFramePresenter);
+    syncM3dBackend(this.m3dSlot, this.appFramePresenter);
     this.present();
   }
 
@@ -394,6 +413,7 @@ export class OsHost {
     });
     this.shell.setApps(cells);
     this.refreshStoreState();
+    this.needsPresent = true;
   }
 
   /** 选项页「卸载应用」：卸载整个套件并刷新菜单；可选保留 RMS。 */
@@ -403,6 +423,7 @@ export class OsHost {
     try {
       await this.uninstallApp(app, keepRms);
       this.shell.show("menu");
+      this.needsPresent = true;
     } catch (error) {
       console.error("[symbian] 卸载应用失败：", error);
     }
@@ -445,6 +466,7 @@ export class OsHost {
       } else {
         this.shell.show(this.apps.length > 0 ? "menu" : "standby");
       }
+      this.needsPresent = true;
     };
     let preview;
     try {
@@ -458,6 +480,7 @@ export class OsHost {
     const detail = [preview.vendor, preview.version].filter(Boolean).join(" ");
     if (options.confirm !== false) {
       this.shell.beginInstall(preview.name, detail || undefined);
+      this.needsPresent = true;
       const confirmed = await new Promise<boolean>((resolve) => {
         this.pendingInstallConfirm = resolve;
       });
@@ -493,6 +516,7 @@ export class OsHost {
 
   /** 让浏览器把刚更新的安装对话框画上一帧；无 rAF/后台标签页最多等一个超时。 */
   private nextPaint(): Promise<void> {
+    this.needsPresent = true;
     return new Promise((resolve) => {
       let settled = false;
       const done = (): void => {
@@ -524,6 +548,7 @@ export class OsHost {
   private async showInstallResult(ok: boolean, name: string, message: string): Promise<void> {
     if (this.shell.currentInstall) this.shell.finishInstall(ok, message);
     else this.shell.showInstallError(name, message);
+    this.needsPresent = true;
     await new Promise<void>((resolve) => {
       this.pendingInstallDismiss = resolve;
     });
@@ -573,6 +598,7 @@ export class OsHost {
         pimStorage: this.pimStorage,
         services: this.services,
         m3gBackend: this.m3gSlot,
+        m3dBackend: this.m3dSlot,
       });
       session.start();
       const now = Date.now();
@@ -637,6 +663,7 @@ export class OsHost {
     this.running = true;
     this.tasksPausedActive = false;
     this.shell.launch(task.session);
+    this.needsPresent = true;
   }
 
   /** 销毁单个任务：调用 destroyApp(true)、停止音频并从内存任务表移除。 */
@@ -661,6 +688,7 @@ export class OsHost {
       this.activeTaskId = undefined;
       this.running = false;
       this.tasksPausedActive = false;
+      this.needsPresent = true;
     }
   }
 
@@ -697,6 +725,7 @@ export class OsHost {
     this.activeTaskId = undefined;
     this.running = false;
     this.tasksPausedActive = false;
+    this.needsPresent = true;
   }
 
   private taskCells() {
@@ -715,6 +744,7 @@ export class OsHost {
     }
     const active = this.tasks.find((task) => task.app.id === this.activeTaskId);
     this.shell.openTasks(this.taskCells(), active?.app.midletName);
+    this.needsPresent = true;
   }
 
   private switchTask(index: number): void {
@@ -729,6 +759,7 @@ export class OsHost {
     this.tasks = [];
     this.tasksPausedActive = false;
     this.shell.clearTasks();
+    this.needsPresent = true;
     if (this.tasksReturnView === "app") this.tasksReturnView = "menu";
   }
 
@@ -745,6 +776,7 @@ export class OsHost {
       this.shell.show(view);
     }
     this.tasksPausedActive = false;
+    this.needsPresent = true;
   }
 
   /**
@@ -760,6 +792,7 @@ export class OsHost {
     this.running = false;
     this.tasksPausedActive = false;
     this.shell.show("menu");
+    this.needsPresent = true;
     return true;
   }
 
@@ -784,6 +817,7 @@ export class OsHost {
     this.shell.setMenuLayout(this.settingsLayout);
     this.shell.setSettings(this.settingsItems());
     this.shell.openSettings();
+    this.needsPresent = true;
   }
 
   private async selectSetting(key: string): Promise<void> {
@@ -792,6 +826,7 @@ export class OsHost {
     this.shell.setMenuLayout(this.settingsLayout);
     await this.storage.setSetting("custom:menuLayout", this.settingsLayout);
     this.shell.setSettings(this.settingsItems());
+    this.needsPresent = true;
   }
 
   /**
@@ -832,11 +867,14 @@ export class OsHost {
 
   /** 处理一个按键（宿主在 keydown 里调用）。返回是否被 OS 消费。 */
   handleKey(code: number): boolean {
-    return this.shell.handleKey(code);
+    const handled = this.shell.handleKey(code);
+    if (handled) this.needsPresent = true;
+    return handled;
   }
 
   handleKeyUp(code: number): void {
     this.shell.handleKeyUp(code);
+    if (this.shell.currentView !== "app") this.needsPresent = true;
   }
 
   /**
@@ -848,6 +886,7 @@ export class OsHost {
   hangup(): boolean {
     if (this.shell.currentView !== "app") return false;
     this.shell.hangup();
+    this.needsPresent = true;
     return true;
   }
 
@@ -875,12 +914,15 @@ export class OsHost {
       } else {
         this.stepAccumulator = Math.min(FRAME_MS * 2, this.stepAccumulator + delta);
         let steps = 0;
+        let appPainted = false;
         while (this.stepAccumulator >= FRAME_MS && steps < 2) {
           this.stepAccumulator -= FRAME_MS;
           steps += 1;
           let alive: boolean;
+          const currentSession = this.session;
           try {
-            alive = this.session.step();
+            alive = currentSession.step();
+            if (currentSession.paintedLastStep) appPainted = true;
           } catch (error) {
             // 未捕获的 Java 异常不能打断 rAF：关闭出错应用回到菜单，并把
             // 可读原因交给宿主状态行（M3G-1 等「优雅失败」路径依赖这里）。
@@ -902,10 +944,14 @@ export class OsHost {
             break;
           }
         }
+        if (appPainted) this.needsPresent = true;
       }
 
-      // 限到 ~60fps 上屏，避免同一帧重复拷贝。
-      if (now - this.lastPaint >= 15) {
+      const clockMinute = Math.floor(Date.now() / 60000);
+      if (clockMinute !== this.lastClockMinute) this.needsPresent = true;
+      // 只有需要更新画面（应用重绘 / 壳状态变化 / 分钟变化）时才上屏，
+      // 避免静态菜单、待机或暂停应用在 60fps 下反复全量重绘 zrender。
+      if (this.needsPresent && now - this.lastPaint >= 15) {
         this.lastPaint = now;
         this.present();
       }
@@ -921,8 +967,9 @@ export class OsHost {
   /** 释放浏览器侧呈现资源（WebGL 上下文等）。 */
   dispose(): void {
     this.stop();
-    this.appFramePresenter.dispose();
     this.m3gSlot.dispose();
+    this.m3dSlot.dispose();
+    this.appFramePresenter.dispose();
   }
 
   /** 应用商店清单由浏览器宿主读取 samples.json 后注入。 */
@@ -1009,6 +1056,7 @@ export class OsHost {
             ? "应用商店暂无可安装应用"
             : undefined);
     this.shell.setStoreItems(items, message);
+    this.needsPresent = true;
   }
 
   /** 商店条目对应的已安装应用记录（按 uid 或完整同名匹配）。 */
@@ -1061,6 +1109,7 @@ export class OsHost {
     this.refreshStoreState();
     // 先展示「开始安装」；随后流式下载实时更新下载进度。
     this.shell.startInstall(sample.name, "正在连接下载…");
+    this.needsPresent = true;
     await this.nextPaint();
     try {
       const response = await fetch(encodeURI(sample.url));
@@ -1074,6 +1123,7 @@ export class OsHost {
             ? `${formatBytes(loaded)} / ${formatBytes(total)}`
             : `已下载 ${formatBytes(loaded)}`;
         this.shell.downloadInstall(sample.name, ratio, message);
+        this.needsPresent = true;
       });
       if (bytes.length === 0) throw new Error("下载到的是空文件");
       this.storeBusyUrl = undefined;
@@ -1092,6 +1142,8 @@ export class OsHost {
 
   /** 把 Shell 快照交给 zrender 渲染器。 */
   present(): void {
+    this.lastClockMinute = Math.floor(Date.now() / 60000);
+    this.needsPresent = false;
     this.ui.render(this.shell.snapshot());
   }
 

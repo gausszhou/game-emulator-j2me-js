@@ -48,6 +48,7 @@ import {
   createM3gBackendSlot,
   syncM3gBackend,
 } from "./m3gBackend.ts";
+import { createM3dBackendSlot, syncM3dBackend } from "./m3dBackend.ts";
 import {
   initialRendererMode,
   saveRendererMode,
@@ -74,7 +75,10 @@ interface LastBoot {
   index: number;
 }
 
-export function useEmulator(screenHost: Ref<HTMLElement | null>) {
+export function useEmulator(
+  screenHost: Ref<HTMLElement | null>,
+  options: { readonly onError?: (error: unknown) => void } = {},
+) {
   const canvas = ref<HTMLCanvasElement | null>(null);
   const status = ref("");
   const paused = ref(false);
@@ -129,6 +133,7 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
   let presenter: FramePresenter | null = null;
   let lastPresented: { surface: PixelSurface; filter: RenderFilter } | null = null;
   const m3gSlot = createM3gBackendSlot();
+  const m3dSlot = createM3dBackendSlot();
 
   // 缩放由外层 .device 的 CSS zoom 统一处理，canvas 只负责填满屏幕。
   const canvasStyle = computed(() => ({}));
@@ -139,6 +144,7 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
     console.error(error);
     console.error("最近诊断事件：\n" + diagnostics.dump());
     status.value = `错误：${message}`;
+    options.onError?.(error);
   }
 
   /** 把核心层诊断事件打到控制台，并把入口挂到 window 方便现场取日志。 */
@@ -192,6 +198,12 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
       get m3gStats() {
         return m3gSlot.getStats();
       },
+      get m3dRenderer() {
+        return m3dSlot.active?.kind ?? null;
+      },
+      get m3dStats() {
+        return m3dSlot.getStats?.() ?? null;
+      },
     };
   }
 
@@ -221,6 +233,7 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
         canvas.value = presenter.canvas;
       }
       syncM3gBackend(m3gSlot, rendererMode.value, presenter);
+      syncM3dBackend(m3dSlot, presenter);
     }
     return presenter;
   }
@@ -229,16 +242,23 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
     const active = ensurePresenter();
     if (!active) return;
     lastPresented = { surface, filter };
-    const gpuFrame = m3gSlot.getCompositedFrame(surface.pixels) ?? null;
+    // Canvas2D 模式下 M3G 槽为空，避免无条件读取 surface.pixels 触发隐藏
+    // Canvas2D 回读，毁掉 2D 路径的零拷贝上屏；GPU 槽存在时也只读原始像素键，
+    // 不经过会同步隐藏 canvas 的 pixels getter。
+    const pixels = surface.peekPixels ? surface.peekPixels() : surface.pixels;
+    const gpuFrame =
+      (m3gSlot.active ? m3gSlot.getCompositedFrame(pixels) : null) ??
+      (m3dSlot.active ? m3dSlot.getCompositedFrame(pixels) : null);
     active.present(surface, filter, gpuFrame);
   }
 
   function disposePresenter(): void {
+    m3gSlot.set(null);
+    m3dSlot.set(null);
     if (presenter) {
       presenter.dispose();
       presenter = null;
     }
-    m3gSlot.set(null);
   }
 
   // 切换渲染器会替换 canvas（同一 canvas 不能从 WebGL context 切回 2D），
@@ -463,6 +483,7 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
         "direct",
         getBrowserHostServices(),
         m3gSlot,
+        m3dSlot,
       );
       appHost.enableEventThread();
       installLcdui(runtime, appHost);
@@ -846,7 +867,13 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
 
   function onKeyDown(event: KeyboardEvent): void {
     if (!host || !interpreter) return;
-    if (document.documentElement.classList.contains("settings-open") || document.documentElement.classList.contains("keymap-open")) return;
+    if (
+      document.documentElement.classList.contains("settings-open") ||
+      document.documentElement.classList.contains("keymap-open") ||
+      document.documentElement.classList.contains("error-dialog-open")
+    ) {
+      return;
+    }
     const action = resolveKeyboard(event);
     if (action) {
       event.preventDefault();
@@ -867,7 +894,13 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
   }
 
   function onKeyUp(event: KeyboardEvent): void {
-    if (document.documentElement.classList.contains("settings-open") || document.documentElement.classList.contains("keymap-open")) return;
+    if (
+      document.documentElement.classList.contains("settings-open") ||
+      document.documentElement.classList.contains("keymap-open") ||
+      document.documentElement.classList.contains("error-dialog-open")
+    ) {
+      return;
+    }
     const action = resolveKeyboard(event);
     if (action) {
       event.preventDefault();
@@ -953,10 +986,11 @@ export function useEmulator(screenHost: Ref<HTMLElement | null>) {
     detachListeners();
     bootGeneration += 1;
     teardown();
+    m3gSlot.dispose();
+    m3dSlot.dispose();
     presenter?.dispose();
     presenter = null;
     lastPresented = null;
-    m3gSlot.dispose();
   }
 
   return {

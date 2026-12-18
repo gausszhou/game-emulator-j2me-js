@@ -1,3 +1,5 @@
+import type { Canvas2DContext } from "./Canvas2DGraphics.ts";
+
 /** 设备坐标里的裁剪区；由 `Graphics` 传给宿主绘制器。 */
 export interface TextClip {
   readonly x: number;
@@ -15,6 +17,19 @@ export interface TextPainter {
   baseline?(font: Font): number;
   paint(
     buffer: { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray },
+    text: string,
+    x: number,
+    y: number,
+    rgb: number,
+    font: Font,
+    clip?: TextClip,
+  ): void;
+  /**
+   * 浏览器/Canvas2D 光栅化路径：把文字画到隐藏 Canvas2D 上下文。
+   * 上下文已经设置好裁剪区与 globalAlpha，实现方只需负责字形绘制。
+   */
+  paintCanvas?(
+    context: Canvas2DContext,
     text: string,
     x: number,
     y: number,

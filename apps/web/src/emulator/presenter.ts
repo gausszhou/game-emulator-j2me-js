@@ -1,3 +1,4 @@
+import { canvas2dCanvasOf } from "@gausszhou/j2me";
 import { applyRenderFilter, type RenderFilter } from "./renderFilter.ts";
 import { createGlProgram, type AnyGl } from "./glShaders.ts";
 import type { RendererMode } from "./rendererMode.ts";
@@ -7,6 +8,13 @@ export interface PixelSurface {
   readonly width: number;
   readonly height: number;
   readonly pixels: Uint8ClampedArray;
+  /**
+   * GPU 直接合成时的透明叠加层：像素由 CPU 2D 绘制写入，优先上传像素本身，
+   * 不能复用可能已陈旧的隐藏 Canvas2D。
+   */
+  readonly overlay?: boolean;
+  /** 可选：不触发隐藏 Canvas2D 回读的原始像素缓冲读取（Surface 提供）。 */
+  peekPixels?(): Uint8ClampedArray;
 }
 
 export type PresenterKind = "webgl2" | "webgl" | "2d";
@@ -24,6 +32,11 @@ export interface GpuTextureFrame {
   readonly texture: WebGLTexture;
   readonly width: number;
   readonly height: number;
+  /**
+   * FBO 纹理行方向与呈现器默认采样方向相反时置真（例如 Micro3D 的 GL
+   * 投影把屏幕顶行写到 framebuffer 末行）：合成 shader 翻转 base 的 V。
+   */
+  readonly flipY?: boolean;
 }
 
 export interface CapturedFrame {
@@ -73,13 +86,25 @@ class Canvas2dPresenter implements FramePresenter {
     this.context = context;
   }
 
-  present(surface: PixelSurface, filter: RenderFilter, _gpuFrame?: GpuTextureFrame | null): void {
+  present(surface: PixelSurface, filter: RenderFilter, gpuFrame?: GpuTextureFrame | null): void {
     if (this.disposed) return;
-    const { width, height, pixels: source } = surface;
+    const { width, height } = surface;
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
     }
+    // 浏览器 Canvas2D 后端把 2D 绘制留在隐藏 canvas 上：默认路径直接一次
+    // drawImage 到可见 canvas，不再逐帧 putImageData 300 KB；只有 LCD 滤镜或
+    // GPU 叠加帧才需要把像素读回 CPU 处理。
+    const hidden = canvas2dCanvasOf(surface) as CanvasImageSource | null;
+    if (hidden && filter === "none" && !gpuFrame) {
+      this.context.imageSmoothingEnabled = false;
+      this.context.globalCompositeOperation = "copy";
+      this.context.drawImage(hidden, 0, 0);
+      this.context.globalCompositeOperation = "source-over";
+      return;
+    }
+    const source = surface.pixels;
     let pixels: Uint8ClampedArray<ArrayBufferLike> = source;
     if (filter === "lcd") {
       pixels = new Uint8ClampedArray(source);
@@ -173,9 +198,11 @@ uniform sampler2D uBase;
 uniform sampler2D uOverlay;
 uniform vec2 uSize;
 uniform int uFilter;
+uniform int uFlipBaseY;
 out vec4 outColor;
 void main() {
-  vec4 base = texture(uBase, vUv);
+  vec2 baseUv = uFlipBaseY == 1 ? vec2(vUv.x, 1.0 - vUv.y) : vUv;
+  vec4 base = texture(uBase, baseUv);
   vec4 overlay = texture(uOverlay, vUv);
   vec3 rgb = overlay.rgb * overlay.a + base.rgb * (1.0 - overlay.a);
   vec4 color = vec4(rgb, 1.0);
@@ -213,6 +240,7 @@ class WebGlFramePresenter implements FramePresenter {
   private compositeOverlayUniform: WebGLUniformLocation | null = null;
   private compositeSizeUniform: WebGLUniformLocation | null = null;
   private compositeFilterUniform: WebGLUniformLocation | null = null;
+  private compositeFlipUniform: WebGLUniformLocation | null = null;
   private textureWidth = 0;
   private textureHeight = 0;
   private lost = false;
@@ -269,6 +297,7 @@ class WebGlFramePresenter implements FramePresenter {
       this.compositeOverlayUniform = gl2.getUniformLocation(this.compositeProgram, "uOverlay");
       this.compositeSizeUniform = gl2.getUniformLocation(this.compositeProgram, "uSize");
       this.compositeFilterUniform = gl2.getUniformLocation(this.compositeProgram, "uFilter");
+      this.compositeFlipUniform = gl2.getUniformLocation(this.compositeProgram, "uFlipBaseY");
     }
 
     const buffer = gl.createBuffer();
@@ -314,7 +343,7 @@ class WebGlFramePresenter implements FramePresenter {
     if (this.lost) return;
 
     const gl = this.gl;
-    const { width, height, pixels } = surface;
+    const { width, height } = surface;
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
@@ -331,49 +360,92 @@ class WebGlFramePresenter implements FramePresenter {
     gl.colorMask(true, true, true, true);
     gl.depthMask(false);
 
-    const view = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+    // 2D 绘制实际落在隐藏 Canvas2D 上：直接把它作为纹理源上传，避免先
+    // surface.pixels 触发 getImageData 整帧回读再上传。overlay（M3G 直接
+    // 合成的 CPU 叠加层）必须使用像素缓冲，不能碰可能陈旧的隐藏 canvas。
+    const hiddenCanvas = !surface.overlay
+      ? (canvas2dCanvasOf(surface) as HTMLCanvasElement | null)
+      : null;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    if (this.textureWidth !== width || this.textureHeight !== height) {
-      if (this.webgl2) {
-        gl.texImage2D(
+    if (hiddenCanvas) {
+      if (this.textureWidth !== width || this.textureHeight !== height) {
+        if (this.webgl2) {
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            (gl as WebGL2RenderingContext).RGBA8,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            hiddenCanvas,
+          );
+        } else {
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            hiddenCanvas,
+          );
+        }
+        this.textureWidth = width;
+        this.textureHeight = height;
+      } else {
+        gl.texSubImage2D(
           gl.TEXTURE_2D,
           0,
-          (gl as WebGL2RenderingContext).RGBA8,
-          width,
-          height,
+          0,
           0,
           gl.RGBA,
           gl.UNSIGNED_BYTE,
-          view,
+          hiddenCanvas,
         );
+      }
+    } else {
+      const pixels = surface.pixels;
+      const view = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+      if (this.textureWidth !== width || this.textureHeight !== height) {
+        if (this.webgl2) {
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            (gl as WebGL2RenderingContext).RGBA8,
+            width,
+            height,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            view,
+          );
+        } else {
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            width,
+            height,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            view,
+          );
+        }
+        this.textureWidth = width;
+        this.textureHeight = height;
       } else {
-        gl.texImage2D(
+        gl.texSubImage2D(
           gl.TEXTURE_2D,
           0,
-          gl.RGBA,
+          0,
+          0,
           width,
           height,
-          0,
           gl.RGBA,
           gl.UNSIGNED_BYTE,
           view,
         );
       }
-      this.textureWidth = width;
-      this.textureHeight = height;
-    } else {
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
-        width,
-        height,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        view,
-      );
     }
 
     const stride = 4 * Float32Array.BYTES_PER_ELEMENT;
@@ -407,6 +479,7 @@ class WebGlFramePresenter implements FramePresenter {
       gl.uniform1i(this.compositeOverlayUniform, 0);
       gl.uniform2f(this.compositeSizeUniform, width, height);
       gl.uniform1i(this.compositeFilterUniform, filter === "lcd" ? 1 : 0);
+      gl.uniform1i(this.compositeFlipUniform, gpuFrame.flipY ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, null);

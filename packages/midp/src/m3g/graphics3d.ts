@@ -1,6 +1,7 @@
 import type { Runtime } from "@gausszhou/j2me-cldc";
 import { Surface } from "@gausszhou/j2me-pal";
 import type { Graphics as LcduiGraphics } from "../Graphics.ts";
+import { markPixelBufferDirty } from "../Canvas2DGraphics.ts";
 import { identity, matInvert, matMul, type Mat4 } from "./math.ts";
 import { hostOf, setHandler, throwJava, type HandlerMap } from "./native.ts";
 import {
@@ -389,18 +390,25 @@ function renderDraws(
         sprites,
         clear: clear ? buildClearSpec(state, background) : null,
       });
-      if (handled) return;
+      if (handled) {
+        if (state.target?.surface) markPixelBufferDirty(state.target.surface);
+        return;
+      }
     } catch (error) {
       // 后端异常不能中断游戏：回落到软件光栅器。
       console.warn("[m3g] GPU 后端渲染失败，回落软件光栅器", error);
     }
   }
   if (state.target && !clear) backend?.invalidateGpuFrame?.(state.target.pixels);
-  if (clear) clearWithBackground(runtime, state, background);
+  if (clear) {
+    clearWithBackground(runtime, state, background);
+    if (state.target?.surface) markPixelBufferDirty(state.target.surface);
+  }
   if (draws.length === 0 && sprites.length === 0) return;
   if (!view) return;
   for (const draw of draws) drawSubmesh(view, draw);
   for (const sprite of sprites) drawSprite(view, sprite);
+  if (state.target?.surface) markPixelBufferDirty(state.target.surface);
 }
 
 function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: number, depthBuffer: boolean, hints: number): void {

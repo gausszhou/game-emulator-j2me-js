@@ -9,6 +9,13 @@
 
 ### Changed 变更
 
+- **渲染管线优化（ADR-0038）**：
+  OS 模式改为按脏标记上屏：`RuntimeSession.paintedLastStep` 只在 `step()` 实际触发应用重绘时为真，
+  `OsHost` 只在此前有壳状态变化、应用重绘或状态栏分钟变化时调用 `SymbianUi.render()`，静态菜单/待机/暂停应用不再 60fps 全量刷新 zrender；
+  WebGL 呈现器在非 overlay 且存在隐藏 Canvas2D 时直接把隐藏 canvas 作为 `texImage2D`/`texSubImage2D` 源，不再读取 `surface.pixels` 触发 `getImageData` 整帧回读；
+  `textPainter` 字形与着色 canvas 缓存改为按条目数（256）+ 像素预算（1,000,000）淘汰的 LRU；
+  不可变 `Image` 的隐藏源 canvas 跨目标 Surface 共享（`setCanvas2DFactory` 重置、`markPixelBufferDirty` 失效），
+  `drawRegion` 恒等变换走直接 `drawImage` 快路径；`Surface.peekPixels()` 供 M3G GPU 帧关联查找避免热路径回读
 - **Web 默认渲染器改为 Canvas2D**：`rendererMode` 缺失/非法时默认 `canvas2d`，
   `createFramePresenter` / `createOffscreenPresenter` 缺省走 2D，`?renderer=` 缺失/未知也回落 2D；
   WebGL 呈现器与 M3G WebGL2 后端仅在用户显式选择 WebGL（或 `?renderer=webgl1` / `?renderer=webgl2`）时启用；
@@ -23,6 +30,9 @@
 
 ### Added 新增
 
+- **运行错误弹窗（移动端可复制）**：直接模式与 OS 模式运行期异常/启动失败统一弹出错误提示，展示摘要、错误详情与最近诊断；主按钮复制完整错误报告（优先 Clipboard API，失败回退 `execCommand("copy")`），移动端支持长按文本手动复制/选择，弹窗打开时屏蔽游戏键盘输入并支持 Esc/关闭按钮关闭；报告包含时间、场景、页面、UA、堆栈与诊断日志尾部并带长度上限
+- **显式 JAR 文件选择入口**：顶部工具栏新增「选择 JAR 文件」按钮与 file 图标，直接模式（含运行中）与 OS 模式都可打开系统文件选择器；直接模式未运行时点击屏幕的快捷入口保留，运行中不再抢占游戏点击；隐藏 input 接受 `.jar,application/java-archive` 并在每次选择后清空值以便重复选择同一文件
+- **Micro3D 共享 WebGL2 上下文直接合成（ADR-0039）**：Web 宿主新增 `WebM3dBackendSlot`，按呈现器在共享 WebGL2 / 独立回读上下文间同步；共享 WebGL2 时 Micro3D 渲染到持久 FBO 纹理，不再每帧 `readPixels` 回写，CPU 2D 使用透明叠加层（`Surface.overlayDirty`），下次 3D 绘制前按 source-over 合入 GPU 底图；呈现器合成支持 `GpuTextureFrame.flipY` 翻转 FBO 行序；软件回退/dispose/渲染器切换通过 `releaseGpuFrame` 按需回写，`GameCanvas.flushGraphics` 迁移 GPU 帧关联；独立上下文路径保持原回读实现
 - **M3G 可选 WebGL2 渲染后端（Phase 3）**：MIDP 新增 `M3gRenderBackend` 接口与
   `DisplayHost` / `RuntimeSession` 注入通道，Web 宿主实现 `apps/web/src/emulator/m3gBackend.ts`，
   CPU 完成变换/蒙皮/形态键/光照，WebGL2 完成裁剪、深度、双纹理单元混合与雾并回写 RGBA Surface；
@@ -31,6 +41,13 @@
   热路径不再整帧 `readPixels`；半透明叠加层保持直通 alpha（ADR-0033）
 - **Web 可读性**：页面与设备外壳字体栈统一为
   `system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif`
+- **Micro3D 可选 WebGL2（GLES2）后端**：`packages/midp/src/m3d/backend.ts` 新增 `M3dRenderBackend` 接口与图元提交帧，核心保留 CPU 骨骼动画/变换/投影/光照，
+  把三角形/线段/点交给宿主；`apps/web/src/emulator/m3dBackend.ts` 实现 WebGL2 光栅化、深度测试、`texelFetch` 纹理/球面贴图、colorkey 与替换/平均/加/减混合，
+  并回写 Surface 像素；支持 `?m3d=software|webgl`（默认 auto，软件 GL 自动回退），失败自动回落软件光栅器，`window.__j2me.m3dRenderer/m3dStats` 可观测（ADR-0037）
+- **Web 2D 渲染改用隐藏 Canvas2D**：浏览器宿主安装 `Canvas2DFactory`，LCDUI `Graphics` 的 2D 绘制直接落到每块 `Surface`/`Image` 对应的隐藏 `<canvas>`（Canvas2D/Skia），
+  可见 canvas 只需一次 `drawImage` 上屏；OS 模式无滤镜时直接把隐藏 canvas 作为 zrender 图像源，`GameCanvas.flushGraphics` 两端都有 Canvas2D 后端时直接 `drawImage` 复制；
+  `Surface.pixels` / `Image.pixels` 按需 `getImageData` 回读，M3G 软件光栅器、视频覆盖层、DirectGraphics 等外部写像素后标记脏并在下次绘制前重新上传；
+  Node/无工厂环境继续走原有逐像素路径，goldens 与 Node 语义基线不变（ADR-0036）
 - **Web 渲染器设置**：设置面板「画面设置」新增渲染器切换（Canvas2D / WebGL1 / WebGL2），即时替换 canvas 并重放当前画面，
   持久化到 `localStorage` 的 `j2me:renderer`；OS 模式同步切换应用帧呈现器；旧值 `webgl` 兼容迁移为 `webgl2`
 - **WebGL 帧呈现器**：新增 `apps/web/src/emulator/presenter.ts`，直接模式与 OS 模式应用帧

@@ -8,6 +8,7 @@ import {
 } from "@gausszhou/j2me-cldc";
 import type { AudioSink, DeviceSink } from "@gausszhou/j2me-pal";
 import { Graphics } from "./Graphics.ts";
+import { markPixelBufferDirty } from "./Canvas2DGraphics.ts";
 import { Image, checkImageDimensions } from "./Image.ts";
 import { decodeWav } from "./Media.ts";
 
@@ -416,6 +417,7 @@ function directPlotDevice(state: DirectState, px: number, py: number, argb: numb
   const clipY = g.getClipY() + g.getTranslateY();
   if (px < clipX || py < clipY || px >= clipX + g.getClipWidth() || py >= clipY + g.getClipHeight()) return;
   const pixels = surface.pixels;
+  markPixelBufferDirty(surface);
   const index = (py * surface.width + px) * 4;
   const alpha = (argb >>> 24) & 0xff;
   const red = (argb >>> 16) & 0xff;
