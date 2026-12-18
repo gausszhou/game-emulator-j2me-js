@@ -274,6 +274,8 @@ export class DisplayHost {
   onServiceRepaints: (() => void) | undefined;
   /** 由宿主回填，serviceRepaints 需要它来重置死循环预算。 */
   interpreter: Interpreter | undefined;
+  /** 画布尺寸变化监听（离屏缓冲需在触发 sizeChanged 前跟随重建）。 */
+  private readonly sizeListeners = new Set<(width: number, height: number) => void>();
 
   /**
    * 应用请求切换全屏模式时回调。
@@ -333,10 +335,24 @@ export class DisplayHost {
     this.graphicsHandle = 0;
     // 尺寸变了必须重绘，否则宿主会一直上屏旧内容。
     this.repaintRequested = true;
+    // 先让 GameCanvas 等离屏缓冲跟随重建，再通知 Java sizeChanged，避免
+    // 应用在回调里通过已取得的 Graphics 继续往旧尺寸缓冲绘制。
+    for (const listener of [...this.sizeListeners]) listener(width, height);
     if (interpreter && this.current !== 0 && interpreter.hasVirtual(this.current, "sizeChanged", "(II)V")) {
       interpreter.invokeNested(this.current, "sizeChanged", "(II)V", [width, height]);
     }
     return true;
+  }
+
+  /**
+   * 注册画布尺寸变化监听；在 surface 重建之后、Java sizeChanged 之前同步触发。
+   * 返回取消注册函数。
+   */
+  addSizeListener(listener: (width: number, height: number) => void): () => void {
+    this.sizeListeners.add(listener);
+    return () => {
+      this.sizeListeners.delete(listener);
+    };
   }
 
   private readonly serialQueue: number[] = [];

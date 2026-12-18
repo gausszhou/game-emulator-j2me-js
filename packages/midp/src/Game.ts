@@ -92,6 +92,8 @@ export interface GameCanvasHost {
   readonly height: number;
   readonly surface: Surface;
   repaintRequested: boolean;
+  /** 尺寸变化监听：离屏缓冲在画布 resize 后同步重建。 */
+  addSizeListener?(listener: (width: number, height: number) => void): () => void;
   /** 可选 M3G 后端：flushGraphics 时迁移 GPU 帧关联。 */
   readonly m3gBackend?: M3gRenderBackend;
   /** 可选 Micro3D 后端：flushGraphics 时迁移直接合成 GPU 帧关联。 */
@@ -239,15 +241,40 @@ export function installGame(
   const spriteOf = (runtime_: Runtime, handle: number): SpriteState =>
     runtime_.hostAt<SpriteState>(handle);
 
-  const offscreen = new Map<number, Surface>();
-  const surfaceFor = (handle: number): Surface => {
-    let surface = offscreen.get(handle);
-    if (!surface) {
-      surface = new Surface(host.width, host.height);
-      offscreen.set(handle, surface);
-    }
-    return surface;
+  interface GameCanvasBuffer {
+    surface: Surface;
+    graphics: Graphics | undefined;
+    graphicsHandle: number;
+  }
+  const offscreen = new Map<number, GameCanvasBuffer>();
+  const resizeBuffer = (buffer: GameCanvasBuffer, width: number, height: number): void => {
+    if (buffer.surface.width === width && buffer.surface.height === height) return;
+    const previous = buffer.surface;
+    const previousPixels = previous.peekPixels();
+    // 旧缓冲被整体丢弃，同时释放仍然挂在它上面的 GPU 帧关联。
+    host.m3gBackend?.invalidateGpuFrame?.(previousPixels);
+    host.m3dBackend?.invalidateGpuFrame?.(previousPixels);
+    buffer.surface = new Surface(width, height);
+    buffer.graphics?.retargetSurface(buffer.surface);
   };
+  const bufferFor = (handle: number): GameCanvasBuffer => {
+    let buffer = offscreen.get(handle);
+    if (!buffer) {
+      buffer = {
+        surface: new Surface(host.width, host.height),
+        graphics: undefined,
+        graphicsHandle: 0,
+      };
+      offscreen.set(handle, buffer);
+    } else {
+      resizeBuffer(buffer, host.width, host.height);
+    }
+    return buffer;
+  };
+  const surfaceFor = (handle: number): Surface => bufferFor(handle).surface;
+  host.addSizeListener?.((width, height) => {
+    for (const buffer of offscreen.values()) resizeBuffer(buffer, width, height);
+  });
 
   runtime.registerNative(GAME_CANVAS, "<init>", "()V", () => undefined);
   runtime.registerNative(GAME_CANVAS, "<init>", "(Z)V", () => undefined);
@@ -257,7 +284,17 @@ export function installGame(
     GAME_CANVAS,
     "getGraphics",
     "()Ljavax/microedition/lcdui/Graphics;",
-    (runtime_, args) => runtime_.allocateNative("javax/microedition/lcdui/Graphics", new Graphics(surfaceFor(args[0]))),
+    (runtime_, args) => {
+      const buffer = bufferFor(args[0]);
+      if (!buffer.graphics) buffer.graphics = new Graphics(buffer.surface);
+      if (buffer.graphicsHandle === 0) {
+        buffer.graphicsHandle = runtime_.allocateNative(
+          "javax/microedition/lcdui/Graphics",
+          buffer.graphics,
+        );
+      }
+      return buffer.graphicsHandle;
+    },
   );
   runtime.registerNative(GAME_CANVAS, "flushGraphics", "(IIII)V", (runtime_, args) => {
     // 只刷新指定区域：我们整块上屏，区域参数不影响结果

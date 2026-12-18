@@ -98,7 +98,7 @@ export class Graphics {
   static readonly BOTTOM = 32;
   static readonly BASELINE = 64;
 
-  readonly surface: PixelBuffer;
+  surface: PixelBuffer;
 
   private color = 0x000000;
   private clipX = 0;
@@ -117,6 +117,27 @@ export class Graphics {
     this.surface = surface;
     this.clipWidth = surface.width;
     this.clipHeight = surface.height;
+  }
+
+  /**
+   * 画布尺寸变化后把已取得的 Graphics 改绑到新的离屏缓冲。
+   *
+   * 旧缓冲会被整体丢弃，必须清掉缓存的隐藏 Canvas2D 后端，否则后续绘制
+   * 仍写入旧 canvas。默认裁剪区随新缓冲尺寸扩展；自定义裁剪保持原样。
+   */
+  retargetSurface(surface: PixelBuffer): void {
+    const previous = this.surface;
+    this.surface = surface;
+    if (
+      this.clipX === 0 &&
+      this.clipY === 0 &&
+      this.clipWidth === previous.width &&
+      this.clipHeight === previous.height
+    ) {
+      this.clipWidth = surface.width;
+      this.clipHeight = surface.height;
+    }
+    this.canvasBackend = undefined;
   }
 
   /**
