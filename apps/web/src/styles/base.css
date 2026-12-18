@@ -791,6 +791,22 @@ html.show-hits .device .key:active {
   font-variant-numeric: tabular-nums;
 }
 
+/* 可选 FPS 浮层固定在页面左上角，不跟随机身缩放；内容只显示模拟器 IFPS。 */
+.device__fps {
+  position: fixed;
+  top: calc(8px + var(--safe-top));
+  left: calc(12px + var(--safe-left));
+  z-index: 20;
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 @media (max-width: 760px) {
   .device-stage {
     --tool-size: 28px;
@@ -818,10 +834,6 @@ html.show-hits .device .key:active {
   .toolbar__actions {
     gap: 4px;
   }
-}
-
-@media (orientation: landscape) and (max-height: 560px) {
-  .debug { display: none; }
 }
 
 .tool-icon {

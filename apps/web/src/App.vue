@@ -42,6 +42,17 @@ watch(
   },
   { immediate: true },
 );
+const showFps = ref(
+  new URLSearchParams(window.location.search).has("fps") ||
+    localStorage.getItem("j2me:show-fps") === "1",
+);
+watch(
+  showFps,
+  (visible) => {
+    localStorage.setItem("j2me:show-fps", visible ? "1" : "0");
+  },
+  { immediate: true },
+);
 const capture = new URLSearchParams(window.location.search).has("capture");
 /** 工具栏动作的短暂反馈：按钮本身只有图标，没有 toast 时用户不知道点没点上。 */
 const toast = ref("");
@@ -91,7 +102,6 @@ let unmounted = false;
 
 const {
   status,
-  fps,
   ifps,
   fullscreenAvailable,
   zoom,
@@ -487,9 +497,6 @@ onMounted(async () => {
       fontSize: fontSize.value,
       deviceProfile: deviceProfile.value,
       rendererMode: rendererMode.value,
-      onFps: (value) => {
-        fps.value = value;
-      },
       onIfps: (value) => {
         ifps.value = value;
       },
@@ -547,6 +554,9 @@ function onWindowDrop(event: DragEvent): void {
     @contextmenu.prevent
     @selectstart.prevent
   >
+    <p v-if="showFps" class="debug device__fps" aria-label="模拟器帧率">
+      <span>FPS {{ ifps }}</span>
+    </p>
     <div class="device-stage">
       <header class="toolbar">
         <div class="toolbar__actions">
@@ -620,10 +630,6 @@ function onWindowDrop(event: DragEvent): void {
         @pointerup="onPointerUp"
         @pointercancel="onPointerCancel"
       >
-        <p class="debug device__fps" aria-label="帧率">
-          <span>FPS {{ fps }}</span>
-          <span>IFPS {{ ifps }}</span>
-        </p>
         <div class="device__screen">
           <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
           <div v-else ref="screenHost" class="device__screen__host" @click="pickFile" />
@@ -749,6 +755,7 @@ function onWindowDrop(event: DragEvent): void {
 
     <SettingsPanel
       v-model:show-hits="showHits"
+      v-model:show-fps="showFps"
       :audio-style="audioStyle"
       :render-filter="renderFilter"
       :renderer-mode="rendererMode"

@@ -18,6 +18,7 @@ const props = defineProps<{
   zoom: number;
   deviceProfile: string;
   showHits: boolean;
+  showFps: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
@@ -29,6 +30,7 @@ const emit = defineEmits<{
   "update:zoom": [value: number];
   "update:deviceProfile": [value: string];
   "update:showHits": [value: boolean];
+  "update:showFps": [value: boolean];
 }>();
 
 watch(
@@ -77,6 +79,10 @@ function selectDeviceProfile(event: Event): void {
 
 function toggleShowHits(): void {
   emit("update:showHits", !props.showHits);
+}
+
+function toggleShowFps(): void {
+  emit("update:showFps", !props.showFps);
 }
 </script>
 
@@ -179,6 +185,21 @@ function toggleShowHits(): void {
             </button>
           </div>
         </div>
+        <div class="settings__row">
+          <span id="show-fps-label">显示 FPS</span>
+          <button
+            type="button"
+            class="settings__switch"
+            :class="{ 'settings__switch--on': showFps }"
+            role="switch"
+            :aria-checked="showFps"
+            aria-labelledby="show-fps-label"
+            @click="toggleShowFps"
+          >
+            <span class="settings__switch-thumb" aria-hidden="true" />
+          </button>
+        </div>
+        <p class="settings__hint">在页面左上角显示模拟器的实际绘制帧率（IFPS）。</p>
       </section>
 
       <section class="settings__section">

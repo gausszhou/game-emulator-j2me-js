@@ -123,27 +123,6 @@
   touch-action: none;
 }
 
-/* FPS / IFPS 分两行放在机身顶部 31.5px 留白内，不遮挡屏幕也不超出机身。 */
-.device__fps {
-  position: absolute;
-  top: 7px;
-  left: 14px;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: left;
-  margin: 0;
-  color: var(--key-ink);
-  opacity: 0.72;
-  font-size: 10px;
-  line-height: 1.1;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
 /* 熄灭屏幕：只保留黑色面板，点亮后画面仍在。 */
 .device--screen-off .device__screen canvas {
   visibility: hidden;

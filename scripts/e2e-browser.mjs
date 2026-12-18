@@ -39,7 +39,7 @@ await call("Page.navigate", { url: `${BASE}/?theme=nokia216&jar=/xianjian.jar&v=
 await new Promise((r) => setTimeout(r, 9000));
 
 const ev = async (expression) => (await call("Runtime.evaluate", { expression, returnByValue: true })).result.value;
-const FPS_EXPR = '(document.querySelector(".debug")?.textContent||"").match(/FPS\\s*(\\d+)/)?.[1] ?? "-1"';
+const FPS_EXPR = 'String(window.__j2me?.ifps ?? -1)';
 const fps = async () => Number(await ev(FPS_EXPR));
 const status = async () => ev('document.querySelector(".status")?.textContent');
 

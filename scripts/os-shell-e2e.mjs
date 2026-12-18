@@ -174,15 +174,9 @@ try {
 
   console.log("1. 待机界面");
   await shot("01-standby");
-  const fpsPosition = await evaluate(`(() => {
-    const el = document.querySelector(".device__fps");
-    if (!el) return null;
-    const style = getComputedStyle(el);
-    return { left: style.left, right: style.right, top: style.top };
-  })()`);
-  console.log(`   FPS 位置：left=${fpsPosition?.left}, right=${fpsPosition?.right}`);
-  if (!fpsPosition || fpsPosition.left === "auto" || fpsPosition.right !== "auto") {
-    console.error("FPS 应位于机身左上角");
+  const fpsHiddenByDefault = await evaluate(`!document.querySelector(".device__fps")`);
+  if (!fpsHiddenByDefault) {
+    console.error("FPS 默认应隐藏");
     process.exitCode = 1;
   }
 
@@ -632,6 +626,24 @@ try {
     return true;
   })()`);
   await delay(250);
+  const fpsShown = await evaluate(`(() => {
+    const toggle = document.querySelector('.settings__switch[aria-labelledby="show-fps-label"]');
+    if (!toggle) return null;
+    toggle.click();
+    return toggle.getAttribute("aria-checked");
+  })()`);
+  await delay(150);
+  const fpsPosition = await evaluate(`(() => {
+    const el = document.querySelector(".device__fps");
+    if (!el) return null;
+    const style = getComputedStyle(el);
+    return { left: style.left, right: style.right, top: style.top, text: el.textContent?.trim() ?? "" };
+  })()`);
+  console.log(`   FPS 开关：${fpsShown}，位置：left=${fpsPosition?.left}, right=${fpsPosition?.right}, top=${fpsPosition?.top}`);
+  if (!fpsPosition || fpsPosition.left === "auto" || fpsPosition.right !== "auto" || !/^FPS\s*\d+$/.test(fpsPosition.text)) {
+    console.error("FPS 开启后应位于页面左上角且只显示模拟器 IFPS");
+    process.exitCode = 1;
+  }
   const panelShape = await evaluate(`(() => ({
     resolutionGroup: Boolean(document.querySelector('.settings__group[aria-label="屏幕分辨率"]')),
     fontSection: [...document.querySelectorAll('.settings__section h3')].some((el) => el.textContent?.trim() === "字体设置"),

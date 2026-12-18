@@ -22,7 +22,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
-| 观测 | 机身左上角显示 `FPS`（宿主 rAF 刷新率）与 `IFPS`（游戏真实绘制帧率），机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
+| 观测 | 设置面板可开启 `FPS` 浮层（默认关闭），开启后在页面左上角只显示模拟器真实绘制帧率（IFPS），机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
 | OS 模式 | `?os=1` 切到 S60 外壳：待机屏、应用网格、安装 / 卸载 / 导出 JAR；手机底部「返回 / 主页 / 任务列表」导航键 |
 
 ## 快速开始
@@ -44,7 +44,7 @@ pnpm typecheck    # vue-tsc
 
 | 路径 | 职责 |
 |---|---|
-| `src/App.vue` | 页面骨架：工具栏、机身（顶部 FPS、底部导航）、游戏库抽屉、状态行、事件绑定 |
+| `src/App.vue` | 页面骨架：工具栏、可选页面左上角 FPS、机身（底部导航）、游戏库抽屉、状态行、事件绑定 |
 | `src/emulator/useEmulator.ts` | 宿主编排：装载 JAR、驱动运行循环、上屏、输入、音频、存档、截图；运行期异常统一上报错误弹窗 |
 | `src/emulator/audio.ts` | `AudioOutput` 的 Web Audio 实现（首次播放才创建 `AudioContext`，绕开自动播放限制） |
 | `src/emulator/browserServices.ts` | 浏览器默认 `HostServices` 适配器：DeviceMotion/DeviceOrientation 传感器、`getUserMedia` 摄像头采集、Web Bluetooth 已授权设备；不伪造硬件，权限按需/用户手势触发，消息网关需显式注入 |
