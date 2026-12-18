@@ -9,7 +9,20 @@ import {
   type M3dRenderFrame,
 } from "@gausszhou/j2me";
 import type { FramePresenter, GpuTextureFrame } from "./presenter.ts";
-import { createGlProgram } from "./glShaders.ts";
+import {
+  createGlCapabilities,
+  createGlProgram,
+  GLSL1_FRAGMENT_PRECISION,
+  glslAttributeDecl as attributeDecl,
+  glslFragmentInputDecl as fragmentInputDecl,
+  glslVaryingDecl as varyingDecl,
+  isWebGL2Context,
+  type AnyGl,
+  type GlAttribBinding,
+  type GlCapabilities,
+  type GlVertexArrayHandle,
+} from "./glShaders.ts";
+import type { RendererMode } from "./rendererMode.ts";
 
 export type M3dBackendPreference = "auto" | "webgl" | "software";
 
@@ -39,22 +52,26 @@ export interface M3dBackendStats {
   frames: number;
   drawCalls: number;
   primitives: number;
+  readPixelsCalls: number;
+  readPixelsBytes: number;
+  textureUploads: number;
+  textureUploadBytes: number;
 }
 
-const VERTEX_SHADER = `#version 300 es
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec2 aUv;
-layout(location = 2) in vec3 aColor;
-layout(location = 3) in float aShade;
-layout(location = 4) in vec3 aNormal;
-layout(location = 5) in vec3 aBary;
+function vertexShaderSource(webgl2: boolean): string {
+  return `${webgl2 ? "#version 300 es\n" : ""}${attributeDecl(webgl2, 0, "vec3", "aPos")}
+${attributeDecl(webgl2, 1, "vec2", "aUv")}
+${attributeDecl(webgl2, 2, "vec3", "aColor")}
+${attributeDecl(webgl2, 3, "float", "aShade")}
+${attributeDecl(webgl2, 4, "vec3", "aNormal")}
+${attributeDecl(webgl2, 5, "vec3", "aBary")}
 uniform vec2 uSize;
 uniform vec2 uZRange;
-out vec2 vUv;
-out vec3 vColor;
-out float vShade;
-out vec3 vNormal;
-out vec3 vBary;
+${varyingDecl(webgl2, "vec2", "vUv")}
+${varyingDecl(webgl2, "vec3", "vColor")}
+${varyingDecl(webgl2, "float", "vShade")}
+${varyingDecl(webgl2, "vec3", "vNormal")}
+${varyingDecl(webgl2, "vec3", "vBary")}
 void main() {
   float ndcX = (aPos.x / uSize.x) * 2.0 - 1.0;
   float ndcY = 1.0 - (aPos.y / uSize.y) * 2.0;
@@ -67,14 +84,43 @@ void main() {
   vNormal = aNormal;
   vBary = aBary;
 }`;
+}
 
-const FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-in vec2 vUv;
-in vec3 vColor;
-in float vShade;
-in vec3 vNormal;
-in vec3 vBary;
+function fragmentShaderSource(webgl2: boolean): string {
+  const header = webgl2
+    ? "#version 300 es\nprecision highp float;"
+    : GLSL1_FRAGMENT_PRECISION;
+  const outputDecl = webgl2 ? "out vec4 outColor;" : "";
+  const assignOutput = webgl2
+    ? "outColor = vec4(color, 1.0);"
+    : "gl_FragColor = vec4(color, 1.0);";
+  // WebGL1 没有 texelFetch：按最近邻纹理把整数格坐标归一化到 (cell + 0.5) / size。
+  const sphereSample = webgl2
+    ? `vec2 coord = vec2((n.x * 0.5 + 0.5) * uSphereSize.x, (0.5 - n.y * 0.5) * uSphereSize.y);
+    ivec2 cell = clamp(
+      ivec2(floor(coord)),
+      ivec2(0),
+      ivec2(max(0, int(uSphereSize.x) - 1), max(0, int(uSphereSize.y) - 1))
+    );
+    vec4 sampleColor = texelFetch(uSphere, cell, 0);`
+    : `vec2 coord = vec2((n.x * 0.5 + 0.5) * uSphereSize.x, (0.5 - n.y * 0.5) * uSphereSize.y);
+    vec2 cell = clamp(floor(coord), vec2(0.0, 0.0), max(uSphereSize - 1.0, vec2(0.0, 0.0)));
+    vec4 sampleColor = texture2D(uSphere, (cell + 0.5) / max(uSphereSize, vec2(1.0, 1.0)));`;
+  const textureSample = webgl2
+    ? `ivec2 cell = clamp(
+      ivec2(floor(vUv)),
+      ivec2(0),
+      ivec2(max(0, int(uTextureSize.x) - 1), max(0, int(uTextureSize.y) - 1))
+    );
+    vec4 sampleColor = texelFetch(uTexture, cell, 0);`
+    : `vec2 cell = clamp(floor(vUv), vec2(0.0, 0.0), max(uTextureSize - 1.0, vec2(0.0, 0.0)));
+    vec4 sampleColor = texture2D(uTexture, (cell + 0.5) / max(uTextureSize, vec2(1.0, 1.0)));`;
+  return `${header}
+${fragmentInputDecl(webgl2, "vec2", "vUv")}
+${fragmentInputDecl(webgl2, "vec3", "vColor")}
+${fragmentInputDecl(webgl2, "float", "vShade")}
+${fragmentInputDecl(webgl2, "vec3", "vNormal")}
+${fragmentInputDecl(webgl2, "vec3", "vBary")}
 uniform sampler2D uTexture;
 uniform sampler2D uSphere;
 uniform int uHasTexture;
@@ -86,7 +132,7 @@ uniform vec4 uClip;
 uniform vec2 uTargetSize;
 uniform vec2 uTextureSize;
 uniform vec2 uSphereSize;
-out vec4 outColor;
+${outputDecl}
 
 bool keyed(vec4 color) {
   return color.a <= 0.0 || (color.r == 1.0 && color.g == 0.0 && color.b == 1.0);
@@ -94,9 +140,9 @@ bool keyed(vec4 color) {
 
 void main() {
   if (uHasClip == 1) {
-    int px = int(floor(gl_FragCoord.x));
-    int py = int(floor(uTargetSize.y - gl_FragCoord.y));
-    if (float(px) < uClip.x || float(px) > uClip.z || float(py) < uClip.y || float(py) > uClip.w) {
+    float px = floor(gl_FragCoord.x);
+    float py = floor(uTargetSize.y - gl_FragCoord.y);
+    if (px < uClip.x || px > uClip.z || py < uClip.y || py > uClip.w) {
       discard;
     }
   }
@@ -104,39 +150,32 @@ void main() {
   vec3 color = vColor;
   if (uHasSphere == 1) {
     vec3 n = normalize(vNormal);
-    vec2 coord = vec2((n.x * 0.5 + 0.5) * uSphereSize.x, (0.5 - n.y * 0.5) * uSphereSize.y);
-    ivec2 cell = clamp(
-      ivec2(floor(coord)),
-      ivec2(0),
-      ivec2(max(0, int(uSphereSize.x) - 1), max(0, int(uSphereSize.y) - 1))
-    );
-    vec4 sampleColor = texelFetch(uSphere, cell, 0);
+    ${sphereSample}
     if (uColorKey == 1 && keyed(sampleColor)) discard;
     color *= sampleColor.rgb;
   } else if (uHasTexture == 1) {
-    ivec2 cell = clamp(
-      ivec2(floor(vUv)),
-      ivec2(0),
-      ivec2(max(0, int(uTextureSize.x) - 1), max(0, int(uTextureSize.y) - 1))
-    );
-    vec4 sampleColor = texelFetch(uTexture, cell, 0);
+    ${textureSample}
     if (uColorKey == 1 && keyed(sampleColor)) discard;
     color = mix(color, sampleColor.rgb, sampleColor.a);
   }
   color *= vShade;
-  outColor = vec4(color, 1.0);
+  ${assignOutput}
 }`;
+}
 
-const BACKGROUND_VERTEX_SHADER = `#version 300 es
-layout(location = 0) in vec2 aPos;
-layout(location = 1) in vec2 aUv;
-out vec2 vUv;
+function backgroundVertexShaderSource(webgl2: boolean): string {
+  return `${webgl2 ? "#version 300 es\n" : ""}${attributeDecl(webgl2, 0, "vec2", "aPos")}
+${attributeDecl(webgl2, 1, "vec2", "aUv")}
+${varyingDecl(webgl2, "vec2", "vUv")}
 void main() {
   gl_Position = vec4(aPos, 0.0, 1.0);
   vUv = aUv;
 }`;
+}
 
-const BACKGROUND_FRAGMENT_SHADER = `#version 300 es
+function backgroundFragmentShaderSource(webgl2: boolean): string {
+  if (webgl2) {
+    return `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform sampler2D uBackground;
@@ -144,6 +183,28 @@ out vec4 outColor;
 void main() {
   outColor = texture(uBackground, vUv);
 }`;
+  }
+  return `${GLSL1_FRAGMENT_PRECISION}
+varying vec2 vUv;
+uniform sampler2D uBackground;
+void main() {
+  gl_FragColor = texture2D(uBackground, vUv);
+}`;
+}
+
+const MAIN_ATTRIB_BINDINGS: readonly GlAttribBinding[] = [
+  { location: 0, name: "aPos" },
+  { location: 1, name: "aUv" },
+  { location: 2, name: "aColor" },
+  { location: 3, name: "aShade" },
+  { location: 4, name: "aNormal" },
+  { location: 5, name: "aBary" },
+];
+
+const BACKGROUND_ATTRIB_BINDINGS: readonly GlAttribBinding[] = [
+  { location: 0, name: "aPos" },
+  { location: 1, name: "aUv" },
+];
 
 const VERTEX_STRIDE_FLOATS = 15;
 const VERTEX_STRIDE_BYTES = VERTEX_STRIDE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
@@ -189,23 +250,32 @@ interface RenderTargetFrame {
   readonly height: number;
 }
 
-/** 浏览器 WebGL2（GLES2 语义）Micro3D 光栅化后端。 */
+/** 浏览器 WebGL1 / WebGL2（GLES2 语义）Micro3D 光栅化后端。 */
 export class WebGlM3dBackend implements WebM3dRenderBackend {
-  readonly kind = "webgl2";
+  readonly kind: string;
   private readonly canvas: HTMLCanvasElement;
   private readonly ownsCanvas: boolean;
-  private readonly sharedGl: WebGL2RenderingContext | null;
-  private readonly gl: WebGL2RenderingContext;
+  private readonly sharedGl: AnyGl | null;
+  private readonly gl: AnyGl;
+  private readonly caps: GlCapabilities;
   private readonly mainProgram: WebGLProgram;
   private readonly backgroundProgram: WebGLProgram;
   private readonly vertexBuffer: WebGLBuffer;
   private readonly backgroundBuffer: WebGLBuffer;
-  private readonly vao: WebGLVertexArrayObject;
+  private readonly vao: GlVertexArrayHandle | null;
   private readonly backgroundTexture: WebGLTexture;
   private readonly dummyTexture: WebGLTexture;
   private readonly textures = new WeakMap<object, { texture: WebGLTexture; width: number; height: number }>();
   private readonly uniformCache = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
-  private readonly stats: M3dBackendStats = { frames: 0, drawCalls: 0, primitives: 0 };
+  private readonly stats: M3dBackendStats = {
+    frames: 0,
+    drawCalls: 0,
+    primitives: 0,
+    readPixelsCalls: 0,
+    readPixelsBytes: 0,
+    textureUploads: 0,
+    textureUploadBytes: 0,
+  };
   /** 直接合成：目标像素缓冲 -> 持久 FBO 纹理，presenter 直接采样不再回读。 */
   private readonly surfaceFrames = new Map<Uint8ClampedArray, RenderTargetFrame>();
   private readonly overlaySurfaces = new Map<Uint8ClampedArray, M3dBackendSurface>();
@@ -217,9 +287,11 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
   private lost = false;
   private readonly onContextLost: (event: Event) => void;
 
-  constructor(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, shared = false) {
+  constructor(canvas: HTMLCanvasElement, gl: AnyGl, caps: GlCapabilities, shared = false) {
     this.canvas = canvas;
     this.gl = gl;
+    this.caps = caps;
+    this.kind = caps.webgl2 ? "webgl2" : "webgl";
     this.ownsCanvas = !shared;
     this.sharedGl = shared ? gl : null;
     this.onContextLost = (event: Event) => {
@@ -242,12 +314,20 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
 
-    this.mainProgram = createGlProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER, "M3D WebGL");
+    const webgl2 = caps.webgl2;
+    this.mainProgram = createGlProgram(
+      gl,
+      vertexShaderSource(webgl2),
+      fragmentShaderSource(webgl2),
+      "M3D WebGL",
+      MAIN_ATTRIB_BINDINGS,
+    );
     this.backgroundProgram = createGlProgram(
       gl,
-      BACKGROUND_VERTEX_SHADER,
-      BACKGROUND_FRAGMENT_SHADER,
+      backgroundVertexShaderSource(webgl2),
+      backgroundFragmentShaderSource(webgl2),
       "M3D background",
+      BACKGROUND_ATTRIB_BINDINGS,
     );
     const vbo = gl.createBuffer();
     if (!vbo) throw new Error("M3D WebGL 创建顶点缓冲失败");
@@ -266,16 +346,15 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
       ]),
       gl.STATIC_DRAW,
     );
-    const vao = gl.createVertexArray();
-    if (!vao) throw new Error("M3D WebGL 创建 VAO 失败");
-    this.vao = vao;
+    // WebGL2 用原生 VAO，WebGL1 用 OES_vertex_array_object；都没有时每次绘制重新配置属性。
+    this.vao = caps.createVertexArray();
     this.backgroundTexture = this.createTexture();
     this.dummyTexture = this.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.dummyTexture);
     gl.texImage2D(
       gl.TEXTURE_2D,
       0,
-      gl.RGBA8,
+      caps.colorInternalFormat,
       1,
       1,
       0,
@@ -307,11 +386,26 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
       throw new Error("M3D WebGL 创建离屏目标失败");
     }
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      this.caps.colorInternalFormat,
+      width,
+      height,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null,
+    );
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+    gl.renderbufferStorage(
+      gl.RENDERBUFFER,
+      this.caps.depthRenderbufferFormat,
+      width,
+      height,
+    );
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer);
     const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
     if (status !== gl.FRAMEBUFFER_COMPLETE) {
@@ -343,7 +437,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
       gl.texImage2D(
         gl.TEXTURE_2D,
         0,
-        gl.RGBA8,
+        this.caps.colorInternalFormat,
         source.width,
         source.height,
         0,
@@ -351,6 +445,8 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
         gl.UNSIGNED_BYTE,
         toBytes(source.pixels),
       );
+      this.stats.textureUploads += 1;
+      this.stats.textureUploadBytes += source.width * source.height * 4;
       entry = { texture, width: source.width, height: source.height };
       this.textures.set(key, entry);
     }
@@ -399,7 +495,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     if (vertices.length === 0) return;
     const gl = this.gl;
     gl.useProgram(this.mainProgram);
-    gl.bindVertexArray(this.vao);
+    if (this.vao) this.caps.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
     const stride = VERTEX_STRIDE_BYTES;
@@ -539,7 +635,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     }
   }
 
-  /** 把当前像素上传到 backgroundTexture（RGBA8，必要时重建存储）。 */
+  /** 把当前像素上传到 backgroundTexture（RGBA/RGBA8，必要时重建存储）。 */
   private uploadBackground(pixels: Uint8ClampedArray, width: number, height: number): void {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0);
@@ -548,7 +644,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
       gl.texImage2D(
         gl.TEXTURE_2D,
         0,
-        gl.RGBA8,
+        this.caps.colorInternalFormat,
         width,
         height,
         0,
@@ -571,13 +667,23 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
         toBytes(pixels),
       );
     }
+    this.stats.textureUploads += 1;
+    this.stats.textureUploadBytes += width * height * 4;
   }
 
   /** 全屏绘制 backgroundTexture；调用方决定是否开启混合。 */
   private drawBackgroundQuad(): void {
     const gl = this.gl;
     gl.useProgram(this.backgroundProgram);
-    gl.bindVertexArray(this.vao);
+    if (this.vao) {
+      this.caps.bindVertexArray(this.vao);
+    } else {
+      // 无 VAO 回退时属性数组是全局状态：关闭主程序额外启用的 2..5。
+      gl.disableVertexAttribArray(2);
+      gl.disableVertexAttribArray(3);
+      gl.disableVertexAttribArray(4);
+      gl.disableVertexAttribArray(5);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.backgroundBuffer);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 4 * 4, 0);
@@ -595,7 +701,6 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     width: number,
     height: number,
   ): void {
-    const gl = this.gl;
     let zMin = Number.POSITIVE_INFINITY;
     let zMax = Number.NEGATIVE_INFINITY;
     for (const primitive of primitives) {
@@ -628,7 +733,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
       this.appendPrimitive(batch, primitive);
     }
     if (currentState) this.flushBatch(currentState, batch, width, height, zMin, zSpan);
-    gl.bindVertexArray(null);
+    if (this.vao) this.caps.bindVertexArray(null);
   }
 
   renderFrame(frame: M3dRenderFrame): boolean {
@@ -685,7 +790,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     this.drawPrimitives(frame.primitives, width, height);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.bindVertexArray(null);
+    if (this.vao) this.caps.bindVertexArray(null);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
@@ -737,6 +842,8 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     if (this.readback.length !== bytes) this.readback = new Uint8Array(bytes);
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, this.readback);
+    this.stats.readPixelsCalls += 1;
+    this.stats.readPixelsBytes += bytes;
     const rowBytes = width * 4;
     for (let y = 0; y < height; y += 1) {
       const source = (height - 1 - y) * rowBytes;
@@ -744,7 +851,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     }
     if (this.sharedGl) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.bindVertexArray(null);
+      if (this.vao) this.caps.bindVertexArray(null);
     }
     this.stats.frames += 1;
     return true;
@@ -763,6 +870,8 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame.framebuffer);
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, this.readback);
+    this.stats.readPixelsCalls += 1;
+    this.stats.readPixelsBytes += bytes;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     const rowBytes = width * 4;
     const blendOverlay = surface?.overlayDirty !== false;
@@ -902,7 +1011,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     gl.deleteProgram(this.backgroundProgram);
     gl.deleteBuffer(this.vertexBuffer);
     gl.deleteBuffer(this.backgroundBuffer);
-    gl.deleteVertexArray(this.vao);
+    this.caps.deleteVertexArray(this.vao);
     gl.deleteTexture(this.backgroundTexture);
     gl.deleteTexture(this.dummyTexture);
     if (this.ownsCanvas) {
@@ -973,32 +1082,44 @@ export function createM3dBackendSlot(): WebM3dBackendSlot {
 /**
  * 按呈现器同步 Micro3D 后端：
  * - 显式 `?m3d=software` 关闭；
- * - 呈现器为 WebGL2 时共享其上下文，直接 FBO 合成不回读；
- * - 2D/WebGL1 呈现器保留独立隐藏上下文 + 读回像素。
+ * - 呈现器为 WebGL1/WebGL2 时共享其上下文，直接 FBO 合成不回读像素；
+ * - 仅 Canvas2D 呈现器保留独立隐藏 WebGL2 上下文 + 读回像素；WebGL1 呈现器
+ *   没有可用的共享上下文时直接关闭（不再另开隐藏 WebGL2），由软件回落。
  */
 export function syncM3dBackend(
   slot: WebM3dBackendSlot,
   presenter: FramePresenter | null,
+  rendererMode?: RendererMode,
 ): void {
   const preference = readM3dBackendPreference();
   if (preference === "software") {
     slot.set(null);
     return;
   }
-  const sharedGl = presenter?.webgl2Context;
-  slot.set(
-    createM3dWebGlBackend(preference, sharedGl ? { gl: sharedGl } : undefined),
-  );
+  if (presenter?.gl) {
+    slot.set(
+      createM3dWebGlBackend(preference, {
+        gl: presenter.gl,
+        webgl2: presenter.webgl2 === true,
+      }),
+    );
+    return;
+  }
+  if (rendererMode === "webgl1" || rendererMode === "webgl2") {
+    slot.set(null);
+    return;
+  }
+  slot.set(createM3dWebGlBackend(preference));
 }
 
-/** 创建可选的 Micro3D WebGL2 后端；无 DOM、无 WebGL2 或显式关闭时返回 null。 */
+/** 创建可选的 Micro3D WebGL 后端；无 DOM、无 WebGL 或显式关闭时返回 null。 */
 export function createM3dWebGlBackend(
   preference: M3dBackendPreference = "auto",
-  shared?: { gl: WebGL2RenderingContext },
+  shared?: { gl: AnyGl; webgl2?: boolean },
 ): WebGlM3dBackend | null {
   if (preference === "software") return null;
   let ownedCanvas: HTMLCanvasElement | null = null;
-  let gl: WebGL2RenderingContext | null = shared?.gl ?? null;
+  let gl: AnyGl | null = shared?.gl ?? null;
   if (!gl) {
     if (typeof document === "undefined") return null;
     const canvas = document.createElement("canvas");
@@ -1014,6 +1135,7 @@ export function createM3dWebGlBackend(
     if (!gl) return null;
     ownedCanvas = canvas;
   }
+  const webgl2 = shared ? (shared.webgl2 ?? isWebGL2Context(gl)) : true;
   try {
     if (preference === "auto") {
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
@@ -1028,9 +1150,10 @@ export function createM3dWebGlBackend(
     }
     const canvas = ownedCanvas ?? (gl.canvas as HTMLCanvasElement | null);
     if (!canvas) return null;
-    return new WebGlM3dBackend(canvas, gl, ownedCanvas === null);
+    const caps = createGlCapabilities(gl, webgl2);
+    return new WebGlM3dBackend(canvas, gl, caps, ownedCanvas === null);
   } catch (error) {
-    console.warn("[m3d] 无法初始化 WebGL2 后端，使用软件光栅器", error);
+    console.warn("[m3d] 无法初始化 WebGL 后端，使用软件光栅器", error);
     if (ownedCanvas) gl.getExtension("WEBGL_lose_context")?.loseContext();
     return null;
   }

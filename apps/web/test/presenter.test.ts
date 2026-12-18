@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Graphics, Surface, setCanvas2DFactory } from "@gausszhou/j2me";
+import {
+  Graphics,
+  Surface,
+  markPixelBufferDirty,
+  setCanvas2DFactory,
+} from "@gausszhou/j2me";
 import {
   createFramePresenter,
   presenterPreferenceForRendererMode,
@@ -225,8 +230,10 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
 
   function installFake2dFactory(getPixels: () => Uint8ClampedArray): {
     readonly canvas: { width: number; height: number };
+    readonly putImageDataCalls: () => number;
   } {
     let canvasRef: { width: number; height: number } = { width: 0, height: 0 };
+    let putCount = 0;
     const context = {
       get canvas() {
         return canvasRef;
@@ -245,7 +252,9 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
       createImageData(width: number, height: number) {
         return { width, height, data: new Uint8ClampedArray(width * height * 4) };
       },
-      putImageData() {},
+      putImageData() {
+        putCount += 1;
+      },
       fillRect() {},
       getImageData(_x: number, _y: number, width: number, height: number) {
         return { width, height, data: getPixels() };
@@ -264,6 +273,7 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
       get canvas() {
         return canvasRef;
       },
+      putImageDataCalls: () => putCount,
     };
   }
 
@@ -318,10 +328,71 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
 
     presenter.present(surface, "none");
 
-    expect(readback).toBe(true);
+    expect(readback).toBe(false);
     const upload = calls.find((call) => call.name === "texImage2D");
     expect(upload?.args).toHaveLength(9);
     expect(upload?.args[8]).toBeInstanceOf(Uint8Array);
+    presenter.dispose();
+  });
+
+  it("外部直接写像素后 WebGL1/WebGL2 都直接上传原始缓冲，不整帧 putImageData 到隐藏 canvas", () => {
+    for (const preference of ["webgl2", "webgl1"] as const) {
+      let readback = false;
+      const factory = installFake2dFactory(() => {
+        readback = true;
+        return new Uint8ClampedArray(8);
+      });
+      const surface = new Surface(2, 1);
+      new Graphics(surface).clear(0x112233);
+      const raw = surface.peekPixels();
+      raw.set([1, 2, 3, 255, 4, 5, 6, 255]);
+      markPixelBufferDirty(surface);
+      const putsBefore = factory.putImageDataCalls();
+      const { gl, calls } = makeFakeGl();
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: (kind: string) =>
+          preference === "webgl1" && kind !== "webgl" ? null : gl,
+        addEventListener() {},
+        removeEventListener() {},
+      } as unknown as HTMLCanvasElement;
+      const presenter = createFramePresenter(canvas, preference);
+
+      presenter.present(surface, "none");
+
+      expect(presenter.kind).toBe(preference === "webgl1" ? "webgl" : "webgl2");
+      expect(readback).toBe(false);
+      expect(factory.putImageDataCalls()).toBe(putsBefore);
+      const upload = calls.find((call) => call.name === "texImage2D");
+      const uploaded = upload?.args[8] as Uint8Array;
+      expect(uploaded).toBeInstanceOf(Uint8Array);
+      expect([...uploaded.subarray(0, 8)]).toEqual([1, 2, 3, 255, 4, 5, 6, 255]);
+      presenter.dispose();
+    }
+  });
+
+  it("Canvas2D 呈现在 pixelsDirty 时直接 putImageData 原始像素而不经隐藏 canvas", () => {
+    vi.stubGlobal("ImageData", FakeImageData);
+    let readback = false;
+    const factory = installFake2dFactory(() => {
+      readback = true;
+      return new Uint8ClampedArray(8);
+    });
+    const surface = new Surface(2, 1);
+    new Graphics(surface).clear(0x112233);
+    const raw = surface.peekPixels();
+    raw.set([1, 2, 3, 255, 4, 5, 6, 255]);
+    markPixelBufferDirty(surface);
+    const putsBefore = factory.putImageDataCalls();
+    const { canvas, context } = makeCanvas();
+    const presenter = createFramePresenter(canvas, "2d");
+
+    presenter.present(surface, "none");
+
+    expect(readback).toBe(false);
+    expect(factory.putImageDataCalls()).toBe(putsBefore);
+    expect(context.lastImage?.data).toBe(raw);
     presenter.dispose();
   });
 
@@ -350,6 +421,56 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
     });
     const flip = calls.find((call) => call.name === "uniform1i" && call.args[1] === 1);
     expect(flip).toBeDefined();
+    presenter.dispose();
+  });
+
+  it("WebGL1 呈现器使用 GLSL ES 1.00 并支持共享 GPU 纹理合成", () => {
+    const { gl, calls } = makeFakeGl();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: (kind: string) => (kind === "webgl" ? gl : null),
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLCanvasElement;
+    const presenter = createFramePresenter(canvas, "webgl1");
+    expect(presenter.kind).toBe("webgl");
+    expect(presenter.gl).toBe(gl);
+    expect(presenter.webgl2).toBe(false);
+
+    const sources = calls
+      .filter((call) => call.name === "shaderSource")
+      .map((call) => String(call.args[1]));
+    expect(sources.length).toBeGreaterThan(0);
+    for (const source of sources) {
+      expect(source).not.toContain("#version 300 es");
+      expect(source).not.toContain("layout(location");
+    }
+    expect(sources.some((source) => source.includes("attribute vec2 aPosition"))).toBe(true);
+    expect(sources.some((source) => source.includes("gl_FragColor"))).toBe(true);
+    expect(sources.some((source) => source.includes("texture2D"))).toBe(true);
+    expect(calls.some((call) => call.name === "bindAttribLocation")).toBe(true);
+
+    const surface: PixelSurface = {
+      width: 2,
+      height: 1,
+      pixels: new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]),
+      overlay: true,
+    };
+    presenter.present(surface, "none", {
+      gl,
+      texture: {} as WebGLTexture,
+      width: 2,
+      height: 1,
+      flipY: true,
+    });
+    const upload = calls
+      .filter((call) => call.name === "texImage2D")
+      .at(-1);
+    expect(upload?.args[2]).toBe(6408); // 0x1908 = RGBA，WebGL1 内部格式必须等于 format
+    expect(calls.some((call) => call.name === "uniform1i" && call.args[1] === 1)).toBe(true);
+    expect(presenter.getStats?.()?.textureUploads).toBe(1);
+    expect(presenter.getStats?.()?.textureUploadBytes).toBe(8);
     presenter.dispose();
   });
 });

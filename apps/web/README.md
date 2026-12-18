@@ -52,9 +52,9 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/textPainter.ts` | 文字渲染：默认 Ark Pixel 点阵字体、备选浏览器系统字体；应用字号由设置统一为 12/14/16px 三档（外壳紧凑档 10/12/16px），支持粗体/斜体/下划线/裁剪；字形与着色 canvas 缓存按条目数与像素预算 LRU 淘汰，避免动态文本无限增长 |
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：pixel（默认）/ browser，持久化到 `localStorage` 的 `j2me:font-render`；点阵字体在 OS 外壳/应用首帧渲染前预加载就绪，避免先出现浏览器回落字体再跳变 |
 | `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |
-| `src/emulator/presenter.ts` | 帧呈现器：默认 Canvas2D；显式 `webgl2` / `webgl1` 只探测对应版本，旧版 `webgl` / `auto` 依次尝试 WebGL2 → WebGL1；非 overlay 且存在隐藏 Canvas2D 时直接以隐藏 canvas 作为纹理源（不读 `surface.pixels` 回读），否则零拷贝上传像素 + shader LCD 滤镜，不可用自动回落 2D Canvas；共享 GPU 帧按 `GpuTextureFrame.flipY` 合成 M3G/Micro3D 底图与透明叠加层；宿主显式传 `2d` 走 Canvas2D |
-| `src/emulator/m3dBackend.ts` | Micro3D 可选 WebGL2（GLES2）后端：CPU 顶点准备 + GPU 三角形/线段/点光栅化、深度、纹理/球面贴图、colorkey 与四种混合模式；与 WebGL2 呈现器共享上下文时渲染到持久 FBO 纹理直接合成（不再每帧 `readPixels`，CPU 2D 作为透明叠加层按需合入/回写），GameCanvas flush 迁移 GPU 帧，独立上下文回落回读；默认 auto，`?m3d=software` 关闭，失败回落软件光栅器（ADR-0039） |
-| `src/emulator/m3gBackend.ts` | M3G 可选 WebGL2 光栅化后端：静态几何 VAO/VBO/IBO 缓存、顶点着色器完成变换与光照（形态键/蒙皮/平直着色等回落 CPU 准备），GPU 做深度/纹理/雾/混合；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；默认 Canvas2D 下不启用，`?m3g=software` 可关闭，软件 GL 自动回落软件；`window.__j2me.m3gStats` 暴露快/慢路径绘制统计 |
+| `src/emulator/presenter.ts` | 帧呈现器：默认 Canvas2D；显式 `webgl2` / `webgl1` 只探测对应版本，旧版 `webgl` / `auto` 依次尝试 WebGL2 → WebGL1；隐藏 Canvas2D 仍是最新权威源时直接作为纹理源（不读 `surface.pixels` 回读），外部写像素后直接上传原始 RGBA 缓冲避免整帧 `putImageData` 往返，否则零拷贝上传像素 + shader LCD 滤镜，不可用自动回落 2D Canvas；WebGL1/WebGL2 都支持共享 GPU 帧按 `GpuTextureFrame.flipY` 合成 M3G/Micro3D 底图与透明叠加层；宿主显式传 `2d` 走 Canvas2D |
+| `src/emulator/m3dBackend.ts` | Micro3D 可选 WebGL1/WebGL2（GLES2 语义）后端：CPU 顶点准备 + GPU 三角形/线段/点光栅化、深度、纹理/球面贴图、colorkey 与四种混合模式；WebGL1 使用 GLSL ES 1.00 与 `texture2D` 最近邻坐标、VAO 扩展回退；与 WebGL1/WebGL2 呈现器共享上下文时渲染到持久 FBO 纹理直接合成（不再每帧 `readPixels`，CPU 2D 作为透明叠加层按需合入/回写），GameCanvas flush 迁移 GPU 帧，独立上下文回落回读；默认 auto，`?m3d=software` 关闭，失败回落软件光栅器（ADR-0039 / ADR-0043） |
+| `src/emulator/m3gBackend.ts` | M3G 可选 WebGL1/WebGL2 光栅化后端：静态几何 VAO/VBO/IBO 缓存、顶点着色器完成变换与光照（形态键/蒙皮/平直着色等回落 CPU 准备），GPU 做深度/纹理/雾/混合；WebGL1 使用 GLSL ES 1.00、打包片元 uniform、`bindAttribLocation` 与 `RGBA`/`DEPTH_COMPONENT16` FBO；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；默认 Canvas2D 下不启用，`?m3g=software` 可关闭，软件 GL 自动回落软件；`window.__j2me.m3gStats`/`m3dStats`/`rendererStats` 暴露绘制/回读/纹理上传统计 |
 | `src/emulator/rendererMode.ts` | 渲染器设置：Canvas2D（默认）/ WebGL1 / WebGL2 选择与持久化（`localStorage` 的 `j2me:renderer`），支持 `?renderer=` 覆盖；旧值 `webgl` 迁移为 `webgl2` |
 | `src/emulator/skeleton.ts` | 未加载游戏时的占位画面 |
 | `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器：挂载 zrender 渲染器、转发按键/点击意图、管理任务；按脏标记（应用重绘 / 壳状态 / 状态栏分钟）驱动上屏，静态画面不空转 `present` |
@@ -125,8 +125,8 @@ Shell.snapshot()
 | `?settings` / `?keymap` | 打开设置面板（`?keymap` 为旧参数，兼容保留） |
 | `?capture` | 隐藏工具栏（带任意值即可），配合无头浏览器截图做布局验收 |
 | `?renderer=2d` / `?renderer=webgl1` / `?renderer=webgl2` | 强制 Canvas2D / WebGL1 / WebGL2 呈现器（默认 Canvas2D，`webgl1`/`webgl2` 不可用时回落 2D；旧参数 `?renderer=webgl` 按 WebGL2 处理） |
-| `?m3g=webgl` / `?m3g=software` | 强制 M3G WebGL2 后端 / 软件光栅器（默认 Canvas2D 下使用软件路径；WebGL 呈现器下硬件 GPU 才自动启用，软件 GL 自动回落软件） |
-| `?m3d=webgl` / `?m3d=software` | 强制 Micro3D WebGL2 后端 / 软件光栅器（默认 auto：WebGL2 可用且非软件 GL 时启用，失败自动回落软件） |
+| `?m3g=webgl` / `?m3g=software` | 强制 M3G WebGL1/WebGL2 后端（共享当前 WebGL 呈现器上下文）/ 软件光栅器（默认 Canvas2D 下使用软件路径；WebGL 呈现器下硬件 GPU 才自动启用，软件 GL 自动回落软件） |
+| `?m3d=webgl` / `?m3d=software` | 强制 Micro3D WebGL1/WebGL2 后端（共享当前 WebGL 呈现器上下文）/ 软件光栅器（默认 auto：WebGL1/WebGL2 可用且非软件 GL 时启用，失败自动回落软件） |
 
 ## 两套存储，别搞混
 

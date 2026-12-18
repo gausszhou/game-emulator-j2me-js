@@ -4,6 +4,7 @@ import {
   Image,
   Surface,
   canvas2dCanvasOf,
+  canvas2dCurrentCanvasOf,
   copyCanvas2D,
   markPixelBufferDirty,
   setCanvas2DFactory,
@@ -126,6 +127,22 @@ describe("隐藏 Canvas2D 2D 后端", () => {
     // 模拟浏览器在隐藏 canvas 上真正落下的像素，再读 surface.pixels。
     ctx.backing.set([10, 20, 30, 255]);
     expect([...surface.pixels.slice(0, 4)]).toEqual([10, 20, 30, 255]);
+  });
+
+  it("canvas2dCurrentCanvasOf 在 pixelsDirty 时返回 null，不触发 putImageData", () => {
+    const { created } = installFakeFactory();
+    const surface = new Surface(2, 2);
+    new Graphics(surface).fillRect(0, 0, 1, 1);
+    const ctx = created[0]!;
+    expect(canvas2dCurrentCanvasOf(surface)).toBe(ctx.canvas);
+    const putsBefore = ctx.calls.filter((call) => call.name === "putImageData").length;
+    surface.peekPixels().set([9, 8, 7, 255]);
+    markPixelBufferDirty(surface);
+    expect(canvas2dCurrentCanvasOf(surface)).toBeNull();
+    expect(ctx.calls.filter((call) => call.name === "putImageData")).toHaveLength(putsBefore);
+    // 旧接口保持语义：读取时先同步上传，仍返回隐藏 canvas。
+    expect(canvas2dCanvasOf(surface)).toBe(ctx.canvas);
+    expect(ctx.calls.filter((call) => call.name === "putImageData")).toHaveLength(putsBefore + 1);
   });
 
   it("外部直接写像素后标记脏，下次绘制前重新上传", () => {

@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { Surface } from "@gausszhou/j2me";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Surface, type M3dRenderFrame } from "@gausszhou/j2me";
+import type { FramePresenter } from "../src/emulator/presenter.ts";
+import type { AnyGl } from "../src/emulator/glShaders.ts";
 import {
   createM3dBackendSlot,
   createM3dWebGlBackend,
@@ -56,6 +58,7 @@ function makeFakeSharedGl(readPixelColor: readonly number[] = [10, 20, 30, 255])
     DEPTH_ATTACHMENT: 36096,
     RENDERBUFFER: 36161,
     DEPTH_COMPONENT24: 33190,
+    DEPTH_COMPONENT16: 33189,
     FRAMEBUFFER_COMPLETE: 36053,
     DEPTH_TEST: 2929,
     LEQUAL: 515,
@@ -248,5 +251,139 @@ describe("Micro3D WebGL2 直接合成", () => {
     syncM3dBackend(slot, null);
     expect(slot.kind).toBe("none");
     expect(calls).toContain("dispose");
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Micro3D WebGL1 共享上下文", () => {
+  it("GLSL ES 1.00 变体、RGBA/DEPTH_COMPONENT16 FBO 且直接合成不回读", () => {
+    const fake = makeFakeSharedGl();
+    const backend = createM3dWebGlBackend("webgl", {
+      gl: fake.gl as unknown as AnyGl,
+      webgl2: false,
+    });
+    if (!backend) throw new Error("共享 WebGL1 后端未创建");
+    expect(backend.kind).toBe("webgl");
+    const surface = new Surface(2, 2);
+    const frame = {
+      target: { width: 2, height: 2, pixels: surface.pixels, surface },
+      primitives: [],
+    };
+    expect(backend.renderFrame(frame)).toBe(true);
+    expect(fake.calls.filter((call) => call.name === "readPixels")).toHaveLength(0);
+    expect(backend.getCompositedFrame(surface.pixels)?.gl).toBe(fake.gl);
+    expect(surface.overlay).toBe(true);
+    expect(backend.getStats()).toMatchObject({
+      frames: 1,
+      readPixelsCalls: 0,
+      readPixelsBytes: 0,
+    });
+    expect(backend.getStats().textureUploads).toBeGreaterThan(0);
+
+    const sources = fake.calls
+      .filter((call) => call.name === "shaderSource")
+      .map((call) => String(call.args[1]));
+    expect(sources).toHaveLength(4);
+    for (const source of sources) {
+      expect(source).not.toContain("#version 300 es");
+      expect(source).not.toContain("texelFetch");
+      expect(source).not.toContain("ivec2");
+    }
+    expect(sources.some((source) => source.includes("attribute vec3 aPos"))).toBe(true);
+    expect(sources.filter((source) => source.includes("gl_FragColor"))).toHaveLength(2);
+    expect(sources.filter((source) => source.includes("texture2D"))).toHaveLength(2);
+    const bindings = fake.calls
+      .filter((call) => call.name === "bindAttribLocation")
+      .map((call) => call.args.slice(1));
+    expect(bindings).toContainEqual([0, "aPos"]);
+    expect(bindings).toContainEqual([5, "aBary"]);
+
+    const renderbuffer = fake.calls.find((call) => call.name === "renderbufferStorage");
+    expect(renderbuffer?.args[1]).toBe(33189);
+    const uploads = fake.calls.filter((call) => call.name === "texImage2D");
+    expect(uploads.length).toBeGreaterThan(0);
+    for (const upload of uploads) {
+      expect(upload.args[2]).toBe(6408);
+    }
+  });
+
+  it("无 VAO 回退时仍配置顶点属性并绘制图元", () => {
+    const fake = makeFakeSharedGl();
+    const backend = createM3dWebGlBackend("webgl", {
+      gl: fake.gl as unknown as AnyGl,
+      webgl2: false,
+    });
+    if (!backend) throw new Error("共享 WebGL1 后端未创建");
+    const surface = new Surface(2, 2);
+    const vertex = {
+      x: 1,
+      y: 1,
+      z: 0,
+      u: 0,
+      v: 0,
+      shade: 1,
+      nx: 0,
+      ny: 0,
+      nz: 1,
+      tint: 0xffffff,
+    };
+    const frame: M3dRenderFrame = {
+      target: { width: 2, height: 2, pixels: surface.pixels, surface },
+      primitives: [
+        {
+          kind: "triangle",
+          a: vertex,
+          b: vertex,
+          c: vertex,
+          skipThirdEdge: false,
+          texture: null,
+          sphere: null,
+          material: 0,
+          clip: null,
+        },
+      ],
+    };
+    expect(backend.renderFrame(frame)).toBe(true);
+    expect(backend.getStats()).toMatchObject({ frames: 1, drawCalls: 1, primitives: 1 });
+    expect(fake.calls.some((call) => call.name === "drawArrays")).toBe(true);
+    expect(
+      fake.calls.some((call) => call.name === "enableVertexAttribArray" && call.args[0] === 5),
+    ).toBe(true);
+    expect(fake.calls.filter((call) => call.name === "bindVertexArray")).toHaveLength(0);
+    expect(backend.getCompositedFrame(surface.pixels)?.gl).toBe(fake.gl);
+    backend.dispose();
+  });
+
+  it("WebGL1 呈现器共享上下文，缺少共享 GL 时不创建隐藏 WebGL2", () => {
+    const fake = makeFakeSharedGl();
+    const slot = createM3dBackendSlot();
+    const presenter: FramePresenter = {
+      kind: "webgl",
+      canvas: {} as HTMLCanvasElement,
+      gl: fake.gl as unknown as AnyGl,
+      webgl2: false,
+      present() {},
+      dispose() {},
+    };
+    syncM3dBackend(slot, presenter, "webgl1");
+    expect(slot.kind).toBe("webgl");
+    slot.set(null);
+
+    const createElement = vi.fn(() => {
+      throw new Error("不应创建隐藏 WebGL2 canvas");
+    });
+    vi.stubGlobal("document", { createElement });
+    const brokenPresenter: FramePresenter = {
+      kind: "2d",
+      canvas: {} as HTMLCanvasElement,
+      present() {},
+      dispose() {},
+    };
+    syncM3dBackend(slot, brokenPresenter, "webgl1");
+    expect(slot.kind).toBe("none");
+    expect(createElement).not.toHaveBeenCalled();
   });
 });

@@ -46,6 +46,7 @@
 | [ADR-0040](./0040-interpreter-hotpath-and-frame-budget.md) | 解释器热路径缓存与宿主帧内多切片：按需读钟、常量池/虚方法解析缓存、8ms 帧内连续切片 | 接受 |
 | [ADR-0041](./0041-interpreter-batch-loop-and-release-sourcemap.md) | 解释器批处理主循环（局部 pc/帧状态、批次计数、DataView 缓存）与发布构建 sourcemap | 接受 |
 | [ADR-0042](./0042-canvas-mode-rasterizer-and-canvas2d-sync.md) | Canvas 模式软件光栅器快路径/增量插值/零分配裁剪，隐藏 Canvas2D 整屏清屏跳过回读与无拷贝 ImageData | 接受 |
+| [ADR-0043](./0043-webgl1-shared-context-and-pixel-source.md) | WebGL1 共享上下文 GPU 后端（GLSL ES 1.00 变体/打包 uniform/VAO 回退）、直接合成与像素权威源直传，新增只读渲染统计 | 接受 |
 
 ## 写作约定
 

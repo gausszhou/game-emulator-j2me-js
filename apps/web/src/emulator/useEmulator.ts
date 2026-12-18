@@ -209,6 +209,9 @@ export function useEmulator(
       get renderer() {
         return presenter?.kind ?? null;
       },
+      get rendererStats() {
+        return presenter?.getStats?.() ?? null;
+      },
       get m3gRenderer() {
         return m3gSlot.active?.kind ?? null;
       },
@@ -250,7 +253,7 @@ export function useEmulator(
         canvas.value = presenter.canvas;
       }
       syncM3gBackend(m3gSlot, rendererMode.value, presenter);
-      syncM3dBackend(m3dSlot, presenter);
+      syncM3dBackend(m3dSlot, presenter, rendererMode.value);
     }
     return presenter;
   }

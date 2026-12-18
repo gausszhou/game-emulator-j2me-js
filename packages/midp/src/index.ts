@@ -17,6 +17,7 @@ export { Graphics } from "./Graphics.ts";
 export {
   setCanvas2DFactory,
   canvas2dCanvasOf,
+  canvas2dCurrentCanvasOf,
   syncPixelBuffer,
   markPixelBufferDirty,
   copyCanvas2D,

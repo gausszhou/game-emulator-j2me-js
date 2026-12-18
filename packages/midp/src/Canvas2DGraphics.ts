@@ -142,6 +142,19 @@ export function canvas2dCanvasOf(buffer: PixelBufferLike): unknown | null {
   return backend.canvas;
 }
 
+/**
+ * 仅当隐藏 canvas 已是像素权威源（CPU 像素没有更新的外部写入）时返回 canvas。
+ *
+ * 与 `canvas2dCanvasOf` 不同，这里不会调用 `prepareCanvas()` 上传像素：呈现器
+ * 在像素被外部直接写入（`pixelsDirty`）时应直接读取原始 RGBA 缓冲，避免先整帧
+ * `putImageData` 到隐藏 canvas 再上传纹理的二次搬运。
+ */
+export function canvas2dCurrentCanvasOf(buffer: PixelBufferLike): unknown | null {
+  const backend = backends.get(buffer as object);
+  if (!backend || !backend.canvasIsCurrent()) return null;
+  return backend.canvas;
+}
+
 /** 读取像素前按需从隐藏 canvas 回读；没有后端时是空操作。 */
 export function syncPixelBuffer(buffer: PixelBufferLike): void {
   backends.get(buffer as object)?.syncPixelsFromCanvas();
@@ -272,6 +285,11 @@ export class CanvasGraphicsBackend {
 
   markPixelsDirty(): void {
     this.pixelsDirty = true;
+  }
+
+  /** 隐藏 canvas 是否仍是最新权威内容（未被外部直接写像素覆盖）。 */
+  canvasIsCurrent(): boolean {
+    return !this.pixelsDirty;
   }
 
   private markCanvasDirty(): void {

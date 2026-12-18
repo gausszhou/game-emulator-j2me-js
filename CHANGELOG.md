@@ -20,6 +20,20 @@
 
 ### Changed 变更
 
+- **WebGL1 共享上下文 GPU 渲染与像素权威源直传（ADR-0043）**：
+  `glShaders.ts` 新增 WebGL1/WebGL2 能力封装（`bindAttribLocation`、
+  `OES_vertex_array_object` VAO 回退、uniform 上限查询、`RGBA`/`DEPTH_COMPONENT16`
+  格式）；呈现器合成 shader、M3G 与 Micro3D 后端生成 GLSL ES 1.00 变体，
+  M3G 片元 uniform 打包到 15 个向量以内，Micro3D WebGL1 用 `texture2D` 最近邻
+  归一化坐标替代 `texelFetch`。`FramePresenter` 暴露共享 `gl`/`webgl2`，
+  `syncM3gBackend` / `syncM3dBackend` 在 WebGL1 模式下共享呈现器上下文并直接
+  合成 GPU 纹理，不再创建隐藏 WebGL2 上下文或每帧 `readPixels`，失败回落软件。
+  `Canvas2DGraphics` 新增 `canvas2dCurrentCanvasOf()`，呈现器与 OS 宿主在像素被
+  M3G/Micro3D 软件光栅器或外部直接写入时直接上传原始 RGBA 缓冲，避免
+  `prepareCanvas()` 的整帧 `putImageData` 往返。`window.__j2me.rendererStats`
+  与 `m3gStats`/`m3dStats` 新增 `readPixelsCalls` / `readPixelsBytes` /
+  `textureUploads` / `textureUploadBytes` 只读统计（Chrome headless 实测
+  WebGL1 JBenchmark3D 3D 场景 `readPixelsCalls=0`，WebGL1/WebGL2 均正常渲染）。
 - **Canvas 模式 3D 渲染与 Canvas2D 像素同步优化（ADR-0042）**：
   M3G 软件光栅器拆出平滑单纹理/无纹理/不透明 RGBA MODULATE 快路径并按扫描线增量插值，
   单纹理状态外提、重复坐标取模与字节归一化查表；裁剪/投影/ClipVertex/ScreenVertex 改为池化复用，

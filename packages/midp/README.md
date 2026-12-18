@@ -102,9 +102,9 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 - 蓝牙/传感器/WMA 真实硬件能力由宿主 `HostServices` 注入，默认走无硬件/本地回环降级；
 - PIM 支持联系人/事件/待办（vCard/vCalendar 与 `PimStorage` 持久化）；完整时区/重复规则、扩展字段与其他串行格式未实现；
 - M3D 的 sphere map 等细节为近似，真实样本未公开/加密资源字段仍可读降级；
-- M3D 支持宿主注入可选 `M3dRenderBackend`（Web 宿主提供 WebGL2 实现，浏览器可用 `?m3d=webgl` / `?m3d=software` 切换；共享 WebGL2 呈现器时由 FBO 纹理直接合成、CPU 2D 作为透明叠加层，失败/释放时按需回写软件基线，见 ADR-0037 / ADR-0039）；
+- M3D 支持宿主注入可选 `M3dRenderBackend`（Web 宿主提供 WebGL1/WebGL2 实现，浏览器可用 `?m3d=webgl` / `?m3d=software` 切换；共享 WebGL1/WebGL2 呈现器时由 FBO 纹理直接合成、CPU 2D 作为透明叠加层，失败/释放时按需回写软件基线，见 ADR-0037 / ADR-0039 / ADR-0043）；
   无后端或后端失败时自动回落软件光栅器，Node 与测试仍走软件基线；
-- M3G 支持宿主注入可选 `M3gRenderBackend`（Web 宿主提供 WebGL2 实现，浏览器可用 `?m3g=webgl` / `?m3g=software` 切换，见 ADR-0031 / ADR-0034）；
+- M3G 支持宿主注入可选 `M3gRenderBackend`（Web 宿主提供 WebGL1/WebGL2 实现，浏览器可用 `?m3g=webgl` / `?m3g=software` 切换，见 ADR-0031 / ADR-0034 / ADR-0043）；
   核心另导出 `prepareM3gBackendGeometry` / `prepareM3gBackendTextures` / `prepareM3gBackendLighting` 与 `prepareM3gBackendDraw`
   供后端缓存静态几何并在顶点着色器完成变换/光照，核心仍保持 DOM-free。
   无后端或后端不支持某帧时自动回落软件光栅器，Node 与测试仍走软件基线。

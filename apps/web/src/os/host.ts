@@ -37,7 +37,7 @@ import {
   type BrowserBluetoothBackend,
 } from "../emulator/browserServices.ts";
 import type { BluetoothDeviceInfo } from "@gausszhou/j2me";
-import { Font, canvas2dCanvasOf, type TextPainter } from "@gausszhou/j2me";
+import { Font, canvas2dCurrentCanvasOf, type TextPainter } from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
 import { downloadJarFile, formatBytes, readResponseBytes } from "./download.ts";
@@ -213,7 +213,7 @@ export class OsHost {
       presenterPreferenceForRendererMode(this.rendererMode),
     );
     syncM3gBackend(this.m3gSlot, this.rendererMode, this.appFramePresenter);
-    syncM3dBackend(this.m3dSlot, this.appFramePresenter);
+    syncM3dBackend(this.m3dSlot, this.appFramePresenter, this.rendererMode);
     this.ui = new SymbianUi(this.canvas, {
       fontMode: this.fontRenderMode,
       presentAppFrame: (surface) => {
@@ -222,10 +222,11 @@ export class OsHost {
         const gpuFrame =
           (this.m3gSlot.active ? this.m3gSlot.getCompositedFrame(pixels) : null) ??
           (this.m3dSlot.active ? this.m3dSlot.getCompositedFrame(pixels) : null);
-        // 无滤镜且没有 GPU 叠加帧时，隐藏 Canvas2D 本身就是最终应用帧，
-        // 直接作为 zrender Image 源，省掉一次到呈现器 canvas 的整帧拷贝。
+        // 无滤镜且没有 GPU 叠加帧时，隐藏 Canvas2D 仍是最新权威源就直接作为
+        // zrender Image 源；外部写像素（pixelsDirty）时改走呈现器直接上传原始
+        // 像素，避免先 putImageData 到隐藏 canvas 再整帧拷贝。
         if (!gpuFrame && this.renderFilter === "none") {
-          const hidden = canvas2dCanvasOf(surface);
+          const hidden = canvas2dCurrentCanvasOf(surface);
           if (hidden) return hidden as HTMLCanvasElement;
         }
         this.appFramePresenter.present(surface, this.renderFilter, gpuFrame);
@@ -345,7 +346,7 @@ export class OsHost {
       presenterPreferenceForRendererMode(mode),
     );
     syncM3gBackend(this.m3gSlot, mode, this.appFramePresenter);
-    syncM3dBackend(this.m3dSlot, this.appFramePresenter);
+    syncM3dBackend(this.m3dSlot, this.appFramePresenter, mode);
     this.present();
   }
 
