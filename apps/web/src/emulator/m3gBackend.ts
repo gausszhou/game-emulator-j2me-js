@@ -658,7 +658,10 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
   }
 
   private clearOverlayFlags(): void {
-    for (const surface of this.overlaySurfaces.values()) surface.overlay = false;
+    for (const surface of this.overlaySurfaces.values()) {
+      surface.overlay = false;
+      surface.overlayEmpty = true;
+    }
     this.overlaySurfaces.clear();
   }
 
@@ -666,6 +669,7 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
     const surface = this.overlaySurfaces.get(pixels);
     if (!surface) return;
     surface.overlay = false;
+    surface.overlayEmpty = true;
     this.overlaySurfaces.delete(pixels);
   }
 
@@ -1203,6 +1207,8 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
       const surface = target.surface;
       if (surface) {
         surface.overlay = true;
+        surface.overlayEmpty = true;
+        surface.overlayRevision += 1;
         this.overlaySurfaces.set(target.pixels, surface);
       }
       this.surfaceFrames.set(target.pixels, {
@@ -1256,16 +1262,20 @@ class WebGlM3gBackend implements WebM3gRenderBackend {
   ): void {
     if (this.disposed) return;
     const frame = this.surfaceFrames.get(sourcePixels);
+    const sourceSurface = this.overlaySurfaces.get(sourcePixels);
     if (frame) {
+      const overlayEmpty = sourceSurface ? sourceSurface.overlayEmpty : false;
       this.surfaceFrames.set(targetPixels, frame);
-      const sourceSurface = this.overlaySurfaces.get(sourcePixels);
       if (sourceSurface) {
         sourceSurface.overlay = false;
+        sourceSurface.overlayEmpty = true;
         this.overlaySurfaces.delete(sourcePixels);
       }
       if (targetSurface) {
         this.clearOverlayFor(targetPixels);
         targetSurface.overlay = true;
+        targetSurface.overlayEmpty = overlayEmpty;
+        targetSurface.overlayRevision += 1;
         this.overlaySurfaces.set(targetPixels, targetSurface);
       }
       return;

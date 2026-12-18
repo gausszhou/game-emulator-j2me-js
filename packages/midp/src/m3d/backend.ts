@@ -11,6 +11,10 @@ export interface M3dBackendSurface {
   overlay: boolean;
   /** CPU 2D 是否在上一帧后改写过叠加层像素。 */
   overlayDirty?: boolean;
+  /** 叠加层像素单调修订号（ADR-0044）。 */
+  overlayRevision?: number;
+  /** 叠加层像素是否确定全透明（ADR-0044）。 */
+  overlayEmpty?: boolean;
 }
 
 export interface M3dBackendTarget {

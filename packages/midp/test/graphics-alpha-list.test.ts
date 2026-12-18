@@ -45,15 +45,22 @@ describe("Graphics 半透明合成与参数校验", () => {
   it("overlay 表面保留直通 alpha 覆盖度供 GPU 场景合成", () => {
     const surface = new Surface(2, 1);
     surface.overlay = true;
+    expect(surface.overlayEmpty).toBe(true);
+    expect(surface.overlayRevision).toBe(0);
     const graphics = new Graphics(surface);
     graphics.setColor(0xff0000);
     graphics.setAlpha(128);
     graphics.fillRect(0, 0, 1, 1);
     expect(pixel(surface, 0, 0)).toEqual([255, 0, 0, 128]);
+    expect(surface.overlayEmpty).toBe(false);
+    expect(surface.overlayDirty).toBe(true);
+    expect(surface.overlayRevision).toBeGreaterThan(0);
 
+    const revision = surface.overlayRevision;
     graphics.setAlpha(255);
     graphics.drawRGB([0x800000ff], 0, 1, 1, 0, 1, 1, true);
     expect(pixel(surface, 1, 0)).toEqual([0, 0, 255, 128]);
+    expect(surface.overlayRevision).toBeGreaterThan(revision);
   });
 
   it("drawRegion 校验变换、锚点、源区域与同图绘制", () => {

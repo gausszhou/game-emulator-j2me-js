@@ -24,6 +24,15 @@ export class Surface {
    * 后端无此标记时保守地每次都合成。
    */
   overlayDirty = false;
+  /**
+   * CPU 叠加层像素的单调修订号（ADR-0044）。
+   *
+   * CPU 2D 在 overlay 模式写入、GPU 直接合成清空叠加层或迁移目标时递增；
+   * 呈现器据此跳过未变化叠加层的整帧上传。
+   */
+  overlayRevision = 0;
+  /** 当前 overlay 像素是否确定为全透明（无 CPU 叠加层内容）。 */
+  overlayEmpty = true;
 
   constructor(width: number, height: number) {
     if (

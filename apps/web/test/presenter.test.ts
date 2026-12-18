@@ -219,7 +219,7 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
             if (prop === "getShaderParameter" || prop === "getProgramParameter") return true;
             if (prop === "getShaderInfoLog" || prop === "getProgramInfoLog") return "";
             if (prop === "getAttribLocation") return 0;
-            if (prop === "getUniformLocation") return {};
+            if (prop === "getUniformLocation") return { name: String(args[1]) };
             return undefined;
           };
         },
@@ -300,9 +300,10 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
     presenter.present(surface, "none");
 
     expect(readback).toBe(false);
-    const upload = calls.find((call) => call.name === "texImage2D");
-    expect(upload?.args).toHaveLength(6);
-    expect(upload?.args[5]).toBe(hidden);
+    expect(calls.some((call) => call.name === "texStorage2D")).toBe(true);
+    const upload = calls.find((call) => call.name === "texSubImage2D");
+    expect(upload?.args).toHaveLength(9);
+    expect(upload?.args[8]).toBe(hidden);
     presenter.dispose();
   });
 
@@ -329,7 +330,7 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
     presenter.present(surface, "none");
 
     expect(readback).toBe(false);
-    const upload = calls.find((call) => call.name === "texImage2D");
+    const upload = calls.find((call) => call.name === "texSubImage2D");
     expect(upload?.args).toHaveLength(9);
     expect(upload?.args[8]).toBeInstanceOf(Uint8Array);
     presenter.dispose();
@@ -364,7 +365,9 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
       expect(presenter.kind).toBe(preference === "webgl1" ? "webgl" : "webgl2");
       expect(readback).toBe(false);
       expect(factory.putImageDataCalls()).toBe(putsBefore);
-      const upload = calls.find((call) => call.name === "texImage2D");
+      const upload =
+        calls.find((call) => call.name === "texImage2D") ??
+        calls.find((call) => call.name === "texSubImage2D");
       const uploaded = upload?.args[8] as Uint8Array;
       expect(uploaded).toBeInstanceOf(Uint8Array);
       expect([...uploaded.subarray(0, 8)]).toEqual([1, 2, 3, 255, 4, 5, 6, 255]);
@@ -471,6 +474,131 @@ describe("WebGL 呈现器：隐藏 Canvas2D 直传", () => {
     expect(calls.some((call) => call.name === "uniform1i" && call.args[1] === 1)).toBe(true);
     expect(presenter.getStats?.()?.textureUploads).toBe(1);
     expect(presenter.getStats?.()?.textureUploadBytes).toBe(8);
+    presenter.dispose();
+  });
+
+  it("纯 GPU 合成且 overlay 为空时不上传 overlay 纹理并设置 uHasOverlay=0", () => {
+    const { gl, calls } = makeFakeGl();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => gl,
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLCanvasElement;
+    const presenter = createFramePresenter(canvas, "webgl2");
+    const surface = new Surface(2, 1);
+    surface.overlay = true;
+    surface.overlayEmpty = true;
+    surface.overlayRevision = 1;
+
+    presenter.present(surface, "none", {
+      gl: gl as unknown as WebGL2RenderingContext,
+      texture: {} as WebGLTexture,
+      width: 2,
+      height: 1,
+    });
+
+    expect(presenter.getStats?.()?.textureUploads).toBe(0);
+    expect(presenter.getStats?.()?.textureUploadBytes).toBe(0);
+    const hasOverlay = calls.find(
+      (call) =>
+        call.name === "uniform1i" &&
+        (call.args[0] as { name?: string } | null)?.name === "uHasOverlay",
+    );
+    expect(hasOverlay?.args[1]).toBe(0);
+    presenter.dispose();
+  });
+
+  it("overlay 修订号未变时跳过重复上传，变化或为空时按需上传", () => {
+    const { gl, calls } = makeFakeGl();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => gl,
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLCanvasElement;
+    const presenter = createFramePresenter(canvas, "webgl2");
+    const surface = new Surface(2, 1);
+    surface.overlay = true;
+    surface.overlayEmpty = false;
+    surface.overlayRevision = 2;
+    const gpuFrame = {
+      gl: gl as unknown as WebGL2RenderingContext,
+      texture: {} as WebGLTexture,
+      width: 2,
+      height: 1,
+    };
+    const uploads = () =>
+      calls.filter((call) => call.name === "texSubImage2D" && call.args[3] === 0).length;
+
+    presenter.present(surface, "none", gpuFrame);
+    expect(presenter.getStats?.()?.textureUploads).toBe(1);
+    expect(uploads()).toBeGreaterThan(0);
+    const uploadsAfterFirst = presenter.getStats?.()?.textureUploads;
+
+    presenter.present(surface, "none", gpuFrame);
+    expect(presenter.getStats?.()?.textureUploads).toBe(uploadsAfterFirst);
+
+    surface.overlayRevision += 1;
+    presenter.present(surface, "none", gpuFrame);
+    expect(presenter.getStats?.()?.textureUploads).toBe((uploadsAfterFirst ?? 0) + 1);
+    const hasOverlay = calls
+      .filter(
+        (call) =>
+          call.name === "uniform1i" &&
+          (call.args[0] as { name?: string } | null)?.name === "uHasOverlay",
+      )
+      .at(-1);
+    expect(hasOverlay?.args[1]).toBe(1);
+
+    surface.overlayEmpty = true;
+    surface.overlayRevision += 1;
+    const beforeEmpty = presenter.getStats?.()?.textureUploads;
+    presenter.present(surface, "none", gpuFrame);
+    expect(presenter.getStats?.()?.textureUploads).toBe(beforeEmpty);
+    const hasOverlayEmpty = calls
+      .filter(
+        (call) =>
+          call.name === "uniform1i" &&
+          (call.args[0] as { name?: string })?.name === "uHasOverlay",
+      )
+      .at(-1);
+    expect(hasOverlayEmpty?.args[1]).toBe(0);
+    presenter.dispose();
+  });
+
+  it("普通 2D 帧覆盖共享纹理后下次合成会重新上传 overlay", () => {
+    const { gl } = makeFakeGl();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => gl,
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLCanvasElement;
+    const presenter = createFramePresenter(canvas, "webgl2");
+    const surface = new Surface(2, 1);
+    surface.overlay = true;
+    surface.overlayEmpty = false;
+    surface.overlayRevision = 3;
+    const gpuFrame = {
+      gl: gl as unknown as WebGL2RenderingContext,
+      texture: {} as WebGLTexture,
+      width: 2,
+      height: 1,
+    };
+
+    presenter.present(surface, "none", gpuFrame);
+    expect(presenter.getStats?.()?.textureUploads).toBe(1);
+    presenter.present(
+      { width: 2, height: 1, pixels: new Uint8ClampedArray(8) },
+      "none",
+    );
+    expect(presenter.getStats?.()?.textureUploads).toBe(2);
+    presenter.present(surface, "none", gpuFrame);
+    expect(presenter.getStats?.()?.textureUploads).toBe(3);
     presenter.dispose();
   });
 });

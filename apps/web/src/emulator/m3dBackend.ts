@@ -301,6 +301,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
       for (const surface of this.overlaySurfaces.values()) {
         surface.overlay = false;
         if (surface.overlayDirty !== undefined) surface.overlayDirty = false;
+        if (surface.overlayEmpty !== undefined) surface.overlayEmpty = true;
       }
       this.overlaySurfaces.clear();
       this.surfaceFrames.clear();
@@ -799,6 +800,8 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     pixels.fill(0);
     surface.overlay = true;
     if (surface.overlayDirty !== undefined) surface.overlayDirty = false;
+    if (surface.overlayEmpty !== undefined) surface.overlayEmpty = true;
+    if (surface.overlayRevision !== undefined) surface.overlayRevision += 1;
     this.overlaySurfaces.set(pixels, surface);
     this.stats.frames += 1;
     return true;
@@ -905,6 +908,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     if (!surface) return;
     surface.overlay = false;
     if (surface.overlayDirty !== undefined) surface.overlayDirty = false;
+    if (surface.overlayEmpty !== undefined) surface.overlayEmpty = true;
     this.overlaySurfaces.delete(pixels);
   }
 
@@ -919,6 +923,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     if (surface) {
       surface.overlay = false;
       if (surface.overlayDirty !== undefined) surface.overlayDirty = false;
+      if (surface.overlayEmpty !== undefined) surface.overlayEmpty = true;
       markPixelBufferDirty(surface);
     }
     this.overlaySurfaces.delete(pixels);
@@ -951,14 +956,18 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
     this.surfaceFrames.delete(sourcePixels);
     this.surfaceFrames.set(targetPixels, frame);
     const overlayDirty = sourceSurface?.overlayDirty === true;
+    const overlayEmpty = sourceSurface?.overlayEmpty === true;
     if (sourceSurface) {
       sourceSurface.overlay = false;
       if (sourceSurface.overlayDirty !== undefined) sourceSurface.overlayDirty = false;
+      if (sourceSurface.overlayEmpty !== undefined) sourceSurface.overlayEmpty = true;
     }
     this.overlaySurfaces.delete(sourcePixels);
     if (targetSurface) {
       targetSurface.overlay = true;
       if (targetSurface.overlayDirty !== undefined) targetSurface.overlayDirty = overlayDirty;
+      if (targetSurface.overlayEmpty !== undefined) targetSurface.overlayEmpty = overlayEmpty;
+      if (targetSurface.overlayRevision !== undefined) targetSurface.overlayRevision += 1;
       this.overlaySurfaces.set(targetPixels, targetSurface);
     }
   }
@@ -990,6 +999,7 @@ export class WebGlM3dBackend implements WebM3dRenderBackend {
         if (surface) {
           surface.overlay = false;
           if (surface.overlayDirty !== undefined) surface.overlayDirty = false;
+          if (surface.overlayEmpty !== undefined) surface.overlayEmpty = true;
           markPixelBufferDirty(surface);
         }
       }

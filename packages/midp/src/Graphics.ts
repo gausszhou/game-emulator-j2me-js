@@ -49,6 +49,10 @@ export interface PixelBuffer {
   overlay?: boolean;
   /** 叠加层被 CPU 2D 绘制改写过的脏标记；仅供 GPU 后端合成。 */
   overlayDirty?: boolean;
+  /** 叠加层像素单调修订号（Surface 提供，ADR-0044）。 */
+  overlayRevision?: number;
+  /** 叠加层像素是否确定全透明（Surface 提供，ADR-0044）。 */
+  overlayEmpty?: boolean;
 }
 
 /**
@@ -151,6 +155,8 @@ export class Graphics {
   private backendForDraw(): CanvasGraphicsBackend | null {
     if (this.surface.overlay) {
       if (this.surface.overlayDirty !== undefined) this.surface.overlayDirty = true;
+      if (this.surface.overlayEmpty !== undefined) this.surface.overlayEmpty = false;
+      if (this.surface.overlayRevision !== undefined) this.surface.overlayRevision += 1;
       if (this.canvasBackend) markPixelBufferDirty(this.surface);
       return null;
     }

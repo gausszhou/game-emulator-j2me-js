@@ -20,6 +20,12 @@
 
 ### Changed 变更
 
+- **WebGL2 呈现器 overlay 跳过与不可变纹理（ADR-0044 阶段 1）**：
+  `Surface` 新增 `overlayRevision` / `overlayEmpty`，GPU 直接合成清空叠加层、`Graphics`
+  overlay 2D 绘制与 `GameCanvas.flushGraphics` 迁移 GPU 帧时同步更新；`WebGlFramePresenter`
+  在合成路径 overlay 为空时跳过纹理上传并用 `uHasOverlay=0` 分支只采样场景底图，修订号
+  未变时复用已有 overlay 纹理；WebGL2 纹理改用 `texStorage2D` 不可变 `RGBA8` 分配、
+  尺寸变化才重建。
 - **WebGL1 共享上下文 GPU 渲染与像素权威源直传（ADR-0043）**：
   `glShaders.ts` 新增 WebGL1/WebGL2 能力封装（`bindAttribLocation`、
   `OES_vertex_array_object` VAO 回退、uniform 上限查询、`RGBA`/`DEPTH_COMPONENT16`

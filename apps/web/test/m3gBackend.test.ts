@@ -213,6 +213,8 @@ describe("M3G WebGL1 共享上下文", () => {
     expect(backend.renderFrame(frame as never)).toBe(true);
     expect(fake.calls.filter((call) => call.name === "readPixels")).toHaveLength(0);
     expect(surface.overlay).toBe(true);
+    expect(surface.overlayEmpty).toBe(true);
+    expect(surface.overlayRevision).toBe(1);
     expect(backend.getCompositedFrame(surface.pixels)?.gl).toBe(fake.gl);
     expect(backend.getStats?.()).toMatchObject({
       readPixelsCalls: 0,

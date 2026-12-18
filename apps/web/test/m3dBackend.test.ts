@@ -159,6 +159,8 @@ describe("Micro3D WebGL2 直接合成", () => {
     expect(backend.renderFrame(frame)).toBe(true);
     expect(calls.filter((call) => call.name === "readPixels")).toHaveLength(0);
     expect(surface.overlay).toBe(true);
+    expect(surface.overlayEmpty).toBe(true);
+    expect(surface.overlayRevision).toBe(1);
     expect([...surface.pixels]).toEqual(new Array(16).fill(0));
     const gpu = backend.getCompositedFrame(surface.pixels);
     expect(gpu?.gl).toBeDefined();
@@ -218,8 +220,11 @@ describe("Micro3D WebGL2 直接合成", () => {
     const target = new Surface(2, 2);
     backend.transferGpuFrame(surface.pixels, target.pixels, target);
     expect(surface.overlay).toBe(false);
+    expect(surface.overlayEmpty).toBe(true);
     expect(backend.getCompositedFrame(surface.pixels)).toBeNull();
     expect(target.overlay).toBe(true);
+    expect(target.overlayEmpty).toBe(true);
+    expect(target.overlayRevision).toBe(1);
     expect(backend.getCompositedFrame(target.pixels)).not.toBeNull();
     backend.invalidateGpuFrame(target.pixels);
     expect(target.overlay).toBe(false);
