@@ -620,7 +620,10 @@ function onWindowDrop(event: DragEvent): void {
         @pointerup="onPointerUp"
         @pointercancel="onPointerCancel"
       >
-        <p class="debug device__fps" aria-label="帧率">FPS {{ fps }} · IFPS {{ ifps }}</p>
+        <p class="debug device__fps" aria-label="帧率">
+          <span>FPS {{ fps }}</span>
+          <span>IFPS {{ ifps }}</span>
+        </p>
         <div class="device__screen">
           <canvas v-if="osMode" ref="osCanvas" width="240" height="320" />
           <div v-else ref="screenHost" class="device__screen__host" @click="pickFile" />
