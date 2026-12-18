@@ -63,7 +63,11 @@ export function layoutStatusBar(size: ScreenSize, info: StatusInfo): StatusBarLa
   const signal = Math.max(0, Math.min(4, info.signal));
   const battery = Math.max(0, Math.min(100, info.battery));
   const batteryX = size.width - 24;
-  const batteryY = height - 11;
+  const batteryHeight = 8;
+  const batteryY = (height - batteryHeight) >> 1;
+  // 信号格底边对齐；以最高一格为准在状态栏内垂直居中。
+  const maxSignalHeight = 3 + 3 * 2;
+  const signalBottom = ((height - maxSignalHeight) >> 1) + maxSignalHeight;
   return {
     bar: { x: 0, y: 0, width: size.width, height },
     signalBars: Array.from({ length: 4 }, (_, index) => {
@@ -73,13 +77,13 @@ export function layoutStatusBar(size: ScreenSize, info: StatusInfo): StatusBarLa
         lit: index < signal,
         rect: {
           x: 6 + index * 4,
-          y: height - 4 - barHeight,
+          y: signalBottom - barHeight,
           width: 3,
           height: barHeight,
         },
       };
     }),
-    batteryFrame: { x: batteryX, y: batteryY, width: 16, height: 8 },
+    batteryFrame: { x: batteryX, y: batteryY, width: 16, height: batteryHeight },
     batteryCap: { x: batteryX + 16, y: batteryY + 2, width: 2, height: 4 },
     batteryFill: {
       x: batteryX + 2,

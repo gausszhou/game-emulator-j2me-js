@@ -77,6 +77,15 @@ describe("状态栏与软键栏布局", () => {
     expect(layout.clock.text).toBe("10:30");
     expect(layout.clock.x).toBe(120);
     expect(layout.clock.verticalAlign).toBe("middle");
+    // 信号、时钟、电量在状态栏内垂直居中。
+    const centerY = STATUS_BAR_HEIGHT / 2;
+    expect(layout.clock.y).toBe(centerY);
+    expect(layout.batteryFrame.y + layout.batteryFrame.height / 2).toBe(centerY);
+    const tallest = layout.signalBars[3]!.rect;
+    expect(tallest.y + tallest.height / 2).toBe(centerY - 0.5);
+    for (const bar of layout.signalBars) {
+      expect(bar.rect.y + bar.rect.height).toBe(tallest.y + tallest.height);
+    }
   });
 
   it("软键栏贴底，左右命中区平分屏幕，文案靠左右边缘", () => {
