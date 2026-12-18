@@ -10,7 +10,7 @@ J2ME 模拟器的 **JVM 内核**：class 文件解析、字节码解释器、对
 | 模块 | 内容 |
 |---|---|
 | 类文件 | 常量池（含 long/double 双槽）、字段/方法表、属性、异常表；版本校验；`Code` 属性解析与结构检查（指令边界、分支目标、`StackMap` 存在性） |
-| 解释器 | J2ME 字节码全集（除 `invokedynamic` 与 `jsr/ret`）：整数/长整型/浮点运算、数组（含 `multianewarray`）、对象、分支（含 `tableswitch` / `lookupswitch`）、`wide` / `goto_w`、`monitorenter` / `monitorexit`、`ACC_SYNCHRONIZED` 方法级监视器 |
+| 解释器 | J2ME 字节码全集（除 `invokedynamic` 与 `jsr/ret`）：整数/长整型/浮点运算、数组（含 `multianewarray`）、对象、分支（含 `tableswitch` / `lookupswitch`）、`wide` / `goto_w`、`monitorenter` / `monitorexit`、`ACC_SYNCHRONIZED` 方法级监视器；帧内批处理主循环缓存局部 pc/帧状态并复用方法 `DataView`（ADR-0041） |
 | 数值 | `int` 32 位回绕；`long` 用 hi/lo 双槽（ADR-0007）；`float` 逐运算 `Math.fround`；`double` 用两个槽保存 IEEE-754 位模式（ADR-0008） |
 | 对象堆 | 对象、数组、字符串三类实体；句柄是数字；字段以 `名字:描述符` 为键；数组支持协变与运行时类型检查 |
 | 线程 | 解释器内显式调用栈 + 协作式调度：每线程有指令预算，`runSlice` 轮转执行；`sleep` / `join` / `yield` / `interrupt` / `Timer` 到期唤醒；监视器争用会让出时间片 |

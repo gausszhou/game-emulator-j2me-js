@@ -23,6 +23,12 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     outDir: "dist",
+    /**
+     * 发布构建保留外部 sourcemap：Chrome Performance 里能直接定位到
+     * 各 packages 的 src 与 apps/web/src 的原始函数/行号，避免只能在压缩产物
+     *（如 core-jvm-xxxx.js:6:714）上猜测热点。`.map` 与产物一起部署。
+     */
+    sourcemap: true,
     rollupOptions: {
       output: {
         /**

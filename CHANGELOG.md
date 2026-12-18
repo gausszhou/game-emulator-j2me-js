@@ -20,6 +20,12 @@
 
 ### Changed 变更
 
+- **解释器批处理主循环与发布 sourcemap（ADR-0041）**：
+  `Interpreter.runBatch` 合并 `runToDepth` / `step` / `runSliceInner` 的执行循环，帧内连续分派时把
+  `code/view/stack/locals/pc` 留在局部变量，只在换帧、异常、invoke、return、监视器让出或调度边界同步回 `Frame`；
+  `instructionsExecuted` 按批次累加，死循环步数改为批次局部计数并由 `noteYield` 的 `yieldEpoch` 清零；
+  方法字节码的只读 `DataView` 按 `Uint8Array` 缓存复用；`pnpm bench` 中整数循环、数组、虚调用等吞吐显著提升。
+  `apps/web` 发布构建（含 GitHub Pages）启用外部 sourcemap，浏览器 Performance 可直接定位到 TS 源文件行号。
 - **渲染管线优化（ADR-0038）**：
   OS 模式改为按脏标记上屏：`RuntimeSession.paintedLastStep` 只在 `step()` 实际触发应用重绘时为真，
   `OsHost` 只在此前有壳状态变化、应用重绘或状态栏分钟变化时调用 `SymbianUi.render()`，静态菜单/待机/暂停应用不再 60fps 全量刷新 zrender；

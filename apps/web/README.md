@@ -37,6 +37,8 @@ pnpm typecheck    # vue-tsc
 ```
 
 端口 **1648** 是刻意与其它模拟器错开的（见 [`vite.config.ts`](./vite.config.ts)）。
+发布构建开启外部 sourcemap（`dist/assets/*.map` 与 `sourceMappingURL` 一起部署），
+浏览器 Performance 里可直接把压缩后的 `core-*` 热点映射回 TS 源文件行号（ADR-0041）。
 
 ## 目录结构
 

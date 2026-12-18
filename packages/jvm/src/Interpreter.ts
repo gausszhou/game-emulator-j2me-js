@@ -114,6 +114,8 @@ export class Interpreter {
   private readonly methodRefCache = new WeakMap<ClassFile, Map<number, ResolvedMethodRef>>();
   /** 按接收者实际类缓存虚方法查找结果（类定义后不会变化）。 */
   private readonly virtualLookupCache = new WeakMap<ClassFile, Map<string, MethodTarget>>();
+  /** 方法字节码的只读 DataView 缓存：同一方法的帧共享，不再每次调用新建。 */
+  private readonly codeViewCache = new WeakMap<Uint8Array, DataView>();
   private lastReturn: number | undefined;
 
   /**
@@ -126,8 +128,8 @@ export class Interpreter {
    * 表现是 `Hashtable` 用对象作键时哈希恒为 0、equals 恒为 false，查表全废。
    */
   private nestedBoundary: number | undefined;
-  /** 距离上次合法让出点执行了多少条指令，用于识别死循环。 */
-  private stepsSinceYield = 0;
+  /** 合法让出点计数：noteYield 递增它，正在执行的批次据此清空死循环步数。 */
+  private yieldEpoch = 0;
   /** 本次 runSlice 内的让出次数；超限就让线程睡一下，把控制权还给宿主。 */
   private yieldsInSlice = 0;
   /**
@@ -581,12 +583,8 @@ export class Interpreter {
 
   /** 执行最多 `budget` 条字节码，返回实际执行条数。调用栈为空时返回 0。 */
   step(budget: number = INSTRUCTION_BUDGET): number {
-    let executed = 0;
-    while (this.frames.length > 0 && executed < budget) {
-      this.executeOneGuarded();
-      executed += 1;
-    }
-    return executed;
+    if (budget <= 0) return 0;
+    return this.runBatch(this.threads[this.activeThread], budget, 0, false, false, false);
   }
 
   /**
@@ -634,10 +632,10 @@ export class Interpreter {
         const thread = this.threads[index];
         if (!this.isRunnable(thread, now)) continue;
         this.activeThread = index;
-        let steps = 0;
-        while (steps < slice && thread.frames.length > 0 && executed < budget && !this.yieldAbort) {
+        const sliceLimit = Math.min(slice, budget - executed);
+        if (sliceLimit > 0 && thread.frames.length > 0 && !this.yieldAbort) {
           try {
-            this.executeOneGuarded();
+            executed += this.runBatch(thread, sliceLimit, 0, true, true, false);
           } catch (error) {
             // JVM 语义：未捕获异常只终止该线程，VM 继续跑。
             // 让整个模拟器崩掉会把「一个线程出错」放大成「游戏退出」。
@@ -652,13 +650,6 @@ export class Interpreter {
             thread.alive = false;
             thread.waitingFor = undefined;
             this.releaseThreadMonitors(index);
-            break;
-          }
-          steps += 1;
-          executed += 1;
-          if (thread.sleepUntil !== 0) {
-            if (thread.sleepUntil > Date.now()) break;
-            thread.sleepUntil = 0;
           }
         }
         progressed = true;
@@ -766,15 +757,20 @@ export class Interpreter {
       monitor = (method.access & 0x0008) !== 0 ? `static:${classFile.name}` : (args[0] ?? 0);
       if (monitor === 0) monitor = undefined;
     }
+    let view = this.codeViewCache.get(codeInfo.code);
+    if (view === undefined) {
+      view = new DataView(
+        codeInfo.code.buffer,
+        codeInfo.code.byteOffset,
+        codeInfo.code.byteLength,
+      );
+      this.codeViewCache.set(codeInfo.code, view);
+    }
     return {
       classFile,
       method,
       code: codeInfo.code,
-      view: new DataView(
-        codeInfo.code.buffer,
-        codeInfo.code.byteOffset,
-        codeInfo.code.byteLength,
-      ),
+      view,
       locals,
       stack: [],
       callerPc,
@@ -927,7 +923,7 @@ export class Interpreter {
    * 所以这里把步数预算清零，避免被 MAX_STEPS 误判。
    */
   noteYield(): void {
-    this.stepsSinceYield = 0;
+    this.yieldEpoch += 1;
     this.yieldsInSlice += 1;
     if (this.yieldsInSlice < MAX_YIELDS_PER_SLICE) return;
     // 达到上限：中止本次切片，让宿主去出帧。不 sleep——睡 16ms 等于白扔一帧。
@@ -946,19 +942,19 @@ export class Interpreter {
   }
 
   private runToDepth(depth: number): void {
-    this.stepsSinceYield = 0;
-    while (this.frames.length > depth && !this.yieldAbort) {
-      this.executeOneGuarded();
-      this.stepsSinceYield += 1;
-      if (this.stepsSinceYield > MAX_STEPS) {
-        throw new Error(`执行步数超限：可能存在死循环\n${this.describeThreads().join("\n")}\n${this.runtime.stackTrace()}`);
-      }
-    }
+    this.runBatch(
+      this.threads[this.activeThread],
+      Number.POSITIVE_INFINITY,
+      depth,
+      true,
+      false,
+      true,
+    );
   }
 
   private readonly initializing = new Set<string>();
 
-  private ensureInitialized(classFile: ClassFile): void {
+  private ensureInitialized(classFile: ClassFile, callerPc?: number): void {
     if (this.initialized.has(classFile.name) || this.initializing.has(classFile.name)) return;
 
     // 先标记「正在初始化」：既避免 <clinit> 递归初始化自身，也挡住
@@ -970,12 +966,18 @@ export class Interpreter {
       const isInterface = (classFile.accessFlags & 0x0200) !== 0;
       if (!isInterface && classFile.superName) {
         const superClass = this.runtime.getClass(classFile.superName);
-        if (superClass) this.ensureInitialized(superClass);
+        if (superClass) this.ensureInitialized(superClass, callerPc);
       }
       const clinit = classFile.methods.find(
         (method) => method.name === "<clinit>" && method.descriptor === "()V",
       );
       if (clinit?.code) {
+        // <clinit> 由当前字节码指令触发：进入嵌套执行前把调用帧 pc 对齐到
+        // 这条指令，异常展开与 stackTrace 看到的才是触发点。
+        if (callerPc !== undefined) {
+          const caller = this.frames[this.frames.length - 1];
+          if (caller) caller.pc = callerPc;
+        }
         const depth = this.frames.length;
         this.pushFrame(classFile, clinit, []);
         this.runToDepth(depth);
@@ -990,1615 +992,1687 @@ export class Interpreter {
   // 指令
   // ---------------------------------------------------------------------------
 
-  /** 执行一条字节码，并把内核缺少类的宿主信号翻译成可 catch 的 NoClassDefFoundError。 */
-  private executeOneGuarded(): void {
+  /**
+   * 连续执行一段字节码，直到调度/帧边界条件满足。
+   *
+   * 热路径把当前帧的 code/view/stack/locals 与 pc 留在局部变量里，只在换帧、
+   * 异常、宿主回调或退出时同步回 Frame；外层循环负责换帧和监视器，内层
+   * dispatch 循环停留在同一帧内执行，避免每执行一条字节码调用一次
+   * executeOneGuarded → executeOne 并重复读取 this.frames.at(-1)。
+   */
+  private runBatch(
+    thread: ThreadState,
+    limit: number,
+    minDepth: number,
+    checkYield: boolean,
+    checkSleep: boolean,
+    trackSteps: boolean,
+  ): number {
+    const frames = thread.frames;
+    let executed = 0;
+    let stepsSinceYield = 0;
+    let seenYieldEpoch = this.yieldEpoch;
+
     try {
-      this.executeOne();
-    } catch (error) {
-      if (error instanceof MissingClassError) {
-        const frame = this.frames.at(-1);
-        if (!frame) throw error;
-        this.raiseJava("java/lang/NoClassDefFoundError", error.message, frame.pc);
-        return;
-      }
-      throw error;
-    }
-  }
-
-  private executeOne(): void {
-    const frame = this.frames.at(-1);
-    if (!frame) {
-      throw new Error(
-        `没有可执行帧（activeThread=${this.activeThread}，各线程帧数 ${this.threads
-          .map((thread) => thread.frames.length)
-          .join("/")}）`,
-      );
-    }
-
-    // synchronized 方法：进入方法体之前必须先拿到监视器。争用时让出时间片，
-    // 保持 pc 不动，等调度器下一轮重试（与 monitorenter 同一条路径）。
-    if (!frame.monitorHeld && frame.monitor !== undefined) {
-      if (!this.acquireMonitor(frame.monitor)) {
-        this.threads[this.activeThread].sleepUntil = Date.now() + 1;
-        return;
-      }
-      frame.monitorHeld = true;
-    }
-    this.instructionsExecuted += 1;
-
-    const { code, view, stack, locals } = frame;
-    const pc = frame.pc;
-    const opcode = code[pc];
-
-    switch (opcode) {
-      case 0x00: // nop
-        frame.pc = pc + 1;
-        return;
-
-      case 0x01: // aconst_null
-        stack.push(0);
-        frame.pc = pc + 1;
-        return;
-
-      case 0x02:
-      case 0x03:
-      case 0x04:
-      case 0x05:
-      case 0x06:
-      case 0x07:
-      case 0x08: // iconst_m1..5
-        stack.push(opcode - 0x03);
-        frame.pc = pc + 1;
-        return;
-
-      case 0x10: // bipush
-        stack.push((code[pc + 1] << 24) >> 24);
-        frame.pc = pc + 2;
-        return;
-
-      case 0x11: // sipush
-        stack.push(view.getInt16(pc + 1));
-        frame.pc = pc + 3;
-        return;
-
-      case 0x12: { // ldc
-        stack.push(this.loadConstant(frame, code[pc + 1]));
-        frame.pc = pc + 2;
-        return;
-      }
-
-      case 0x13: { // ldc_w
-        stack.push(this.loadConstant(frame, (code[pc + 1] << 8) | code[pc + 2]));
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0x15: // iload
-        stack.push(locals[code[pc + 1]]);
-        frame.pc = pc + 2;
-        return;
-
-      case 0x19: // aload（引用在我们的模型里也是数字句柄）
-        stack.push(locals[code[pc + 1]]);
-        frame.pc = pc + 2;
-        return;
-
-      case 0x1a:
-      case 0x1b:
-      case 0x1c:
-      case 0x1d: // iload_0..3
-        stack.push(locals[opcode - 0x1a]);
-        frame.pc = pc + 1;
-        return;
-
-      case 0x2a:
-      case 0x2b:
-      case 0x2c:
-      case 0x2d: // aload_0..3
-        stack.push(locals[opcode - 0x2a]);
-        frame.pc = pc + 1;
-        return;
-
-      case 0x36: // istore
-        locals[code[pc + 1]] = stack.pop() ?? 0;
-        frame.pc = pc + 2;
-        return;
-
-      case 0x3a: // astore
-        locals[code[pc + 1]] = stack.pop() ?? 0;
-        frame.pc = pc + 2;
-        return;
-
-      case 0x3b:
-      case 0x3c:
-      case 0x3d:
-      case 0x3e: // istore_0..3
-        locals[opcode - 0x3b] = stack.pop() ?? 0;
-        frame.pc = pc + 1;
-        return;
-
-      case 0x4b:
-      case 0x4c:
-      case 0x4d:
-      case 0x4e: // astore_0..3
-        locals[opcode - 0x4b] = stack.pop() ?? 0;
-        frame.pc = pc + 1;
-        return;
-
-      case 0x57: // pop
-        stack.pop();
-        frame.pc = pc + 1;
-        return;
-
-      case 0x58: // pop2（本模型里 int 都是单槽；按单槽处理）
-        stack.pop();
-        stack.pop();
-        frame.pc = pc + 1;
-        return;
-
-      case 0x59: // dup
-        stack.push(stack[stack.length - 1]);
-        frame.pc = pc + 1;
-        return;
-
-      case 0x5a: { // dup_x1
-        const value1 = stack.pop() ?? 0;
-        const value2 = stack.pop() ?? 0;
-        stack.push(value1, value2, value1);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x5b: { // dup_x2
-        const value1 = stack.pop() ?? 0;
-        const value2 = stack.pop() ?? 0;
-        const value3 = stack.pop() ?? 0;
-        stack.push(value1, value3, value2, value1);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x5d: { // dup2_x1（category 1 形式）
-        const value1 = stack.pop() ?? 0;
-        const value2 = stack.pop() ?? 0;
-        const value3 = stack.pop() ?? 0;
-        stack.push(value2, value1, value3, value2, value1);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x5e: { // dup2_x2（category 1 形式）
-        const value1 = stack.pop() ?? 0;
-        const value2 = stack.pop() ?? 0;
-        const value3 = stack.pop() ?? 0;
-        const value4 = stack.pop() ?? 0;
-        stack.push(value2, value1, value4, value3, value2, value1);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x5c: { // dup2（复制栈顶两个槽位，兼容 long）
-        const first = stack[stack.length - 2];
-        const second = stack[stack.length - 1];
-        stack.push(first, second);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x91:
-      case 0x92:
-      case 0x93: { // i2b / i2c / i2s
-        const value = stack.pop() ?? 0;
-        stack.push(
-          opcode === 0x91 ? (value << 24) >> 24 : opcode === 0x92 ? value & 0xffff : (value << 16) >> 16,
-        );
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x74: { // ineg
-        stack.push(-(stack.pop() ?? 0) | 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x78:
-      case 0x7a:
-      case 0x7c: { // ishl / ishr / iushr
-        const shift = (stack.pop() ?? 0) & 0x1f;
-        const value = stack.pop() ?? 0;
-        stack.push(
-          opcode === 0x78
-            ? value << shift
-            : opcode === 0x7a
-              ? value >> shift
-              : (value >>> shift) | 0,
-        );
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x7e:
-      case 0x80:
-      case 0x82: { // iand / ior / ixor
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push(opcode === 0x7e ? a & b : opcode === 0x80 ? a | b : a ^ b);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x5f: { // swap
-        const top = stack.pop() ?? 0;
-        const below = stack.pop() ?? 0;
-        stack.push(top, below);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x60: { // iadd
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push((a + b) | 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x64: { // isub
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push((a - b) | 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x68: { // imul
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push(Math.imul(a, b));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x6c: { // idiv
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        if (b === 0) {
-          this.raiseJava("java/lang/ArithmeticException", "整数除数为 0", pc);
-          return;
-        }
-        stack.push((a / b) | 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x70: { // irem
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        if (b === 0) {
-          this.raiseJava("java/lang/ArithmeticException", "整数取余除数为 0", pc);
-          return;
-        }
-        stack.push((a % b) | 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x84: { // iinc
-        const index = code[pc + 1];
-        const delta = (code[pc + 2] << 24) >> 24;
-        locals[index] = (locals[index] + delta) | 0;
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0x99:
-      case 0x9a:
-      case 0x9b:
-      case 0x9c:
-      case 0x9d:
-      case 0x9e: { // ifeq..ifle
-        const value = stack.pop() ?? 0;
-        const offset = view.getInt16(pc + 1);
-        frame.pc = this.testIf(opcode, value) ? pc + offset : pc + 3;
-        return;
-      }
-
-      case 0x9f:
-      case 0xa0:
-      case 0xa1:
-      case 0xa2:
-      case 0xa3:
-      case 0xa4: { // if_icmpeq..if_icmple
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        const offset = view.getInt16(pc + 1);
-        frame.pc = this.testIfInt(opcode, a, b) ? pc + offset : pc + 3;
-        return;
-      }
-
-      case 0xa5:
-      case 0xa6: { // if_acmpeq / if_acmpne
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        const offset = view.getInt16(pc + 1);
-        const equal = a === b;
-        frame.pc = (opcode === 0xa5 ? equal : !equal) ? pc + offset : pc + 3;
-        return;
-      }
-
-      case 0xc6:
-      case 0xc7: { // ifnull / ifnonnull
-        const reference = stack.pop() ?? 0;
-        const offset = view.getInt16(pc + 1);
-        const isNull = reference === 0;
-        frame.pc = (opcode === 0xc6 ? isNull : !isNull) ? pc + offset : pc + 3;
-        return;
-      }
-
-      case 0xa7: { // goto
-        frame.pc = pc + view.getInt16(pc + 1);
-        return;
-      }
-
-      case 0xc8: { // goto_w
-        // 方法体超过 32KB 分支距离时 javac 会生成 goto_w；
-        // 大型游戏方法（几千条指令的脚本 VM）确实会用到。
-        frame.pc = pc + view.getInt32(pc + 1);
-        return;
-      }
-
-      case 0xaa: { // tableswitch
-        const base = pc + 1 + ((4 - ((pc + 1) % 4)) % 4);
-        const defaultOffset = view.getInt32(base);
-        const low = view.getInt32(base + 4);
-        const high = view.getInt32(base + 8);
-        const key = stack.pop() ?? 0;
-        const target =
-          key >= low && key <= high
-            ? view.getInt32(base + 12 + (key - low) * 4)
-            : defaultOffset;
-        frame.pc = pc + target;
-        return;
-      }
-
-      case 0xab: { // lookupswitch
-        const base = pc + 1 + ((4 - ((pc + 1) % 4)) % 4);
-        const defaultOffset = view.getInt32(base);
-        const pairs = view.getInt32(base + 4);
-        const key = stack.pop() ?? 0;
-        let target = defaultOffset;
-        for (let i = 0; i < pairs; i += 1) {
-          const match = view.getInt32(base + 8 + i * 8);
-          if (match === key) {
-            target = view.getInt32(base + 12 + i * 8);
-            break;
-          }
-        }
-        frame.pc = pc + target;
-        return;
-      }
-
-      case 0xb2: { // getstatic
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const field = this.resolveField(frame, index);
-        this.ensureInitialized(field.classFile ?? this.runtime.requireClass(field.className));
-        if (field.descriptor === "J" || field.descriptor === "D") {
-          this.pushLong(stack, this.runtime.getStatic(field.key), this.runtime.getStatic(`${field.key}$lo`));
-        } else {
-          stack.push(this.runtime.getStatic(field.key));
-        }
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0xb3: { // putstatic
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const field = this.resolveField(frame, index);
-        this.ensureInitialized(field.classFile ?? this.runtime.requireClass(field.className));
-        if (field.descriptor === "J" || field.descriptor === "D") {
-          const low = stack.pop() ?? 0;
-          const high = stack.pop() ?? 0;
-          this.runtime.setStatic(field.key, high);
-          this.runtime.setStatic(`${field.key}$lo`, low);
-        } else if (field.descriptor === "F") {
-          this.runtime.setStaticRaw(field.key, Math.fround(stack.pop() ?? 0));
-        } else {
-          this.runtime.setStatic(field.key, stack.pop() ?? 0);
-        }
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0xb4: { // getfield
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const field = this.resolveField(frame, index);
-        const receiver = stack.pop() ?? 0;
-        if (receiver === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：getfield", pc);
-          return;
-        }
-        const key = field.instanceKey;
-        if (field.descriptor === "J" || field.descriptor === "D") {
-          this.pushLong(stack, this.runtime.getField(receiver, key), this.runtime.getField(receiver, `${key}$lo`));
-        } else {
-          stack.push(this.runtime.getField(receiver, key));
-        }
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0xb5: { // putfield
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const field = this.resolveField(frame, index);
-        const key = field.instanceKey;
-        let value: number;
-        let low: number | undefined;
-        if (field.descriptor === "J" || field.descriptor === "D") {
-          low = stack.pop() ?? 0;
-          value = stack.pop() ?? 0;
-        } else {
-          value = stack.pop() ?? 0;
-        }
-        const receiver = stack.pop() ?? 0;
-        if (receiver === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：putfield", pc);
-          return;
-        }
-        this.runtime.setField(receiver, key, value);
-        if (low !== undefined) this.runtime.setField(receiver, `${key}$lo`, low);
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0xb8: { // invokestatic
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const ref = this.resolveMethodRef(frame, index);
-        const { className, name, descriptor } = ref;
-        this.noteWatch(frame, `${className}.${name}`);
-
-        const classFile = ref.classFile ?? this.runtime.requireClass(className);
-        this.ensureInitialized(classFile);
-        let resolved = ref.staticTarget;
-        if (resolved === undefined) {
-          resolved = this.lookupMethodInHierarchy(classFile, name, descriptor) ?? null;
-          ref.staticTarget = resolved;
-        }
-        if (!resolved) {
-          this.raiseJava(
-            "java/lang/NoSuchMethodError",
-            `找不到方法：${className}.${name}${descriptor}`,
-            pc,
-          );
-          return;
-        }
-        const method = resolved.method;
-        if ((method.access & 0x0008) === 0) {
-          this.raiseJava(
-            "java/lang/IncompatibleClassChangeError",
-            `调用非静态方法：${className}.${name}${descriptor}`,
-            pc,
-          );
-          return;
-        }
-        if (resolved.classFile !== classFile) this.ensureInitialized(resolved.classFile);
-
-        const slots = ref.slots;
-        const args: number[] = [];
-        for (let i = 0; i < slots; i += 1) {
-          args.push(stack.pop() ?? 0);
-        }
-        args.reverse();
-
-        frame.pc = pc + 3;
-        if (
-          className === "java/lang/Thread" &&
-          name === "currentThread" &&
-          descriptor === "()Ljava/lang/Thread;"
-        ) {
-          // 规范：**每个 Java 线程**的 currentThread 返回各自的 Thread 对象，
-          // 且同一线程内多次调用返回同一实例。交给原生的话只能按运行时缓存
-          // 一个句柄，多线程下两个线程会拿到同一个对象——身份判定全错。
-          const thread = this.threads[this.activeThread];
-          if (thread.handle === undefined) {
-            thread.handle = this.runtime.allocateObject("java/lang/Thread");
-          }
-          stack.push(thread.handle);
-          return;
-        }
-
-        if (className === "java/lang/Thread" && name === "activeCount" && descriptor === "()I") {
-          // 规范：返回当前存活线程数（含当前线程）
-          stack.push(this.threads.filter((thread) => thread.alive).length);
-          return;
-        }
-        if (className === "java/lang/Thread" && name === "sleep" && descriptor === "(J)V") {
-          const millis = (args[0] ?? 0) * 4294967296 + ((args[1] ?? 0) >>> 0);
-          // 规范：负值抛 IllegalArgumentException。静默当成 0 会让
-          // 「参数算错」这类 bug 无声无息地变成「卡一帧就继续」。
-          if (args[0] < 0 || millis < 0) {
-            this.raiseJava("java/lang/IllegalArgumentException", "Thread.sleep 的毫秒数为负", pc);
-            return;
-          }
-          this.threads[this.activeThread].sleepUntil = Date.now() + millis;
-          return;
-        }
-        if (this.runtime.isNative(method)) {
-          const result = this.callNative(frame, resolved.classFile.name, name, descriptor, args);
-          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
-          return;
-        }
-        this.pushFrame(resolved.classFile, method, args, pc);
-        return;
-      }
-
-      case 0xb7: { // invokespecial
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const ref = this.resolveMethodRef(frame, index);
-        const { className, name, descriptor } = ref;
-
-        const slots = ref.slots;
-        const args = new Array<number>(slots + 1).fill(0);
-        for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
-        args[0] = stack.pop() ?? 0;
-        frame.pc = pc + 3;
-
-        if (args[0] === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：invokespecial", pc);
-          return;
-        }
-
-        const classFile = ref.classFile ?? this.runtime.requireClass(className);
-        this.ensureInitialized(classFile);
-        let resolved = ref.staticTarget;
-        if (resolved === undefined) {
-          resolved = this.lookupMethodInHierarchy(classFile, name, descriptor) ?? null;
-          ref.staticTarget = resolved;
-        }
-        if (!resolved) {
-          this.raiseJava(
-            "java/lang/NoSuchMethodError",
-            `找不到方法：${className}.${name}${descriptor}`,
-            pc,
-          );
-          return;
-        }
-        if (resolved.classFile !== classFile) this.ensureInitialized(resolved.classFile);
-        const method = resolved.method;
-        if (this.runtime.isNative(method)) {
-          const result = this.callNative(frame, resolved.classFile.name, name, descriptor, args);
-          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
-          return;
-        }
-        this.pushFrame(resolved.classFile, method, args, pc);
-        return;
-      }
-
-      case 0xb6: { // invokevirtual
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const ref = this.resolveMethodRef(frame, index);
-        const { className, name, descriptor } = ref;
-        this.noteWatch(frame, `${className}.${name}`);
-
-        const slots = ref.slots;
-        const args = new Array<number>(slots + 1).fill(0);
-        for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
-        args[0] = stack.pop() ?? 0;
-        frame.pc = pc + 3;
-
-        if (args[0] === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：invokevirtual", pc);
-          return;
-        }
-
-        const receiverClass = this.classOf(args[0]);
-        const target = this.lookupVirtualCached(receiverClass, name, descriptor);
-        if (!target) {
-          this.raiseJava(
-            "java/lang/NoSuchMethodError",
-            `找不到虚方法：${receiverClass.name}.${name}${descriptor}`,
-            pc,
-          );
-          return;
-        }
-        // 历史字节码可能用 invokevirtual 调用现在是 static 的方法（例如
-        // Canvas.getGameAction）；兼容这种写法，调用时丢掉 receiver。
-        const targetIsStatic = (target.method.access & 0x0008) !== 0;
-        const callArgs = targetIsStatic ? args.slice(1) : args;
-        if (target.classFile.name === "java/lang/Thread") {
-          const targetThread = this.threadByHandle(args[0]);
-          if (name === "isAlive" && descriptor === "()Z") {
-            stack.push(targetThread && targetThread.alive && targetThread.frames.length > 0 ? 1 : 0);
-            return;
-          }
-          if (name === "exit" && descriptor === "()V") {
-            // 规范：终止**这个**线程（等价于 stop()）。清空帧栈并标记死亡，
-            // 调度循环的 isRunnable 会跳过它。没有匹配到线程对象时退化为
-            // 终止当前线程——总比静默无操作更接近语义。
-            const victim = targetThread ?? this.threads[this.activeThread];
-            const victimIndex = this.threads.indexOf(victim);
-            victim.frames.length = 0;
-            victim.alive = false;
-            if (victimIndex >= 0) this.releaseThreadMonitors(victimIndex);
-            diagnostics.info("thread", `线程 ${victim.name} 被 exit() 终止`, {});
-            return;
-          }
-          if (name === "interrupt" && descriptor === "()V") {
-            if (targetThread) targetThread.sleepUntil = 0;
-            return;
-          }
-          if (name === "join" && descriptor === "()V") {
-            if (
-              targetThread &&
-              targetThread.alive &&
-              targetThread.frames.length > 0 &&
-              targetThread !== this.threads[this.activeThread]
-            ) {
-              this.threads[this.activeThread].waitingFor = args[0];
+      retry: for (;;) {
+        try {
+          for (;;) {
+            if (executed >= limit || frames.length <= minDepth) return executed;
+            if (checkYield && this.yieldAbort) return executed;
+            if (checkSleep && thread.sleepUntil !== 0) {
+              if (thread.sleepUntil > Date.now()) return executed;
+              thread.sleepUntil = 0;
             }
-            return;
-          }
-        }
-        if (target.classFile.name === "java/lang/Thread" && name === "start") {
-          // start 仍交给原生：把句柄交给调度队列。
-          const result = this.callNative(frame, target.classFile.name, name, descriptor, callArgs);
-          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
-          return;
-        }
-        if (this.runtime.isNative(target.method)) {
-          const result = this.callNative(
-            frame,
-            target.classFile.name,
-            name,
-            descriptor,
-            callArgs,
-          );
-          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
-          return;
-        }
-        this.pushFrame(target.classFile, target.method, callArgs, pc);
-        return;
-      }
-
-      case 0xb9: { // invokeinterface
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const ref = this.resolveMethodRef(frame, index);
-        const { name, descriptor } = ref;
-
-        const slots = ref.slots;
-        const args = new Array<number>(slots + 1).fill(0);
-        for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
-        args[0] = stack.pop() ?? 0;
-        frame.pc = pc + 5;
-
-        if (args[0] === 0) {
-          this.raiseJava("java/lang/NullPointerException", `空指针：invokeinterface ${name}${descriptor}`, pc);
-          return;
-        }
-
-        const receiverClass = this.classOf(args[0]);
-        const target = this.lookupVirtualCached(receiverClass, name, descriptor);
-        if (!target) {
-          this.raiseJava(
-            "java/lang/NoSuchMethodError",
-            `找不到接口方法：${receiverClass.name}.${name}${descriptor}`,
-            pc,
-          );
-          return;
-        }
-        const targetIsStatic = (target.method.access & 0x0008) !== 0;
-        const callArgs = targetIsStatic ? args.slice(1) : args;
-        if (target.classFile.name === "java/lang/Thread") {
-          const targetThread = this.threadByHandle(args[0]);
-          if (name === "isAlive" && descriptor === "()Z") {
-            stack.push(targetThread && targetThread.alive && targetThread.frames.length > 0 ? 1 : 0);
-            return;
-          }
-          if (name === "exit" && descriptor === "()V") {
-            // 规范：终止**这个**线程（等价于 stop()）。清空帧栈并标记死亡，
-            // 调度循环的 isRunnable 会跳过它。没有匹配到线程对象时退化为
-            // 终止当前线程——总比静默无操作更接近语义。
-            const victim = targetThread ?? this.threads[this.activeThread];
-            const victimIndex = this.threads.indexOf(victim);
-            victim.frames.length = 0;
-            victim.alive = false;
-            if (victimIndex >= 0) this.releaseThreadMonitors(victimIndex);
-            diagnostics.info("thread", `线程 ${victim.name} 被 exit() 终止`, {});
-            return;
-          }
-          if (name === "interrupt" && descriptor === "()V") {
-            if (targetThread) targetThread.sleepUntil = 0;
-            return;
-          }
-          if (name === "join" && descriptor === "()V") {
-            if (
-              targetThread &&
-              targetThread.alive &&
-              targetThread.frames.length > 0 &&
-              targetThread !== this.threads[this.activeThread]
-            ) {
-              this.threads[this.activeThread].waitingFor = args[0];
+            if (trackSteps && seenYieldEpoch !== this.yieldEpoch) {
+              stepsSinceYield = 0;
+              seenYieldEpoch = this.yieldEpoch;
             }
-            return;
+
+            const frame = frames[frames.length - 1];
+            if (!frame) return executed;
+            if (!frame.monitorHeld && frame.monitor !== undefined) {
+              if (!this.acquireMonitor(frame.monitor)) {
+                thread.sleepUntil = Date.now() + 1;
+                // runSlice/step 没有可运行的持锁线程时就交还宿主/调用方，
+                // 不能在单线程 JS 里原地重试；同步回调由下面的步数上限兜底。
+                if (!trackSteps) return executed;
+                stepsSinceYield += 1;
+                if (stepsSinceYield > MAX_STEPS) {
+                  throw new Error(`执行步数超限：可能存在死循环\n${this.describeThreads().join("\n")}\n${this.runtime.stackTrace()}`);
+                }
+                continue;
+              }
+              frame.monitorHeld = true;
+            }
+
+            const code = frame.code;
+            const view = frame.view;
+            const stack = frame.stack;
+            const locals = frame.locals;
+            let pc = frame.pc;
+
+            dispatch: while (true) {
+              if (executed >= limit) {
+                frame.pc = pc;
+                return executed;
+              }
+              if (checkYield && this.yieldAbort) {
+                frame.pc = pc;
+                return executed;
+              }
+              if (trackSteps) {
+                stepsSinceYield += 1;
+                if (stepsSinceYield > MAX_STEPS) {
+                  frame.pc = pc;
+                  throw new Error(`执行步数超限：可能存在死循环\n${this.describeThreads().join("\n")}\n${this.runtime.stackTrace()}`);
+                }
+              }
+              executed += 1;
+              const opcode = code[pc];
+              switch (opcode) {
+                case 0x00: // nop
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x01: // aconst_null
+                  stack.push(0);
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x02:
+                case 0x03:
+                case 0x04:
+                case 0x05:
+                case 0x06:
+                case 0x07:
+                case 0x08: // iconst_m1..5
+                  stack.push(opcode - 0x03);
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x10: // bipush
+                  stack.push((code[pc + 1] << 24) >> 24);
+                  pc = pc + 2;
+                  continue dispatch;
+
+                case 0x11: // sipush
+                  stack.push(view.getInt16(pc + 1));
+                  pc = pc + 3;
+                  continue dispatch;
+
+                case 0x12: { // ldc
+                  stack.push(this.loadConstant(frame, code[pc + 1], pc));
+                  pc = pc + 2;
+                  continue dispatch;
+                }
+
+                case 0x13: { // ldc_w
+                  stack.push(this.loadConstant(frame, (code[pc + 1] << 8) | code[pc + 2], pc));
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0x15: // iload
+                  stack.push(locals[code[pc + 1]]);
+                  pc = pc + 2;
+                  continue dispatch;
+
+                case 0x19: // aload（引用在我们的模型里也是数字句柄）
+                  stack.push(locals[code[pc + 1]]);
+                  pc = pc + 2;
+                  continue dispatch;
+
+                case 0x1a:
+                case 0x1b:
+                case 0x1c:
+                case 0x1d: // iload_0..3
+                  stack.push(locals[opcode - 0x1a]);
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x2a:
+                case 0x2b:
+                case 0x2c:
+                case 0x2d: // aload_0..3
+                  stack.push(locals[opcode - 0x2a]);
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x36: // istore
+                  locals[code[pc + 1]] = stack.pop() ?? 0;
+                  pc = pc + 2;
+                  continue dispatch;
+
+                case 0x3a: // astore
+                  locals[code[pc + 1]] = stack.pop() ?? 0;
+                  pc = pc + 2;
+                  continue dispatch;
+
+                case 0x3b:
+                case 0x3c:
+                case 0x3d:
+                case 0x3e: // istore_0..3
+                  locals[opcode - 0x3b] = stack.pop() ?? 0;
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x4b:
+                case 0x4c:
+                case 0x4d:
+                case 0x4e: // astore_0..3
+                  locals[opcode - 0x4b] = stack.pop() ?? 0;
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x57: // pop
+                  stack.pop();
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x58: // pop2（本模型里 int 都是单槽；按单槽处理）
+                  stack.pop();
+                  stack.pop();
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x59: // dup
+                  stack.push(stack[stack.length - 1]);
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x5a: { // dup_x1
+                  const value1 = stack.pop() ?? 0;
+                  const value2 = stack.pop() ?? 0;
+                  stack.push(value1, value2, value1);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x5b: { // dup_x2
+                  const value1 = stack.pop() ?? 0;
+                  const value2 = stack.pop() ?? 0;
+                  const value3 = stack.pop() ?? 0;
+                  stack.push(value1, value3, value2, value1);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x5d: { // dup2_x1（category 1 形式）
+                  const value1 = stack.pop() ?? 0;
+                  const value2 = stack.pop() ?? 0;
+                  const value3 = stack.pop() ?? 0;
+                  stack.push(value2, value1, value3, value2, value1);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x5e: { // dup2_x2（category 1 形式）
+                  const value1 = stack.pop() ?? 0;
+                  const value2 = stack.pop() ?? 0;
+                  const value3 = stack.pop() ?? 0;
+                  const value4 = stack.pop() ?? 0;
+                  stack.push(value2, value1, value4, value3, value2, value1);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x5c: { // dup2（复制栈顶两个槽位，兼容 long）
+                  const first = stack[stack.length - 2];
+                  const second = stack[stack.length - 1];
+                  stack.push(first, second);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x91:
+                case 0x92:
+                case 0x93: { // i2b / i2c / i2s
+                  const value = stack.pop() ?? 0;
+                  stack.push(
+                    opcode === 0x91 ? (value << 24) >> 24 : opcode === 0x92 ? value & 0xffff : (value << 16) >> 16,
+                  );
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x74: { // ineg
+                  stack.push(-(stack.pop() ?? 0) | 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x78:
+                case 0x7a:
+                case 0x7c: { // ishl / ishr / iushr
+                  const shift = (stack.pop() ?? 0) & 0x1f;
+                  const value = stack.pop() ?? 0;
+                  stack.push(
+                    opcode === 0x78
+                      ? value << shift
+                      : opcode === 0x7a
+                        ? value >> shift
+                        : (value >>> shift) | 0,
+                  );
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x7e:
+                case 0x80:
+                case 0x82: { // iand / ior / ixor
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push(opcode === 0x7e ? a & b : opcode === 0x80 ? a | b : a ^ b);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x5f: { // swap
+                  const top = stack.pop() ?? 0;
+                  const below = stack.pop() ?? 0;
+                  stack.push(top, below);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x60: { // iadd
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push((a + b) | 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x64: { // isub
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push((a - b) | 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x68: { // imul
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push(Math.imul(a, b));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x6c: { // idiv
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  if (b === 0) {
+                    this.raiseJava("java/lang/ArithmeticException", "整数除数为 0", pc);
+                    break dispatch;
+                  }
+                  stack.push((a / b) | 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x70: { // irem
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  if (b === 0) {
+                    this.raiseJava("java/lang/ArithmeticException", "整数取余除数为 0", pc);
+                    break dispatch;
+                  }
+                  stack.push((a % b) | 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x84: { // iinc
+                  const index = code[pc + 1];
+                  const delta = (code[pc + 2] << 24) >> 24;
+                  locals[index] = (locals[index] + delta) | 0;
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0x99:
+                case 0x9a:
+                case 0x9b:
+                case 0x9c:
+                case 0x9d:
+                case 0x9e: { // ifeq..ifle
+                  const value = stack.pop() ?? 0;
+                  const offset = view.getInt16(pc + 1);
+                  pc = this.testIf(opcode, value) ? pc + offset : pc + 3;
+                  continue dispatch;
+                }
+
+                case 0x9f:
+                case 0xa0:
+                case 0xa1:
+                case 0xa2:
+                case 0xa3:
+                case 0xa4: { // if_icmpeq..if_icmple
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  const offset = view.getInt16(pc + 1);
+                  pc = this.testIfInt(opcode, a, b) ? pc + offset : pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xa5:
+                case 0xa6: { // if_acmpeq / if_acmpne
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  const offset = view.getInt16(pc + 1);
+                  const equal = a === b;
+                  pc = (opcode === 0xa5 ? equal : !equal) ? pc + offset : pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xc6:
+                case 0xc7: { // ifnull / ifnonnull
+                  const reference = stack.pop() ?? 0;
+                  const offset = view.getInt16(pc + 1);
+                  const isNull = reference === 0;
+                  pc = (opcode === 0xc6 ? isNull : !isNull) ? pc + offset : pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xa7: { // goto
+                  pc = pc + view.getInt16(pc + 1);
+                  continue dispatch;
+                }
+
+                case 0xc8: { // goto_w
+                  // 方法体超过 32KB 分支距离时 javac 会生成 goto_w；
+                  // 大型游戏方法（几千条指令的脚本 VM）确实会用到。
+                  pc = pc + view.getInt32(pc + 1);
+                  continue dispatch;
+                }
+
+                case 0xaa: { // tableswitch
+                  const base = pc + 1 + ((4 - ((pc + 1) % 4)) % 4);
+                  const defaultOffset = view.getInt32(base);
+                  const low = view.getInt32(base + 4);
+                  const high = view.getInt32(base + 8);
+                  const key = stack.pop() ?? 0;
+                  const target =
+                    key >= low && key <= high
+                      ? view.getInt32(base + 12 + (key - low) * 4)
+                      : defaultOffset;
+                  pc = pc + target;
+                  continue dispatch;
+                }
+
+                case 0xab: { // lookupswitch
+                  const base = pc + 1 + ((4 - ((pc + 1) % 4)) % 4);
+                  const defaultOffset = view.getInt32(base);
+                  const pairs = view.getInt32(base + 4);
+                  const key = stack.pop() ?? 0;
+                  let target = defaultOffset;
+                  for (let i = 0; i < pairs; i += 1) {
+                    const match = view.getInt32(base + 8 + i * 8);
+                    if (match === key) {
+                      target = view.getInt32(base + 12 + i * 8);
+                      break;
+                    }
+                  }
+                  pc = pc + target;
+                  continue dispatch;
+                }
+
+                case 0xb2: { // getstatic
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const field = this.resolveField(frame, index);
+                  let fieldClass = field.classFile;
+                  if (fieldClass === undefined) {
+                    frame.pc = pc;
+                    fieldClass = this.runtime.requireClass(field.className);
+                  }
+                  this.ensureInitialized(fieldClass, pc);
+                  if (field.descriptor === "J" || field.descriptor === "D") {
+                    this.pushLong(stack, this.runtime.getStatic(field.key), this.runtime.getStatic(`${field.key}$lo`));
+                  } else {
+                    stack.push(this.runtime.getStatic(field.key));
+                  }
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xb3: { // putstatic
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const field = this.resolveField(frame, index);
+                  let fieldClass = field.classFile;
+                  if (fieldClass === undefined) {
+                    frame.pc = pc;
+                    fieldClass = this.runtime.requireClass(field.className);
+                  }
+                  this.ensureInitialized(fieldClass, pc);
+                  if (field.descriptor === "J" || field.descriptor === "D") {
+                    const low = stack.pop() ?? 0;
+                    const high = stack.pop() ?? 0;
+                    this.runtime.setStatic(field.key, high);
+                    this.runtime.setStatic(`${field.key}$lo`, low);
+                  } else if (field.descriptor === "F") {
+                    this.runtime.setStaticRaw(field.key, Math.fround(stack.pop() ?? 0));
+                  } else {
+                    this.runtime.setStatic(field.key, stack.pop() ?? 0);
+                  }
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xb4: { // getfield
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const field = this.resolveField(frame, index);
+                  const receiver = stack.pop() ?? 0;
+                  if (receiver === 0) {
+                    this.raiseJava("java/lang/NullPointerException", "空指针：getfield", pc);
+                    break dispatch;
+                  }
+                  const key = field.instanceKey;
+                  if (field.descriptor === "J" || field.descriptor === "D") {
+                    this.pushLong(stack, this.runtime.getField(receiver, key), this.runtime.getField(receiver, `${key}$lo`));
+                  } else {
+                    stack.push(this.runtime.getField(receiver, key));
+                  }
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xb5: { // putfield
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const field = this.resolveField(frame, index);
+                  const key = field.instanceKey;
+                  let value: number;
+                  let low: number | undefined;
+                  if (field.descriptor === "J" || field.descriptor === "D") {
+                    low = stack.pop() ?? 0;
+                    value = stack.pop() ?? 0;
+                  } else {
+                    value = stack.pop() ?? 0;
+                  }
+                  const receiver = stack.pop() ?? 0;
+                  if (receiver === 0) {
+                    this.raiseJava("java/lang/NullPointerException", "空指针：putfield", pc);
+                    break dispatch;
+                  }
+                  this.runtime.setField(receiver, key, value);
+                  if (low !== undefined) this.runtime.setField(receiver, `${key}$lo`, low);
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xb8: { // invokestatic
+                  frame.pc = pc;
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const ref = this.resolveMethodRef(frame, index);
+                  const { className, name, descriptor } = ref;
+                  this.noteWatch(frame, `${className}.${name}`);
+
+                  const classFile = ref.classFile ?? this.runtime.requireClass(className);
+                  this.ensureInitialized(classFile, pc);
+                  let resolved = ref.staticTarget;
+                  if (resolved === undefined) {
+                    resolved = this.lookupMethodInHierarchy(classFile, name, descriptor) ?? null;
+                    ref.staticTarget = resolved;
+                  }
+                  if (!resolved) {
+                    this.raiseJava(
+                      "java/lang/NoSuchMethodError",
+                      `找不到方法：${className}.${name}${descriptor}`,
+                      pc,
+                    );
+                    break dispatch;
+                  }
+                  const method = resolved.method;
+                  if ((method.access & 0x0008) === 0) {
+                    this.raiseJava(
+                      "java/lang/IncompatibleClassChangeError",
+                      `调用非静态方法：${className}.${name}${descriptor}`,
+                      pc,
+                    );
+                    break dispatch;
+                  }
+                  if (resolved.classFile !== classFile) this.ensureInitialized(resolved.classFile, pc);
+
+                  const slots = ref.slots;
+                  const args: number[] = [];
+                  for (let i = 0; i < slots; i += 1) {
+                    args.push(stack.pop() ?? 0);
+                  }
+                  args.reverse();
+
+                  frame.pc = pc + 3;
+                  if (
+                    className === "java/lang/Thread" &&
+                    name === "currentThread" &&
+                    descriptor === "()Ljava/lang/Thread;"
+                  ) {
+                    // 规范：**每个 Java 线程**的 currentThread 返回各自的 Thread 对象，
+                    // 且同一线程内多次调用返回同一实例。交给原生的话只能按运行时缓存
+                    // 一个句柄，多线程下两个线程会拿到同一个对象——身份判定全错。
+                    const thread = this.threads[this.activeThread];
+                    if (thread.handle === undefined) {
+                      thread.handle = this.runtime.allocateObject("java/lang/Thread");
+                    }
+                    stack.push(thread.handle);
+                    break dispatch;
+                  }
+
+                  if (className === "java/lang/Thread" && name === "activeCount" && descriptor === "()I") {
+                    // 规范：返回当前存活线程数（含当前线程）
+                    stack.push(this.threads.filter((thread) => thread.alive).length);
+                    break dispatch;
+                  }
+                  if (className === "java/lang/Thread" && name === "sleep" && descriptor === "(J)V") {
+                    const millis = (args[0] ?? 0) * 4294967296 + ((args[1] ?? 0) >>> 0);
+                    // 规范：负值抛 IllegalArgumentException。静默当成 0 会让
+                    // 「参数算错」这类 bug 无声无息地变成「卡一帧就继续」。
+                    if (args[0] < 0 || millis < 0) {
+                      this.raiseJava("java/lang/IllegalArgumentException", "Thread.sleep 的毫秒数为负", pc);
+                      break dispatch;
+                    }
+                    this.threads[this.activeThread].sleepUntil = Date.now() + millis;
+                    break dispatch;
+                  }
+                  if (this.runtime.isNative(method)) {
+                    const result = this.callNative(frame, resolved.classFile.name, name, descriptor, args);
+                    if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
+                    break dispatch;
+                  }
+                  this.pushFrame(resolved.classFile, method, args, pc);
+                  break dispatch;
+                }
+
+                case 0xb7: { // invokespecial
+                  frame.pc = pc;
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const ref = this.resolveMethodRef(frame, index);
+                  const { className, name, descriptor } = ref;
+
+                  const slots = ref.slots;
+                  const args = new Array<number>(slots + 1).fill(0);
+                  for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
+                  args[0] = stack.pop() ?? 0;
+                  frame.pc = pc + 3;
+
+                  if (args[0] === 0) {
+                    this.raiseJava("java/lang/NullPointerException", "空指针：invokespecial", pc);
+                    break dispatch;
+                  }
+
+                  const classFile = ref.classFile ?? this.runtime.requireClass(className);
+                  this.ensureInitialized(classFile, pc);
+                  let resolved = ref.staticTarget;
+                  if (resolved === undefined) {
+                    resolved = this.lookupMethodInHierarchy(classFile, name, descriptor) ?? null;
+                    ref.staticTarget = resolved;
+                  }
+                  if (!resolved) {
+                    this.raiseJava(
+                      "java/lang/NoSuchMethodError",
+                      `找不到方法：${className}.${name}${descriptor}`,
+                      pc,
+                    );
+                    break dispatch;
+                  }
+                  if (resolved.classFile !== classFile) this.ensureInitialized(resolved.classFile, pc);
+                  const method = resolved.method;
+                  if (this.runtime.isNative(method)) {
+                    const result = this.callNative(frame, resolved.classFile.name, name, descriptor, args);
+                    if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
+                    break dispatch;
+                  }
+                  this.pushFrame(resolved.classFile, method, args, pc);
+                  break dispatch;
+                }
+
+                case 0xb6: { // invokevirtual
+                  frame.pc = pc;
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const ref = this.resolveMethodRef(frame, index);
+                  const { className, name, descriptor } = ref;
+                  this.noteWatch(frame, `${className}.${name}`);
+
+                  const slots = ref.slots;
+                  const args = new Array<number>(slots + 1).fill(0);
+                  for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
+                  args[0] = stack.pop() ?? 0;
+                  frame.pc = pc + 3;
+
+                  if (args[0] === 0) {
+                    this.raiseJava("java/lang/NullPointerException", "空指针：invokevirtual", pc);
+                    break dispatch;
+                  }
+
+                  const receiverClass = this.classOf(args[0]);
+                  const target = this.lookupVirtualCached(receiverClass, name, descriptor);
+                  if (!target) {
+                    this.raiseJava(
+                      "java/lang/NoSuchMethodError",
+                      `找不到虚方法：${receiverClass.name}.${name}${descriptor}`,
+                      pc,
+                    );
+                    break dispatch;
+                  }
+                  // 历史字节码可能用 invokevirtual 调用现在是 static 的方法（例如
+                  // Canvas.getGameAction）；兼容这种写法，调用时丢掉 receiver。
+                  const targetIsStatic = (target.method.access & 0x0008) !== 0;
+                  const callArgs = targetIsStatic ? args.slice(1) : args;
+                  if (target.classFile.name === "java/lang/Thread") {
+                    const targetThread = this.threadByHandle(args[0]);
+                    if (name === "isAlive" && descriptor === "()Z") {
+                      stack.push(targetThread && targetThread.alive && targetThread.frames.length > 0 ? 1 : 0);
+                      break dispatch;
+                    }
+                    if (name === "exit" && descriptor === "()V") {
+                      // 规范：终止**这个**线程（等价于 stop()）。清空帧栈并标记死亡，
+                      // 调度循环的 isRunnable 会跳过它。没有匹配到线程对象时退化为
+                      // 终止当前线程——总比静默无操作更接近语义。
+                      const victim = targetThread ?? this.threads[this.activeThread];
+                      const victimIndex = this.threads.indexOf(victim);
+                      victim.frames.length = 0;
+                      victim.alive = false;
+                      if (victimIndex >= 0) this.releaseThreadMonitors(victimIndex);
+                      diagnostics.info("thread", `线程 ${victim.name} 被 exit() 终止`, {});
+                      break dispatch;
+                    }
+                    if (name === "interrupt" && descriptor === "()V") {
+                      if (targetThread) targetThread.sleepUntil = 0;
+                      break dispatch;
+                    }
+                    if (name === "join" && descriptor === "()V") {
+                      if (
+                        targetThread &&
+                        targetThread.alive &&
+                        targetThread.frames.length > 0 &&
+                        targetThread !== this.threads[this.activeThread]
+                      ) {
+                        this.threads[this.activeThread].waitingFor = args[0];
+                      }
+                      break dispatch;
+                    }
+                  }
+                  if (target.classFile.name === "java/lang/Thread" && name === "start") {
+                    // start 仍交给原生：把句柄交给调度队列。
+                    const result = this.callNative(frame, target.classFile.name, name, descriptor, callArgs);
+                    if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
+                    break dispatch;
+                  }
+                  if (this.runtime.isNative(target.method)) {
+                    const result = this.callNative(
+                      frame,
+                      target.classFile.name,
+                      name,
+                      descriptor,
+                      callArgs,
+                    );
+                    if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
+                    break dispatch;
+                  }
+                  this.pushFrame(target.classFile, target.method, callArgs, pc);
+                  break dispatch;
+                }
+
+                case 0xb9: { // invokeinterface
+                  frame.pc = pc;
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const ref = this.resolveMethodRef(frame, index);
+                  const { name, descriptor } = ref;
+
+                  const slots = ref.slots;
+                  const args = new Array<number>(slots + 1).fill(0);
+                  for (let i = slots; i >= 1; i -= 1) args[i] = stack.pop() ?? 0;
+                  args[0] = stack.pop() ?? 0;
+                  frame.pc = pc + 5;
+
+                  if (args[0] === 0) {
+                    this.raiseJava("java/lang/NullPointerException", `空指针：invokeinterface ${name}${descriptor}`, pc);
+                    break dispatch;
+                  }
+
+                  const receiverClass = this.classOf(args[0]);
+                  const target = this.lookupVirtualCached(receiverClass, name, descriptor);
+                  if (!target) {
+                    this.raiseJava(
+                      "java/lang/NoSuchMethodError",
+                      `找不到接口方法：${receiverClass.name}.${name}${descriptor}`,
+                      pc,
+                    );
+                    break dispatch;
+                  }
+                  const targetIsStatic = (target.method.access & 0x0008) !== 0;
+                  const callArgs = targetIsStatic ? args.slice(1) : args;
+                  if (target.classFile.name === "java/lang/Thread") {
+                    const targetThread = this.threadByHandle(args[0]);
+                    if (name === "isAlive" && descriptor === "()Z") {
+                      stack.push(targetThread && targetThread.alive && targetThread.frames.length > 0 ? 1 : 0);
+                      break dispatch;
+                    }
+                    if (name === "exit" && descriptor === "()V") {
+                      // 规范：终止**这个**线程（等价于 stop()）。清空帧栈并标记死亡，
+                      // 调度循环的 isRunnable 会跳过它。没有匹配到线程对象时退化为
+                      // 终止当前线程——总比静默无操作更接近语义。
+                      const victim = targetThread ?? this.threads[this.activeThread];
+                      const victimIndex = this.threads.indexOf(victim);
+                      victim.frames.length = 0;
+                      victim.alive = false;
+                      if (victimIndex >= 0) this.releaseThreadMonitors(victimIndex);
+                      diagnostics.info("thread", `线程 ${victim.name} 被 exit() 终止`, {});
+                      break dispatch;
+                    }
+                    if (name === "interrupt" && descriptor === "()V") {
+                      if (targetThread) targetThread.sleepUntil = 0;
+                      break dispatch;
+                    }
+                    if (name === "join" && descriptor === "()V") {
+                      if (
+                        targetThread &&
+                        targetThread.alive &&
+                        targetThread.frames.length > 0 &&
+                        targetThread !== this.threads[this.activeThread]
+                      ) {
+                        this.threads[this.activeThread].waitingFor = args[0];
+                      }
+                      break dispatch;
+                    }
+                  }
+                  if (target.classFile.name === "java/lang/Thread" && name === "start") {
+                    // start 仍交给原生：把句柄交给调度队列。
+                    const result = this.callNative(frame, target.classFile.name, name, descriptor, callArgs);
+                    if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
+                    break dispatch;
+                  }
+                  if (this.runtime.isNative(target.method)) {
+                    const result = this.callNative(
+                      frame,
+                      target.classFile.name,
+                      name,
+                      descriptor,
+                      callArgs,
+                    );
+                    if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
+                    break dispatch;
+                  }
+                  this.pushFrame(target.classFile, target.method, callArgs, pc);
+                  break dispatch;
+                }
+
+                case 0xbb: { // new
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  frame.pc = pc;
+                  const className = frame.classFile.constantPool.className(index);
+                  const classFile = this.runtime.requireClass(className);
+                  this.ensureInitialized(classFile, pc);
+                  stack.push(
+                    className === "java/lang/String"
+                      ? this.runtime.allocateString("")
+                      : this.runtime.allocateObject(className),
+                  );
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xbc: { // newarray
+                  const atype = code[pc + 1];
+                  const length = stack.pop() ?? 0;
+                  if (length < 0) {
+                    this.raiseJava("java/lang/NegativeArraySizeException", `负数数组长度：${length}`, pc);
+                    break dispatch;
+                  }
+                  stack.push(this.runtime.allocateArray(arrayElementType(atype), length));
+                  pc = pc + 2;
+                  continue dispatch;
+                }
+
+                case 0xbd: { // anewarray
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const className = frame.classFile.constantPool.className(index);
+                  const length = stack.pop() ?? 0;
+                  if (length < 0) {
+                    this.raiseJava("java/lang/NegativeArraySizeException", `负数数组长度：${length}`, pc);
+                    break dispatch;
+                  }
+                  // `anewarray` 的类名本身可能已经是数组描述符（`anewarray [I`），
+                  // 此时元素类型就是 `[I`，不能再套一层 `L...;`。
+                  stack.push(
+                    this.runtime.allocateArray(
+                      className.startsWith("[") ? className : `L${className};`,
+                      length,
+                    ),
+                  );
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xc4: { // wide
+                  // 局部变量下标或 iinc 增量超过 8 位时使用：wide <opcode> <u2 index> [<s2 const>]
+                  const inner = code[pc + 1];
+                  const index = (code[pc + 2] << 8) | code[pc + 3];
+                  switch (inner) {
+                    case 0x15: // iload
+                    case 0x17: // fload
+                    case 0x19: // aload
+                      stack.push(locals[index]);
+                      pc = pc + 4;
+                      continue dispatch;
+                    case 0x16: { // lload
+                      const high = locals[index];
+                      const low = locals[index + 1];
+                      stack.push(high);
+                      stack.push(low);
+                      pc = pc + 4;
+                      continue dispatch;
+                    }
+                    case 0x18: { // dload
+                      const high = locals[index];
+                      const low = locals[index + 1];
+                      stack.push(high);
+                      stack.push(low);
+                      pc = pc + 4;
+                      continue dispatch;
+                    }
+                    case 0x36: // istore
+                    case 0x38: // fstore
+                    case 0x3a: // astore
+                      locals[index] = stack.pop() ?? 0;
+                      pc = pc + 4;
+                      continue dispatch;
+                    case 0x37: { // lstore
+                      const low = stack.pop() ?? 0;
+                      const high = stack.pop() ?? 0;
+                      locals[index] = high;
+                      locals[index + 1] = low;
+                      pc = pc + 4;
+                      continue dispatch;
+                    }
+                    case 0x39: { // dstore
+                      const low = stack.pop() ?? 0;
+                      const high = stack.pop() ?? 0;
+                      locals[index] = high;
+                      locals[index + 1] = low;
+                      pc = pc + 4;
+                      continue dispatch;
+                    }
+                    case 0x84: { // iinc
+                      // 增量的高字节在前：wide 下是 16 位有符号数
+                      const raw = ((code[pc + 4] & 0xff) << 8) | (code[pc + 5] & 0xff);
+                      const delta = (raw << 16) >> 16;
+                      locals[index] = (locals[index] + delta) | 0;
+                      pc = pc + 6;
+                      continue dispatch;
+                    }
+                    default:
+                      frame.pc = pc;
+                      throw new Error(this.context(frame, `wide 不支持的操作码 0x${inner.toString(16)}`));
+                  }
+                }
+
+                case 0xc2: { // monitorenter
+                  const objectref = stack.pop() ?? 0;
+                  if (objectref === 0) {
+                    this.raiseJava("java/lang/NullPointerException", "空指针：monitorenter", pc);
+                    break dispatch;
+                  }
+                  if (this.acquireMonitor(objectref)) {
+                    pc = pc + 1;
+                    continue dispatch;
+                  }
+                  // 被别的线程占着：让出这一片时间片，pc 不动，下轮重试。
+                  frame.pc = pc;
+                  this.threads[this.activeThread]!.sleepUntil = Date.now() + 1;
+                  break dispatch;
+                }
+
+                case 0xc3: { // monitorexit
+                  const objectref = stack.pop() ?? 0;
+                  if (objectref === 0) {
+                    this.raiseJava("java/lang/NullPointerException", "空指针：monitorexit", pc);
+                    break dispatch;
+                  }
+                  if (!this.releaseMonitor(objectref)) {
+                    this.raiseJava("java/lang/IllegalMonitorStateException", "monitorexit 时未持有该对象的监视器", pc);
+                    break dispatch;
+                  }
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0xc5: { // multianewarray
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const className = frame.classFile.constantPool.className(index);
+                  const dimensions = code[pc + 3];
+                  const lengths = new Array<number>(dimensions);
+                  let negative: number | undefined;
+                  for (let i = dimensions - 1; i >= 0; i -= 1) {
+                    const length = stack.pop() ?? 0;
+                    lengths[i] = length;
+                    if (length < 0) negative = length;
+                  }
+                  if (negative !== undefined) {
+                    this.raiseJava(
+                      "java/lang/NegativeArraySizeException",
+                      `负数数组长度：${negative}`,
+                      pc,
+                    );
+                    break dispatch;
+                  }
+                  // 每一层的元素类型就是描述符去掉当前这一维：
+                  // `[[B` 的第一层元素是 `[B`，第二层是 `B`；不能统一写成 `L[[B;`，
+                  // 否则 System.arraycopy 会认为源/目标元素类型不兼容而误抛 ArrayStoreException。
+                  const build = (level: number): number => {
+                    const handle = this.runtime.allocateArray(
+                      className.slice(level + 1),
+                      lengths[level] ?? 0,
+                    );
+                    if (level + 1 < dimensions) {
+                      const values = this.runtime.arrayAt(handle).values;
+                      for (let i = 0; i < values.length; i += 1) values[i] = build(level + 1);
+                    }
+                    return handle;
+                  };
+                  stack.push(build(0));
+                  pc = pc + 4;
+                  continue dispatch;
+                }
+
+                case 0xbe: { // arraylength
+                  const reference = stack.pop() ?? 0;
+                  if (reference === 0) {
+                    this.raiseJava("java/lang/NullPointerException", "空指针：arraylength", pc);
+                    break dispatch;
+                  }
+                  stack.push(this.runtime.arrayAt(reference).values.length);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x2e: // iaload
+                case 0x32: // aaload
+                case 0x33: // baload
+                case 0x34: // caload
+                case 0x35: { // saload
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  const raw = array.values[index] ?? 0;
+                  if (opcode === 0x33) {
+                    // boolean[] 只保存 0/1；byte[] 读取时按有符号 8 位扩展。
+                    stack.push(array.elementType === "Z" ? raw & 1 : (raw << 24) >> 24);
+                  } else if (opcode === 0x34) {
+                    stack.push(raw & 0xffff);
+                  } else if (opcode === 0x35) {
+                    stack.push((raw << 16) >> 16);
+                  } else {
+                    // iaload 与 aaload 都保持 32 位有符号整数 / 引用句柄。
+                    stack.push(opcode === 0x2e ? raw | 0 : raw);
+                  }
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x2f: { // laload：数组里按 JS number 存 long 值
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  const [high, low] = this.longFromNumber(array.values[index] ?? 0);
+                  this.pushLong(stack, high, low);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x30: { // faload
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  stack.push(Math.fround(array.values[index] ?? 0));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x31: { // daload
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  this.pushDouble(stack, array.values[index] ?? 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x4f: // iastore
+                case 0x54: // bastore
+                case 0x55: // castore
+                case 0x56: { // sastore
+                  const value = stack.pop() ?? 0;
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  if (opcode === 0x54) {
+                    // boolean[] 按规范只留最低位；byte[] 截断到有符号 8 位。
+                    array.values[index] = array.elementType === "Z" ? value & 1 : (value << 24) >> 24;
+                  } else if (opcode === 0x55) {
+                    array.values[index] = value & 0xffff;
+                  } else if (opcode === 0x56) {
+                    array.values[index] = (value << 16) >> 16;
+                  } else {
+                    array.values[index] = value | 0;
+                  }
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x53: { // aastore
+                  const value = stack.pop() ?? 0;
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  if (value !== 0) {
+                    const elementType = array.elementType;
+                    const target =
+                      elementType.startsWith("L") && elementType.endsWith(";")
+                        ? elementType.slice(1, -1)
+                        : elementType;
+                    if (!this.isAssignable(this.runtime.classNameOf(value), target)) {
+                      this.raiseJava(
+                        "java/lang/ArrayStoreException",
+                        `数组元素类型不兼容：${this.runtime.classNameOf(value)} → ${array.elementType}`,
+                        pc,
+                      );
+                      break dispatch;
+                    }
+                  }
+                  array.values[index] = value;
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x50: { // lastore
+                  const low = stack.pop() ?? 0;
+                  const high = stack.pop() ?? 0;
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  array.values[index] = high * 4294967296 + (low >>> 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x51: { // fastore
+                  const value = stack.pop() ?? 0;
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  array.values[index] = Math.fround(value);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x52: { // dastore
+                  const [high, low] = this.popDouble(stack);
+                  const index = stack.pop() ?? 0;
+                  const reference = stack.pop() ?? 0;
+                  const array = this.arrayElement(frame, reference, index);
+                  if (!array) break dispatch;
+                  array.values[index] = this.doubleFromSlots(high, low);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0xc0: { // checkcast
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const target = frame.classFile.constantPool.className(index);
+                  const reference = stack.pop() ?? 0;
+                  if (reference !== 0 && !this.isAssignable(this.runtime.classNameOf(reference), target)) {
+                    this.raiseJava(
+                      "java/lang/ClassCastException",
+                      `类型转换失败：${this.runtime.classNameOf(reference)} → ${target}`,
+                      pc,
+                    );
+                    break dispatch;
+                  }
+                  stack.push(reference);
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xc1: { // instanceof
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const target = frame.classFile.constantPool.className(index);
+                  const reference = stack.pop() ?? 0;
+                  stack.push(
+                    reference !== 0 && this.isAssignable(this.runtime.classNameOf(reference), target) ? 1 : 0,
+                  );
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0xbf: { // athrow
+                  const reference = stack.pop() ?? 0;
+                  if (reference === 0) {
+                    this.raiseJava("java/lang/NullPointerException", "空指针：athrow", pc);
+                    break dispatch;
+                  }
+                  this.throwException(reference, pc);
+                  break dispatch;
+                }
+
+                // float / double ---------------------------------------------------
+                case 0x0b: // fconst_0
+                case 0x0c: // fconst_1
+                case 0x0d: { // fconst_2
+                  stack.push(opcode - 0x0b);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x0e: // dconst_0
+                  this.pushDouble(stack, 0);
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x0f: // dconst_1
+                  this.pushDouble(stack, 1);
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x17: { // fload
+                  stack.push(Math.fround(locals[code[pc + 1]] ?? 0));
+                  pc = pc + 2;
+                  continue dispatch;
+                }
+
+                case 0x18: { // dload
+                  const index = code[pc + 1];
+                  this.pushDouble(stack, this.doubleFromSlots(locals[index] ?? 0, locals[index + 1] ?? 0));
+                  pc = pc + 2;
+                  continue dispatch;
+                }
+
+                case 0x22:
+                case 0x23:
+                case 0x24:
+                case 0x25: { // fload_0..3
+                  stack.push(Math.fround(locals[opcode - 0x22] ?? 0));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x26:
+                case 0x27:
+                case 0x28:
+                case 0x29: { // dload_0..3
+                  const index = opcode - 0x26;
+                  this.pushDouble(stack, this.doubleFromSlots(locals[index] ?? 0, locals[index + 1] ?? 0));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x38: { // fstore
+                  frame.locals[code[pc + 1]] = Math.fround(stack.pop() ?? 0);
+                  pc = pc + 2;
+                  continue dispatch;
+                }
+
+                case 0x39: { // dstore
+                  const index = code[pc + 1];
+                  const [high, low] = this.popDouble(stack);
+                  frame.locals[index] = high;
+                  frame.locals[index + 1] = low;
+                  pc = pc + 2;
+                  continue dispatch;
+                }
+
+                case 0x43:
+                case 0x44:
+                case 0x45:
+                case 0x46: // fstore_0..3
+                  frame.locals[opcode - 0x43] = Math.fround(stack.pop() ?? 0);
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x47:
+                case 0x48:
+                case 0x49:
+                case 0x4a: { // dstore_0..3
+                  const index = opcode - 0x47;
+                  const [high, low] = this.popDouble(stack);
+                  frame.locals[index] = high;
+                  frame.locals[index + 1] = low;
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x62: { // fadd
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push(Math.fround(a + b));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x63: { // dadd
+                  const [bHigh, bLow] = this.popDouble(stack);
+                  const [aHigh, aLow] = this.popDouble(stack);
+                  this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) + this.doubleFromSlots(bHigh, bLow));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x66: { // fsub
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push(Math.fround(a - b));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x67: { // dsub
+                  const [bHigh, bLow] = this.popDouble(stack);
+                  const [aHigh, aLow] = this.popDouble(stack);
+                  this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) - this.doubleFromSlots(bHigh, bLow));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x6a: { // fmul
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push(Math.fround(a * b));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x6b: { // dmul
+                  const [bHigh, bLow] = this.popDouble(stack);
+                  const [aHigh, aLow] = this.popDouble(stack);
+                  this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) * this.doubleFromSlots(bHigh, bLow));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x6e: { // fdiv
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push(Math.fround(a / b));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x6f: { // ddiv
+                  const [bHigh, bLow] = this.popDouble(stack);
+                  const [aHigh, aLow] = this.popDouble(stack);
+                  this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) / this.doubleFromSlots(bHigh, bLow));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x72: { // frem
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  stack.push(Math.fround(a % b));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x73: { // drem
+                  const [bHigh, bLow] = this.popDouble(stack);
+                  const [aHigh, aLow] = this.popDouble(stack);
+                  this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) % this.doubleFromSlots(bHigh, bLow));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x76: // fneg
+                  stack.push(Math.fround(-(stack.pop() ?? 0)));
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x77: { // dneg
+                  const [high, low] = this.popDouble(stack);
+                  this.pushDouble(stack, -this.doubleFromSlots(high, low));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x86: // i2f
+                  stack.push(Math.fround(stack.pop() ?? 0));
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x87: { // i2d
+                  this.pushDouble(stack, stack.pop() ?? 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x89: { // l2f
+                  const [high, low] = this.popLong(stack);
+                  stack.push(Math.fround(high * 4294967296 + (low >>> 0)));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x8a: { // l2d
+                  const [high, low] = this.popLong(stack);
+                  this.pushDouble(stack, high * 4294967296 + (low >>> 0));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x8b: // f2i
+                  stack.push(this.intFromNumber(stack.pop() ?? 0));
+                  pc = pc + 1;
+                  continue dispatch;
+
+                case 0x8c: { // f2l
+                  const [high, low] = this.longFromNumber(stack.pop() ?? 0);
+                  this.pushLong(stack, high, low);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x8d: { // f2d
+                  this.pushDouble(stack, stack.pop() ?? 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x8e: { // d2i
+                  const [high, low] = this.popDouble(stack);
+                  stack.push(this.intFromNumber(this.doubleFromSlots(high, low)));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x8f: { // d2l
+                  const [high, low] = this.popDouble(stack);
+                  const [outHigh, outLow] = this.longFromNumber(this.doubleFromSlots(high, low));
+                  this.pushLong(stack, outHigh, outLow);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x90: { // d2f
+                  const [high, low] = this.popDouble(stack);
+                  stack.push(Math.fround(this.doubleFromSlots(high, low)));
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x95:
+                case 0x96: { // fcmpl / fcmpg
+                  const b = stack.pop() ?? 0;
+                  const a = stack.pop() ?? 0;
+                  if (Number.isNaN(a) || Number.isNaN(b)) {
+                    stack.push(opcode === 0x95 ? -1 : 1);
+                  } else {
+                    stack.push(a < b ? -1 : a > b ? 1 : 0);
+                  }
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x97:
+                case 0x98: { // dcmpl / dcmpg
+                  const [bHigh, bLow] = this.popDouble(stack);
+                  const [aHigh, aLow] = this.popDouble(stack);
+                  const a = this.doubleFromSlots(aHigh, aLow);
+                  const b = this.doubleFromSlots(bHigh, bLow);
+                  if (Number.isNaN(a) || Number.isNaN(b)) {
+                    stack.push(opcode === 0x97 ? -1 : 1);
+                  } else {
+                    stack.push(a < b ? -1 : a > b ? 1 : 0);
+                  }
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0xae: // freturn
+                  this.finishFrame(Math.fround(stack.pop() ?? 0));
+                  break dispatch;
+
+                case 0xaf: { // dreturn
+                  const [high, low] = this.popDouble(stack);
+                  this.finishFrameDouble(high, low);
+                  break dispatch;
+                }
+
+                case 0x09: { // lconst_0
+                  this.pushLong(stack, 0, 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x0a: { // lconst_1
+                  this.pushLong(stack, 0, 1);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x14: { // ldc2_w
+                  const index = (code[pc + 1] << 8) | code[pc + 2];
+                  const entry = frame.classFile.constantPool.entry(index);
+                  if (entry.tag !== 5 && entry.tag !== 6) {
+                    frame.pc = pc;
+                    throw new Error(this.context(frame, "ldc2_w 只支持 long / double 常量"));
+                  }
+                  this.pushLong(stack, entry.high ?? 0, entry.low ?? 0);
+                  pc = pc + 3;
+                  continue dispatch;
+                }
+
+                case 0x16: { // lload
+                  const index = code[pc + 1];
+                  this.pushLong(stack, frame.locals[index] ?? 0, frame.locals[index + 1] ?? 0);
+                  pc = pc + 2;
+                  continue dispatch;
+                }
+
+                case 0x1e:
+                case 0x1f:
+                case 0x20:
+                case 0x21: { // lload_0..3
+                  const index = opcode - 0x1e;
+                  this.pushLong(stack, frame.locals[index] ?? 0, frame.locals[index + 1] ?? 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x37: { // lstore
+                  const index = code[pc + 1];
+                  const [high, low] = this.popLong(stack);
+                  frame.locals[index] = high;
+                  frame.locals[index + 1] = low;
+                  pc = pc + 2;
+                  continue dispatch;
+                }
+
+                case 0x3f:
+                case 0x40:
+                case 0x41:
+                case 0x42: { // lstore_0..3
+                  const index = opcode - 0x3f;
+                  const [high, low] = this.popLong(stack);
+                  frame.locals[index] = high;
+                  frame.locals[index + 1] = low;
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x61:
+                case 0x65:
+                case 0x69:
+                case 0x6d:
+                case 0x71: { // ladd / lsub / lmul / ldiv / lrem
+                  const [bHigh, bLow] = this.popLong(stack);
+                  const [aHigh, aLow] = this.popLong(stack);
+                  const b = bHigh * 4294967296 + (bLow >>> 0);
+                  const a = aHigh * 4294967296 + (aLow >>> 0);
+                  let value: number;
+                  if (opcode === 0x61) value = a + b;
+                  else if (opcode === 0x65) value = a - b;
+                  else if (opcode === 0x69) value = a * b;
+                  else if (opcode === 0x6d) {
+                    if (b === 0) {
+                      this.raiseJava("java/lang/ArithmeticException", "long 除数为 0", pc);
+                      break dispatch;
+                    }
+                    value = Math.trunc(a / b);
+                  } else {
+                    if (b === 0) {
+                      this.raiseJava("java/lang/ArithmeticException", "long 取余除数为 0", pc);
+                      break dispatch;
+                    }
+                    value = a % b;
+                  }
+                  const high = Math.floor(value / 4294967296);
+                  this.pushLong(stack, high, value >>> 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x75: { // lneg
+                  const [high, low] = this.popLong(stack);
+                  const value = -(high * 4294967296 + (low >>> 0));
+                  this.pushLong(stack, Math.floor(value / 4294967296), value >>> 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x79:
+                case 0x7b:
+                case 0x7d: { // lshl / lshr / lushr
+                  const shift = (stack.pop() ?? 0) & 0x3f;
+                  const [high, low] = this.popLong(stack);
+                  let newHigh: number;
+                  let newLow: number;
+                  if (opcode === 0x79) {
+                    if (shift === 0) {
+                      newHigh = high;
+                      newLow = low;
+                    } else if (shift < 32) {
+                      newHigh = (high << shift) | (low >>> (32 - shift));
+                      newLow = low << shift;
+                    } else {
+                      newHigh = low << (shift - 32);
+                      newLow = 0;
+                    }
+                  } else if (opcode === 0x7b) {
+                    if (shift === 0) {
+                      newHigh = high;
+                      newLow = low;
+                    } else if (shift < 32) {
+                      newLow = (low >>> shift) | (high << (32 - shift));
+                      newHigh = high >> shift;
+                    } else {
+                      newLow = high >> (shift - 32);
+                      newHigh = high < 0 ? -1 : 0;
+                    }
+                  } else {
+                    if (shift === 0) {
+                      newHigh = high;
+                      newLow = low;
+                    } else if (shift < 32) {
+                      newLow = (low >>> shift) | (high << (32 - shift));
+                      newHigh = high >>> shift;
+                    } else {
+                      newLow = high >>> (shift - 32);
+                      newHigh = 0;
+                    }
+                  }
+                  this.pushLong(stack, newHigh, newLow);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x7f:
+                case 0x81:
+                case 0x83: { // land / lor / lxor
+                  const [bHigh, bLow] = this.popLong(stack);
+                  const [aHigh, aLow] = this.popLong(stack);
+                  const high =
+                    opcode === 0x7f ? aHigh & bHigh : opcode === 0x81 ? aHigh | bHigh : aHigh ^ bHigh;
+                  const low =
+                    opcode === 0x7f ? aLow & bLow : opcode === 0x81 ? aLow | bLow : aLow ^ bLow;
+                  this.pushLong(stack, high, low);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x85: { // i2l
+                  const value = stack.pop() ?? 0;
+                  this.pushLong(stack, value < 0 ? -1 : 0, value);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x88: { // l2i
+                  const [, low] = this.popLong(stack);
+                  stack.push(low);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0x94: { // lcmp
+                  const [bHigh, bLow] = this.popLong(stack);
+                  const [aHigh, aLow] = this.popLong(stack);
+                  const a = aHigh * 4294967296 + (aLow >>> 0);
+                  const b = bHigh * 4294967296 + (bLow >>> 0);
+                  stack.push(a < b ? -1 : a > b ? 1 : 0);
+                  pc = pc + 1;
+                  continue dispatch;
+                }
+
+                case 0xad: { // lreturn
+                  const [high, low] = this.popLong(stack);
+                  this.finishFrameLong(high, low);
+                  break dispatch;
+                }
+
+                case 0xac: // ireturn
+                case 0xb0: { // areturn
+                  this.finishFrame(stack.pop() ?? 0);
+                  break dispatch;
+                }
+
+                case 0xb1: // return
+                  this.finishFrame(undefined);
+                  break dispatch;
+
+                case 0xa8: // jsr
+                case 0xa9: // ret
+                case 0xc9: // jsr_w
+                  frame.pc = pc;
+                  throw new Error(
+                    this.context(frame, `不支持子程序调用（jsr/ret，操作码 0x${opcode.toString(16)}）`),
+                  );
+
+                default:
+                  frame.pc = pc;
+                  throw new Error(
+                    this.context(frame, `不支持的操作码 0x${opcode.toString(16)}`),
+                  );
+              }
+            }
           }
-        }
-        if (target.classFile.name === "java/lang/Thread" && name === "start") {
-          // start 仍交给原生：把句柄交给调度队列。
-          const result = this.callNative(frame, target.classFile.name, name, descriptor, callArgs);
-          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
-          return;
-        }
-        if (this.runtime.isNative(target.method)) {
-          const result = this.callNative(
-            frame,
-            target.classFile.name,
-            name,
-            descriptor,
-            callArgs,
-          );
-          if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
-          return;
-        }
-        this.pushFrame(target.classFile, target.method, callArgs, pc);
-        return;
-      }
-
-      case 0xbb: { // new
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const className = frame.classFile.constantPool.className(index);
-        const classFile = this.runtime.requireClass(className);
-        this.ensureInitialized(classFile);
-        stack.push(
-          className === "java/lang/String"
-            ? this.runtime.allocateString("")
-            : this.runtime.allocateObject(className),
-        );
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0xbc: { // newarray
-        const atype = code[pc + 1];
-        const length = stack.pop() ?? 0;
-        if (length < 0) {
-          this.raiseJava("java/lang/NegativeArraySizeException", `负数数组长度：${length}`, pc);
-          return;
-        }
-        stack.push(this.runtime.allocateArray(arrayElementType(atype), length));
-        frame.pc = pc + 2;
-        return;
-      }
-
-      case 0xbd: { // anewarray
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const className = frame.classFile.constantPool.className(index);
-        const length = stack.pop() ?? 0;
-        if (length < 0) {
-          this.raiseJava("java/lang/NegativeArraySizeException", `负数数组长度：${length}`, pc);
-          return;
-        }
-        // `anewarray` 的类名本身可能已经是数组描述符（`anewarray [I`），
-        // 此时元素类型就是 `[I`，不能再套一层 `L...;`。
-        stack.push(
-          this.runtime.allocateArray(
-            className.startsWith("[") ? className : `L${className};`,
-            length,
-          ),
-        );
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0xc4: { // wide
-        // 局部变量下标或 iinc 增量超过 8 位时使用：wide <opcode> <u2 index> [<s2 const>]
-        const inner = code[pc + 1];
-        const index = (code[pc + 2] << 8) | code[pc + 3];
-        switch (inner) {
-          case 0x15: // iload
-          case 0x17: // fload
-          case 0x19: // aload
-            stack.push(locals[index]);
-            frame.pc = pc + 4;
-            return;
-          case 0x16: { // lload
-            const high = locals[index];
-            const low = locals[index + 1];
-            stack.push(high);
-            stack.push(low);
-            frame.pc = pc + 4;
-            return;
+        } catch (error) {
+          if (error instanceof MissingClassError) {
+            const frame = frames[frames.length - 1];
+            if (!frame) throw error;
+            this.raiseJava("java/lang/NoClassDefFoundError", error.message, frame.pc);
+            continue retry;
           }
-          case 0x18: { // dload
-            const high = locals[index];
-            const low = locals[index + 1];
-            stack.push(high);
-            stack.push(low);
-            frame.pc = pc + 4;
-            return;
-          }
-          case 0x36: // istore
-          case 0x38: // fstore
-          case 0x3a: // astore
-            locals[index] = stack.pop() ?? 0;
-            frame.pc = pc + 4;
-            return;
-          case 0x37: { // lstore
-            const low = stack.pop() ?? 0;
-            const high = stack.pop() ?? 0;
-            locals[index] = high;
-            locals[index + 1] = low;
-            frame.pc = pc + 4;
-            return;
-          }
-          case 0x39: { // dstore
-            const low = stack.pop() ?? 0;
-            const high = stack.pop() ?? 0;
-            locals[index] = high;
-            locals[index + 1] = low;
-            frame.pc = pc + 4;
-            return;
-          }
-          case 0x84: { // iinc
-            // 增量的高字节在前：wide 下是 16 位有符号数
-            const raw = ((code[pc + 4] & 0xff) << 8) | (code[pc + 5] & 0xff);
-            const delta = (raw << 16) >> 16;
-            locals[index] = (locals[index] + delta) | 0;
-            frame.pc = pc + 6;
-            return;
-          }
-          default:
-            throw new Error(this.context(frame, `wide 不支持的操作码 0x${inner.toString(16)}`));
+          throw error;
         }
       }
-
-      case 0xc2: { // monitorenter
-        const objectref = stack.pop() ?? 0;
-        if (objectref === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：monitorenter", pc);
-          return;
-        }
-        if (this.acquireMonitor(objectref)) {
-          frame.pc = pc + 1;
-          return;
-        }
-        // 被别的线程占着：让出这一片时间片，pc 不动，下轮重试。
-        this.threads[this.activeThread]!.sleepUntil = Date.now() + 1;
-        return;
-      }
-
-      case 0xc3: { // monitorexit
-        const objectref = stack.pop() ?? 0;
-        if (objectref === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：monitorexit", pc);
-          return;
-        }
-        if (!this.releaseMonitor(objectref)) {
-          this.raiseJava("java/lang/IllegalMonitorStateException", "monitorexit 时未持有该对象的监视器", pc);
-          return;
-        }
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0xc5: { // multianewarray
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const className = frame.classFile.constantPool.className(index);
-        const dimensions = code[pc + 3];
-        const lengths = new Array<number>(dimensions);
-        let negative: number | undefined;
-        for (let i = dimensions - 1; i >= 0; i -= 1) {
-          const length = stack.pop() ?? 0;
-          lengths[i] = length;
-          if (length < 0) negative = length;
-        }
-        if (negative !== undefined) {
-          this.raiseJava(
-            "java/lang/NegativeArraySizeException",
-            `负数数组长度：${negative}`,
-            pc,
-          );
-          return;
-        }
-        // 每一层的元素类型就是描述符去掉当前这一维：
-        // `[[B` 的第一层元素是 `[B`，第二层是 `B`；不能统一写成 `L[[B;`，
-        // 否则 System.arraycopy 会认为源/目标元素类型不兼容而误抛 ArrayStoreException。
-        const build = (level: number): number => {
-          const handle = this.runtime.allocateArray(
-            className.slice(level + 1),
-            lengths[level] ?? 0,
-          );
-          if (level + 1 < dimensions) {
-            const values = this.runtime.arrayAt(handle).values;
-            for (let i = 0; i < values.length; i += 1) values[i] = build(level + 1);
-          }
-          return handle;
-        };
-        stack.push(build(0));
-        frame.pc = pc + 4;
-        return;
-      }
-
-      case 0xbe: { // arraylength
-        const reference = stack.pop() ?? 0;
-        if (reference === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：arraylength", pc);
-          return;
-        }
-        stack.push(this.runtime.arrayAt(reference).values.length);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x2e: // iaload
-      case 0x32: // aaload
-      case 0x33: // baload
-      case 0x34: // caload
-      case 0x35: { // saload
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        const raw = array.values[index] ?? 0;
-        if (opcode === 0x33) {
-          // boolean[] 只保存 0/1；byte[] 读取时按有符号 8 位扩展。
-          stack.push(array.elementType === "Z" ? raw & 1 : (raw << 24) >> 24);
-        } else if (opcode === 0x34) {
-          stack.push(raw & 0xffff);
-        } else if (opcode === 0x35) {
-          stack.push((raw << 16) >> 16);
-        } else {
-          // iaload 与 aaload 都保持 32 位有符号整数 / 引用句柄。
-          stack.push(opcode === 0x2e ? raw | 0 : raw);
-        }
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x2f: { // laload：数组里按 JS number 存 long 值
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        const [high, low] = this.longFromNumber(array.values[index] ?? 0);
-        this.pushLong(stack, high, low);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x30: { // faload
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        stack.push(Math.fround(array.values[index] ?? 0));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x31: { // daload
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        this.pushDouble(stack, array.values[index] ?? 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x4f: // iastore
-      case 0x54: // bastore
-      case 0x55: // castore
-      case 0x56: { // sastore
-        const value = stack.pop() ?? 0;
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        if (opcode === 0x54) {
-          // boolean[] 按规范只留最低位；byte[] 截断到有符号 8 位。
-          array.values[index] = array.elementType === "Z" ? value & 1 : (value << 24) >> 24;
-        } else if (opcode === 0x55) {
-          array.values[index] = value & 0xffff;
-        } else if (opcode === 0x56) {
-          array.values[index] = (value << 16) >> 16;
-        } else {
-          array.values[index] = value | 0;
-        }
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x53: { // aastore
-        const value = stack.pop() ?? 0;
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        if (value !== 0) {
-          const elementType = array.elementType;
-          const target =
-            elementType.startsWith("L") && elementType.endsWith(";")
-              ? elementType.slice(1, -1)
-              : elementType;
-          if (!this.isAssignable(this.runtime.classNameOf(value), target)) {
-            this.raiseJava(
-              "java/lang/ArrayStoreException",
-              `数组元素类型不兼容：${this.runtime.classNameOf(value)} → ${array.elementType}`,
-              pc,
-            );
-            return;
-          }
-        }
-        array.values[index] = value;
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x50: { // lastore
-        const low = stack.pop() ?? 0;
-        const high = stack.pop() ?? 0;
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        array.values[index] = high * 4294967296 + (low >>> 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x51: { // fastore
-        const value = stack.pop() ?? 0;
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        array.values[index] = Math.fround(value);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x52: { // dastore
-        const [high, low] = this.popDouble(stack);
-        const index = stack.pop() ?? 0;
-        const reference = stack.pop() ?? 0;
-        const array = this.arrayElement(frame, reference, index);
-        if (!array) return;
-        array.values[index] = this.doubleFromSlots(high, low);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0xc0: { // checkcast
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const target = frame.classFile.constantPool.className(index);
-        const reference = stack.pop() ?? 0;
-        if (reference !== 0 && !this.isAssignable(this.runtime.classNameOf(reference), target)) {
-          this.raiseJava(
-            "java/lang/ClassCastException",
-            `类型转换失败：${this.runtime.classNameOf(reference)} → ${target}`,
-            pc,
-          );
-          return;
-        }
-        stack.push(reference);
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0xc1: { // instanceof
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const target = frame.classFile.constantPool.className(index);
-        const reference = stack.pop() ?? 0;
-        stack.push(
-          reference !== 0 && this.isAssignable(this.runtime.classNameOf(reference), target) ? 1 : 0,
-        );
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0xbf: { // athrow
-        const reference = stack.pop() ?? 0;
-        if (reference === 0) {
-          this.raiseJava("java/lang/NullPointerException", "空指针：athrow", pc);
-          return;
-        }
-        this.throwException(reference, frame.pc);
-        return;
-      }
-
-      // float / double ---------------------------------------------------
-      case 0x0b: // fconst_0
-      case 0x0c: // fconst_1
-      case 0x0d: { // fconst_2
-        stack.push(opcode - 0x0b);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x0e: // dconst_0
-        this.pushDouble(stack, 0);
-        frame.pc = pc + 1;
-        return;
-
-      case 0x0f: // dconst_1
-        this.pushDouble(stack, 1);
-        frame.pc = pc + 1;
-        return;
-
-      case 0x17: { // fload
-        stack.push(Math.fround(locals[code[pc + 1]] ?? 0));
-        frame.pc = pc + 2;
-        return;
-      }
-
-      case 0x18: { // dload
-        const index = code[pc + 1];
-        this.pushDouble(stack, this.doubleFromSlots(locals[index] ?? 0, locals[index + 1] ?? 0));
-        frame.pc = pc + 2;
-        return;
-      }
-
-      case 0x22:
-      case 0x23:
-      case 0x24:
-      case 0x25: { // fload_0..3
-        stack.push(Math.fround(locals[opcode - 0x22] ?? 0));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x26:
-      case 0x27:
-      case 0x28:
-      case 0x29: { // dload_0..3
-        const index = opcode - 0x26;
-        this.pushDouble(stack, this.doubleFromSlots(locals[index] ?? 0, locals[index + 1] ?? 0));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x38: { // fstore
-        frame.locals[code[pc + 1]] = Math.fround(stack.pop() ?? 0);
-        frame.pc = pc + 2;
-        return;
-      }
-
-      case 0x39: { // dstore
-        const index = code[pc + 1];
-        const [high, low] = this.popDouble(stack);
-        frame.locals[index] = high;
-        frame.locals[index + 1] = low;
-        frame.pc = pc + 2;
-        return;
-      }
-
-      case 0x43:
-      case 0x44:
-      case 0x45:
-      case 0x46: // fstore_0..3
-        frame.locals[opcode - 0x43] = Math.fround(stack.pop() ?? 0);
-        frame.pc = pc + 1;
-        return;
-
-      case 0x47:
-      case 0x48:
-      case 0x49:
-      case 0x4a: { // dstore_0..3
-        const index = opcode - 0x47;
-        const [high, low] = this.popDouble(stack);
-        frame.locals[index] = high;
-        frame.locals[index + 1] = low;
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x62: { // fadd
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push(Math.fround(a + b));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x63: { // dadd
-        const [bHigh, bLow] = this.popDouble(stack);
-        const [aHigh, aLow] = this.popDouble(stack);
-        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) + this.doubleFromSlots(bHigh, bLow));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x66: { // fsub
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push(Math.fround(a - b));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x67: { // dsub
-        const [bHigh, bLow] = this.popDouble(stack);
-        const [aHigh, aLow] = this.popDouble(stack);
-        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) - this.doubleFromSlots(bHigh, bLow));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x6a: { // fmul
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push(Math.fround(a * b));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x6b: { // dmul
-        const [bHigh, bLow] = this.popDouble(stack);
-        const [aHigh, aLow] = this.popDouble(stack);
-        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) * this.doubleFromSlots(bHigh, bLow));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x6e: { // fdiv
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push(Math.fround(a / b));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x6f: { // ddiv
-        const [bHigh, bLow] = this.popDouble(stack);
-        const [aHigh, aLow] = this.popDouble(stack);
-        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) / this.doubleFromSlots(bHigh, bLow));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x72: { // frem
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        stack.push(Math.fround(a % b));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x73: { // drem
-        const [bHigh, bLow] = this.popDouble(stack);
-        const [aHigh, aLow] = this.popDouble(stack);
-        this.pushDouble(stack, this.doubleFromSlots(aHigh, aLow) % this.doubleFromSlots(bHigh, bLow));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x76: // fneg
-        stack.push(Math.fround(-(stack.pop() ?? 0)));
-        frame.pc = pc + 1;
-        return;
-
-      case 0x77: { // dneg
-        const [high, low] = this.popDouble(stack);
-        this.pushDouble(stack, -this.doubleFromSlots(high, low));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x86: // i2f
-        stack.push(Math.fround(stack.pop() ?? 0));
-        frame.pc = pc + 1;
-        return;
-
-      case 0x87: { // i2d
-        this.pushDouble(stack, stack.pop() ?? 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x89: { // l2f
-        const [high, low] = this.popLong(stack);
-        stack.push(Math.fround(high * 4294967296 + (low >>> 0)));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x8a: { // l2d
-        const [high, low] = this.popLong(stack);
-        this.pushDouble(stack, high * 4294967296 + (low >>> 0));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x8b: // f2i
-        stack.push(this.intFromNumber(stack.pop() ?? 0));
-        frame.pc = pc + 1;
-        return;
-
-      case 0x8c: { // f2l
-        const [high, low] = this.longFromNumber(stack.pop() ?? 0);
-        this.pushLong(stack, high, low);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x8d: { // f2d
-        this.pushDouble(stack, stack.pop() ?? 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x8e: { // d2i
-        const [high, low] = this.popDouble(stack);
-        stack.push(this.intFromNumber(this.doubleFromSlots(high, low)));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x8f: { // d2l
-        const [high, low] = this.popDouble(stack);
-        const [outHigh, outLow] = this.longFromNumber(this.doubleFromSlots(high, low));
-        this.pushLong(stack, outHigh, outLow);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x90: { // d2f
-        const [high, low] = this.popDouble(stack);
-        stack.push(Math.fround(this.doubleFromSlots(high, low)));
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x95:
-      case 0x96: { // fcmpl / fcmpg
-        const b = stack.pop() ?? 0;
-        const a = stack.pop() ?? 0;
-        if (Number.isNaN(a) || Number.isNaN(b)) {
-          stack.push(opcode === 0x95 ? -1 : 1);
-        } else {
-          stack.push(a < b ? -1 : a > b ? 1 : 0);
-        }
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x97:
-      case 0x98: { // dcmpl / dcmpg
-        const [bHigh, bLow] = this.popDouble(stack);
-        const [aHigh, aLow] = this.popDouble(stack);
-        const a = this.doubleFromSlots(aHigh, aLow);
-        const b = this.doubleFromSlots(bHigh, bLow);
-        if (Number.isNaN(a) || Number.isNaN(b)) {
-          stack.push(opcode === 0x97 ? -1 : 1);
-        } else {
-          stack.push(a < b ? -1 : a > b ? 1 : 0);
-        }
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0xae: // freturn
-        this.finishFrame(Math.fround(stack.pop() ?? 0));
-        return;
-
-      case 0xaf: { // dreturn
-        const [high, low] = this.popDouble(stack);
-        this.finishFrameDouble(high, low);
-        return;
-      }
-
-      case 0x09: { // lconst_0
-        this.pushLong(stack, 0, 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x0a: { // lconst_1
-        this.pushLong(stack, 0, 1);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x14: { // ldc2_w
-        const index = (code[pc + 1] << 8) | code[pc + 2];
-        const entry = frame.classFile.constantPool.entry(index);
-        if (entry.tag !== 5 && entry.tag !== 6) {
-          throw new Error(this.context(frame, "ldc2_w 只支持 long / double 常量"));
-        }
-        this.pushLong(stack, entry.high ?? 0, entry.low ?? 0);
-        frame.pc = pc + 3;
-        return;
-      }
-
-      case 0x16: { // lload
-        const index = code[pc + 1];
-        this.pushLong(stack, frame.locals[index] ?? 0, frame.locals[index + 1] ?? 0);
-        frame.pc = pc + 2;
-        return;
-      }
-
-      case 0x1e:
-      case 0x1f:
-      case 0x20:
-      case 0x21: { // lload_0..3
-        const index = opcode - 0x1e;
-        this.pushLong(stack, frame.locals[index] ?? 0, frame.locals[index + 1] ?? 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x37: { // lstore
-        const index = code[pc + 1];
-        const [high, low] = this.popLong(stack);
-        frame.locals[index] = high;
-        frame.locals[index + 1] = low;
-        frame.pc = pc + 2;
-        return;
-      }
-
-      case 0x3f:
-      case 0x40:
-      case 0x41:
-      case 0x42: { // lstore_0..3
-        const index = opcode - 0x3f;
-        const [high, low] = this.popLong(stack);
-        frame.locals[index] = high;
-        frame.locals[index + 1] = low;
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x61:
-      case 0x65:
-      case 0x69:
-      case 0x6d:
-      case 0x71: { // ladd / lsub / lmul / ldiv / lrem
-        const [bHigh, bLow] = this.popLong(stack);
-        const [aHigh, aLow] = this.popLong(stack);
-        const b = bHigh * 4294967296 + (bLow >>> 0);
-        const a = aHigh * 4294967296 + (aLow >>> 0);
-        let value: number;
-        if (opcode === 0x61) value = a + b;
-        else if (opcode === 0x65) value = a - b;
-        else if (opcode === 0x69) value = a * b;
-        else if (opcode === 0x6d) {
-          if (b === 0) {
-            this.raiseJava("java/lang/ArithmeticException", "long 除数为 0", pc);
-            return;
-          }
-          value = Math.trunc(a / b);
-        } else {
-          if (b === 0) {
-            this.raiseJava("java/lang/ArithmeticException", "long 取余除数为 0", pc);
-            return;
-          }
-          value = a % b;
-        }
-        const high = Math.floor(value / 4294967296);
-        this.pushLong(stack, high, value >>> 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x75: { // lneg
-        const [high, low] = this.popLong(stack);
-        const value = -(high * 4294967296 + (low >>> 0));
-        this.pushLong(stack, Math.floor(value / 4294967296), value >>> 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x79:
-      case 0x7b:
-      case 0x7d: { // lshl / lshr / lushr
-        const shift = (stack.pop() ?? 0) & 0x3f;
-        const [high, low] = this.popLong(stack);
-        let newHigh: number;
-        let newLow: number;
-        if (opcode === 0x79) {
-          if (shift === 0) {
-            newHigh = high;
-            newLow = low;
-          } else if (shift < 32) {
-            newHigh = (high << shift) | (low >>> (32 - shift));
-            newLow = low << shift;
-          } else {
-            newHigh = low << (shift - 32);
-            newLow = 0;
-          }
-        } else if (opcode === 0x7b) {
-          if (shift === 0) {
-            newHigh = high;
-            newLow = low;
-          } else if (shift < 32) {
-            newLow = (low >>> shift) | (high << (32 - shift));
-            newHigh = high >> shift;
-          } else {
-            newLow = high >> (shift - 32);
-            newHigh = high < 0 ? -1 : 0;
-          }
-        } else {
-          if (shift === 0) {
-            newHigh = high;
-            newLow = low;
-          } else if (shift < 32) {
-            newLow = (low >>> shift) | (high << (32 - shift));
-            newHigh = high >>> shift;
-          } else {
-            newLow = high >>> (shift - 32);
-            newHigh = 0;
-          }
-        }
-        this.pushLong(stack, newHigh, newLow);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x7f:
-      case 0x81:
-      case 0x83: { // land / lor / lxor
-        const [bHigh, bLow] = this.popLong(stack);
-        const [aHigh, aLow] = this.popLong(stack);
-        const high =
-          opcode === 0x7f ? aHigh & bHigh : opcode === 0x81 ? aHigh | bHigh : aHigh ^ bHigh;
-        const low =
-          opcode === 0x7f ? aLow & bLow : opcode === 0x81 ? aLow | bLow : aLow ^ bLow;
-        this.pushLong(stack, high, low);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x85: { // i2l
-        const value = stack.pop() ?? 0;
-        this.pushLong(stack, value < 0 ? -1 : 0, value);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x88: { // l2i
-        const [, low] = this.popLong(stack);
-        stack.push(low);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0x94: { // lcmp
-        const [bHigh, bLow] = this.popLong(stack);
-        const [aHigh, aLow] = this.popLong(stack);
-        const a = aHigh * 4294967296 + (aLow >>> 0);
-        const b = bHigh * 4294967296 + (bLow >>> 0);
-        stack.push(a < b ? -1 : a > b ? 1 : 0);
-        frame.pc = pc + 1;
-        return;
-      }
-
-      case 0xad: { // lreturn
-        const [high, low] = this.popLong(stack);
-        this.finishFrameLong(high, low);
-        return;
-      }
-
-      case 0xac: // ireturn
-      case 0xb0: { // areturn
-        this.finishFrame(stack.pop() ?? 0);
-        return;
-      }
-
-      case 0xb1: // return
-        this.finishFrame(undefined);
-        return;
-
-      case 0xa8: // jsr
-      case 0xa9: // ret
-      case 0xc9: // jsr_w
-        throw new Error(
-          this.context(frame, `不支持子程序调用（jsr/ret，操作码 0x${opcode.toString(16)}）`),
-        );
-
-      default:
-        throw new Error(
-          this.context(frame, `不支持的操作码 0x${opcode.toString(16)}`),
-        );
+    } finally {
+      this.instructionsExecuted += executed;
     }
   }
 
@@ -2606,7 +2680,7 @@ export class Interpreter {
   // 辅助
   // ---------------------------------------------------------------------------
 
-  private loadConstant(frame: Frame, index: number): number {
+  private loadConstant(frame: Frame, index: number, pc: number): number {
     const entry = frame.classFile.constantPool.entry(index);
     if (entry.tag === 3 && entry.value !== undefined) {
       return entry.value | 0;
@@ -2622,10 +2696,10 @@ export class Interpreter {
       return this.runtime.classObject(frame.classFile.constantPool.utf8(entry.nameIndex));
     }
     if (entry.tag === 5 || entry.tag === 6) {
-      throw new Error(this.context(frame, "ldc 不能加载 long / double 常量（应使用 ldc2_w）"));
+      throw new Error(this.context(frame, "ldc 不能加载 long / double 常量（应使用 ldc2_w）", pc));
     }
     throw new Error(
-      this.context(frame, `ldc 暂不支持常量池 tag ${entry.tag}`),
+      this.context(frame, `ldc 暂不支持常量池 tag ${entry.tag}`, pc),
     );
   }
 
@@ -2991,8 +3065,8 @@ export class Interpreter {
     this.runtime.setField(handle, "__stack", this.runtime.internString(frames));
   }
 
-  private context(frame: Frame, message: string): string {
-    return `${message}（${frame.classFile.name}.${frame.method.name}${frame.method.descriptor} pc=${frame.pc}）`;
+  private context(frame: Frame, message: string, pc = frame.pc): string {
+    return `${message}（${frame.classFile.name}.${frame.method.name}${frame.method.descriptor} pc=${pc}）`;
   }
 }
 
