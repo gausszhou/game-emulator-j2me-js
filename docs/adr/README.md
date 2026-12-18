@@ -45,6 +45,7 @@
 | [ADR-0039](./0039-micro3d-shared-context-direct-composite.md) | Micro3D 共享 WebGL2 上下文直接合成：持久 FBO 纹理 + 透明 2D 叠加层，按需回写与 GameCanvas flush 迁移 | 接受 |
 | [ADR-0040](./0040-interpreter-hotpath-and-frame-budget.md) | 解释器热路径缓存与宿主帧内多切片：按需读钟、常量池/虚方法解析缓存、8ms 帧内连续切片 | 接受 |
 | [ADR-0041](./0041-interpreter-batch-loop-and-release-sourcemap.md) | 解释器批处理主循环（局部 pc/帧状态、批次计数、DataView 缓存）与发布构建 sourcemap | 接受 |
+| [ADR-0042](./0042-canvas-mode-rasterizer-and-canvas2d-sync.md) | Canvas 模式软件光栅器快路径/增量插值/零分配裁剪，隐藏 Canvas2D 整屏清屏跳过回读与无拷贝 ImageData | 接受 |
 
 ## 写作约定
 

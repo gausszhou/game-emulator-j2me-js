@@ -54,6 +54,11 @@ export class Image {
     return this.pixelData;
   }
 
+  /** 不触发隐藏 Canvas2D 回读的原始像素缓冲（同步逻辑由调用方负责）。 */
+  peekPixels(): Uint8ClampedArray {
+    return this.pixelData;
+  }
+
   static createImage(width: number, height: number): Image;
   static createImage(data: Uint8Array, offset?: number, length?: number): Image;
   static createImage(

@@ -1,7 +1,7 @@
 import type { Runtime } from "@gausszhou/j2me-cldc";
 import { Surface } from "@gausszhou/j2me-pal";
-import type { Graphics as LcduiGraphics } from "../Graphics.ts";
-import { markPixelBufferDirty } from "../Canvas2DGraphics.ts";
+import type { Graphics as LcduiGraphics, PixelBuffer } from "../Graphics.ts";
+import { markPixelBufferDirty, syncPixelBuffer } from "../Canvas2DGraphics.ts";
 import { identity, matInvert, matMul, type Mat4 } from "./math.ts";
 import { hostOf, setHandler, throwJava, type HandlerMap } from "./native.ts";
 import {
@@ -46,6 +46,8 @@ export interface Graphics3DContext {
 interface TargetBinding {
   readonly handle: number;
   readonly pixels: Uint8ClampedArray;
+  /** 渲染目标对应的 LCDUI Surface/Image；用于按需同步隐藏 Canvas2D 像素。 */
+  readonly pixelBuffer: PixelBuffer | null;
   readonly surface: Surface | null;
   readonly width: number;
   readonly height: number;
@@ -130,8 +132,18 @@ function clearWithBackground(runtime: Runtime, state: Graphics3DState, backgroun
     }
   }
   const viewport = visibleViewport(runtime, state);
+  const colorClear = background ? background.colorClearEnabled : true;
+  // 整屏清屏会把目标全部像素覆写掉，无需先把隐藏 Canvas2D 回读进像素缓冲。
+  const fullOverwrite =
+    colorClear &&
+    viewport.clipX === 0 &&
+    viewport.clipY === 0 &&
+    viewport.clipWidth === target.width &&
+    viewport.clipHeight === target.height;
+  if (!fullOverwrite && target.pixelBuffer) syncPixelBuffer(target.pixelBuffer);
   state.backend?.invalidateGpuFrame?.(target.pixels);
   clearViewport(renderTargetOf(runtime, state), viewport, background, target.format);
+  if (target.pixelBuffer) markPixelBufferDirty(target.pixelBuffer);
 }
 
 function effectiveAlphaPath(node: NodeState, parentAlpha: number): number {
@@ -381,6 +393,19 @@ function renderDraws(
   const hasGeometry = draws.length > 0 || sprites.length > 0;
   const lighting = hasGeometry ? buildLighting(state, cameraWorld) : undefined;
   const view = makeRenderView(runtime, state, camera, cameraWorld, lighting ?? undefined);
+  if (view) {
+    const colorClear = background ? background.colorClearEnabled : true;
+    const fullOverwrite =
+      clear &&
+      colorClear &&
+      view.viewport.clipX === 0 &&
+      view.viewport.clipY === 0 &&
+      view.viewport.clipWidth === view.target.width &&
+      view.viewport.clipHeight === view.target.height;
+    // 非整屏覆写时软件光栅器/GPU 底图需要隐藏 Canvas2D 的最新像素；
+    // 整屏清屏的纯 3D 帧完全跳过 getImageData 回读。
+    if (!fullOverwrite && state.target?.pixelBuffer) syncPixelBuffer(state.target.pixelBuffer);
+  }
   if (backend && view) {
     try {
       const handled = backend.renderFrame({
@@ -391,7 +416,7 @@ function renderDraws(
         clear: clear ? buildClearSpec(state, background) : null,
       });
       if (handled) {
-        if (state.target?.surface) markPixelBufferDirty(state.target.surface);
+        if (state.target?.pixelBuffer) markPixelBufferDirty(state.target.pixelBuffer);
         return;
       }
     } catch (error) {
@@ -400,15 +425,12 @@ function renderDraws(
     }
   }
   if (state.target && !clear) backend?.invalidateGpuFrame?.(state.target.pixels);
-  if (clear) {
-    clearWithBackground(runtime, state, background);
-    if (state.target?.surface) markPixelBufferDirty(state.target.surface);
-  }
+  if (clear) clearWithBackground(runtime, state, background);
   if (draws.length === 0 && sprites.length === 0) return;
   if (!view) return;
   for (const draw of draws) drawSubmesh(view, draw);
   for (const sprite of sprites) drawSprite(view, sprite);
-  if (state.target?.surface) markPixelBufferDirty(state.target.surface);
+  if (state.target?.pixelBuffer) markPixelBufferDirty(state.target.pixelBuffer);
 }
 
 function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: number, depthBuffer: boolean, hints: number): void {
@@ -420,6 +442,7 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
   if (className === "javax/microedition/lcdui/Graphics") {
     const graphics = runtime.hostAt<LcduiGraphics>(targetHandle);
     const surface = graphics.surface;
+    const pixels = surface.peekPixels ? surface.peekPixels() : surface.pixels;
     const tx = graphics.getTranslateX();
     const ty = graphics.getTranslateY();
     const clipX = graphics.getClipX() + tx;
@@ -428,7 +451,8 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
     const clipHeight = graphics.getClipHeight();
     binding = {
       handle: targetHandle,
-      pixels: surface.pixels,
+      pixels,
+      pixelBuffer: surface,
       surface: surface instanceof Surface ? surface : null,
       width: surface.width,
       height: surface.height,
@@ -456,6 +480,7 @@ function bindTarget(runtime: Runtime, state: Graphics3DState, targetHandle: numb
     binding = {
       handle: targetHandle,
       pixels: image.pixels,
+      pixelBuffer: null,
       surface: null,
       width: image.width,
       height: image.height,

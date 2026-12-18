@@ -82,6 +82,11 @@ export interface Canvas2DImageData {
 export interface Canvas2DSurface {
   readonly canvas: unknown;
   readonly context: Canvas2DContext;
+  /**
+   * 可选：宿主用现有 RGBA 像素缓冲无拷贝包装成 ImageData（浏览器 `new ImageData(data, w, h)`）。
+   * 不提供时回退 createImageData + data.set 复制。
+   */
+  imageDataFromPixels?(pixels: Uint8ClampedArray, width: number, height: number): Canvas2DImageData;
 }
 
 /** 宿主提供的隐藏 canvas 工厂：浏览器用 document.createElement("canvas")，Node 可接 node-canvas。 */
@@ -204,6 +209,18 @@ function roundRectPath(
   ctx.closePath();
 }
 
+function imageDataForPixels(
+  surface: Canvas2DSurface,
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): Canvas2DImageData {
+  if (surface.imageDataFromPixels) return surface.imageDataFromPixels(pixels, width, height);
+  const image = surface.context.createImageData(width, height);
+  image.data.set(pixels);
+  return image;
+}
+
 /**
  * 隐藏 Canvas2D 绘制后端。
  *
@@ -290,9 +307,11 @@ export class CanvasGraphicsBackend {
   }
 
   private uploadPixels(pixels: Uint8ClampedArray): void {
-    const image = this.context.createImageData(this.width, this.height);
-    image.data.set(pixels);
-    this.context.putImageData(image, 0, 0);
+    this.context.putImageData(
+      imageDataForPixels(this.surface, pixels, this.width, this.height),
+      0,
+      0,
+    );
   }
 
   private resetCanvasState(): void {
@@ -701,9 +720,11 @@ export class CanvasGraphicsBackend {
     if (!cached) {
       cached = this.factory.createSurface(image.width, image.height);
       const pixels = image.pixels;
-      const imageData = cached.context.createImageData(image.width, image.height);
-      imageData.data.set(pixels);
-      cached.context.putImageData(imageData, 0, 0);
+      cached.context.putImageData(
+        imageDataForPixels(cached, pixels, image.width, image.height),
+        0,
+        0,
+      );
       sharedSources.set(key, cached);
     }
     return cached.canvas;

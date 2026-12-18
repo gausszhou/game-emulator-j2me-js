@@ -178,6 +178,11 @@ const DEFAULT_POLYGON = new PolygonModeState(0);
 const DEFAULT_COMPOSITING = new CompositingModeState(0);
 const CLIP_NEAR: readonly [number, number, number, number] = [0, 0, 1, 1];
 const CLIP_FAR: readonly [number, number, number, number] = [0, 0, -1, 1];
+/** 字节值 0–255 到归一化颜色的精确查表（与 i / 255 逐位一致，省去热循环除法）。 */
+const UNIT_BYTE = new Float64Array(256);
+for (let i = 0; i < 256; i += 1) UNIT_BYTE[i] = i / 255;
+const EMPTY_PIXELS = new Uint8ClampedArray(4);
+const EMPTY_MATRIX: readonly number[] = [];
 
 function rgbaFromArgb(argb: number): [number, number, number, number] {
   return [
@@ -278,60 +283,85 @@ function shadeVertex(
   return [clamp01(r), clamp01(g), clamp01(b), base[3]];
 }
 
-function interpolateClipVertex(a: ClipVertex, b: ClipVertex, t: number): ClipVertex {
-  const lerp = (av: number, bv: number): number => av + (bv - av) * t;
-  return {
-    x: lerp(a.x, b.x),
-    y: lerp(a.y, b.y),
-    z: lerp(a.z, b.z),
-    w: lerp(a.w, b.w),
-    r: lerp(a.r, b.r),
-    g: lerp(a.g, b.g),
-    b: lerp(a.b, b.b),
-    a: lerp(a.a, b.a),
-    u0: lerp(a.u0, b.u0),
-    v0: lerp(a.v0, b.v0),
-    u1: lerp(a.u1, b.u1),
-    v1: lerp(a.v1, b.v1),
-  };
+/** 把交点直接写进池化对象，避免每个裁剪交点分配新对象。 */
+function interpolateClipVertexInto(
+  out: ClipVertex,
+  a: ClipVertex,
+  b: ClipVertex,
+  t: number,
+): void {
+  out.x = a.x + (b.x - a.x) * t;
+  out.y = a.y + (b.y - a.y) * t;
+  out.z = a.z + (b.z - a.z) * t;
+  out.w = a.w + (b.w - a.w) * t;
+  out.r = a.r + (b.r - a.r) * t;
+  out.g = a.g + (b.g - a.g) * t;
+  out.b = a.b + (b.b - a.b) * t;
+  out.a = a.a + (b.a - a.a) * t;
+  out.u0 = a.u0 + (b.u0 - a.u0) * t;
+  out.v0 = a.v0 + (b.v0 - a.v0) * t;
+  out.u1 = a.u1 + (b.u1 - a.u1) * t;
+  out.v1 = a.v1 + (b.v1 - a.v1) * t;
 }
 
-/** Sutherland-Hodgman：按平面 A*x+B*y+C*z+D*w >= 0 裁剪多边形。 */
-function clipPolygon(
-  vertices: readonly ClipVertex[],
+function copyClipVertex(out: ClipVertex, src: ClipVertex): void {
+  out.x = src.x;
+  out.y = src.y;
+  out.z = src.z;
+  out.w = src.w;
+  out.r = src.r;
+  out.g = src.g;
+  out.b = src.b;
+  out.a = src.a;
+  out.u0 = src.u0;
+  out.v0 = src.v0;
+  out.u1 = src.u1;
+  out.v1 = src.v1;
+}
+
+/**
+ * Sutherland-Hodgman：按平面 A*x+B*y+C*z+D*w >= 0 裁剪多边形。
+ *
+ * 结果写入调用方提供的 output 池并返回顶点数；output 与 input 必须是不同的
+ * 池，避免覆盖尚未读取的源顶点。无对象/闭包分配。
+ */
+function clipPolygonInto(
+  input: readonly ClipVertex[],
+  count: number,
   plane: readonly [number, number, number, number],
-): readonly ClipVertex[] {
-  if (vertices.length === 0) return [];
-  const [A, B, C, D] = plane;
-  const distance = (v: ClipVertex): number => A * v.x + B * v.y + C * v.z + D * v.w;
-  let allInside = true;
-  for (const vertex of vertices) {
-    if (distance(vertex) < 0) {
-      allInside = false;
-      break;
-    }
-  }
-  if (allInside) return vertices;
-  const output: ClipVertex[] = [];
-  let previous = vertices[vertices.length - 1]!;
-  let previousDistance = distance(previous);
-  for (const current of vertices) {
-    const currentDistance = distance(current);
+  output: readonly ClipVertex[],
+): number {
+  const A = plane[0];
+  const B = plane[1];
+  const C = plane[2];
+  const D = plane[3];
+  let outCount = 0;
+  const first = input[count - 1]!;
+  let previous = first;
+  let previousDistance = A * first.x + B * first.y + C * first.z + D * first.w;
+  let previousInside = previousDistance >= 0;
+  for (let i = 0; i < count; i += 1) {
+    const current = input[i]!;
+    const currentDistance = A * current.x + B * current.y + C * current.z + D * current.w;
     const currentInside = currentDistance >= 0;
-    const previousInside = previousDistance >= 0;
     if (currentInside !== previousInside) {
       const t = previousDistance / (previousDistance - currentDistance);
-      output.push(interpolateClipVertex(previous, current, t));
+      interpolateClipVertexInto(output[outCount]!, previous, current, t);
+      outCount += 1;
     }
-    if (currentInside) output.push(current);
+    if (currentInside) {
+      copyClipVertex(output[outCount]!, current);
+      outCount += 1;
+    }
     previous = current;
     previousDistance = currentDistance;
+    previousInside = currentInside;
   }
-  return output;
+  return outCount;
 }
 
-function projectVertex(v: ClipVertex, view: RenderView): ScreenVertex | null {
-  if (!(v.w > 1e-6)) return null;
+function projectVertexInto(v: ClipVertex, view: RenderView, out: ScreenVertex): boolean {
+  if (!(v.w > 1e-6)) return false;
   const invW = 1 / v.w;
   const ndcX = v.x * invW;
   const ndcY = v.y * invW;
@@ -340,28 +370,97 @@ function projectVertex(v: ClipVertex, view: RenderView): ScreenVertex | null {
   const x = vp.x + 0.5 * (ndcX + 1) * vp.width;
   const y = vp.y + 0.5 * (1 - ndcY) * vp.height;
   const depth = view.depthNear + 0.5 * (ndcZ + 1) * (view.depthFar - view.depthNear);
+  out.x = x;
+  out.y = y;
+  out.depth = depth;
+  out.invW = invW;
+  out.r = v.r;
+  out.g = v.g;
+  out.b = v.b;
+  out.a = v.a;
+  out.u0 = v.u0;
+  out.v0 = v.v0;
+  out.u1 = v.u1;
+  out.v1 = v.v1;
+  out.riw = v.r * invW;
+  out.giw = v.g * invW;
+  out.biw = v.b * invW;
+  out.aiw = v.a * invW;
+  out.u0iw = v.u0 * invW;
+  out.v0iw = v.v0 * invW;
+  out.u1iw = v.u1 * invW;
+  out.v1iw = v.v1 * invW;
+  return true;
+}
+
+function makeClipVertex(): ClipVertex {
   return {
-    x,
-    y,
-    depth,
-    invW,
-    r: v.r,
-    g: v.g,
-    b: v.b,
-    a: v.a,
-    u0: v.u0,
-    v0: v.v0,
-    u1: v.u1,
-    v1: v.v1,
-    riw: v.r * invW,
-    giw: v.g * invW,
-    biw: v.b * invW,
-    aiw: v.a * invW,
-    u0iw: v.u0 * invW,
-    v0iw: v.v0 * invW,
-    u1iw: v.u1 * invW,
-    v1iw: v.v1 * invW,
+    x: 0,
+    y: 0,
+    z: 0,
+    w: 0,
+    r: 0,
+    g: 0,
+    b: 0,
+    a: 0,
+    u0: 0,
+    v0: 0,
+    u1: 0,
+    v1: 0,
   };
+}
+
+function makeScreenVertex(): ScreenVertex {
+  return {
+    x: 0,
+    y: 0,
+    depth: 0,
+    invW: 0,
+    r: 0,
+    g: 0,
+    b: 0,
+    a: 0,
+    u0: 0,
+    v0: 0,
+    u1: 0,
+    v1: 0,
+    riw: 0,
+    giw: 0,
+    biw: 0,
+    aiw: 0,
+    u0iw: 0,
+    v0iw: 0,
+    u1iw: 0,
+    v1iw: 0,
+  };
+}
+
+/** 裁剪/投影/光栅化同步执行，模块级池化对象可复用，避免每三角形大量短命分配。 */
+const CLIP_POOL_A: ClipVertex[] = Array.from({ length: 8 }, makeClipVertex);
+const CLIP_POOL_B: ClipVertex[] = Array.from({ length: 8 }, makeClipVertex);
+const SCREEN_POOL: ScreenVertex[] = Array.from({ length: 8 }, makeScreenVertex);
+
+function fillClipVertex(
+  out: ClipVertex,
+  index: number,
+  clipPos: Float64Array,
+  colors: Float32Array,
+  uvs: Float32Array,
+  shaded: readonly [number, number, number, number] | undefined,
+): void {
+  const ci = index * 4;
+  out.x = clipPos[ci] ?? 0;
+  out.y = clipPos[ci + 1] ?? 0;
+  out.z = clipPos[ci + 2] ?? 0;
+  out.w = clipPos[ci + 3] ?? 0;
+  out.r = shaded?.[0] ?? colors[ci] ?? 0;
+  out.g = shaded?.[1] ?? colors[ci + 1] ?? 0;
+  out.b = shaded?.[2] ?? colors[ci + 2] ?? 0;
+  out.a = shaded?.[3] ?? colors[ci + 3] ?? 1;
+  out.u0 = uvs[ci] ?? 0;
+  out.v0 = uvs[ci + 1] ?? 0;
+  out.u1 = uvs[ci + 2] ?? 0;
+  out.v1 = uvs[ci + 3] ?? 0;
 }
 
 function clamp01(value: number): number {
@@ -449,6 +548,11 @@ export function prepareM3gBackendGeometry(
   const defaultColor = rgbaFromArgb(vertices.defaultColor);
   const tex0 = vertices.texCoords[0] ?? null;
   const tex1 = vertices.texCoords[1] ?? null;
+  const normalSigned = normalArray
+    ? normalArray.componentSize === 2
+      ? (value: number): number => (value << 16) >> 16
+      : (value: number): number => (value << 24) >> 24
+    : null;
   for (let i = 0; i < vertexCount; i += 1) {
     const base = i * 3;
     const out = i * 14;
@@ -458,11 +562,9 @@ export function prepareM3gBackendGeometry(
     if (normalArray) {
       const ncomps = normalArray.numComponents;
       const nbase = i * ncomps;
-      const signed = (value: number): number =>
-        normalArray.componentSize === 2 ? (value << 16) >> 16 : (value << 24) >> 24;
-      data[out + 3] = ncomps >= 3 ? signed(normalArray.data[nbase] ?? 0) : 0;
-      data[out + 4] = ncomps >= 3 ? signed(normalArray.data[nbase + 1] ?? 0) : 0;
-      data[out + 5] = ncomps >= 3 ? signed(normalArray.data[nbase + 2] ?? 0) : 0;
+      data[out + 3] = ncomps >= 3 ? normalSigned!(normalArray.data[nbase] ?? 0) : 0;
+      data[out + 4] = ncomps >= 3 ? normalSigned!(normalArray.data[nbase + 1] ?? 0) : 0;
+      data[out + 5] = ncomps >= 3 ? normalSigned!(normalArray.data[nbase + 2] ?? 0) : 0;
     } else {
       data[out + 3] = 0;
       data[out + 4] = 0;
@@ -584,44 +686,219 @@ export function prepareM3gBackendLighting(
   };
 }
 
-function rasterizeTriangle(
+
+/**
+ * 平滑着色 + 单纹理 + 无雾的专用光栅化循环。
+ *
+ * 把最常见的 3D 状态从通用循环中拆出，减少每像素的状态分支、对象属性读取
+ * 与寄存器压力；其它组合仍由通用 rasterizeTriangle 处理。
+ */
+
+/** 不透明 RGBA 纹理 + MODULATE + 恒等纹理矩阵的极简快路径（最常见的 3D 实体面）。 */
+function rasterizeModulateOpaqueTriangle(
   view: RenderView,
   v0: ScreenVertex,
   v1: ScreenVertex,
   v2: ScreenVertex,
   call: DrawCall,
-  textures: readonly TextureUnitInfo[],
+  tex: TextureUnitInfo,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  dx0: number,
+  dx1: number,
+  dx2: number,
+  area: number,
+  invArea: number,
 ): void {
-  const { target, viewport } = view;
-  const appearance = call.appearance;
-  const polygon = appearance.polygonMode ?? DEFAULT_POLYGON;
-  const composite = appearance.compositingMode ?? DEFAULT_COMPOSITING;
+  const { target } = view;
+  const pixels = target.pixels;
+  const depthBuffer = target.depth;
+  const width = target.width;
+  const alphaFactor = call.alphaFactor;
   const x0 = v0.x;
   const y0 = v0.y;
   const x1 = v1.x;
   const y1 = v1.y;
   const x2 = v2.x;
   const y2 = v2.y;
-  const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
-  if (Math.abs(area) < 1e-9) return;
-  // 屏幕坐标 y 向下；CCW 正面（NDC y 向上）在屏幕空间的有向面积为负。
-  const front = area < 0;
-  if (polygon.winding === 169) {
-    if (polygon.culling === 160) { if (front) return; }
-    else if (polygon.culling === 161) { if (!front) return; }
-  } else {
-    if (polygon.culling === 160) { if (!front) return; }
-    else if (polygon.culling === 161) { if (front) return; }
+  const w0 = v0.invW;
+  const w1 = v1.invW;
+  const w2 = v2.invW;
+  const d0 = v0.depth;
+  const d1 = v1.depth;
+  const d2 = v2.depth;
+  const r0 = v0.riw; const r1 = v1.riw; const r2 = v2.riw;
+  const g0 = v0.giw; const g1 = v1.giw; const g2 = v2.giw;
+  const b0c = v0.biw; const b1c = v1.biw; const b2c = v2.biw;
+  const a0 = v0.aiw; const a1 = v1.aiw; const a2 = v2.aiw;
+  const u00 = v0.u0iw; const u01 = v1.u0iw; const u02 = v2.u0iw;
+  const v00 = v0.v0iw; const v01 = v1.v0iw; const v02 = v2.v0iw;
+  const imageWidth = tex.width;
+  const imageHeight = tex.height;
+  const repeatS = tex.repeatS;
+  const repeatT = tex.repeatT;
+  const imagePixels = tex.pixels;
+  const depthStep = dx0 * d0 + dx1 * d1 + dx2 * d2;
+  const denStep = dx0 * w0 + dx1 * w1 + dx2 * w2;
+  const rStep = dx0 * r0 + dx1 * r1 + dx2 * r2;
+  const gStep = dx0 * g0 + dx1 * g1 + dx2 * g2;
+  const bStep = dx0 * b0c + dx1 * b1c + dx2 * b2c;
+  const aStep = dx0 * a0 + dx1 * a1 + dx2 * a2;
+  const uStep = dx0 * u00 + dx1 * u01 + dx2 * u02;
+  const vStep = dx0 * v00 + dx1 * v01 + dx2 * v02;
+
+  for (let py = minY; py <= maxY; py += 1) {
+    const sy = py + 0.5;
+    const sxStart = minX + 0.5;
+    let b0 = (x2 - x1) * (sy - y1) - (y2 - y1) * (sxStart - x1);
+    let b1 = (x0 - x2) * (sy - y2) - (y0 - y2) * (sxStart - x2);
+    let b2 = (x1 - x0) * (sy - y0) - (y1 - y0) * (sxStart - x0);
+    const rowOffset = py * width;
+    let depthNum = b0 * d0 + b1 * d1 + b2 * d2;
+    let denNum = b0 * w0 + b1 * w1 + b2 * w2;
+    let rNum = b0 * r0 + b1 * r1 + b2 * r2;
+    let gNum = b0 * g0 + b1 * g1 + b2 * g2;
+    let bNum = b0 * b0c + b1 * b1c + b2 * b2c;
+    let aNum = b0 * a0 + b1 * a1 + b2 * a2;
+    let uNum = b0 * u00 + b1 * u01 + b2 * u02;
+    let vNum = b0 * v00 + b1 * v01 + b2 * v02;
+    for (
+      let px = minX;
+      px <= maxX;
+      px += 1,
+        b0 += dx0,
+        b1 += dx1,
+        b2 += dx2,
+        depthNum += depthStep,
+        denNum += denStep,
+        rNum += rStep,
+        gNum += gStep,
+        bNum += bStep,
+        aNum += aStep,
+        uNum += uStep,
+        vNum += vStep
+    ) {
+      if (area > 0) {
+        if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+      } else if (b0 > 0 || b1 > 0 || b2 > 0) continue;
+
+      const depth = depthNum * invArea;
+      const index = rowOffset + px;
+      if (depth >= depthBuffer[index]!) continue;
+      const den = denNum;
+      if (Math.abs(den) < 1e-20) continue;
+      const invDen = 1 / den;
+      let fr = rNum * invDen;
+      let fg = gNum * invDen;
+      let fb = bNum * invDen;
+      let fa = aNum * invDen;
+      const inU = uNum * invDen;
+      const inV = vNum * invDen;
+
+      let tx = Math.floor(inU * imageWidth);
+      if (tx < 0 || tx >= imageWidth) {
+        if (repeatS) {
+          tx %= imageWidth;
+          if (tx < 0) tx += imageWidth;
+        } else tx = tx < 0 ? 0 : imageWidth - 1;
+      }
+      let ty = Math.floor(inV * imageHeight);
+      if (ty < 0 || ty >= imageHeight) {
+        if (repeatT) {
+          ty %= imageHeight;
+          if (ty < 0) ty += imageHeight;
+        } else ty = ty < 0 ? 0 : imageHeight - 1;
+      }
+      const base = (ty * imageWidth + tx) * 4;
+      fr = clamp01(fr * UNIT_BYTE[imagePixels[base]!]!);
+      fg = clamp01(fg * UNIT_BYTE[imagePixels[base + 1]!]!);
+      fb = clamp01(fb * UNIT_BYTE[imagePixels[base + 2]!]!);
+      fa = clamp01(fa * UNIT_BYTE[imagePixels[base + 3]!]!) * alphaFactor;
+      depthBuffer[index] = depth;
+      const pixelIndex = index * 4;
+      pixels[pixelIndex] = Math.round(fr * 255);
+      pixels[pixelIndex + 1] = Math.round(fg * 255);
+      pixels[pixelIndex + 2] = Math.round(fb * 255);
+      pixels[pixelIndex + 3] = Math.round(fa * 255);
+    }
   }
+}
 
-  const minX = Math.max(viewport.clipX, Math.floor(Math.min(x0, x1, x2)));
-  const maxX = Math.min(viewport.clipX + viewport.clipWidth - 1, Math.ceil(Math.max(x0, x1, x2)));
-  const minY = Math.max(viewport.clipY, Math.floor(Math.min(y0, y1, y2)));
-  const maxY = Math.min(viewport.clipY + viewport.clipHeight - 1, Math.ceil(Math.max(y0, y1, y2)));
-  if (minX > maxX || minY > maxY) return;
+function rasterizeTexturedTriangle(
+  view: RenderView,
+  v0: ScreenVertex,
+  v1: ScreenVertex,
+  v2: ScreenVertex,
+  call: DrawCall,
+  tex: TextureUnitInfo,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  dx0: number,
+  dx1: number,
+  dx2: number,
+  area: number,
+  invArea: number,
+): void {
+  const { target } = view;
+  const appearance = call.appearance;
+  const composite = appearance.compositingMode ?? DEFAULT_COMPOSITING;
+  const depthEnabled = target.depthEnabled;
+  const depthTest = depthEnabled && composite.depthTest;
+  const depthWrite = depthEnabled && composite.depthWrite;
+  const alphaThreshold = composite.alphaThreshold;
+  const blending = composite.blending;
+  const colorWrite = composite.colorWrite;
+  const alphaWrite = composite.alphaWrite;
+  const alphaFactor = call.alphaFactor;
+  const pixels = target.pixels;
+  const depthBuffer = target.depth;
+  const width = target.width;
+  const x0 = v0.x;
+  const y0 = v0.y;
+  const x1 = v1.x;
+  const y1 = v1.y;
+  const x2 = v2.x;
+  const y2 = v2.y;
+  const w0 = v0.invW;
+  const w1 = v1.invW;
+  const w2 = v2.invW;
+  const d0 = v0.depth;
+  const d1 = v1.depth;
+  const d2 = v2.depth;
+  const r0 = v0.riw; const r1 = v1.riw; const r2 = v2.riw;
+  const g0 = v0.giw; const g1 = v1.giw; const g2 = v2.giw;
+  const b0c = v0.biw; const b1c = v1.biw; const b2c = v2.biw;
+  const a0 = v0.aiw; const a1 = v1.aiw; const a2 = v2.aiw;
+  const u00 = v0.u0iw; const u01 = v1.u0iw; const u02 = v2.u0iw;
+  const v00 = v0.v0iw; const v01 = v1.v0iw; const v02 = v2.v0iw;
 
-  const flat = polygon.shading === 164;
-  const textureCount = textures.length;
+  const format = tex.format;
+  const blend = tex.blend;
+  const identity = tex.identity;
+  const affine = tex.affine;
+  const matrix = tex.matrix;
+  const m0 = matrix[0] ?? 0;
+  const m1 = matrix[1] ?? 0;
+  const m3 = matrix[3] ?? 0;
+  const m4 = matrix[4] ?? 0;
+  const m5 = matrix[5] ?? 0;
+  const m7 = matrix[7] ?? 0;
+  const m12 = matrix[12] ?? 0;
+  const m13 = matrix[13] ?? 0;
+  const m15 = matrix[15] ?? 0;
+  const imageWidth = tex.width;
+  const imageHeight = tex.height;
+  const repeatS = tex.repeatS;
+  const repeatT = tex.repeatT;
+  const imagePixels = tex.pixels;
+  const ccR = tex.blendR;
+  const ccG = tex.blendG;
+  const ccB = tex.blendB;
+  const fastModulate = format === 100 && blend === 227;
   const fog = appearance.fog;
   const hasFog = fog !== null && fog !== undefined;
   const fogLinear = hasFog && fog.mode === 81;
@@ -632,136 +909,137 @@ function rasterizeTriangle(
   const fogRed = hasFog ? ((fog.color >>> 16) & 0xff) / 255 : 0;
   const fogGreen = hasFog ? ((fog.color >>> 8) & 0xff) / 255 : 0;
   const fogBlue = hasFog ? (fog.color & 0xff) / 255 : 0;
+  const depthStep = dx0 * d0 + dx1 * d1 + dx2 * d2;
+  const denStep = dx0 * w0 + dx1 * w1 + dx2 * w2;
+  const rStep = dx0 * r0 + dx1 * r1 + dx2 * r2;
+  const gStep = dx0 * g0 + dx1 * g1 + dx2 * g2;
+  const bStep = dx0 * b0c + dx1 * b1c + dx2 * b2c;
+  const aStep = dx0 * a0 + dx1 * a1 + dx2 * a2;
+  const uStep = dx0 * u00 + dx1 * u01 + dx2 * u02;
+  const vStep = dx0 * v00 + dx1 * v01 + dx2 * v02;
 
-  const depthEnabled = target.depthEnabled;
-  const depthTest = depthEnabled && composite.depthTest;
-  const depthWrite = depthEnabled && composite.depthWrite;
-  const alphaThreshold = composite.alphaThreshold;
-  const blending = composite.blending;
-  const colorWrite = composite.colorWrite;
-  const alphaWrite = composite.alphaWrite;
-  const alphaFactor = call.alphaFactor;
-
-  const dx0 = y1 - y2;
-  const dx1 = y2 - y0;
-  const dx2 = y0 - y1;
-
-  const pixels = target.pixels;
-  const depthBuffer = target.depth;
-  const width = target.width;
-  const invArea = 1 / area;
-  const needDen = !flat || textureCount > 0 || hasFog;
-
-  // 边缘函数对 y 的偏导用于逐行推进。
   for (let py = minY; py <= maxY; py += 1) {
     const sy = py + 0.5;
     const sxStart = minX + 0.5;
     let b0 = (x2 - x1) * (sy - y1) - (y2 - y1) * (sxStart - x1);
     let b1 = (x0 - x2) * (sy - y2) - (y0 - y2) * (sxStart - x2);
     let b2 = (x1 - x0) * (sy - y0) - (y1 - y0) * (sxStart - x0);
-    let px = minX;
     const rowOffset = py * width;
-    for (; px <= maxX; px += 1, b0 += dx0, b1 += dx1, b2 += dx2) {
+    let depthNum = b0 * d0 + b1 * d1 + b2 * d2;
+    let denNum = b0 * w0 + b1 * w1 + b2 * w2;
+    let rNum = b0 * r0 + b1 * r1 + b2 * r2;
+    let gNum = b0 * g0 + b1 * g1 + b2 * g2;
+    let bNum = b0 * b0c + b1 * b1c + b2 * b2c;
+    let aNum = b0 * a0 + b1 * a1 + b2 * a2;
+    let uNum = b0 * u00 + b1 * u01 + b2 * u02;
+    let vNum = b0 * v00 + b1 * v01 + b2 * v02;
+    for (
+      let px = minX;
+      px <= maxX;
+      px += 1,
+        b0 += dx0,
+        b1 += dx1,
+        b2 += dx2,
+        depthNum += depthStep,
+        denNum += denStep,
+        rNum += rStep,
+        gNum += gStep,
+        bNum += bStep,
+        aNum += aStep,
+        uNum += uStep,
+        vNum += vStep
+    ) {
       if (area > 0) {
         if (b0 < 0 || b1 < 0 || b2 < 0) continue;
       } else if (b0 > 0 || b1 > 0 || b2 > 0) continue;
 
-      const depth = (b0 * v0.depth + b1 * v1.depth + b2 * v2.depth) * invArea;
+      const depth = depthNum * invArea;
       const index = rowOffset + px;
       if (depthTest && depth >= depthBuffer[index]!) continue;
+      const den = denNum;
+      if (Math.abs(den) < 1e-20) continue;
+      const invDen = 1 / den;
+      let fr = rNum * invDen;
+      let fg = gNum * invDen;
+      let fb = bNum * invDen;
+      let fa = aNum * invDen;
+      const inU = uNum * invDen;
+      const inV = vNum * invDen;
 
-      let den = 0;
-      if (needDen) {
-        den = b0 * v0.invW + b1 * v1.invW + b2 * v2.invW;
-        if (Math.abs(den) < 1e-20) continue;
-      }
-      let fr: number;
-      let fg: number;
-      let fb: number;
-      let fa: number;
-      let u0 = 0;
-      let v0t = 0;
-      let u1 = 0;
-      let v1t = 0;
-      if (flat) {
-        fr = v0.r; fg = v0.g; fb = v0.b; fa = v0.a;
-        if (textureCount > 0) {
-          u0 = v0.u0; v0t = v0.v0; u1 = v0.u1; v1t = v0.v1;
-        }
+      let tu: number;
+      let tv: number;
+      if (identity) {
+        tu = inU;
+        tv = inV;
+      } else if (affine) {
+        tu = m0 * inU + m1 * inV + m3;
+        tv = m4 * inU + m5 * inV + m7;
       } else {
-        const invDen = 1 / den;
-        fr = (b0 * v0.riw + b1 * v1.riw + b2 * v2.riw) * invDen;
-        fg = (b0 * v0.giw + b1 * v1.giw + b2 * v2.giw) * invDen;
-        fb = (b0 * v0.biw + b1 * v1.biw + b2 * v2.biw) * invDen;
-        fa = (b0 * v0.aiw + b1 * v1.aiw + b2 * v2.aiw) * invDen;
-        if (textureCount > 0) {
-          u0 = (b0 * v0.u0iw + b1 * v1.u0iw + b2 * v2.u0iw) * invDen;
-          v0t = (b0 * v0.v0iw + b1 * v1.v0iw + b2 * v2.v0iw) * invDen;
-          u1 = (b0 * v0.u1iw + b1 * v1.u1iw + b2 * v2.u1iw) * invDen;
-          v1t = (b0 * v0.v1iw + b1 * v1.v1iw + b2 * v2.v1iw) * invDen;
+        tu = m0 * inU + m1 * inV + m3;
+        tv = m4 * inU + m5 * inV + m7;
+        const tw = m12 * inU + m13 * inV + m15;
+        if (Math.abs(tw) > 1e-12) {
+          tu /= tw;
+          tv /= tw;
         }
       }
+      let tx = Math.floor(tu * imageWidth);
+      if (tx < 0 || tx >= imageWidth) {
+        if (repeatS) {
+          tx %= imageWidth;
+          if (tx < 0) tx += imageWidth;
+        } else tx = Math.max(0, Math.min(imageWidth - 1, tx));
+      }
+      let ty = Math.floor(tv * imageHeight);
+      if (ty < 0 || ty >= imageHeight) {
+        if (repeatT) {
+          ty %= imageHeight;
+          if (ty < 0) ty += imageHeight;
+        } else ty = Math.max(0, Math.min(imageHeight - 1, ty));
+      }
+      const base = (ty * imageWidth + tx) * 4;
 
-      // 纹理单元 0/1。采样、矩阵变换与混合全部用标量计算：
-      // 旧实现在这里每个像素分配 2–3 个临时数组，是光栅器最主要的 GC 来源。
-      for (let ti = 0; ti < textureCount; ti += 1) {
-        const info = textures[ti]!;
-        const inU = ti === 0 ? u0 : u1;
-        const inV = ti === 0 ? v0t : v1t;
-        const matrix = info.matrix;
-        let tu: number;
-        let tv: number;
-        if (info.identity) {
-          tu = inU;
-          tv = inV;
-        } else if (info.affine) {
-          tu = matrix[0]! * inU + matrix[1]! * inV + matrix[3]!;
-          tv = matrix[4]! * inU + matrix[5]! * inV + matrix[7]!;
-        } else {
-          tu = matrix[0]! * inU + matrix[1]! * inV + matrix[3]!;
-          tv = matrix[4]! * inU + matrix[5]! * inV + matrix[7]!;
-          const tw = matrix[12]! * inU + matrix[13]! * inV + matrix[15]!;
-          if (Math.abs(tw) > 1e-12) {
-            tu /= tw;
-            tv /= tw;
-          }
-        }
-        const imageWidth = info.width;
-        const imageHeight = info.height;
-        let tx = Math.floor(tu * imageWidth);
-        if (info.repeatS) tx = ((tx % imageWidth) + imageWidth) % imageWidth;
-        else tx = Math.max(0, Math.min(imageWidth - 1, tx));
-        let ty = Math.floor(tv * imageHeight);
-        if (info.repeatT) ty = ((ty % imageHeight) + imageHeight) % imageHeight;
-        else ty = Math.max(0, Math.min(imageHeight - 1, ty));
-        const base = (ty * imageWidth + tx) * 4;
-        const imagePixels = info.pixels;
-        const pixR = imagePixels[base]! / 255;
-        const pixG = imagePixels[base + 1]! / 255;
-        const pixB = imagePixels[base + 2]! / 255;
-        const pixA = imagePixels[base + 3]! / 255;
-        const format = info.format;
-        let cr = pixR;
-        let cg = pixG;
-        let cb = pixB;
-        let ta = pixA;
-        if (format === 96) {
-          cr = 0; cg = 0; cb = 0; ta = pixA;
-        } else if (format === 97) {
-          cr = pixR; cg = pixR; cb = pixR; ta = 1;
-        } else if (format === 98) {
-          cr = pixR; cg = pixR; cb = pixR; ta = pixA;
+      if (fastModulate) {
+        fr = clamp01(fr * UNIT_BYTE[imagePixels[base]!]!);
+        fg = clamp01(fg * UNIT_BYTE[imagePixels[base + 1]!]!);
+        fb = clamp01(fb * UNIT_BYTE[imagePixels[base + 2]!]!);
+        fa = clamp01(fa * UNIT_BYTE[imagePixels[base + 3]!]!);
+      } else {
+        let cr: number;
+        let cg: number;
+        let cb: number;
+        let ta: number;
+        if (format === 100) {
+          cr = UNIT_BYTE[imagePixels[base]!]!;
+          cg = UNIT_BYTE[imagePixels[base + 1]!]!;
+          cb = UNIT_BYTE[imagePixels[base + 2]!]!;
+          ta = UNIT_BYTE[imagePixels[base + 3]!]!;
         } else if (format === 99) {
-          cr = pixR; cg = pixG; cb = pixB; ta = 1;
+          cr = UNIT_BYTE[imagePixels[base]!]!;
+          cg = UNIT_BYTE[imagePixels[base + 1]!]!;
+          cb = UNIT_BYTE[imagePixels[base + 2]!]!;
+          ta = 1;
+        } else if (format === 97) {
+          const lum = UNIT_BYTE[imagePixels[base]!]!;
+          cr = lum; cg = lum; cb = lum; ta = 1;
+        } else if (format === 98) {
+          const lum = UNIT_BYTE[imagePixels[base]!]!;
+          cr = lum; cg = lum; cb = lum;
+          ta = UNIT_BYTE[imagePixels[base + 3]!]!;
+        } else if (format === 96) {
+          cr = 0; cg = 0; cb = 0;
+          ta = UNIT_BYTE[imagePixels[base + 3]!]!;
+        } else {
+          cr = UNIT_BYTE[imagePixels[base]!]!;
+          cg = UNIT_BYTE[imagePixels[base + 1]!]!;
+          cb = UNIT_BYTE[imagePixels[base + 2]!]!;
+          ta = UNIT_BYTE[imagePixels[base + 3]!]!;
         }
-        const ccR = info.blendR;
-        const ccG = info.blendG;
-        const ccB = info.blendB;
         let r = fr;
         let g = fg;
         let b = fb;
         let a = fa;
-        switch (info.blend) {
+        switch (blend) {
           case 228: // REPLACE
             if (format === 96) {
               a = ta;
@@ -828,6 +1106,710 @@ function rasterizeTriangle(
         fb = clamp01(b);
         fa = clamp01(a);
       }
+      if (hasFog) {
+        const interpolatedInvW = den * invArea;
+        if (interpolatedInvW > 1e-12) {
+          const distance = 1 / interpolatedInvW;
+          const fogFactor = fogLinear
+            ? clamp01((fogFar - distance) / fogRange)
+            : Math.exp(-fogDensity * distance);
+          const invFog = 1 - fogFactor;
+          fr = fr * fogFactor + fogRed * invFog;
+          fg = fg * fogFactor + fogGreen * invFog;
+          fb = fb * fogFactor + fogBlue * invFog;
+        }
+      }
+      fa *= alphaFactor;
+      if (alphaThreshold > 0 && fa < alphaThreshold) continue;
+      if (depthWrite) depthBuffer[index] = depth;
+      if (!colorWrite && !alphaWrite) continue;
+      const pixelIndex = index * 4;
+      const sr = clamp01(fr);
+      const sg = clamp01(fg);
+      const sb = clamp01(fb);
+      const sa = clamp01(fa);
+      let outR: number;
+      let outG: number;
+      let outB: number;
+      let outA: number;
+      if (blending === 68) {
+        outR = sr; outG = sg; outB = sb; outA = sa;
+      } else {
+        const dr = UNIT_BYTE[pixels[pixelIndex]!]!;
+        const dg = UNIT_BYTE[pixels[pixelIndex + 1]!]!;
+        const db = UNIT_BYTE[pixels[pixelIndex + 2]!]!;
+        const da = UNIT_BYTE[pixels[pixelIndex + 3]!]!;
+        if (blending === 64) {
+          const inv = 1 - sa;
+          outA = sa + da * inv;
+          const oa = outA > 0 ? outA : 1;
+          outR = (sr * sa + dr * da * inv) / oa;
+          outG = (sg * sa + dg * da * inv) / oa;
+          outB = (sb * sa + db * da * inv) / oa;
+        } else if (blending === 65) {
+          outR = clamp01(dr + sr * sa);
+          outG = clamp01(dg + sg * sa);
+          outB = clamp01(db + sb * sa);
+          outA = clamp01(da + sa);
+        } else if (blending === 66) {
+          outR = dr * sr; outG = dg * sg; outB = db * sb; outA = da * sa;
+        } else {
+          outR = clamp01(2 * dr * sr);
+          outG = clamp01(2 * dg * sg);
+          outB = clamp01(2 * db * sb);
+          outA = clamp01(2 * da * sa);
+        }
+      }
+      if (colorWrite) {
+        pixels[pixelIndex] = Math.round(outR * 255);
+        pixels[pixelIndex + 1] = Math.round(outG * 255);
+        pixels[pixelIndex + 2] = Math.round(outB * 255);
+      }
+      if (alphaWrite) pixels[pixelIndex + 3] = Math.round(outA * 255);
+    }
+  }
+}
+
+
+/** 平滑着色、无纹理、无雾的彩色三角形快路径（顶点色/材质色 + 混合）。 */
+function rasterizeColorTriangle(
+  view: RenderView,
+  v0: ScreenVertex,
+  v1: ScreenVertex,
+  v2: ScreenVertex,
+  call: DrawCall,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  dx0: number,
+  dx1: number,
+  dx2: number,
+  area: number,
+  invArea: number,
+): void {
+  const { target } = view;
+  const appearance = call.appearance;
+  const composite = appearance.compositingMode ?? DEFAULT_COMPOSITING;
+  const depthEnabled = target.depthEnabled;
+  const depthTest = depthEnabled && composite.depthTest;
+  const depthWrite = depthEnabled && composite.depthWrite;
+  const alphaThreshold = composite.alphaThreshold;
+  const blending = composite.blending;
+  const colorWrite = composite.colorWrite;
+  const alphaWrite = composite.alphaWrite;
+  const alphaFactor = call.alphaFactor;
+  const pixels = target.pixels;
+  const depthBuffer = target.depth;
+  const width = target.width;
+  const x0 = v0.x;
+  const y0 = v0.y;
+  const x1 = v1.x;
+  const y1 = v1.y;
+  const x2 = v2.x;
+  const y2 = v2.y;
+  const w0 = v0.invW; const w1 = v1.invW; const w2 = v2.invW;
+  const d0 = v0.depth; const d1 = v1.depth; const d2 = v2.depth;
+  const r0 = v0.riw; const r1 = v1.riw; const r2 = v2.riw;
+  const g0 = v0.giw; const g1 = v1.giw; const g2 = v2.giw;
+  const b0c = v0.biw; const b1c = v1.biw; const b2c = v2.biw;
+  const a0 = v0.aiw; const a1 = v1.aiw; const a2 = v2.aiw;
+  const depthStep = dx0 * d0 + dx1 * d1 + dx2 * d2;
+  const denStep = dx0 * w0 + dx1 * w1 + dx2 * w2;
+  const rStep = dx0 * r0 + dx1 * r1 + dx2 * r2;
+  const gStep = dx0 * g0 + dx1 * g1 + dx2 * g2;
+  const bStep = dx0 * b0c + dx1 * b1c + dx2 * b2c;
+  const aStep = dx0 * a0 + dx1 * a1 + dx2 * a2;
+
+  for (let py = minY; py <= maxY; py += 1) {
+    const sy = py + 0.5;
+    const sxStart = minX + 0.5;
+    let b0 = (x2 - x1) * (sy - y1) - (y2 - y1) * (sxStart - x1);
+    let b1 = (x0 - x2) * (sy - y2) - (y0 - y2) * (sxStart - x2);
+    let b2 = (x1 - x0) * (sy - y0) - (y1 - y0) * (sxStart - x0);
+    const rowOffset = py * width;
+    let depthNum = b0 * d0 + b1 * d1 + b2 * d2;
+    let denNum = b0 * w0 + b1 * w1 + b2 * w2;
+    let rNum = b0 * r0 + b1 * r1 + b2 * r2;
+    let gNum = b0 * g0 + b1 * g1 + b2 * g2;
+    let bNum = b0 * b0c + b1 * b1c + b2 * b2c;
+    let aNum = b0 * a0 + b1 * a1 + b2 * a2;
+    for (
+      let px = minX;
+      px <= maxX;
+      px += 1,
+        b0 += dx0,
+        b1 += dx1,
+        b2 += dx2,
+        depthNum += depthStep,
+        denNum += denStep,
+        rNum += rStep,
+        gNum += gStep,
+        bNum += bStep,
+        aNum += aStep
+    ) {
+      if (area > 0) {
+        if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+      } else if (b0 > 0 || b1 > 0 || b2 > 0) continue;
+
+      const depth = depthNum * invArea;
+      const index = rowOffset + px;
+      if (depthTest && depth >= depthBuffer[index]!) continue;
+      const den = denNum;
+      if (Math.abs(den) < 1e-20) continue;
+      const invDen = 1 / den;
+      const fr = rNum * invDen;
+      const fg = gNum * invDen;
+      const fb = bNum * invDen;
+      const fa = aNum * invDen * alphaFactor;
+      if (alphaThreshold > 0 && fa < alphaThreshold) continue;
+      const sr = clamp01(fr);
+      const sg = clamp01(fg);
+      const sb = clamp01(fb);
+      const sa = clamp01(fa);
+      if (depthWrite) depthBuffer[index] = depth;
+      if (!colorWrite && !alphaWrite) continue;
+      const pixelIndex = index * 4;
+      let outR: number;
+      let outG: number;
+      let outB: number;
+      let outA: number;
+      if (blending === 68) {
+        outR = sr; outG = sg; outB = sb; outA = sa;
+      } else {
+        const dr = UNIT_BYTE[pixels[pixelIndex]!]!;
+        const dg = UNIT_BYTE[pixels[pixelIndex + 1]!]!;
+        const db = UNIT_BYTE[pixels[pixelIndex + 2]!]!;
+        const da = UNIT_BYTE[pixels[pixelIndex + 3]!]!;
+        if (blending === 64) {
+          const inv = 1 - sa;
+          outA = sa + da * inv;
+          const oa = outA > 0 ? outA : 1;
+          outR = (sr * sa + dr * da * inv) / oa;
+          outG = (sg * sa + dg * da * inv) / oa;
+          outB = (sb * sa + db * da * inv) / oa;
+        } else if (blending === 65) {
+          outR = clamp01(dr + sr * sa);
+          outG = clamp01(dg + sg * sa);
+          outB = clamp01(db + sb * sa);
+          outA = clamp01(da + sa);
+        } else if (blending === 66) {
+          outR = dr * sr; outG = dg * sg; outB = db * sb; outA = da * sa;
+        } else {
+          outR = clamp01(2 * dr * sr);
+          outG = clamp01(2 * dg * sg);
+          outB = clamp01(2 * db * sb);
+          outA = clamp01(2 * da * sa);
+        }
+      }
+      if (colorWrite) {
+        pixels[pixelIndex] = Math.round(outR * 255);
+        pixels[pixelIndex + 1] = Math.round(outG * 255);
+        pixels[pixelIndex + 2] = Math.round(outB * 255);
+      }
+      if (alphaWrite) pixels[pixelIndex + 3] = Math.round(outA * 255);
+    }
+  }
+}
+
+function rasterizeTriangle(
+  view: RenderView,
+  v0: ScreenVertex,
+  v1: ScreenVertex,
+  v2: ScreenVertex,
+  call: DrawCall,
+  textures: readonly TextureUnitInfo[],
+): void {
+  const { target, viewport } = view;
+  const appearance = call.appearance;
+  const polygon = appearance.polygonMode ?? DEFAULT_POLYGON;
+  const composite = appearance.compositingMode ?? DEFAULT_COMPOSITING;
+  const x0 = v0.x;
+  const y0 = v0.y;
+  const x1 = v1.x;
+  const y1 = v1.y;
+  const x2 = v2.x;
+  const y2 = v2.y;
+  const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+  if (Math.abs(area) < 1e-9) return;
+  // 屏幕坐标 y 向下；CCW 正面（NDC y 向上）在屏幕空间的有向面积为负。
+  const front = area < 0;
+  if (polygon.winding === 169) {
+    if (polygon.culling === 160) { if (front) return; }
+    else if (polygon.culling === 161) { if (!front) return; }
+  } else {
+    if (polygon.culling === 160) { if (!front) return; }
+    else if (polygon.culling === 161) { if (front) return; }
+  }
+
+  const minX = Math.max(viewport.clipX, Math.floor(Math.min(x0, x1, x2)));
+  const maxX = Math.min(viewport.clipX + viewport.clipWidth - 1, Math.ceil(Math.max(x0, x1, x2)));
+  const minY = Math.max(viewport.clipY, Math.floor(Math.min(y0, y1, y2)));
+  const maxY = Math.min(viewport.clipY + viewport.clipHeight - 1, Math.ceil(Math.max(y0, y1, y2)));
+  if (minX > maxX || minY > maxY) return;
+
+  const flat = polygon.shading === 164;
+  const textureCount = textures.length;
+  const hasTextures = textureCount > 0;
+  const fog = appearance.fog;
+  const hasFog = fog !== null && fog !== undefined;
+  const fogLinear = hasFog && fog.mode === 81;
+  const fogNear = hasFog ? fog.near : 0;
+  const fogFar = hasFog ? fog.far : 1;
+  const fogRange = Math.max(1e-9, fogFar - fogNear);
+  const fogDensity = hasFog ? fog.density : 0;
+  const fogRed = hasFog ? ((fog.color >>> 16) & 0xff) / 255 : 0;
+  const fogGreen = hasFog ? ((fog.color >>> 8) & 0xff) / 255 : 0;
+  const fogBlue = hasFog ? (fog.color & 0xff) / 255 : 0;
+
+  const depthEnabled = target.depthEnabled;
+  const depthTest = depthEnabled && composite.depthTest;
+  const depthWrite = depthEnabled && composite.depthWrite;
+  const alphaThreshold = composite.alphaThreshold;
+  const blending = composite.blending;
+  const colorWrite = composite.colorWrite;
+  const alphaWrite = composite.alphaWrite;
+  const alphaFactor = call.alphaFactor;
+
+  const dx0 = y1 - y2;
+  const dx1 = y2 - y0;
+  const dx2 = y0 - y1;
+
+  const pixels = target.pixels;
+  const depthBuffer = target.depth;
+  const width = target.width;
+  const invArea = 1 / area;
+  const needDen = !flat || hasTextures || hasFog;
+  if (!flat && textureCount === 0 && !hasFog) {
+    rasterizeColorTriangle(
+      view,
+      v0,
+      v1,
+      v2,
+      call,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      dx0,
+      dx1,
+      dx2,
+      area,
+      invArea,
+    );
+    return;
+  }
+  if (!flat && textureCount === 1) {
+    const tex = textures[0]!;
+    if (
+      !hasFog &&
+      tex.format === 100 &&
+      tex.blend === 227 &&
+      tex.identity &&
+      tex.width > 0 &&
+      tex.height > 0 &&
+      target.depthEnabled &&
+      composite.depthTest &&
+      composite.depthWrite &&
+      composite.blending === 68 &&
+      composite.alphaThreshold === 0 &&
+      composite.colorWrite &&
+      composite.alphaWrite
+    ) {
+      rasterizeModulateOpaqueTriangle(
+        view,
+        v0,
+        v1,
+        v2,
+        call,
+        tex,
+        minX,
+        maxX,
+        minY,
+        maxY,
+        dx0,
+        dx1,
+        dx2,
+        area,
+        invArea,
+      );
+      return;
+    }
+    rasterizeTexturedTriangle(
+      view,
+      v0,
+      v1,
+      v2,
+      call,
+      textures[0]!,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      dx0,
+      dx1,
+      dx2,
+      area,
+      invArea,
+    );
+    return;
+  }
+
+  // 单纹理单元是 3D 场景最常见的状态：把全部描述字段提到循环外，
+  // 避免每像素查数组、读对象属性。双纹理仍走通用循环。
+  const single = textureCount === 1 ? textures[0]! : null;
+  const sPixels = single ? single.pixels : EMPTY_PIXELS;
+  const sWidth = single ? single.width : 1;
+  const sHeight = single ? single.height : 1;
+  const sRepeatS = single ? single.repeatS : false;
+  const sRepeatT = single ? single.repeatT : false;
+  const sFormat = single ? single.format : 100;
+  const sBlend = single ? single.blend : 228;
+  const sBlendR = single ? single.blendR : 0;
+  const sBlendG = single ? single.blendG : 0;
+  const sBlendB = single ? single.blendB : 0;
+  const sIdentity = single ? single.identity : true;
+  const sAffine = single ? single.affine : true;
+  const sMatrix = single ? single.matrix : EMPTY_MATRIX;
+  const sM0 = sMatrix[0] ?? 0;
+  const sM1 = sMatrix[1] ?? 0;
+  const sM3 = sMatrix[3] ?? 0;
+  const sM4 = sMatrix[4] ?? 0;
+  const sM5 = sMatrix[5] ?? 0;
+  const sM7 = sMatrix[7] ?? 0;
+  const sM12 = sMatrix[12] ?? 0;
+  const sM13 = sMatrix[13] ?? 0;
+  const sM15 = sMatrix[15] ?? 0;
+
+  for (let py = minY; py <= maxY; py += 1) {
+    const sy = py + 0.5;
+    const sxStart = minX + 0.5;
+    let b0 = (x2 - x1) * (sy - y1) - (y2 - y1) * (sxStart - x1);
+    let b1 = (x0 - x2) * (sy - y2) - (y0 - y2) * (sxStart - x2);
+    let b2 = (x1 - x0) * (sy - y0) - (y1 - y0) * (sxStart - x0);
+    let px = minX;
+    const rowOffset = py * width;
+    for (; px <= maxX; px += 1, b0 += dx0, b1 += dx1, b2 += dx2) {
+      if (area > 0) {
+        if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+      } else if (b0 > 0 || b1 > 0 || b2 > 0) continue;
+
+      const depth = (b0 * v0.depth + b1 * v1.depth + b2 * v2.depth) * invArea;
+      const index = rowOffset + px;
+      if (depthTest && depth >= depthBuffer[index]!) continue;
+
+      let den = 0;
+      if (needDen) {
+        den = b0 * v0.invW + b1 * v1.invW + b2 * v2.invW;
+        if (Math.abs(den) < 1e-20) continue;
+      }
+      let fr: number;
+      let fg: number;
+      let fb: number;
+      let fa: number;
+      let u0 = 0;
+      let v0t = 0;
+      let u1 = 0;
+      let v1t = 0;
+      if (flat) {
+        fr = v0.r; fg = v0.g; fb = v0.b; fa = v0.a;
+        if (hasTextures) {
+          u0 = v0.u0; v0t = v0.v0; u1 = v0.u1; v1t = v0.v1;
+        }
+      } else {
+        const invDen = 1 / den;
+        fr = (b0 * v0.riw + b1 * v1.riw + b2 * v2.riw) * invDen;
+        fg = (b0 * v0.giw + b1 * v1.giw + b2 * v2.giw) * invDen;
+        fb = (b0 * v0.biw + b1 * v1.biw + b2 * v2.biw) * invDen;
+        fa = (b0 * v0.aiw + b1 * v1.aiw + b2 * v2.aiw) * invDen;
+        if (hasTextures) {
+          u0 = (b0 * v0.u0iw + b1 * v1.u0iw + b2 * v2.u0iw) * invDen;
+          v0t = (b0 * v0.v0iw + b1 * v1.v0iw + b2 * v2.v0iw) * invDen;
+          u1 = (b0 * v0.u1iw + b1 * v1.u1iw + b2 * v2.u1iw) * invDen;
+          v1t = (b0 * v0.v1iw + b1 * v1.v1iw + b2 * v2.v1iw) * invDen;
+        }
+      }
+
+      if (textureCount === 1) {
+        let tu: number;
+        let tv: number;
+        if (sIdentity) {
+          tu = u0;
+          tv = v0t;
+        } else if (sAffine) {
+          tu = sM0 * u0 + sM1 * v0t + sM3;
+          tv = sM4 * u0 + sM5 * v0t + sM7;
+        } else {
+          tu = sM0 * u0 + sM1 * v0t + sM3;
+          tv = sM4 * u0 + sM5 * v0t + sM7;
+          const tw = sM12 * u0 + sM13 * v0t + sM15;
+          if (Math.abs(tw) > 1e-12) {
+            tu /= tw;
+            tv /= tw;
+          }
+        }
+        let tx = Math.floor(tu * sWidth);
+        if (tx < 0 || tx >= sWidth) {
+          if (sRepeatS) {
+            tx %= sWidth;
+            if (tx < 0) tx += sWidth;
+          } else tx = Math.max(0, Math.min(sWidth - 1, tx));
+        }
+        let ty = Math.floor(tv * sHeight);
+        if (ty < 0 || ty >= sHeight) {
+          if (sRepeatT) {
+            ty %= sHeight;
+            if (ty < 0) ty += sHeight;
+          } else ty = Math.max(0, Math.min(sHeight - 1, ty));
+        }
+        const base = (ty * sWidth + tx) * 4;
+        let cr: number;
+        let cg: number;
+        let cb: number;
+        let ta: number;
+        if (sFormat === 100) {
+          cr = UNIT_BYTE[sPixels[base]!]!;
+          cg = UNIT_BYTE[sPixels[base + 1]!]!;
+          cb = UNIT_BYTE[sPixels[base + 2]!]!;
+          ta = UNIT_BYTE[sPixels[base + 3]!]!;
+        } else if (sFormat === 99) {
+          cr = UNIT_BYTE[sPixels[base]!]!;
+          cg = UNIT_BYTE[sPixels[base + 1]!]!;
+          cb = UNIT_BYTE[sPixels[base + 2]!]!;
+          ta = 1;
+        } else if (sFormat === 97) {
+          const lum = UNIT_BYTE[sPixels[base]!]!;
+          cr = lum; cg = lum; cb = lum; ta = 1;
+        } else if (sFormat === 98) {
+          const lum = UNIT_BYTE[sPixels[base]!]!;
+          cr = lum; cg = lum; cb = lum;
+          ta = UNIT_BYTE[sPixels[base + 3]!]!;
+        } else if (sFormat === 96) {
+          cr = 0; cg = 0; cb = 0;
+          ta = UNIT_BYTE[sPixels[base + 3]!]!;
+        } else {
+          cr = UNIT_BYTE[sPixels[base]!]!;
+          cg = UNIT_BYTE[sPixels[base + 1]!]!;
+          cb = UNIT_BYTE[sPixels[base + 2]!]!;
+          ta = UNIT_BYTE[sPixels[base + 3]!]!;
+        }
+        let r = fr;
+        let g = fg;
+        let b = fb;
+        let a = fa;
+        switch (sBlend) {
+          case 228: // REPLACE
+            if (sFormat === 96) {
+              a = ta;
+            } else if (sFormat === 97) {
+              r = cr; g = cg; b = cb;
+            } else if (sFormat === 98) {
+              r = cr; g = cg; b = cb; a = ta;
+            } else if (sFormat === 99) {
+              r = cr; g = cg; b = cb;
+            } else {
+              r = cr; g = cg; b = cb; a = ta;
+            }
+            break;
+          case 227: // MODULATE
+            if (sFormat === 96) {
+              a = fa * ta;
+            } else if (sFormat === 97 || sFormat === 98) {
+              r = fr * cr; g = fg * cg; b = fb * cb;
+              a = sFormat === 98 ? fa * ta : fa;
+            } else if (sFormat === 99) {
+              r = fr * cr; g = fg * cg; b = fb * cb;
+            } else {
+              r = fr * cr; g = fg * cg; b = fb * cb; a = fa * ta;
+            }
+            break;
+          case 226: // DECAL
+            if (sFormat === 99) {
+              r = cr; g = cg; b = cb;
+            } else if (sFormat !== 96 && sFormat !== 97 && sFormat !== 98) {
+              r = fr * (1 - ta) + cr * ta;
+              g = fg * (1 - ta) + cg * ta;
+              b = fb * (1 - ta) + cb * ta;
+            }
+            break;
+          case 225: // BLEND
+            if (sFormat === 96) {
+              a = fa * ta;
+            } else if (sFormat === 97 || sFormat === 99) {
+              r = fr * (1 - cr) + sBlendR * cr;
+              g = fg * (1 - cg) + sBlendG * cg;
+              b = fb * (1 - cb) + sBlendB * cb;
+            } else {
+              r = fr * (1 - cr) + sBlendR * cr;
+              g = fg * (1 - cg) + sBlendG * cg;
+              b = fb * (1 - cb) + sBlendB * cb;
+              if (sFormat === 98 || (sFormat !== 97 && sFormat !== 99)) a = fa * ta;
+            }
+            break;
+          case 224: // ADD
+            if (sFormat === 96) {
+              a = fa * ta;
+            } else if (sFormat === 97 || sFormat === 99) {
+              r = clamp01(fr + cr); g = clamp01(fg + cg); b = clamp01(fb + cb);
+            } else {
+              r = clamp01(fr + cr); g = clamp01(fg + cg); b = clamp01(fb + cb);
+              if (sFormat === 98 || (sFormat !== 97 && sFormat !== 99)) a = fa * ta;
+            }
+            break;
+          default:
+            break;
+        }
+        fr = clamp01(r);
+        fg = clamp01(g);
+        fb = clamp01(b);
+        fa = clamp01(a);
+      } else if (textureCount > 1) {
+        for (let ti = 0; ti < textureCount; ti += 1) {
+          const info = textures[ti]!;
+          const inU = ti === 0 ? u0 : u1;
+          const inV = ti === 0 ? v0t : v1t;
+          const matrix = info.matrix;
+          let tu: number;
+          let tv: number;
+          if (info.identity) {
+            tu = inU;
+            tv = inV;
+          } else if (info.affine) {
+            tu = matrix[0]! * inU + matrix[1]! * inV + matrix[3]!;
+            tv = matrix[4]! * inU + matrix[5]! * inV + matrix[7]!;
+          } else {
+            tu = matrix[0]! * inU + matrix[1]! * inV + matrix[3]!;
+            tv = matrix[4]! * inU + matrix[5]! * inV + matrix[7]!;
+            const tw = matrix[12]! * inU + matrix[13]! * inV + matrix[15]!;
+            if (Math.abs(tw) > 1e-12) {
+              tu /= tw;
+              tv /= tw;
+            }
+          }
+          const imageWidth = info.width;
+          const imageHeight = info.height;
+          let tx = Math.floor(tu * imageWidth);
+          if (tx < 0 || tx >= imageWidth) {
+            if (info.repeatS) {
+              tx %= imageWidth;
+              if (tx < 0) tx += imageWidth;
+            } else tx = Math.max(0, Math.min(imageWidth - 1, tx));
+          }
+          let ty = Math.floor(tv * imageHeight);
+          if (ty < 0 || ty >= imageHeight) {
+            if (info.repeatT) {
+              ty %= imageHeight;
+              if (ty < 0) ty += imageHeight;
+            } else ty = Math.max(0, Math.min(imageHeight - 1, ty));
+          }
+          const base = (ty * imageWidth + tx) * 4;
+          const imagePixels = info.pixels;
+          const format = info.format;
+          let cr: number;
+          let cg: number;
+          let cb: number;
+          let ta: number;
+          if (format === 100) {
+            cr = UNIT_BYTE[imagePixels[base]!]!;
+            cg = UNIT_BYTE[imagePixels[base + 1]!]!;
+            cb = UNIT_BYTE[imagePixels[base + 2]!]!;
+            ta = UNIT_BYTE[imagePixels[base + 3]!]!;
+          } else if (format === 99) {
+            cr = UNIT_BYTE[imagePixels[base]!]!;
+            cg = UNIT_BYTE[imagePixels[base + 1]!]!;
+            cb = UNIT_BYTE[imagePixels[base + 2]!]!;
+            ta = 1;
+          } else if (format === 97) {
+            const lum = UNIT_BYTE[imagePixels[base]!]!;
+            cr = lum; cg = lum; cb = lum; ta = 1;
+          } else if (format === 98) {
+            const lum = UNIT_BYTE[imagePixels[base]!]!;
+            cr = lum; cg = lum; cb = lum;
+            ta = UNIT_BYTE[imagePixels[base + 3]!]!;
+          } else if (format === 96) {
+            cr = 0; cg = 0; cb = 0;
+            ta = UNIT_BYTE[imagePixels[base + 3]!]!;
+          } else {
+            cr = UNIT_BYTE[imagePixels[base]!]!;
+            cg = UNIT_BYTE[imagePixels[base + 1]!]!;
+            cb = UNIT_BYTE[imagePixels[base + 2]!]!;
+            ta = UNIT_BYTE[imagePixels[base + 3]!]!;
+          }
+          const ccR = info.blendR;
+          const ccG = info.blendG;
+          const ccB = info.blendB;
+          let r = fr;
+          let g = fg;
+          let b = fb;
+          let a = fa;
+          switch (info.blend) {
+            case 228: // REPLACE
+              if (format === 96) {
+                a = ta;
+              } else if (format === 97) {
+                r = cr; g = cg; b = cb;
+              } else if (format === 98) {
+                r = cr; g = cg; b = cb; a = ta;
+              } else if (format === 99) {
+                r = cr; g = cg; b = cb;
+              } else {
+                r = cr; g = cg; b = cb; a = ta;
+              }
+              break;
+            case 227: // MODULATE
+              if (format === 96) {
+                a = fa * ta;
+              } else if (format === 97 || format === 98) {
+                r = fr * cr; g = fg * cg; b = fb * cb;
+                a = format === 98 ? fa * ta : fa;
+              } else if (format === 99) {
+                r = fr * cr; g = fg * cg; b = fb * cb;
+              } else {
+                r = fr * cr; g = fg * cg; b = fb * cb; a = fa * ta;
+              }
+              break;
+            case 226: // DECAL
+              if (format === 99) {
+                r = cr; g = cg; b = cb;
+              } else if (format !== 96 && format !== 97 && format !== 98) {
+                r = fr * (1 - ta) + cr * ta;
+                g = fg * (1 - ta) + cg * ta;
+                b = fb * (1 - ta) + cb * ta;
+              }
+              break;
+            case 225: // BLEND
+              if (format === 96) {
+                a = fa * ta;
+              } else if (format === 97 || format === 99) {
+                r = fr * (1 - cr) + ccR * cr;
+                g = fg * (1 - cg) + ccG * cg;
+                b = fb * (1 - cb) + ccB * cb;
+              } else {
+                r = fr * (1 - cr) + ccR * cr;
+                g = fg * (1 - cg) + ccG * cg;
+                b = fb * (1 - cb) + ccB * cb;
+                if (format === 98 || (format !== 97 && format !== 99)) a = fa * ta;
+              }
+              break;
+            case 224: // ADD
+              if (format === 96) {
+                a = fa * ta;
+              } else if (format === 97 || format === 99) {
+                r = clamp01(fr + cr); g = clamp01(fg + cg); b = clamp01(fb + cb);
+              } else {
+                r = clamp01(fr + cr); g = clamp01(fg + cg); b = clamp01(fb + cb);
+                if (format === 98 || (format !== 97 && format !== 99)) a = fa * ta;
+              }
+              break;
+            default:
+              break;
+          }
+          fr = clamp01(r);
+          fg = clamp01(g);
+          fb = clamp01(b);
+          fa = clamp01(a);
+        }
+      }
       // 雾：按相机距离把片段颜色插值到雾色。距离由投影后的 1/w 还原。
       if (hasFog) {
         const interpolatedInvW = den * invArea;
@@ -858,10 +1840,10 @@ function rasterizeTriangle(
       if (blending === 68) { // REPLACE
         outR = sr; outG = sg; outB = sb; outA = sa;
       } else {
-        const dr = pixels[pixelIndex]! / 255;
-        const dg = pixels[pixelIndex + 1]! / 255;
-        const db = pixels[pixelIndex + 2]! / 255;
-        const da = pixels[pixelIndex + 3]! / 255;
+        const dr = UNIT_BYTE[pixels[pixelIndex]!]!;
+        const dg = UNIT_BYTE[pixels[pixelIndex + 1]!]!;
+        const db = UNIT_BYTE[pixels[pixelIndex + 2]!]!;
+        const da = UNIT_BYTE[pixels[pixelIndex + 3]!]!;
         if (blending === 64) { // ALPHA
           const inv = 1 - sa;
           outA = sa + da * inv;
@@ -946,6 +1928,11 @@ function prepareBackendVertices(view: RenderView, call: DrawCall): BackendVertex
   const tex0 = vertices.texCoords[0] ?? null;
   const tex1 = vertices.texCoords[1] ?? null;
   const lighting = view.lighting;
+  const normalSigned = normalArray
+    ? normalArray.componentSize === 2
+      ? (value: number): number => (value << 16) >> 16
+      : (value: number): number => (value << 24) >> 24
+    : null;
   const flatShading = (call.appearance.polygonMode ?? DEFAULT_POLYGON).shading === 164;
   const viewModel = matMul(view.viewMatrix, call.modelMatrix);
   const clipMatrix = matMul(view.projection, viewModel);
@@ -1036,18 +2023,18 @@ function prepareBackendVertices(view: RenderView, call: DrawCall): BackendVertex
     if (normalArray) {
       const ncomps = normalArray.numComponents;
       const nbase = i * ncomps;
-      const signed = (value: number): number =>
-        normalArray.componentSize === 2 ? (value << 16) >> 16 : (value << 24) >> 24;
-      const nx = signed(normalArray.data[nbase] ?? 0);
-      const ny = signed(normalArray.data[nbase + 1] ?? 0);
-      const nz = signed(normalArray.data[nbase + 2] ?? 0);
+      const nx = normalSigned!(normalArray.data[nbase] ?? 0);
+      const ny = normalSigned!(normalArray.data[nbase + 1] ?? 0);
+      const nz = normalSigned!(normalArray.data[nbase + 2] ?? 0);
       if (ncomps >= 3) {
-        const [tx, ty, tz] = transformDirection(call.modelMatrix, nx, ny, nz);
-        const normal = normalize3(tx, ty, tz);
-        if (normal) {
-          vertexNormals[i * 3] = normal[0];
-          vertexNormals[i * 3 + 1] = normal[1];
-          vertexNormals[i * 3 + 2] = normal[2];
+        const tx = mm0 * nx + mm1 * ny + mm2 * nz;
+        const ty = mm4 * nx + mm5 * ny + mm6 * nz;
+        const tz = mm8 * nx + mm9 * ny + mm10 * nz;
+        const length = Math.hypot(tx, ty, tz);
+        if (length >= 1e-12) {
+          vertexNormals[i * 3] = tx / length;
+          vertexNormals[i * 3 + 1] = ty / length;
+          vertexNormals[i * 3 + 2] = tz / length;
         }
       }
     }
@@ -1243,27 +2230,6 @@ export function drawSubmesh(view: RenderView, call: DrawCall): void {
     normalArray,
   } = data;
 
-  const makeClipVertex = (
-    index: number,
-    shaded?: readonly [number, number, number, number],
-  ): ClipVertex => {
-    const ci = index * 4;
-    return {
-      x: clipPos[ci] ?? 0,
-      y: clipPos[ci + 1] ?? 0,
-      z: clipPos[ci + 2] ?? 0,
-      w: clipPos[ci + 3] ?? 0,
-      r: shaded?.[0] ?? colors[ci] ?? 0,
-      g: shaded?.[1] ?? colors[ci + 1] ?? 0,
-      b: shaded?.[2] ?? colors[ci + 2] ?? 0,
-      a: shaded?.[3] ?? colors[ci + 3] ?? 1,
-      u0: uvs[ci] ?? 0,
-      v0: uvs[ci + 1] ?? 0,
-      u1: uvs[ci + 2] ?? 0,
-      v1: uvs[ci + 3] ?? 0,
-    };
-  };
-
   const textureUnits = buildTextureUnits(call);
   const indices = triangles;
   // 非索引缓冲在这里已经是三角形三元组（IndexBuffer.triangles）。
@@ -1305,24 +2271,48 @@ export function drawSubmesh(view: RenderView, call: DrawCall): void {
         ),
       );
     }
-    let polygon: readonly ClipVertex[] = [
-      makeClipVertex(ia, shade?.[0]),
-      makeClipVertex(ib, shade?.[1]),
-      makeClipVertex(ic, shade?.[2]),
-    ];
-    polygon = clipPolygon(polygon, CLIP_NEAR); // near: z + w >= 0
-    if (polygon.length < 3) continue;
-    polygon = clipPolygon(polygon, CLIP_FAR); // far: w - z >= 0
-    if (polygon.length < 3) continue;
-    const projected: ScreenVertex[] = [];
-    for (const vertex of polygon) {
-      const screen = projectVertex(vertex, view);
-      if (!screen) { projected.length = 0; break; }
-      projected.push(screen);
+    fillClipVertex(CLIP_POOL_A[0]!, ia, clipPos, colors, uvs, shade?.[0]);
+    fillClipVertex(CLIP_POOL_A[1]!, ib, clipPos, colors, uvs, shade?.[1]);
+    fillClipVertex(CLIP_POOL_A[2]!, ic, clipPos, colors, uvs, shade?.[2]);
+    const ca = CLIP_POOL_A[0]!;
+    const cb = CLIP_POOL_A[1]!;
+    const cc = CLIP_POOL_A[2]!;
+    let polygonCount: number;
+    // 绝大多数三角形完全在近/远裁剪面内，直接跳过两次裁剪与池拷贝。
+    if (
+      ca.z + ca.w >= 0 &&
+      cb.z + cb.w >= 0 &&
+      cc.z + cc.w >= 0 &&
+      ca.w - ca.z >= 0 &&
+      cb.w - cb.z >= 0 &&
+      cc.w - cc.z >= 0
+    ) {
+      polygonCount = 3;
+    } else {
+      polygonCount = clipPolygonInto(CLIP_POOL_A, 3, CLIP_NEAR, CLIP_POOL_B); // near: z + w >= 0
+      if (polygonCount < 3) continue;
+      polygonCount = clipPolygonInto(CLIP_POOL_B, polygonCount, CLIP_FAR, CLIP_POOL_A); // far: w - z >= 0
+      if (polygonCount < 3) continue;
     }
-    if (projected.length < 3) continue;
-    for (let i = 1; i + 1 < projected.length; i += 1) {
-      rasterizeTriangle(view, projected[0]!, projected[i]!, projected[i + 1]!, call, textureUnits);
+    let projectedCount = 0;
+    let projectOk = true;
+    for (let i = 0; i < polygonCount; i += 1) {
+      if (!projectVertexInto(CLIP_POOL_A[i]!, view, SCREEN_POOL[i]!)) {
+        projectOk = false;
+        break;
+      }
+      projectedCount += 1;
+    }
+    if (!projectOk || projectedCount < 3) continue;
+    for (let i = 1; i + 1 < projectedCount; i += 1) {
+      rasterizeTriangle(
+        view,
+        SCREEN_POOL[0]!,
+        SCREEN_POOL[i]!,
+        SCREEN_POOL[i + 1]!,
+        call,
+        textureUnits,
+      );
     }
   }
 }

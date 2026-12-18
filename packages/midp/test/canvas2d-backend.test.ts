@@ -69,12 +69,14 @@ class FakeCanvas2DContext {
     this.record("getImageData", width, height);
     return { width, height, data: new Uint8ClampedArray(this.backing) };
   }
+  createImageDataCalls = 0;
   createImageData(width: number, height: number) {
+    this.createImageDataCalls += 1;
     return { width, height, data: new Uint8ClampedArray(width * height * 4) };
   }
 }
 
-function installFakeFactory(): {
+function installFakeFactory(withImageDataFromPixels = false): {
   created: FakeCanvas2DContext[];
 } {
   const created: FakeCanvas2DContext[] = [];
@@ -86,6 +88,15 @@ function installFakeFactory(): {
       return {
         canvas,
         context: context as unknown as Canvas2DContext,
+        ...(withImageDataFromPixels
+          ? {
+              imageDataFromPixels: (pixels: Uint8ClampedArray, imageWidth: number, imageHeight: number) => ({
+                width: imageWidth,
+                height: imageHeight,
+                data: pixels,
+              }),
+            }
+          : {}),
       };
     },
   };
@@ -202,5 +213,21 @@ describe("隐藏 Canvas2D 2D 后端", () => {
     markPixelBufferDirty(image);
     graphics.drawImage(image, 0, 0);
     expect(created).toHaveLength(3);
+  });
+
+  it("宿主提供 imageDataFromPixels 时直接包装原始像素，不再 createImageData 复制", () => {
+    const { created } = installFakeFactory(true);
+    const surface = new Surface(2, 2);
+    const graphics = new Graphics(surface);
+    graphics.fillRect(0, 0, 2, 2);
+    const ctx = created[0]!;
+    expect(ctx.createImageDataCalls).toBe(0);
+    // 外部写像素后再次绘制：上传同样复用了原始缓冲，而不是新建 ImageData。
+    const pixels = surface.pixels;
+    pixels.set([9, 8, 7, 255]);
+    markPixelBufferDirty(surface);
+    graphics.fillRect(1, 1, 1, 1);
+    expect(ctx.createImageDataCalls).toBe(0);
+    expect([...ctx.backing.slice(0, 4)]).toEqual([9, 8, 7, 255]);
   });
 });

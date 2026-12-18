@@ -20,6 +20,14 @@
 
 ### Changed 变更
 
+- **Canvas 模式 3D 渲染与 Canvas2D 像素同步优化（ADR-0042）**：
+  M3G 软件光栅器拆出平滑单纹理/无纹理/不透明 RGBA MODULATE 快路径并按扫描线增量插值，
+  单纹理状态外提、重复坐标取模与字节归一化查表；裁剪/投影/ClipVertex/ScreenVertex 改为池化复用，
+  完全在近远裁剪面内的三角形跳过裁剪与拷贝。Canvas2D 模式下 `Graphics3D.bindTarget` 改用
+  `peekPixels()`，整屏着色清屏的渲染跳过隐藏 canvas `getImageData` 回读，非全覆盖/无清屏才同步；
+  `Canvas2DSurface` 提供可选 `imageDataFromPixels` 宿主钩子，浏览器端直接以原始 RGBA 缓冲构造
+  `ImageData`，上传像素不再每帧 `createImageData` + 复制。`pnpm bench:m3g` 从约 212 FPS 提升到约 298 FPS，
+  既有 golden 逐像素一致。
 - **解释器批处理主循环与发布 sourcemap（ADR-0041）**：
   `Interpreter.runBatch` 合并 `runToDepth` / `step` / `runSliceInner` 的执行循环，帧内连续分派时把
   `code/view/stack/locals/pc` 留在局部变量，只在换帧、异常、invoke、return、监视器让出或调度边界同步回 `Frame`；

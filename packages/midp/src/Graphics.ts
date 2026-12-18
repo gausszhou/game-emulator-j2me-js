@@ -43,6 +43,8 @@ export interface PixelBuffer {
   readonly width: number;
   readonly height: number;
   readonly pixels: Uint8ClampedArray;
+  /** 取原始像素缓冲但不触发隐藏 Canvas2D 回读（需要最新 2D 内容时走 pixels）。 */
+  peekPixels?(): Uint8ClampedArray;
   /** 仅 Surface 支持：GPU 直接合成时的透明叠加层标记。 */
   overlay?: boolean;
   /** 叠加层被 CPU 2D 绘制改写过的脏标记；仅供 GPU 后端合成。 */

@@ -22,6 +22,9 @@ export function installBrowserCanvas2D(): void {
       return {
         canvas,
         context: context as unknown as Canvas2DContext,
+        // 直接用原始 RGBA 缓冲构造 ImageData：putImageData 前不再分配整帧副本。
+        imageDataFromPixels: (pixels, width, height) =>
+          new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, width, height),
       };
     },
   };
