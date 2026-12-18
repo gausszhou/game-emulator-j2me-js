@@ -4,6 +4,7 @@ import font12Url from "../public/fonts/ark-pixel-12px.woff2?url";
 import font16Url from "../public/fonts/ark-pixel-16px.woff2?url";
 import license from "../public/fonts/ark-pixel-12px-OFL.txt?raw";
 import painter from "../src/emulator/textPainter.ts?raw";
+import app from "../src/App.vue?raw";
 
 /**
  * 字体是「还原度」的一部分，不是可选装饰：没有它，12px 中文会糊成色块，
@@ -60,5 +61,14 @@ describe("Ark Pixel 点阵字体（WEB-FONT-001）", () => {
     expect(painter).toContain('mode === "pixel"');
     expect(painter).toContain("BROWSER_SANS_STACK");
     expect(painter).toContain("BROWSER_MONO_STACK");
+  });
+
+  it("OS 外壳首帧渲染前等待点阵字体就绪，避免先画浏览器字体再跳变", () => {
+    expect(painter).toContain("export async function waitForPixelFonts");
+    const wait = app.indexOf("await fontReady");
+    const construct = app.indexOf("new OsHost(");
+    expect(wait).toBeGreaterThan(-1);
+    expect(construct).toBeGreaterThan(wait);
+    expect(app).toContain("waitForPixelFonts(fontRenderMode.value)");
   });
 });

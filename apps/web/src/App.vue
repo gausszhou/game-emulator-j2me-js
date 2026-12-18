@@ -22,6 +22,7 @@ import {
   resolveDeviceProfile,
 } from "./emulator/deviceProfile.ts";
 import { publicUrl } from "./publicUrl.ts";
+import { waitForPixelFonts } from "./emulator/textPainter.ts";
 
 
 const screenHost = ref<HTMLElement | null>(null);
@@ -86,6 +87,7 @@ const osMode = ref(
 );
 const osCanvas = ref<HTMLCanvasElement | null>(null);
 let osHost: OsHost | null = null;
+let unmounted = false;
 
 const {
   status,
@@ -469,9 +471,15 @@ onMounted(async () => {
   if (osMode.value && osCanvas.value) {
     // OS 外壳模式：外壳自己画待机/菜单，应用在点图标后启动。
     // OS 宿主与 zrender 渲染器只在 OS 模式加载；直接运行模式不下载这部分代码。
+    // 首帧渲染前先等点阵字体就绪（与分块并行加载），否则 zrender 会先用
+    // 浏览器回落字体画一遍，字体加载完成后再跳变一次；浏览器字体模式无需等待。
+    const canvas = osCanvas.value;
+    const fontReady = waitForPixelFonts(fontRenderMode.value);
     const { OsHost } = await import("./os/host.ts");
+    await fontReady;
+    if (unmounted || osCanvas.value !== canvas) return;
     osHost = new OsHost({
-      canvas: osCanvas.value,
+      canvas,
       storage: idbStorage,
       renderFilter: renderFilter.value,
       fontRenderMode: fontRenderMode.value,
@@ -506,6 +514,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  unmounted = true;
   if (toastTimer) clearTimeout(toastTimer);
   osHost?.dispose();
   osHost = null;

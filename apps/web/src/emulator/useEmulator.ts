@@ -9,7 +9,7 @@ import {
   type DeviceProfile,
 } from "@gausszhou/j2me";
 import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/j2me";
-import { createCanvasTextPainter, preloadPixelFonts } from "./textPainter.ts";
+import { createCanvasTextPainter, preloadPixelFonts, waitForPixelFonts } from "./textPainter.ts";
 import {
   loadFontRenderMode,
   saveFontRenderMode,
@@ -404,25 +404,6 @@ export function useEmulator(
     }
   }
 
-  /**
-   * 点阵字体模式启动前先预热字体资源；浏览器字体模式直接用系统字体，无需等待。
-   *
-   * 字体是异步资源：等第一帧才去取，中文会先用回落字形画一遍再跳变。
-   * 这里只是**触发加载**（不阻塞启动），配合 `font-display: block`，加载期间
-   * 文字是空的而不是错的——比先画糊再跳变干净。2 秒只是兜底，避免一直挂着。
-   */
-  async function preloadFont(mode: FontRenderMode): Promise<void> {
-    if (mode !== "pixel" || typeof document === "undefined" || !document.fonts) return;
-    try {
-      await Promise.race([
-        preloadPixelFonts(),
-        new Promise((done) => setTimeout(done, 2000)),
-      ]);
-    } catch {
-      // 字体加载失败就退回系统字体，不影响能不能玩
-    }
-  }
-
   /** 结束当前会话：停循环、松开手柄键、走 MIDlet 销毁流程并停音频。 */
   function teardown(): void {
     stopLoop();
@@ -451,7 +432,7 @@ export function useEmulator(
     // 等点阵字体就绪再启动。只触发加载是不够的：静态画面不会自己重绘，
     // 第一帧用回落字形画出来的糊字会一直留在屏幕上。
     const generation = ++bootGeneration;
-    void preloadFont(fontRenderMode.value).then(() => {
+    void waitForPixelFonts(fontRenderMode.value).then(() => {
       if (generation !== bootGeneration) return;
       bootSuiteNow(suite, name, index);
     });

@@ -111,6 +111,33 @@ export async function preloadPixelFonts(): Promise<void> {
     ),
   );
 }
+
+/**
+ * 在首次渲染前等待点阵字体就绪；浏览器字体模式或加载失败/超时立即继续。
+ *
+ * 点阵字体是异步资源，不等待就让 zrender/Canvas2D 画第一帧会把回落字形
+ * 固化到画面里，字体加载完成后才跳变成点阵字体。默认模式必须在启动前等它，
+ * 这样第一帧就是正确字形；超时只是网络异常时的兜底，避免页面一直空白。
+ */
+export async function waitForPixelFonts(
+  mode: FontRenderMode,
+  timeoutMs = 2000,
+): Promise<void> {
+  if (mode !== "pixel" || typeof document === "undefined" || !document.fonts) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      preloadPixelFonts(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } catch {
+    // 字体加载失败就退回系统字体，不影响继续启动
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 function isWide(code: number): boolean {
   return code > 0xff;
 }

@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   BoundedCache,
   sharpenGlyphs,
   slantGlyphs,
+  waitForPixelFonts,
   type GlyphBuffer,
 } from "../src/emulator/textPainter.ts";
 
@@ -104,5 +105,80 @@ describe("字形缓存：条目与像素双上限", () => {
     expect(cache.size).toBe(0);
     expect(cache.cost).toBe(0);
     expect(evicted).toEqual(["A", "B"]);
+  });
+});
+
+describe("点阵字体预加载等待", () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+
+  afterEach(() => {
+    if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
+    else delete (globalThis as { document?: unknown }).document;
+  });
+
+  function installDocument(load: (font: string, text: string) => Promise<unknown>) {
+    const appended: Array<{ id: string; textContent: string }> = [];
+    const loaded: string[] = [];
+    const document = {
+      getElementById: () => null,
+      createElement: () => ({ id: "", textContent: "" }),
+      head: {
+        appendChild: (style: { id: string; textContent: string }) => {
+          appended.push(style);
+        },
+      },
+      fonts: {
+        load: (font: string, text: string) => {
+          loaded.push(font);
+          return load(font, text);
+        },
+      },
+    };
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: document,
+    });
+    return { appended, loaded };
+  }
+
+  it("点阵模式先注入 @font-face 并等三套字号都加载完成", async () => {
+    const pending: Array<() => void> = [];
+    const { appended, loaded } = installDocument(
+      () => new Promise<void>((resolve) => pending.push(resolve)),
+    );
+    let done = false;
+    const wait = waitForPixelFonts("pixel").then(() => {
+      done = true;
+    });
+    await Promise.resolve();
+    expect(appended).toHaveLength(1);
+    expect(appended[0]?.textContent).toContain("Ark Pixel 10px");
+    expect(appended[0]?.textContent).toContain("Ark Pixel 12px");
+    expect(appended[0]?.textContent).toContain("Ark Pixel 16px");
+    expect(loaded).toEqual([
+      '10px "Ark Pixel 10px"',
+      '12px "Ark Pixel 12px"',
+      '16px "Ark Pixel 16px"',
+    ]);
+    expect(done).toBe(false);
+    for (const resolve of pending) resolve();
+    await wait;
+    expect(done).toBe(true);
+  });
+
+  it("浏览器字体模式不加载点阵字体", async () => {
+    const { appended, loaded } = installDocument(async () => []);
+    await waitForPixelFonts("browser");
+    expect(appended).toHaveLength(0);
+    expect(loaded).toHaveLength(0);
+  });
+
+  it("字体加载超时或失败也会继续，不阻塞启动", async () => {
+    installDocument(() => new Promise(() => undefined));
+    await waitForPixelFonts("pixel", 5);
+    installDocument(async () => {
+      throw new Error("network");
+    });
+    await waitForPixelFonts("pixel", 5);
   });
 });
