@@ -744,7 +744,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 | 方向 | 内容 | 前置 |
 |---|---|---|
-| 网络 | 阶段 0–3 已实现：GCF 接口形状、JVM 原生异步等待/恢复（ADR-0047）、PAL `NetworkBackend` 与 MIDP HTTP/HTTPS 状态机（ADR-0048）、浏览器适配器/代理、按套件授权与管理、资源限制与清理（ADR-0049）；独立 TCP/TLS 网关服务已实现（`apps/gateway`、`j2me-socket.v1`，ADR-0051）；待推进模拟器侧 `socket://`/`ssl://` 接入与阻塞流改造、流式传输、其余 GCF 协议、`HttpsConnection.getSecurityInfo` 证书信息与本地 HTTP 人工验收 | M6 |
+| 网络 | 阶段 0–3 已实现：GCF 接口形状、JVM 原生异步等待/恢复（ADR-0047）、PAL `NetworkBackend` 与 MIDP HTTP/HTTPS 状态机（ADR-0048）、浏览器适配器/代理、按套件授权与管理、资源限制与清理（ADR-0049）；TCP/UDP 类网游（`socket://`/`ssl://`/`datagram://`）不在支持范围（ADR-0052，改用 PC 端模拟器）；待推进流式传输、其余 HTTP 类 GCF 能力、`HttpsConnection.getSecurityInfo` 证书信息与本地 HTTP 人工验收 | M6 |
 | 存档快照 | JVM 对象图序列化（暂停/恢复），替代 RMS-only | M5 |
 | 性能 | 热路径 AOT 到 Wasm，或字节码 → 闭包编译（不用 eval） | M2 基准不达标时 |
 | 文件 | JSR-75 FileConnection 映射到宿主虚拟盘（已实现：PAL `FileStorage` + 浏览器 localStorage 适配器，见 ADR-0021） | M6 |

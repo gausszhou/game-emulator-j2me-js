@@ -26,7 +26,6 @@
 | `@gausszhou/j2me-symbian` | `packages/symbian` | OS 外壳：AMS 安装管理、S60 状态机、只读界面快照、纯布局、`RuntimeSession`（DOM-free） |
 | `@gausszhou/j2me-symbian-ui` | `packages/symbian-ui` | Symbian 浏览器渲染器：zrender 场景、应用帧合成与 OS 界面点击 |
 | `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：canvas 上屏、键盘/触屏/手柄、Web Audio、IndexedDB 游戏库 |
-| `@gausszhou/j2me-gateway` | `apps/gateway` | 独立 TCP/TLS 网关：WebSocket 到游戏服务器，白名单/Origin/限制/TLS 校验；默认不部署，模拟器 `socket://` 接入待后续 |
 
 依赖方向（由 `packages/jvm/test/layering.test.ts` 逐条守卫，含 `package.json` 断言）：
 
@@ -37,8 +36,6 @@ apps/web ──▶ { j2me, symbian, symbian-ui }
 
 pal / jvm ──▶ （零依赖）
 ```
-
-`apps/gateway` 是独立部署的 Node 服务，不参与上述依赖链，也不被核心反向依赖。
 
 主链是 `j2me → midp → cldc → jvm`，`midp` 另有一条指向平台端口 `pal` 的旁路边。
 `midp` 依赖 `cldc` 是因为 MIDP 是 CLDC 之上的 profile：MIDP 的类继承 CLDC 的 `java.lang.Object`、
@@ -60,7 +57,6 @@ pal / jvm ──▶ （零依赖）
 - [`packages/symbian-ui/README.md`](./packages/symbian-ui/README.md)：zrender 渲染器与 OS 界面点击
 - [`packages/j2me/README.md`](./packages/j2me/README.md)：JAR/class、套件装配
 - [`apps/web/README.md`](./apps/web/README.md)：浏览器宿主的结构、运行链路与 URL 参数
-- [`apps/gateway/README.md`](./apps/gateway/README.md)：TCP/TLS 网关协议、配置与 nginx 部署
 
 ## 操作方式
 
@@ -160,7 +156,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `DeviceControl`）、`com.nokia.mid.sound.Sound`（TTL/WAV 播放）、Sprint `Clip`/`Player`、Samsung `AudioClip`/`Vibration`/`LCDLight`/`SM`/`SMS` 等。
 - **网络**：MIDP `Connector` 的 HTTP/HTTPS、原生异步等待/取消（ADR-0047）、PAL `NetworkBackend` 与按套件授权（ADR-0048/0049）；Web 宿主默认接入浏览器适配器并**直连**（跨域由游戏服务端通过 CORS 处理），仅当显式配置代理时才经代理转发；按套件、按 origin 询问授权，并在设置页管理/撤销持久授权。
 
-未实现/受限：未注入 `HostServices.network` 的宿主（或显式 `network: false`）仍保持默认关闭、`Connector` 立即失败；`HttpsConnection.getSecurityInfo` 暂无证书信息，流式传输、`socket://`/`ssl://`/`datagram://`/`comm:` 与 cookie jar 未实现；浏览器直连跨源受 CORS 限制，需按 [docs/network-proxy.md](./docs/network-proxy.md) 配置代理。其余受限项：PIM 完整时区/重复规则与扩展字段、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
+未实现/受限：未注入 `HostServices.network` 的宿主（或显式 `network: false`）仍保持默认关闭、`Connector` 立即失败；`HttpsConnection.getSecurityInfo` 暂无证书信息，流式传输、`comm:` 与 cookie jar 未实现；`socket://`/`ssl://`/`datagram://` 等 TCP/UDP 类网游不在支持范围（ADR-0052，请改用 PC 端模拟器）；浏览器直连跨源受 CORS 限制，需按 [docs/network-proxy.md](./docs/network-proxy.md) 配置代理。其余受限项：PIM 完整时区/重复规则与扩展字段、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
 详见 [COMPATIBILITY.md](./COMPATIBILITY.md) 与 [ROADMAP.md](./ROADMAP.md)。
 
 ## 规范用例
@@ -205,7 +201,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 
 - [路线图 ROADMAP](./ROADMAP.md) · [术语表 CONTEXT](./CONTEXT.md) · [兼容性 COMPATIBILITY](./COMPATIBILITY.md) · [更新日志 CHANGELOG](./CHANGELOG.md)
 - [class 文件速查](./docs/ClassFile.md) · [MIDP 速查](./docs/MIDP.md) · [ADR 索引](./docs/adr/README.md)
-- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0049](./docs/adr/0049-browser-network-adapter-and-grants.md)
+- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0052](./docs/adr/0052-drop-tcp-network-games.md)
 
 ## 参考规范
 

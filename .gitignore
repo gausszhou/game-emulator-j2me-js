@@ -81,9 +81,6 @@ out
 # Nuxt.js build / generate output
 .nuxt
 dist
-
-# 本地部署的网关配置（仓库只提交示例）
-apps/gateway/gateway.config.json
 .output
 
 # NitroJS

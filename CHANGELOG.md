@@ -9,11 +9,6 @@
 
 ### Added 新增
 
-- **独立 TCP/TLS 网关服务（ADR-0051）**：新增 `apps/gateway`（Node + `ws`），实现
-  `j2me-socket.v1`：WebSocket 握手 JSON → 目标 `host:port`/`tls` → 双向二进制字节流；
-  Origin 白名单、精确目标白名单、DNS/IP 私网检查、上游 TLS 证书校验、连接/帧/缓冲/超时限制、
-  可选共享令牌与脱敏日志，并提供 nginx WebSocket 部署示例与测试。默认不部署；模拟器侧
-  `socket://`/`ssl://` 接入与阻塞流等待改造仍待后续阶段。
 - **浏览器网络适配器与按套件授权（ADR-0048/0049 阶段 3）**：
   Web 宿主默认接入 `NetworkBackend`，首次访问 `http`/`https` 时按套件、按 origin 询问授权
   （仅本次 / 本次运行 / 始终允许此主机 / 拒绝）；设置页可配置受控 CORS 代理
@@ -41,6 +36,9 @@
 
 ### Changed 变更
 
+- **放弃浏览器 TCP/UDP 类网游支持（ADR-0052）**：移除独立网关 `apps/gateway` 与 `ws` 依赖，
+  `socket://`/`ssl://`/`datagram://` 等不在支持范围；TCP/UDP 类网游改用 PC 端模拟器，
+  现有 HTTP/HTTPS 网络能力不变。
 - **浏览器代理目标传递方式（ADR-0050）**：目标 URL 改由 `X-Proxy-Target` 请求头发送，不再注入
   `<proxy>?url=` 查询参数；标准 nginx 的 `$arg_*` 不做百分号解码，现有基于变量的
   `proxy_pass` 配置改用请求头即可直接工作。部署示例与检查清单见 `docs/network-proxy.md`。

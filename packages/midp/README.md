@@ -100,8 +100,9 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 - `Connector`（网络）已实现 MIDP 2.0 GCF 接口、HTTP/HTTPS 状态机与整包缓冲流，
   经 PAL `HostServices.network` 注入；未注入后端时 `open` 仍立即失败。浏览器宿主已默认
   接入适配器、按套件/按 origin 授权与受控 CORS 代理（ADR-0049），支持授权取消与
-  `DisplayHost` 会话关闭清理；`HttpsConnection.getSecurityInfo` 暂无证书信息，流式传输、
-  `socket://`/`ssl://`/`datagram://`/`comm:` 与 cookie jar 仍未实现；
+  `DisplayHost` 会话关闭清理；`HttpsConnection.getSecurityInfo` 暂无证书信息，流式传输与
+  cookie jar 未实现；`socket://`/`ssl://`/`datagram://`/`comm:` 等非 HTTP 协议不在支持范围
+  （ADR-0052；TCP/UDP 类网游改用 PC 端模拟器）；
 - 视频编解码与真实摄像头/麦克风由宿主 `MediaBackend` 注入，核心不内置编解码器；
 - 蓝牙/传感器/WMA 真实硬件能力由宿主 `HostServices` 注入，默认走无硬件/本地回环降级；
 - PIM 支持联系人/事件/待办（vCard/vCalendar 与 `PimStorage` 持久化）；完整时区/重复规则、扩展字段与其他串行格式未实现；

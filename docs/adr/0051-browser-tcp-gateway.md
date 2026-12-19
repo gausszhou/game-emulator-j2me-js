@@ -1,6 +1,6 @@
 # ADR-0051：浏览器 TCP 支持采用独立 WebSocket 网关（`j2me-socket.v1`）
 
-- 状态：接受
+- 状态：被 [ADR-0052](./0052-drop-tcp-network-games.md) 取代（放弃 TCP/UDP 类网游，网关代码已移除）
 - 日期：2026-12-20
 - 关联：延续 [ADR-0048](./0048-network-transport-and-authorization.md) 的网络边界与
   [ADR-0047](./0047-async-native-wait-and-resume.md) 的原生等待约束；
