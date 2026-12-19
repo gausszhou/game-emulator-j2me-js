@@ -28,15 +28,15 @@
 | `midlet` | `MIDlet` |
 | 图像解码 | PNG 基线 + **GIF87a/89a** + **JPEG 基线顺序**（超出规范，为真实游戏资源做的超集；JPEG 覆盖 8 位 1/3 分量、常见色度下采样与重启标记） |
 
-### 仍然不做（能力缺失，不是语义缺失）
+### 当前未实现（能力缺失，不是语义缺失）
 
 | 缺失项 | 影响 | 为什么不补 |
 |---|---|---|
-| `Connector` / `HttpConnection` 的真实网络 | 联网功能不可用（接口形状齐全，`open` 立即抛 `ConnectionNotFoundException`） | ADR-0001 明确不做；需要宿主网络栈 + 权限模型 |
+| `Connector` / `HttpConnection` 的真实网络 | 联网功能当前不可用（MIDP 2.0 GCF 接口、`HttpConnection` 常量/方法与 `HttpsConnection` / `SecurityInfo` 形状已补齐；`open` 仍立即抛 `ConnectionNotFoundException`；真实 HTTP/HTTPS 按 ADR-0048 分阶段接入，默认关闭并按套件授权） | ADR-0001 原为不做；现由 ADR-0048 修订为经 PAL `HostServices.network` 显式注入，需要宿主网络栈与权限模型 |
 | 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图、`videoDurationMs` 时长与 `USE_DIRECT_VIDEO` 实时帧覆盖绘制（按位置/尺寸/全屏）；`videoStart`/`videoStop`/`videoSeek` 生命周期与跳转回调；`capture://` 采集定位器与 `Manager.getSupportedProtocols`/`getSupportedContentTypes` 按协议过滤；`Player.setLoopCount` 按次数触发 `END_OF_MEDIA` / 再次 `STARTED`；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024；浏览器默认适配器支持摄像头采集取帧与 `MediaRecorder` 尽力录制 |
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | M3G 1.1 三档已实现：类形状、静态场景软件光栅器（基线）、关键帧动画/蒙皮/光照/拾取，以及可选的浏览器 WebGL1/WebGL2 渲染后端（共享呈现器上下文直接合成、正常帧无 `readPixels`；WebGL2 合并视图投影、uniform/状态缓存与懒编译 shader 变体；默认 Canvas2D 下不启用，失败回落软件；ADR-0017/0031/0033/0043/0044） | OpenGL ES 不在范围 |
-| `pki`（`Certificate` 等） | 签名校验相关 | MIDP 可选包，与「把 JAR 跑起来」无关 |
+| `pki`（`Certificate` 等） | `Certificate` / `CertificateException` 与 `SecurityInfo` 的接口形状已补齐（ADR-0048 阶段 0），尚无 X.509 解析与证书链校验 | 当前只供 HTTPS 类型与异常形状使用；证书校验在真实 HTTPS 阶段接入 |
 | JSR-75 / JSR-82 / JSR-256 | `FileConnection` 虚拟盘读写与 `FileStorage` 持久化（ADR-0021）、目录隐藏/只读/修改时间元数据、`FileSystemRegistry`（含 `FileSystemListener.rootChanged(int,String)` 签名）、PIM 联系人/事件/待办字段、属性/类别/vCard/vCalendar 与 `PimStorage` 持久化（ADR-0022/0023）；蓝牙/传感器/WMA/MMAPI 支持 PAL `HostServices` 注入（ADR-0024），未注入时保持离线安全降级 | 真实硬件/运营商能力由宿主按需注入，核心不伪造 |
 | JSR-120/205 WMA、Sprint/Samsung | 已补本地回环消息与 `MessagingGateway` 宿主网关（MultipartMessage 的 subject/contentType/parts 与头部完整透传）；`sms://`/`mms://`/`cbs://` URI 与 `address:port`/服务器 `:port`/通配 `*` 路由、MMS 仅 multipart、CBS 只接收、编码感知的分片计数、网关 protocol/port 透传；Sprint Clip/Player 音频与 Samsung AudioClip/Vibration/LCDLight/SM/SMS 基础面 | 不访问真实运营商网络；`SMS.send` 按规范抛 IOException；CBS `send` 抛 IOException |
 | `lcdui.game` 碰撞只算矩形（含 `defineCollisionRectangle` 自定义矩形） | 像素级精确碰撞的游戏手感略有差异 | 规范即为矩形碰撞；真机也不做像素级 |
@@ -171,7 +171,8 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
    真实样本的未公开字段仍近似或可读降级。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用）。
-8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能不可用。
+8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能当前仍不可用；
+   真实网络按 ADR-0047/ADR-0048 分阶段接入，接入前 `Connector.open` 继续立即失败。
 9. `showNotify` / `hideNotify` 在本实现里由**下一次 `render()`** 触发，而不是
    `setCurrent` 生效的那一刻。规范只规定「可见前调用 showNotify、移除后调用
    hideNotify」，未规定精确时刻，因此这是实现相关的时序差异；对游戏无影响

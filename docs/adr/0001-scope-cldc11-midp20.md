@@ -4,6 +4,10 @@
 > MMAPI(JSR-135) 补全、Nokia UI 补全、M3G(JSR-184) 三档已纳入 v1.1 路线图。
 > 本文其余结论（不做网络 / push / 签名 / 蓝牙 / FileConnection / PIM）仍然有效。
 > 下面「不做 M3G」的原文按约定保留，作为当时决策的记录。
+>
+> **网络部分由 [ADR-0048](./0048-network-transport-and-authorization.md) 修订（2026-12-19）**：
+> HTTP/HTTPS 改为默认关闭、经 PAL `HostServices.network` 注入并按 MIDlet 套件授权；
+> 在实现落地前 `Connector.open` 仍立即失败，本文其余结论不变。
 
 ## Status
 

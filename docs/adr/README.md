@@ -50,6 +50,8 @@
 | [ADR-0044](./0044-webgl2-rendering-pipeline-optimizations.md) | WebGL2 渲染管线分阶段优化：overlay 跳过/脏标记、`texStorage2D`、M3G 矩阵合并与状态/shader 缓存、Micro3D 单次 VBO 与零分配准备 | 接受 |
 | [ADR-0045](./0045-runtime-clock-and-game-speed.md) | 运行时时钟统一注入与 Web 游戏倍速：所有 Java 时间读 `Runtime.now()`，宿主虚拟时钟按逻辑帧推进，直接/OS 共用帧切片，1×/2× 仅靠逻辑帧数缩放 | 接受（修订 ADR-0040 帧节奏） |
 | [ADR-0046](./0046-logic-frame-rate-tiers.md) | 逻辑帧率档位与倍速正交：10–60 Hz 档位决定单步虚拟时间，倍速放大每秒逻辑帧数，直接/OS 共用 `planLogicSteps` 节拍规划 | 接受（修订 ADR-0045 固定 1/60 假设） |
+| [ADR-0047](./0047-async-native-wait-and-resume.md) | 原生方法的协作式异步等待与恢复：等待描述符、线程挂起/调度器恢复、取消，以及嵌套原生回调不得挂起 | 接受（扩展 ADR-0003） |
+| [ADR-0048](./0048-network-transport-and-authorization.md) | 真实 HTTP 经 PAL 注入与按套件授权：默认关闭、`NetworkBackend`、授权界面、整包缓冲与分阶段落地 | 接受（修订 ADR-0001 / ADR-0004 的网络边界） |
 
 ## 写作约定
 

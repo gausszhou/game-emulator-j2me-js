@@ -76,8 +76,11 @@ MIDP 2.0（JSR 118）中与「跑游戏」直接相关的 API 范围，作为类
 
 `javax.microedition.io.Connector`
 
-- 只保留方法形状，**调用立即抛 `IOException`**：首批目标引用的 `10.0.0.172:80` 网关已经失效，
-  必须让游戏走「网络失败」分支，而不是挂起事件线程。
+- 当前阶段只保留 MIDP 2.0 GCF 接口、`HttpConnection` / `HttpsConnection` 方法、HTTP 状态码
+  常量与 `pki` 形状（ADR-0048 阶段 0）；**`Connector.open` 对 http/https 仍立即抛
+  `ConnectionNotFoundException`**，首批目标会走「网络失败」分支而不是挂起事件线程。
+- 真实 HTTP/HTTPS 的后续接入路径是：ADR-0047 的原生异步等待与恢复 →
+  PAL `HostServices.network` 的 `NetworkBackend` → 按 MIDlet 套件授权 → 浏览器/代理适配器。
 
 ## 首批目标实际用到的 API
 

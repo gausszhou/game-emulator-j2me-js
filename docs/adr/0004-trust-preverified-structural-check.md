@@ -1,5 +1,9 @@
 # 校验与安全：信任 preverified，只做结构校验
 
+> **网络边界由 [ADR-0048](./0048-network-transport-and-authorization.md) 修订（2026-12-19）**：
+> JAR 仍视为不可信输入；联网改为默认关闭、经宿主 `HostServices.network` 显式注入并
+> 按 MIDlet 套件授权的可选能力，其余校验与安全边界不变。
+
 ## Status
 
 accepted

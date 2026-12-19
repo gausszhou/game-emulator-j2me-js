@@ -34,6 +34,7 @@ export { decodeJpeg, isJpeg, JpegError } from "./jpeg.ts";
 export { DisplayHost, installLcdui } from "./Lcdui.ts";
 export { type RmsStorage } from "./Rms.ts";
 export { installIo } from "./Io.ts";
+export { installPki } from "./Pki.ts";
 export { installFileConnection } from "./FileConnection.ts";
 export { attachPimStorage, installPim } from "./Pim.ts";
 export { dispatchBluetoothEvents, installBluetooth, openBluetoothConnection } from "./Bluetooth.ts";
