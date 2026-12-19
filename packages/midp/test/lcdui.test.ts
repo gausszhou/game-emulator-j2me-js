@@ -1,7 +1,7 @@
 import { ClassFile, Interpreter } from "@gausszhou/j2me-cldc";
 import { createRuntime } from "@gausszhou/j2me-cldc";
 import { describe, expect, it } from "vitest";
-import type { AudioSink } from "@gausszhou/j2me-pal";
+import type { AudioSink, HostServices, NetworkBackend } from "@gausszhou/j2me-pal";
 import { buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 import { DisplayHost, Font, installLcdui, type TextPainter } from "../src/index.ts";
 
@@ -260,9 +260,20 @@ function buildMidlet() {
   });
 }
 
-function setup(audio?: AudioSink, width = 32, height = 32) {
+function setup(audio?: AudioSink, width = 32, height = 32, services?: HostServices) {
   const runtime = createRuntime();
-  const host = new DisplayHost(width, height, undefined, audio);
+  const host = new DisplayHost(
+    width,
+    height,
+    undefined,
+    audio,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    services,
+  );
   host.properties.set("MIDlet-Name", "Test Suite");
   installLcdui(runtime, host);
   runtime.defineClass(ClassFile.parse(buildCanvas().bytes));
@@ -409,6 +420,38 @@ describe("宿主销毁生命周期", () => {
     expect(host.destroyed).toBe(true);
     expect(interpreter.invokeVirtual(midlet, "destroyed", "()I")).toBe(1);
     expect(calls).toEqual(["stop"]);
+  });
+
+  it("shutdown 与 notifyDestroyed 都会关闭网络后端，且只关闭一次", () => {
+    let closed = 0;
+    const network: NetworkBackend = {
+      authorize: () => ({ decision: Promise.resolve(), cancel: () => undefined }),
+      request: () => ({
+        response: Promise.resolve({
+          status: 200,
+          statusText: "OK",
+          headers: [],
+          body: new Uint8Array(),
+          url: "http://example.test/",
+        }),
+        cancel: () => undefined,
+      }),
+      close: () => {
+        closed += 1;
+      },
+    };
+
+    const hostA = setup(undefined, 32, 32, { network });
+    hostA.interpreter.invokeVirtual(hostA.midlet, "startApp", "()V");
+    hostA.host.shutdown(hostA.interpreter);
+    hostA.host.shutdown(hostA.interpreter);
+    expect(closed).toBe(1);
+
+    const hostB = setup(undefined, 32, 32, { network });
+    hostB.interpreter.invokeVirtual(hostB.midlet, "startApp", "()V");
+    hostB.interpreter.invokeVirtual(hostB.midlet, "quit", "()V");
+    expect(hostB.host.destroyed).toBe(true);
+    expect(closed).toBe(2);
   });
 });
 

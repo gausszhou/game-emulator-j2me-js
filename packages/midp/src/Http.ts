@@ -357,19 +357,22 @@ export function openHttpConnection(
   backend: NetworkBackend,
 ): number | undefined {
   const { handle } = createConnection(runtime, url, mode, timeouts, backend);
-  let authorize: Promise<void>;
+  let authorization: ReturnType<NetworkBackend["authorize"]>;
   try {
-    authorize = backend.authorize(url);
+    authorization = backend.authorize(url);
   } catch (error) {
     throw mapNetworkError(runtime, error);
   }
-  const promise = authorize.then(
+  const promise = authorization.decision.then(
     () => handle,
     (error: unknown) => {
       throw mapNetworkError(runtime, error);
     },
   );
-  return runtime.suspend({ promise });
+  return runtime.suspend({
+    promise,
+    cancel: () => authorization.cancel(),
+  });
 }
 
 export function openHttpStream(
@@ -381,14 +384,17 @@ export function openHttpStream(
   data: boolean,
 ): number | undefined {
   const { state } = createConnection(runtime, url, mode, timeouts, backend);
-  let authorize: Promise<void>;
+  let authorization: ReturnType<NetworkBackend["authorize"]>;
   try {
-    authorize = backend.authorize(url);
+    authorization = backend.authorize(url);
   } catch (error) {
     throw mapNetworkError(runtime, error);
   }
-  const promise = authorize.then(
+  // 授权通过后取消要落到实际请求上；授权等待期间则由授权操作自己撤销询问。
+  let cancelPending = () => authorization.cancel();
+  const promise = authorization.decision.then(
     () => {
+      cancelPending = () => state.operation?.cancel();
       if ((mode & READ) !== 0) {
         return startRequest(state).then(
           (response) => {
@@ -409,7 +415,7 @@ export function openHttpStream(
   );
   return runtime.suspend({
     promise,
-    cancel: () => state.operation?.cancel(),
+    cancel: () => cancelPending(),
   });
 }
 

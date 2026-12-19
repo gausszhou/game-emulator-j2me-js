@@ -1,6 +1,7 @@
 import { ClassFile, Interpreter, createRuntime } from "@gausszhou/j2me-cldc";
 import type {
   HostServices,
+  NetworkAuthorization,
   NetworkBackend,
   NetworkRequest,
   NetworkResponse,
@@ -160,7 +161,10 @@ async function pump(interpreter: Interpreter): Promise<void> {
   expect(interpreter.mainThreadBusy).toBe(false);
 }
 
-function setup(response: Partial<NetworkResponse> = {}) {
+function setup(
+  response: Partial<NetworkResponse> = {},
+  authorizeOverride?: (url: string) => NetworkAuthorization,
+) {
   const runtime = createRuntime();
   defineHttpProbe(runtime);
   const requests: NetworkRequest[] = [];
@@ -177,10 +181,12 @@ function setup(response: Partial<NetworkResponse> = {}) {
     ...response,
   };
   const backend: NetworkBackend = {
-    authorize: (url) => {
-      authorized.push(url);
-      return Promise.resolve();
-    },
+    authorize:
+      authorizeOverride ??
+      ((url) => {
+        authorized.push(url);
+        return { decision: Promise.resolve(), cancel: () => undefined };
+      }),
     request: (request) => {
       requests.push(request);
       return {
@@ -269,5 +275,91 @@ describe("MIDP HttpConnection 真实网络路径", () => {
     const conn = runtime.getStatic(runtime.staticKey("HttpProbe", "conn", "Ljavax/microedition/io/Connection;"));
     expect(authorized).toEqual(["https://example.test/secure"]);
     expect(runtime.isAssignable(runtime.classNameOf(conn), "javax/microedition/io/HttpsConnection")).toBe(true);
+  });
+
+  it("线程被中断时取消仍在等待的授权询问", () => {
+    let cancelled = 0;
+    const decision = new Promise<void>(() => undefined);
+    const { interpreter, runtime } = setup({}, () => ({
+      decision,
+      cancel: () => {
+        cancelled += 1;
+      },
+    }));
+    const worker = buildClassWithMethods({
+      name: "AuthWorker",
+      superClass: "java/lang/Thread",
+      methods: [
+        {
+          name: "run",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 1,
+          exceptions: [{ startPc: 0, endPc: 5, handlerPc: 6, catchType: "java/io/IOException" }],
+          code: ({ methodRefTo, stringConstant }) => [
+            0x12,
+            stringConstant("http://example.test/hello"),
+            0xb8,
+            ...u2(methodRefTo("HttpProbe", "open", "(Ljava/lang/String;)V")),
+            0xb1,
+            0x57,
+            0xb1,
+          ],
+        },
+      ],
+    });
+    const main = buildClassWithMethods({
+      name: "AuthMain",
+      fields: [{ name: "t", descriptor: "Ljava/lang/Thread;", access: 0x0009 }],
+      methods: [
+        {
+          name: "go",
+          descriptor: "()V",
+          maxStack: 3,
+          maxLocals: 0,
+          code: ({ classIndex, fieldRefTo, methodRefTo }) => [
+            0xbb,
+            0x00,
+            classIndex("AuthWorker"),
+            0x59,
+            0xb7,
+            0x00,
+            methodRefTo("java/lang/Thread", "<init>", "()V"),
+            0x59,
+            0xb3,
+            0x00,
+            fieldRefTo("AuthMain", "t", "Ljava/lang/Thread;"),
+            0xb6,
+            0x00,
+            methodRefTo("java/lang/Thread", "start", "()V"),
+            0xb1,
+          ],
+        },
+        {
+          name: "interruptWorker",
+          descriptor: "()V",
+          maxStack: 1,
+          maxLocals: 0,
+          code: ({ fieldRefTo, methodRefTo }) => [
+            0xb2,
+            0x00,
+            fieldRefTo("AuthMain", "t", "Ljava/lang/Thread;"),
+            0xb6,
+            0x00,
+            methodRefTo("java/lang/Thread", "interrupt", "()V"),
+            0xb1,
+          ],
+        },
+      ],
+    });
+    runtime.defineClass(ClassFile.parse(worker.bytes));
+    runtime.defineClass(ClassFile.parse(main.bytes));
+    interpreter.invokeStatic("AuthMain", "go", "()V");
+    interpreter.runSlice(1000);
+    expect(cancelled).toBe(0);
+    interpreter.invokeStatic("AuthMain", "interruptWorker", "()V");
+    expect(cancelled).toBe(1);
+    interpreter.runSlice(1000);
+    expect(interpreter.describeThreads().join("\n")).not.toContain("io-wait");
   });
 });

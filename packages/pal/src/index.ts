@@ -391,14 +391,31 @@ export interface NetworkOperation {
 }
 
 /**
+ * 一次等待中的联网授权询问。
+ *
+ * `decision` 兑现表示允许，拒绝表示用户拒绝、被撤销或会话结束；`cancel()`
+ * 供解释器在 `Thread.interrupt`、连接/会话销毁时撤销仍停留在用户面前的询问。
+ * 若 `decision` 尚未完成，实现必须保证 `cancel()` 使其最终拒绝；`cancel()`
+ * 可重复调用，已经完成的结果不再改变。
+ */
+export interface NetworkAuthorization {
+  readonly decision: Promise<void>;
+  cancel(): void;
+}
+
+/**
  * 宿主网络后端（按 ADR-0048 由宿主按运行中的应用绑定）。
  *
  * `authorize` 在 `Connector.open` 阶段询问权限；`request` 只负责一次完整
- * 请求并返回可取消的操作。两者都只接受/返回纯数据，不暴露宿主运行时类型。
+ * 请求并返回可取消的操作。`close` 由宿主在会话销毁时调用，负责取消该会话
+ * 尚未完成的授权询问与在途请求；它必须幂等，并且之后不能再把迟到结果交给
+ * 已经结束的会话。三者都只接受/返回纯数据，不暴露宿主运行时类型。
  */
 export interface NetworkBackend {
-  authorize(url: string): Promise<void>;
+  authorize(url: string): NetworkAuthorization;
   request(request: NetworkRequest): NetworkOperation;
+  /** 会话销毁时的清理钩子；取消未决授权与在途请求，幂等。 */
+  close?(): void;
 }
 
 /** 视频帧（RGBA）。 */

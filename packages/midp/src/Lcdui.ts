@@ -230,6 +230,8 @@ export class DisplayHost {
   displayHandle = 0;
   fontHandle = 0;
   destroyed = false;
+  /** 网络后端是否已随会话关闭（`shutdown` 与自毁路径可能先后触发）。 */
+  private networkClosed = false;
   /** MIDlet 主动 notifyPaused 后置真；重新 startApp 时由宿主/测试复位。 */
   midletPaused = false;
   /** MIDlet 调用 resumeRequest 后置真，等待宿主重新激活。 */
@@ -727,6 +729,7 @@ export class DisplayHost {
    */
   markSelfDestroyed(): void {
     this.stopAudio();
+    this.closeNetwork();
     if (this.interpreter) clearMediaEvents(this.interpreter.runtime);
     this.destroyed = true;
     this.eventQueue.length = 0;
@@ -757,6 +760,7 @@ export class DisplayHost {
       }
     }
     this.stopAudio();
+    this.closeNetwork();
     if (target) clearMediaEvents(target.runtime);
     this.destroyed = true;
     this.eventQueue.length = 0;
@@ -773,6 +777,23 @@ export class DisplayHost {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       diagnostics.warn("audio", "停止音频失败", { message });
+    }
+  }
+
+  /**
+   * 关闭宿主注入的网络后端（ADR-0048 会话清理）。
+   *
+   * 应用自毁与宿主销毁都会走到这里；后端实现负责取消未决授权、在途请求和
+   * 会话级授权。关闭失败只记诊断，不能阻断退出流程。
+   */
+  private closeNetwork(): void {
+    if (this.networkClosed) return;
+    this.networkClosed = true;
+    try {
+      this.services?.network?.close?.();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      diagnostics.warn("network", "关闭网络后端失败", { message });
     }
   }
 
