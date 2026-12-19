@@ -44,6 +44,11 @@ import {
   requestBrowserSensorPermission,
   type BrowserBluetoothBackend,
 } from "../emulator/browserServices.ts";
+import {
+  createBrowserNetworkRuntime,
+  type BrowserNetworkBackend,
+  type BrowserNetworkRuntime,
+} from "../emulator/network/index.ts";
 import type { BluetoothDeviceInfo } from "@gausszhou/j2me";
 import {
   Font,
@@ -112,6 +117,8 @@ export interface OsHostOptions {
   readonly pimStorage?: PimStorage;
   /** 可选硬件/服务注入（蓝牙/传感器/消息网关/媒体后端）。 */
   readonly services?: HostServices;
+  /** 共享的浏览器网络运行时；`false` 关闭默认网络注入。 */
+  readonly network?: BrowserNetworkRuntime | false;
 }
 
 export class OsHost {
@@ -147,6 +154,7 @@ export class OsHost {
   private readonly fileStorage: FileStorage;
   private readonly pimStorage: PimStorage;
   private readonly services: HostServices | undefined;
+  private readonly networkRuntime: BrowserNetworkRuntime | undefined;
   private frame: number | undefined;
   private lastPaint = 0;
   private lastTick = 0;
@@ -195,6 +203,8 @@ export class OsHost {
     this.fileStorage = options.fileStorage ?? localStorageFileStorage;
     this.pimStorage = options.pimStorage ?? localStoragePimStorage;
     this.services = options.services ?? getBrowserHostServices();
+    this.networkRuntime =
+      options.network === false ? undefined : (options.network ?? createBrowserNetworkRuntime());
     this.audioStyle = loadAudioStyle();
     this.audioVolume = loadVolume();
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
@@ -512,6 +522,7 @@ export class OsHost {
     }
     const { uninstall } = await import("@gausszhou/j2me-symbian");
     await uninstall(this.storage, app.uid, { keepRms });
+    this.networkRuntime?.removeSuite(app.uid);
     if (!keepRms) {
       this.fileStorage.remove(app.uid);
       this.pimStorage.remove(app.uid);
@@ -646,6 +657,7 @@ export class OsHost {
   private async launchApp(app: AppRecord): Promise<void> {
     let session: RuntimeSession | undefined;
     let taskAudio: BrowserAudio | undefined;
+    let networkBackend: BrowserNetworkBackend | undefined;
     try {
       const existing = this.tasks.find((task) => task.app.id === app.id);
       if (existing) {
@@ -658,6 +670,17 @@ export class OsHost {
       const record = await this.storage.getPackage(app.uid);
       const jar = await this.storage.getJar(app.uid);
       if (!record || !jar) return;
+      networkBackend =
+        this.networkRuntime && !this.services?.network
+          ? this.networkRuntime.createBackend({
+              id: app.uid,
+              name: record.name || app.midletName,
+              ...(app.vendor ? { vendor: app.vendor } : {}),
+            })
+          : undefined;
+      const services = networkBackend
+        ? { ...(this.services ?? {}), network: networkBackend }
+        : this.services;
 
       // 空闲后启动首个任务时把虚拟时间对齐到真实当前时间；
       // 已有任务时继续共用同一虚拟时钟，保持任务间时间连续。
@@ -675,7 +698,7 @@ export class OsHost {
         deviceProfile: resolveDeviceProfile(this.deviceProfileValue),
         fileStorage: this.fileStorage,
         pimStorage: this.pimStorage,
-        services: this.services,
+        services,
         m3gBackend: this.m3gSlot,
         m3dBackend: this.m3dSlot,
       });
@@ -699,6 +722,7 @@ export class OsHost {
       const message = error instanceof Error ? error.message : String(error);
       diagnostics.error("symbian", "应用启动失败", { app: app.midletName, message });
       console.error("[symbian] 应用启动失败：", error);
+      networkBackend?.close();
       if (session) {
         try {
           session.destroy();

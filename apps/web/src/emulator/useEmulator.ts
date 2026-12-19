@@ -67,6 +67,11 @@ import { localStorageRms } from "./rms.ts";
 import { localStorageFileStorage } from "./fileStorage.ts";
 import { localStoragePimStorage } from "./pimStorage.ts";
 import { getBrowserHostServices } from "./browserServices.ts";
+import { appUid } from "@gausszhou/j2me-symbian";
+import {
+  createBrowserNetworkRuntime,
+  type BrowserNetworkRuntime,
+} from "./network/index.ts";
 import { paintSkeleton } from "./skeleton.ts";
 import { ZOOM_LEVELS } from "./zoom.ts";
 import {
@@ -82,12 +87,19 @@ interface LastBoot {
   suite: Suite;
   name: string;
   index: number;
+  identity: string;
 }
 
 export function useEmulator(
   screenHost: Ref<HTMLElement | null>,
-  options: { readonly onError?: (error: unknown) => void } = {},
+  options: {
+    readonly onError?: (error: unknown) => void;
+    /** 共享的浏览器网络运行时；`false` 关闭默认网络注入。 */
+    readonly network?: BrowserNetworkRuntime | false;
+  } = {},
 ) {
+  const networkRuntime =
+    options.network === false ? undefined : (options.network ?? createBrowserNetworkRuntime());
   const canvas = ref<HTMLCanvasElement | null>(null);
   const status = ref("");
   const paused = ref(false);
@@ -451,7 +463,7 @@ export function useEmulator(
       }
       midlets.value = suite.midlets.map((midlet) => midlet.name);
       selectedMidlet.value = 0;
-      bootSuite(suite, name, 0);
+      bootSuite(suite, name, 0, appUid(bytes));
     } catch (error) {
       fail(error);
     }
@@ -481,17 +493,18 @@ export function useEmulator(
     runtime.setSystemProperty("j2me.screen.height", String(size.height));
   }
 
-  function bootSuite(suite: Suite, name: string, index: number): void {
+  function bootSuite(suite: Suite, name: string, index: number, identity: string): void {
     // 等点阵字体就绪再启动。只触发加载是不够的：静态画面不会自己重绘，
     // 第一帧用回落字形画出来的糊字会一直留在屏幕上。
     const generation = ++bootGeneration;
     void waitForPixelFonts(fontRenderMode.value).then(() => {
       if (generation !== bootGeneration) return;
-      bootSuiteNow(suite, name, index);
+      bootSuiteNow(suite, name, index, identity);
     });
   }
 
-  function bootSuiteNow(suite: Suite, name: string, index: number): void {
+  function bootSuiteNow(suite: Suite, name: string, index: number, identity: string): void {
+    let networkBackend: ReturnType<BrowserNetworkRuntime["createBackend"]> | undefined;
     try {
       teardown();
       const runtime = createRuntime();
@@ -507,6 +520,14 @@ export function useEmulator(
       installDiagnostics();
       const size = resolveScreenSize(screenSize.value);
       ensurePresenter();
+      networkBackend = networkRuntime?.createBackend({
+        id: identity,
+        name: suite.name ?? name,
+        ...(suite.vendor ? { vendor: suite.vendor } : {}),
+      });
+      const services = networkBackend
+        ? { ...getBrowserHostServices(), network: networkBackend }
+        : getBrowserHostServices();
       const appHost = new DisplayHost(
         size.width,
         size.height,
@@ -517,7 +538,7 @@ export function useEmulator(
         "direct",
         localStoragePimStorage,
         "direct",
-        getBrowserHostServices(),
+        services,
         m3gSlot,
         m3dSlot,
       );
@@ -542,13 +563,14 @@ export function useEmulator(
       appHost.interpreter = appInterpreter;
       host = appHost;
       interpreter = appInterpreter;
-      lastBoot = { suite, name, index };
+      lastBoot = { suite, name, index, identity };
       running.value = true;
       paused.value = false;
       status.value = midletInfo.name;
       present();
       startLoop();
     } catch (error) {
+      networkBackend?.close();
       fail(error);
     }
   }
@@ -556,7 +578,7 @@ export function useEmulator(
   function selectMidlet(index: number): void {
     selectedMidlet.value = index;
     if (!lastBoot) return;
-    bootSuite(lastBoot.suite, lastBoot.name, index);
+    bootSuite(lastBoot.suite, lastBoot.name, index, lastBoot.identity);
   }
 
   function togglePause(): void {

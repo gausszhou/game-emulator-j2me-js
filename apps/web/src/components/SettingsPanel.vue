@@ -10,6 +10,8 @@ import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 import { RENDERER_MODES, type RendererMode } from "../emulator/rendererMode.ts";
 import { DEVICE_PROFILES } from "../emulator/deviceProfile.ts";
 import { ZOOM_LEVELS } from "../emulator/zoom.ts";
+import type { BrowserNetworkRuntime } from "../emulator/network/index.ts";
+import NetworkSettings from "./NetworkSettings.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -25,6 +27,7 @@ const props = defineProps<{
   deviceProfile: string;
   showHits: boolean;
   showFps: boolean;
+  network?: BrowserNetworkRuntime;
 }>();
 const emit = defineEmits<{
   close: [];
@@ -332,6 +335,8 @@ function toggleShowFps(): void {
         </div>
         <p class="settings__hint">用半透明高亮核对机身按键的响应范围。</p>
       </section>
+
+      <NetworkSettings :runtime="props.network" />
 
     </div>
   </section>

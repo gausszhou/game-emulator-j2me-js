@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import KeymapPanel from "./components/KeymapPanel.vue";
 import ErrorDialog from "./components/ErrorDialog.vue";
+import NetworkPrompt from "./components/NetworkPrompt.vue";
 import ToolIcon from "./components/ToolIcon.vue";
 import { diagnostics } from "@gausszhou/j2me";
 import { errorSummary, formatErrorReport, type ErrorDetails } from "./errorReport.ts";
@@ -31,6 +32,11 @@ import {
 } from "./emulator/deviceProfile.ts";
 import { publicUrl } from "./publicUrl.ts";
 import { waitForPixelFonts } from "./emulator/textPainter.ts";
+import {
+  createBrowserNetworkRuntime,
+  type GrantChoice,
+  type NetworkPrompt as NetworkPromptRequest,
+} from "./emulator/network/index.ts";
 
 
 const screenHost = ref<HTMLElement | null>(null);
@@ -105,6 +111,46 @@ const osCanvas = ref<HTMLCanvasElement | null>(null);
 let osHost: OsHost | null = null;
 let unmounted = false;
 
+interface ActiveNetworkPrompt {
+  readonly id: number;
+  readonly prompt: NetworkPromptRequest;
+  resolve(choice: GrantChoice): void;
+}
+
+const networkPrompt = ref<ActiveNetworkPrompt | null>(null);
+let networkPromptSeq = 0;
+const networkRuntime = createBrowserNetworkRuntime({
+  promptHandler: (prompt) => {
+    const id = ++networkPromptSeq;
+    let settle!: (choice: GrantChoice) => void;
+    const result = new Promise<GrantChoice>((resolve) => {
+      settle = resolve;
+    });
+    const clear = (): void => {
+      if (networkPrompt.value?.id === id) networkPrompt.value = null;
+    };
+    networkPrompt.value = {
+      id,
+      prompt,
+      resolve: (choice) => {
+        clear();
+        settle(choice);
+      },
+    };
+    return {
+      result,
+      cancel: () => {
+        clear();
+        settle("deny");
+      },
+    };
+  },
+});
+
+function resolveNetworkPrompt(choice: GrantChoice): void {
+  networkPrompt.value?.resolve(choice);
+}
+
 const {
   status,
   ifps,
@@ -148,6 +194,7 @@ const {
   canvas,
 } = useEmulator(screenHost, {
   onError: (error) => showError(error, "运行游戏"),
+  network: networkRuntime,
 });
 
 const activeProfile = computed(() => resolveDeviceProfile(deviceProfile.value));
@@ -545,6 +592,7 @@ onMounted(async () => {
       onError: (error) => {
         showError(error, "OS 模式运行游戏");
       },
+      network: networkRuntime,
     });
     osHost.start();
     void osHost.load().then(() => {
@@ -571,6 +619,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", onOsKeyDown);
   window.removeEventListener("keyup", onOsKeyUp);
   dispose();
+  networkRuntime.dispose();
+  networkPrompt.value = null;
   stopRepeat();
   window.removeEventListener("dragover", preventDefault);
   window.removeEventListener("drop", onWindowDrop);
@@ -805,6 +855,7 @@ function onWindowDrop(event: DragEvent): void {
       :logic-frame-rate="logicFrameRate"
       :zoom="zoom"
       :device-profile="deviceProfile"
+      :network="networkRuntime"
       :open="settingsOpen"
       @close="settingsOpen = false"
       @update:audio-style="applyAudioStyle"
@@ -824,6 +875,12 @@ function onWindowDrop(event: DragEvent): void {
     <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>
 
     <ErrorDialog v-if="errorDetails" :details="errorDetails" @close="closeErrorDialog" />
+    <NetworkPrompt
+      v-if="networkPrompt"
+      :key="networkPrompt.id"
+      :prompt="networkPrompt.prompt"
+      @choose="resolveNetworkPrompt"
+    />
 
     <input
       ref="fileInput"
