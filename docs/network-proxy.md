@@ -195,7 +195,11 @@ server {
         proxy_set_header Referer           "";
         proxy_set_header Accept-Encoding   "identity";
 
-        # HTTPS 上游：SNI + 校验证书；CA 路径按发行版调整
+        # HTTPS 上游：SNI + 校验证书；CA 路径按发行版调整：
+        #   Debian / Ubuntu / Alpine: /etc/ssl/certs/ca-certificates.crt
+        #   RHEL / CentOS / Rocky / Alma: /etc/pki/tls/certs/ca-bundle.crt
+        #     （或 /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem）
+        # 可用 `openssl version -d` 查看 OPENSSLDIR，再检查对应目录下的 CA 文件
         proxy_ssl_server_name on;
         proxy_ssl_verify on;
         proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
@@ -219,6 +223,10 @@ server {
 - `proxy_hide_header X-Proxy-Error` 与 `proxy_set_header X-Proxy-Target ""` 分别防止上游伪造
   错误标记、防止目标头泄漏到上游；
 - 如果上游域名需要内网解析，把 `resolver` 换成内网 DNS，并把对应主机加入白名单；
+- `proxy_ssl_trusted_certificate` 必须指向实际存在的系统 CA bundle；找不到时先用
+  `ls -l /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt` 或
+  `openssl version -d` 确认，再 `nginx -t` 检查配置。缺少 CA 包时安装 `ca-certificates`
+  （Debian/Ubuntu: `apt-get install ca-certificates`；RHEL 系: `dnf install ca-certificates`）；
 - 403 分支里的 `X-Proxy-Error` 是可选增强；不加时适配器把 403 当普通 HTTP 响应交给 Java。
 
 ## 浏览器限制
