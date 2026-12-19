@@ -1,6 +1,7 @@
 # ADR-0049：浏览器网络适配器、按套件授权与代理契约
 
-- 状态：接受
+- 状态：接受（代理目标传递方式由 [ADR-0050](./0050-proxy-target-header.md) 修订为
+  `X-Proxy-Target` 请求头）
 - 日期：2026-12-20
 - 关联：落实 [ADR-0048](./0048-network-transport-and-authorization.md) 的阶段 3–4 加固；
   扩展 [ADR-0047](./0047-async-native-wait-and-resume.md) 的取消路径；
@@ -41,7 +42,8 @@ ADR-0048 的阶段 1–2 已经落地 PAL `NetworkBackend` 与 MIDP HTTP/HTTPS �
   `j2me:network-proxy` > 构建时 `VITE_NETWORK_PROXY`。URL 参数显式空值表示本次直连；
   设置页留空清除保存值，回落到构建时默认或直连。配置了但无法解析的代理地址报
   `unsupported`，不回退直连，避免绕过部署方白名单。
-- 代理契约：`<proxy>?url=<encodeURIComponent(目标URL)>`，方法与请求头/请求体透传，
+- 代理契约（目标传递方式由 [ADR-0050](./0050-proxy-target-header.md) 修订为
+  `X-Proxy-Target` 请求头，不再使用 `?url=` 查询参数）：方法与请求头/请求体透传，
   上游响应原样返回；代理可附加 `X-Proxy-Error: denied|timeout|too-large|tls|network|unsupported`
   标记自身错误（必须剥离上游同名头）。具体部署见 `docs/network-proxy.md`。
 - 3xx 响应连同 `Location` 原样交给 Java（与 MIDP `HttpConnection` 一致），由 MIDlet

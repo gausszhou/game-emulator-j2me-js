@@ -53,6 +53,7 @@
 | [ADR-0047](./0047-async-native-wait-and-resume.md) | 原生方法的协作式异步等待与恢复：等待描述符、线程挂起/调度器恢复、取消，以及嵌套原生回调不得挂起 | 接受（扩展 ADR-0003） |
 | [ADR-0048](./0048-network-transport-and-authorization.md) | 真实 HTTP 经 PAL 注入与按套件授权：默认关闭、`NetworkBackend`、授权界面、整包缓冲与分阶段落地 | 接受（修订 ADR-0001 / ADR-0004 的网络边界） |
 | [ADR-0049](./0049-browser-network-adapter-and-grants.md) | 浏览器网络适配器与按套件授权：可取消授权、会话关闭钩子、代理契约、默认限制与授权持久化 | 接受（落实 ADR-0048 阶段 3–4，扩展 ADR-0047 的取消路径） |
+| [ADR-0050](./0050-proxy-target-header.md) | 代理目标改用 `X-Proxy-Target` 请求头：标准 nginx 不解码 `$arg_*`，避免 `?url=` 查询参数契约 | 接受（修订 ADR-0049 的代理契约） |
 
 ## 写作约定
 

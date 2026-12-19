@@ -8,7 +8,6 @@ import {
 import {
   isBlockedNetworkHost,
   normalizeOrigin,
-  proxyRequestUrl,
 } from "../src/emulator/network/index.ts";
 
 class MemoryStorage implements StorageLike {
@@ -92,15 +91,6 @@ describe("目标 URL 与私网策略", () => {
     expect(normalizeOrigin("http://Example.test:80/a?b=1")).toBe("http://example.test");
     expect(normalizeOrigin("https://example.test:443")).toBe("https://example.test");
     expect(normalizeOrigin("ftp://example.test/")).toBeUndefined();
-  });
-
-  it("把目标编码进代理查询参数并保留代理自身参数", () => {
-    const result = new URL(
-      proxyRequestUrl("https://proxy.example/__proxy?token=abc", "http://game.test/a?x=1&y=2"),
-    );
-    expect(result.origin + result.pathname).toBe("https://proxy.example/__proxy");
-    expect(result.searchParams.get("token")).toBe("abc");
-    expect(result.searchParams.get("url")).toBe("http://game.test/a?x=1&y=2");
   });
 
   it("识别回环、私网、链路本地与 IPv4-mapped IPv6", () => {

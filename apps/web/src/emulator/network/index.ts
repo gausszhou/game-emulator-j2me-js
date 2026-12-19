@@ -33,4 +33,4 @@ export {
   createBrowserNetworkRuntime,
   type BrowserNetworkRuntimeOptions,
 } from "./runtime.ts";
-export { isBlockedNetworkHost, normalizeOrigin, parseHttpTarget, proxyRequestUrl } from "./url.ts";
+export { isBlockedNetworkHost, normalizeOrigin, parseHttpTarget } from "./url.ts";

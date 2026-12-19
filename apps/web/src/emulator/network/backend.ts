@@ -2,7 +2,8 @@
  * 浏览器 `NetworkBackend` 实现（ADR-0048 / ADR-0049）。
  *
  * - 授权前先检查回环/私网与代理配置，授权询问由 `NetworkPermissionController` 负责；
- * - 请求走 `fetch`，配置代理时把目标 URL 编码进 `<proxy>?url=`；
+ * - 请求走 `fetch`，配置代理时以 `X-Proxy-Target` 请求头传递绝对目标 URL（代理地址本身
+ *   作为 fetch 地址）；标准 nginx 不解码 `$arg_*`，所以目标不能放在查询参数里；
  * - `credentials: "omit"`、`cache: "no-store"`、`redirect: "manual"`，不跟随重定向；
  * - 响应体流式读取并按上限截断；并发/超时由共享调度器控制；
  * - 会话销毁、撤销与卸载会取消在途/排队请求与未决授权询问。
@@ -26,7 +27,7 @@ import type {
   RevocableNetworkSession,
 } from "./permissions.ts";
 import type { NetworkScheduler } from "./scheduler.ts";
-import { isBlockedNetworkHost, parseHttpTarget, proxyRequestUrl } from "./url.ts";
+import { isBlockedNetworkHost, parseHttpTarget } from "./url.ts";
 
 export type BrowserFetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -71,6 +72,8 @@ const FORBIDDEN_REQUEST_HEADERS: ReadonlySet<string> = new Set([
   "upgrade",
   "user-agent",
   "via",
+  // 代理目标由适配器写入；应用不能伪造或覆盖它。
+  "x-proxy-target",
 ]);
 
 const PROXY_ERROR_KINDS: Readonly<Record<string, NetworkErrorKind>> = {
@@ -293,8 +296,12 @@ export class BrowserNetworkBackend implements NetworkBackend {
     if (proxy.kind === "invalid") {
       return immediate(new NetworkError("unsupported", `代理地址无效：${proxy.error}`));
     }
-    const target =
-      proxy.kind === "configured" ? proxyRequestUrl(proxy.url, request.url) : request.url;
+    const target = proxy.kind === "configured" ? proxy.url : request.url;
+    // URL 序列化会把 non-ASCII/空格等归一成 ASCII，适合放进请求头；无路径的 URL 会补 `/`。
+    // 片段（#ref）不进入 HTTP 请求行，也不应带给代理。
+    const proxyTarget = new URL(parsed.url.toString());
+    proxyTarget.hash = "";
+    const proxyTargetHeader = proxyTarget.toString();
     const startedAt = this.now();
     const timeoutMs = resolveTimeout(request.timeoutMs, this.limits.timeoutMs);
 
@@ -353,6 +360,10 @@ export class BrowserNetworkBackend implements NetworkBackend {
     const run = async (): Promise<void> => {
       try {
         const headers = buildRequestHeaders(request.headers);
+        if (proxy.kind === "configured") {
+          // 覆盖（而非追加）应用可能带来的同名头。
+          headers.set("X-Proxy-Target", proxyTargetHeader);
+        }
         const method = request.method;
         const upper = method.toUpperCase();
         const hasBody =

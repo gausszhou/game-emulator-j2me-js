@@ -17,21 +17,26 @@ CORS 限制；跨源目标或需要统一白名单时，应部署一个受控的
 
 ## 请求契约
 
-模拟器以如下形式向代理发请求：
+模拟器向代理发请求时：
 
-```text
-<代理地址>?url=<encodeURIComponent(目标URL)>
-```
-
-- 代理地址自带的其它查询参数保留，`url` 参数由模拟器覆盖；
-- 目标 URL 保持原样（含路径与查询串），浏览器到代理是一次同源/跨源 `fetch`；
-- HTTP 方法（MIDP 默认 GET/HEAD/POST）与可设置的请求头、请求体透传；
+- `fetch` 的地址就是配置的**代理地址本身**（保留代理地址自带的查询参数）；
+- 目标 URL 放在请求头 **`X-Proxy-Target`**，值为绝对 URL（经 `URL.toString()` 归一为 ASCII，
+  无路径时补 `/`，不带 `#ref` 片段）；
+- HTTP 方法（MIDP 默认 GET/HEAD/POST）、应用设置的请求头与请求体透传；
 - 上游的状态码、状态文本、响应头与响应体原样返回；模拟器把结果交给 Java
   `HttpConnection`，不做自动重定向跟随。
 
+为什么不把目标放在查询参数？标准 nginx 的 `$arg_*` 返回请求行里的原始值，**不会做百分号
+解码**，`<proxy>?url=<encoded>` 交给纯 nginx 变量转发会得到 `http%3A%2F%2F...`，白名单和
+`proxy_pass` 都会失败；解码需要 njs/Lua 等额外模块。详见
+[ADR-0050](./adr/0050-proxy-target-header.md)。
+
+代理转发前必须删除或覆盖 `X-Proxy-Target`，不要把它传给上游；模拟器也会过滤 MIDP 应用
+自己设置的同名头，代理模式下以适配器写入的值为准。
+
 ### 必须满足的 CORS 头
 
-代理响应需要允许模拟器页面的 origin（建议按部署域名逐一列出，而不是 `*`）：
+代理响应需要允许模拟器页面的 origin（建议按部署域名逐一列出，不要用 `*` 回显 Origin）：
 
 ```http
 Access-Control-Allow-Origin: https://emulator.example
@@ -41,9 +46,11 @@ Access-Control-Expose-Headers: *
 Vary: Origin
 ```
 
-`OPTIONS` 预检直接返回 `204`，不要转发到上游。模拟器的浏览器适配器固定使用
-`credentials: "omit"`、`cache: "no-store"`、`redirect: "manual"`，因此不需要
-`Access-Control-Allow-Credentials`，也不应依赖浏览器 Cookie。
+`OPTIONS` 预检直接返回 `204`，不要转发到上游。模拟器固定使用 `credentials: "omit"`、
+`cache: "no-store"`、`redirect: "manual"`、`referrerPolicy: "no-referrer"`，因此不需要
+`Access-Control-Allow-Credentials`，也不应依赖浏览器 Cookie。因为 `X-Proxy-Target` 是自定义
+请求头，**每次跨源请求都会先预检**；`Access-Control-Allow-Headers: *` 对无凭据请求即可覆盖，
+老浏览器或兼容性要求高时可直接回显 `$http_access_control_request_headers`。
 
 ### 代理自身错误的标记
 
@@ -59,66 +66,172 @@ X-Proxy-Error: denied | timeout | too-large | tls | network | unsupported
 - `unsupported` → `ConnectionNotFoundException`；
 - `too-large` / `tls` / `network` → `IOException`。
 
-**代理必须剥离上游返回的同名 `X-Proxy-Error` 头**，否则上游可以伪造拒绝/错误类型。无法
-提供该标记时按普通 HTTP 状态码返回也可以接受，只是 Java 侧看到的是普通响应。
+**代理必须剥离上游返回的同名 `X-Proxy-Error` 头**（nginx 用 `proxy_hide_header X-Proxy-Error;`），
+否则上游可以伪造拒绝/错误类型。无法提供该标记时按普通 HTTP 状态码返回也可以接受，只是
+Java 侧看到的是普通响应（例如白名单拒绝返回 403）。
 
 ## 部署硬性要求
 
 - **禁止开放代理**：目标必须来自部署方白名单（协议、主机、端口，必要时路径/前缀），
-  解析域名后再次检查 IP，拒绝回环、私网、链路本地和云元数据地址；
+  解析域名后再次检查 IP，拒绝回环、私网、链路本地和云元数据地址（确需内网服务时显式列入）；
 - **方法限制**：默认只允许 `GET` / `HEAD` / `POST`（加 `OPTIONS` 预检），不需要的方法直接
   拒绝；
 - **大小限制**：限制请求体、响应体、请求头总大小（模拟器默认 1 MiB / 8 MiB）；
-- **超时与并发**：设置上游连接/读取超时、单连接与全局限流，避免被长期连接或突发请求拖垮；
+- **超时与并发**：设置上游连接/读取超时、单连接与全局限流；
 - **不自动跟随重定向**：把 3xx 和 `Location` 原样返回；不要用代理内部的 `error_page` 等
-  改写成 200。适配器不跟随 3xx，由 MIDlet 重开新地址并重新授权；
-- **头处理**：去掉逐跳头（`Connection`、`Transfer-Encoding`、`Upgrade` 等）以及浏览器
-  不应携带的凭据类头（`Cookie`、`Referer`、`Origin` 等）；只向上游转发应用显式设置的
-  头，不要透传代理自身的 Cookie/Authorization；
+  改写成 200；
+- **头处理**：去掉逐跳头（`Connection`、`Transfer-Encoding`、`Upgrade` 等）、
+  `X-Proxy-Target` 以及浏览器不应携带的凭据类头（`Cookie`、`Referer`、`Origin` 等）；只向上游
+  转发应用显式设置的头，不要透传代理自身的 Cookie/Authorization；剥离上游的
+  `Access-Control-*` 与 `Set-Cookie`；
 - **缓存与日志**：不缓存响应；日志只记方法、主机、状态码、字节数与耗时，不记查询串、
   请求头、请求体或响应体；
 - **TLS**：代理到上游使用有效证书并校验主机名；模拟器侧使用 HTTPS 代理可避免混合内容。
 
-## 最小示例（OpenResty / ngx_lua）
+## nginx 配置示例
 
-下面只是示意，**不是生产可直接复制的配置**；部署方需补上真实域名、白名单、TLS 与限制。
-代理不能把任意 URL 直接传给 `proxy_pass`，也不应跟随重定向。
+下面是标准 nginx（不需要 Lua/njs）的参考配置，需按部署替换域名、证书路径、白名单与
+上游 DNS：
 
 ```nginx
-location = /__proxy {
-    # 预检
-    if ($request_method = OPTIONS) {
-        add_header Access-Control-Allow-Origin "https://emulator.example" always;
-        add_header Access-Control-Allow-Methods "GET, HEAD, POST, OPTIONS" always;
-        add_header Access-Control-Allow-Headers "*" always;
-        add_header Access-Control-Max-Age 600 always;
-        return 204;
-    }
+# 变量 proxy_pass 需要解析上游域名；内网目标请换成内网 DNS
+resolver 1.1.1.1 8.8.8.8 valid=300s ipv6=off;
+resolver_timeout 5s;
 
-    content_by_lua_block {
-        -- 1) 读取并校验 ngx.var.arg_url：仅允许白名单中的 scheme/host/port；
-        -- 2) 解析域名并再次拒绝回环/私网地址；
-        -- 3) 用 ngx.location.capture 或 resty.http 转发，设置超时与大小上限；
-        -- 4) 原样返回上游状态/头/体，剥离上游 X-Proxy-Error；
-        -- 5) 代理自身错误返回 X-Proxy-Error 标记；
-        -- 6) 添加 Access-Control-* 响应头。
+# 允许调用代理的页面 Origin；同源部署也要把页面 origin 加进来
+map $http_origin $cors_allowed {
+    default 0;
+    "" 1;
+    "https://emulator.example" 1;
+    "http://localhost:1648" 1;
+}
+
+map $http_origin $cors_origin {
+    default "";
+    "https://emulator.example" "https://emulator.example";
+    "http://localhost:1648" "http://localhost:1648";
+}
+
+# 允许代理的目标主机；不要写成 ^https?:// 之类的通配，否则就是开放代理。
+# 注意 (/.*)? 与 ([?#].*)?：MIDlet 的目标可能没有路径或只有查询串。
+map $http_x_proxy_target $proxy_target_allowed {
+    default 0;
+    ~*^https?://(api\.example\.com|cdn\.example\.com)([/?#].*)?$ 1;
+    ~*^http://10\.0\.0\.172:80([/?#].*)?$ 1;
+    ~*^https://httpbin\.org([/?#].*)?$ 1;
+    ~*^https?://www\.baidu\.com([/?#].*)?$ 1;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name proxy.example.com;
+
+    ssl_certificate     /etc/nginx/ssl/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/privkey.pem;
+
+    location = /__proxy {
+        # 只允许白名单页面发起；无 Origin 的 curl 靠目标白名单与网络边界限制
+        if ($cors_allowed = 0) {
+            return 403;
+        }
+
+        # 跨源预检：浏览器不会在 OPTIONS 里带 X-Proxy-Target
+        if ($request_method = OPTIONS) {
+            add_header Access-Control-Allow-Origin  $cors_origin always;
+            add_header Access-Control-Allow-Methods "GET, HEAD, POST, OPTIONS" always;
+            add_header Access-Control-Allow-Headers "*" always;
+            add_header Access-Control-Max-Age 600 always;
+            add_header Vary "Origin" always;
+            return 204;
+        }
+
+        if ($request_method !~ ^(GET|HEAD|POST)$) {
+            return 405;
+        }
+
+        if ($proxy_target_allowed = 0) {
+            # 可选：带可识别标记，让 Java 侧得到 SecurityException
+            add_header Access-Control-Allow-Origin  $cors_origin always;
+            add_header Access-Control-Expose-Headers "*" always;
+            add_header X-Proxy-Error "denied" always;
+            return 403;
+        }
+
+        set $target $http_x_proxy_target;
+        set $target_authority "";
+
+        # 取 host[:port]，用于上游 Host 头；允许目标没有路径
+        if ($target ~* "^https?://([^/?#]+)") {
+            set $target_authority $1;
+        }
+
+        add_header Access-Control-Allow-Origin  $cors_origin always;
+        add_header Access-Control-Expose-Headers "*" always;
+        add_header Vary "Origin" always;
+
+        # 去掉上游自己的 CORS 头，避免和这里的重复冲突
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Access-Control-Allow-Headers;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Expose-Headers;
+        proxy_hide_header Access-Control-Max-Age;
+
+        # 不把上游 cookie 写到代理/模拟器站点
+        proxy_hide_header Set-Cookie;
+        # 不让上游伪造代理错误标记
+        proxy_hide_header X-Proxy-Error;
+
+        # 真正转发。变量 proxy_pass 下不能用默认 proxy_redirect，先关掉
+        proxy_pass $target;
+        proxy_redirect off;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host              $target_authority;
+        proxy_set_header Connection        "";
+        proxy_set_header X-Proxy-Target    "";
+        proxy_set_header Cookie            "";
+        proxy_set_header Origin            "";
+        proxy_set_header Referer           "";
+        proxy_set_header Accept-Encoding   "identity";
+
+        # HTTPS 上游：SNI + 校验证书；CA 路径按发行版调整
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+        proxy_connect_timeout 10s;
+        proxy_read_timeout    60s;
+        proxy_send_timeout    60s;
+
+        proxy_buffering off;
+        proxy_request_buffering off;
+        client_max_body_size 16m;
     }
 }
 ```
 
-如果不使用 OpenResty/ngx_lua，也可以用 njs、独立的 Node/Python 小服务或现有网关实现同一
-契约；模拟器只依赖 `?url=` 与 CORS/错误标记行为。部署完成后可在设置页确认当前生效的代理
-地址与来源，并用「设置 → 网络」撤销授权验证清理行为。
+要点：
+
+- `map` 与 `Host` 解析都针对 `$http_x_proxy_target`（即 `X-Proxy-Target` 请求头），
+  不是 `$arg_url`；
+- 白名单正则用 `([/?#].*)?$` 允许无路径或纯查询串目标；`Host` 正则用 `([^/?#]+)` 取 authority；
+- `proxy_hide_header X-Proxy-Error` 与 `proxy_set_header X-Proxy-Target ""` 分别防止上游伪造
+  错误标记、防止目标头泄漏到上游；
+- 如果上游域名需要内网解析，把 `resolver` 换成内网 DNS，并把对应主机加入白名单；
+- 403 分支里的 `X-Proxy-Error` 是可选增强；不加时适配器把 403 当普通 HTTP 响应交给 Java。
 
 ## 浏览器限制
 
 - 浏览器禁止设置的头（`Host`、`Cookie`、`Origin`、`Referer`、`Content-Length`、
   `User-Agent`、`proxy-*`、`sec-*` 等）不会送到代理，模拟器会主动过滤；
+- 目标 URL 放在 `X-Proxy-Target` 请求头里，超长 URL 受浏览器/代理头大小限制（常见约 8 KiB）；
 - 直连时非 safelisted 响应头（包括 `Content-Length`、`Location` 等）可能被浏览器隐藏，
   代理需通过 `Access-Control-Expose-Headers` 暴露；
 - 响应头顺序不保证与上游一致；
 - 跨源重定向在 `redirect: "manual"` 下是不可读的 `opaqueredirect`，直连会报网络错误，
   需配置代理或让 MIDlet 请求最终地址；
+- 自定义头会触发 CORS 预检；预检失败会表现为 fetch 网络错误，请先检查 Origin/Allow-Headers；
 - 浏览器拿不到 TLS 证书信息，`HttpsConnection.getSecurityInfo()` 暂无有效内容；
 - 当前为整包缓冲，不支持流式响应/请求、双向长连接与 cookie jar。
 
@@ -126,4 +239,5 @@ location = /__proxy {
 
 - [ADR-0047](./adr/0047-async-native-wait-and-resume.md)：原生异步等待、取消与恢复；
 - [ADR-0048](./adr/0048-network-transport-and-authorization.md)：网络传输与按套件授权的总体方案；
-- [ADR-0049](./adr/0049-browser-network-adapter-and-grants.md)：浏览器适配器、代理契约、授权记录与限制。
+- [ADR-0049](./adr/0049-browser-network-adapter-and-grants.md)：浏览器适配器、授权记录与限制；
+- [ADR-0050](./adr/0050-proxy-target-header.md)：代理目标改用 `X-Proxy-Target` 请求头。

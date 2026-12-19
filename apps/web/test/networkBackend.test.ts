@@ -140,6 +140,7 @@ describe("浏览器网络后端", () => {
         ["User-Agent", "UA"],
         ["Sec-Test", "1"],
         ["Proxy-Foo", "1"],
+        ["X-Proxy-Target", "http://evil.example/"],
         ["Authorization", "Bearer t"],
         ["X-Custom", "v"],
       ],
@@ -158,7 +159,16 @@ describe("浏览器网络后端", () => {
     expect(headers.get("accept")).toBe("text/plain");
     expect(headers.get("authorization")).toBe("Bearer t");
     expect(headers.get("x-custom")).toBe("v");
-    for (const forbidden of ["cookie", "host", "origin", "referer", "user-agent", "sec-test", "proxy-foo"]) {
+    for (const forbidden of [
+      "cookie",
+      "host",
+      "origin",
+      "referer",
+      "user-agent",
+      "sec-test",
+      "proxy-foo",
+      "x-proxy-target",
+    ]) {
       expect(headers.get(forbidden), forbidden).toBeNull();
     }
     expect(response).toMatchObject({
@@ -200,10 +210,10 @@ describe("浏览器网络后端", () => {
     expect(bodies[1]).toBeUndefined();
   });
 
-  it("配置代理时目标编码进 url 参数，保留代理已有参数", async () => {
-    const urls: string[] = [];
-    const fetch: BrowserFetch = async (url) => {
-      urls.push(url);
+  it("配置代理时以 X-Proxy-Target 请求头传递目标，保留代理地址参数", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetch: BrowserFetch = async (url, init) => {
+      calls.push({ url, init });
       return new Response("ok", { headers: { "Content-Length": "2" } });
     };
     const storage = new MemoryStorage();
@@ -216,13 +226,22 @@ describe("浏览器网络后端", () => {
     const response = await backend.request({
       url: `${ORIGIN}/a?x=1`,
       method: "GET",
-      headers: [],
+      headers: [["X-Proxy-Target", "http://evil.example/"]],
     }).response;
-    const proxy = new URL(urls[0]!);
+    const proxy = new URL(calls[0]!.url);
     expect(proxy.origin + proxy.pathname).toBe("https://proxy.example/__proxy");
     expect(proxy.searchParams.get("token")).toBe("abc");
-    expect(proxy.searchParams.get("url")).toBe(`${ORIGIN}/a?x=1`);
+    expect(proxy.searchParams.get("url")).toBeNull();
+    const headers = calls[0]!.init.headers as Headers;
+    expect(headers.get("x-proxy-target")).toBe(`${ORIGIN}/a?x=1`);
     expect(response.url).toBe(`${ORIGIN}/a?x=1`);
+
+    // 无路径目标补 `/`；片段属于浏览器侧，不应传给代理。
+    const bare = await backend.request({ url: ORIGIN, method: "GET", headers: [] }).response;
+    expect((calls[1]!.init.headers as Headers).get("x-proxy-target")).toBe(`${ORIGIN}/`);
+    expect(bare.url).toBe(ORIGIN);
+    await backend.request({ url: `${ORIGIN}/a#frag`, method: "GET", headers: [] }).response;
+    expect((calls[2]!.init.headers as Headers).get("x-proxy-target")).toBe(`${ORIGIN}/a`);
   });
 
   it("代理错误标记映射为对应 NetworkError；非代理模式忽略同名头", async () => {

@@ -29,13 +29,6 @@ export function normalizeOrigin(value: string): string | undefined {
   return parseHttpTarget(value)?.origin;
 }
 
-/** 把目标 URL 编码进代理的 `url` 查询参数，保留代理地址自带的其它参数。 */
-export function proxyRequestUrl(proxyUrl: string, targetUrl: string): string {
-  const proxy = new URL(proxyUrl);
-  proxy.searchParams.set("url", targetUrl);
-  return proxy.toString();
-}
-
 /** 明显属于回环/私网/链路本地的 IPv4 字面量。 */
 function isBlockedIpv4(host: string): boolean {
   const parts = host.split(".");

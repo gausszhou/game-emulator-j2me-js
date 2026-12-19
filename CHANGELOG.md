@@ -36,6 +36,9 @@
 
 ### Changed 变更
 
+- **浏览器代理目标传递方式（ADR-0050）**：目标 URL 改由 `X-Proxy-Target` 请求头发送，不再注入
+  `<proxy>?url=` 查询参数；标准 nginx 的 `$arg_*` 不做百分号解码，现有基于变量的
+  `proxy_pass` 配置改用请求头即可直接工作。部署示例与检查清单见 `docs/network-proxy.md`。
 - **端到端测试统一入口**：`e2e/` 目录整合原 `scripts/e2e-*.mjs`、`os-shell-e2e.mjs`、`direct-mode-e2e.mjs`，
   抽出共享的 CDP、Chrome 生命周期、静态 Web 服务、Node VM 事件泵、像素探针与统一报告模块；
   新增 `pnpm e2e` / `pnpm e2e:no-rom` / `pnpm e2e:rom`，CI 改跑 `pnpm e2e:no-rom -- --skip-build`，
