@@ -16,7 +16,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 模块 | 内容 |
 |---|---|
 | 装载 | 拖放 JAR / 工具栏文件选择按钮（直接模式与 OS 模式共用）/ `?jar=` 远程地址 / IndexedDB 游戏库；多 MIDlet 时出选择列表 |
-| 运行 | `requestAnimationFrame` 驱动解释器，固定字节码预算，事件在拍间统一派发；设置面板「游戏速度」可在 1×（默认）/ 2× 间切换，宿主每个逻辑帧推进固定虚拟时间并按倍速提高每秒逻辑帧数，`Thread.sleep`/定时器/时间 API 共用该虚拟时钟（直接模式与 OS 模式一致） |
+| 运行 | `requestAnimationFrame` 驱动解释器，固定字节码预算，事件在拍间统一派发；设置面板「逻辑帧率」可在 10 / 15 / 20 / 30 / 50 / 60 Hz 间切换（默认 60 Hz，决定每步虚拟时间，10–20 Hz 接近早期手机节奏），「游戏速度」可在 1×（默认）/ 2× 间切换（放大每秒逻辑帧数，不改变单步时间）；宿主虚拟时钟由逻辑帧推进，`Thread.sleep`/定时器/时间 API 共用该虚拟时钟（直接模式与 OS 模式一致） |
 | 上屏 | 浏览器 2D 路径把 LCDUI `Graphics` 绘制到隐藏 Canvas2D（每块 Surface/Image 一块 canvas），可见 canvas 一次 `drawImage` 上屏；OS 模式无滤镜直接复用隐藏 canvas 给 zrender；可选 WebGL2 / WebGL1 零拷贝纹理上传 + shader LCD 滤镜；设置面板可在 Canvas2D / WebGL1 / WebGL2 间即时切换并持久化，未设置默认 Canvas2D |
 | 输入 | 键盘 / 触屏 / Gamepad，映射可编辑并持久化，折算成 MIDP 键码 |
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |

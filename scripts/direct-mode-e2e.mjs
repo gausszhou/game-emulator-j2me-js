@@ -409,6 +409,74 @@ try {
     stored: localStorage.getItem("j2me:game-speed"),
   }))()`);
   expect(onceState.host === 1 && onceState.stored === "1", "1× 未恢复或未持久化", onceState);
+  const frameRateLabels = await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="逻辑帧率"]');
+    return group ? [...group.querySelectorAll("button")].map((item) => item.textContent?.trim()) : null;
+  })()`);
+  expect(
+    Array.isArray(frameRateLabels) &&
+      frameRateLabels.join(",") === "10 Hz,15 Hz,20 Hz,30 Hz,50 Hz,60 Hz",
+    "逻辑帧率应提供 10–60 Hz 档位",
+    frameRateLabels,
+  );
+  const initialFrameRate = await evaluate(`window.__j2me?.logicFrameRate ?? null`);
+  expect(initialFrameRate === 60, "逻辑帧率默认应为 60 Hz", initialFrameRate);
+  const pickedLowRate = await clickSettingButton("逻辑帧率", "15 Hz");
+  expect(pickedLowRate, "找不到 15 Hz 按钮");
+  await delay(150);
+  const lowRateState = await evaluate(`(() => ({
+    host: window.__j2me?.logicFrameRate ?? null,
+    stored: localStorage.getItem("j2me:logic-fps"),
+  }))()`);
+  const lowRateClock = await measureVirtualClock(300);
+  expect(
+    lowRateState.host === 15 && lowRateState.stored === "15",
+    "15 Hz 未生效或未持久化",
+    lowRateState,
+  );
+  expect(
+    lowRateClock.virtualElapsed !== null &&
+      lowRateClock.realElapsed > 0 &&
+      lowRateClock.virtualElapsed >= lowRateClock.realElapsed * 0.6 &&
+      lowRateClock.virtualElapsed <= lowRateClock.realElapsed * 1.4,
+    "降低逻辑帧率不应改变 1× 虚拟时钟速率",
+    lowRateClock,
+  );
+  const pickedLowRateTwice = await clickSettingButton("游戏速度", "2×");
+  expect(pickedLowRateTwice, "找不到 2× 按钮");
+  await delay(150);
+  const lowRateTwiceClock = await measureVirtualClock(300);
+  const lowRateTwiceState = await evaluate(`(() => ({
+    speed: window.__j2me?.gameSpeed ?? null,
+    rate: window.__j2me?.logicFrameRate ?? null,
+  }))()`);
+  expect(
+    lowRateTwiceState.speed === 2 && lowRateTwiceState.rate === 15,
+    "15 Hz + 2× 组合未同时生效",
+    lowRateTwiceState,
+  );
+  expect(
+    lowRateTwiceClock.virtualElapsed !== null &&
+      lowRateTwiceClock.realElapsed > 0 &&
+      lowRateTwiceClock.virtualElapsed >= lowRateTwiceClock.realElapsed * 1.4,
+    "15 Hz 档位下 2× 虚拟时钟未按倍速推进",
+    lowRateTwiceClock,
+  );
+  const pickedLowRateOnce = await clickSettingButton("游戏速度", "1×");
+  expect(pickedLowRateOnce, "找不到 1× 按钮");
+  await delay(150);
+  const pickedDefaultRate = await clickSettingButton("逻辑帧率", "60 Hz");
+  expect(pickedDefaultRate, "找不到 60 Hz 按钮");
+  await delay(150);
+  const defaultRateState = await evaluate(`(() => ({
+    host: window.__j2me?.logicFrameRate ?? null,
+    stored: localStorage.getItem("j2me:logic-fps"),
+  }))()`);
+  expect(
+    defaultRateState.host === 60 && defaultRateState.stored === "60",
+    "60 Hz 未恢复或未持久化",
+    defaultRateState,
+  );
   await closeSettings();
 
   console.log("2. 选择设备档案 Nokia N-Gage（176×208）：分辨率随档案切换");

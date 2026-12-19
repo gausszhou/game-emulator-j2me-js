@@ -759,6 +759,48 @@ try {
     process.exitCode = 1;
   }
 
+  const frameRateLabels = await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="逻辑帧率"]');
+    return group ? [...group.querySelectorAll("button")].map((item) => item.textContent?.trim()) : null;
+  })()`);
+  if (
+    !frameRateLabels ||
+    frameRateLabels.join(",") !== "10 Hz,15 Hz,20 Hz,30 Hz,50 Hz,60 Hz"
+  ) {
+    console.error(`逻辑帧率应提供 10–60 Hz 档位，实际 ${JSON.stringify(frameRateLabels)}`);
+    process.exitCode = 1;
+  }
+  const initialFrameRate = await evaluate(`window.__os?.logicFrameRate ?? null`);
+  if (initialFrameRate !== 60) {
+    console.error(`逻辑帧率默认应为 60 Hz，实际 ${JSON.stringify(initialFrameRate)}`);
+    process.exitCode = 1;
+  }
+  const pickedLowRate = await clickSettingButton("逻辑帧率", "15 Hz");
+  await delay(150);
+  const lowRateState = await evaluate(`(() => ({
+    host: window.__os?.logicFrameRate ?? null,
+    stored: localStorage.getItem("j2me:logic-fps"),
+  }))()`);
+  console.log(`   逻辑帧率 15 Hz：${JSON.stringify(lowRateState)}`);
+  if (!pickedLowRate || lowRateState.host !== 15 || lowRateState.stored !== "15") {
+    console.error("逻辑帧率 15 Hz 未生效或未持久化", lowRateState);
+    process.exitCode = 1;
+  }
+  const pickedDefaultRate = await clickSettingButton("逻辑帧率", "60 Hz");
+  await delay(150);
+  const defaultRateState = await evaluate(`(() => ({
+    host: window.__os?.logicFrameRate ?? null,
+    stored: localStorage.getItem("j2me:logic-fps"),
+  }))()`);
+  if (
+    !pickedDefaultRate ||
+    defaultRateState.host !== 60 ||
+    defaultRateState.stored !== "60"
+  ) {
+    console.error("逻辑帧率未切回 60 Hz 或未持久化", defaultRateState);
+    process.exitCode = 1;
+  }
+
   const pickProfile = async (profileId) => {
     const changed = await evaluate(`(() => {
       const select = document.querySelector('select[aria-label="设备档案"]');

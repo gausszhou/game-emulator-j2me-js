@@ -32,6 +32,10 @@ import { loadRendererMode, type RendererMode } from "../emulator/rendererMode.ts
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
 import type { GameSpeed } from "../emulator/gameSpeed.ts";
+import {
+  DEFAULT_LOGIC_FRAME_RATE,
+  type LogicFrameRate,
+} from "../emulator/logicFrameRate.ts";
 import { VirtualClock } from "../emulator/virtualClock.ts";
 import { localStorageFileStorage } from "../emulator/fileStorage.ts";
 import { localStoragePimStorage } from "../emulator/pimStorage.ts";
@@ -43,8 +47,7 @@ import {
 import type { BluetoothDeviceInfo } from "@gausszhou/j2me";
 import {
   Font,
-  FRAME_MS,
-  MAX_STEPS_PER_FRAME,
+  planLogicSteps,
   canvas2dCurrentCanvasOf,
   type TextPainter,
 } from "@gausszhou/j2me";
@@ -101,6 +104,8 @@ export interface OsHostOptions {
   readonly rendererMode?: RendererMode;
   /** 游戏速度倍率：1× / 2×；缺省 1×。 */
   readonly gameSpeed?: GameSpeed;
+  /** 逻辑帧率档位（Hz）；缺省 60 Hz。 */
+  readonly logicFrameRate?: LogicFrameRate;
   /** JSR-75 虚拟盘存储适配器；缺省使用浏览器 localStorage 适配器。 */
   readonly fileStorage?: FileStorage;
   /** JSR-75 PIM 联系人存储适配器；缺省使用浏览器 localStorage 适配器。 */
@@ -134,6 +139,7 @@ export class OsHost {
   private settingsSort: AppSort = "time";
   private settingsLoaded = false;
   private gameSpeedValue: GameSpeed;
+  private logicFrameRateValue: LogicFrameRate;
   /** OS 模式所有任务共用同一虚拟时钟；切换倍速立即生效。 */
   private readonly gameClock: VirtualClock;
   private screenSizeValue: ScreenSize;
@@ -195,6 +201,7 @@ export class OsHost {
     this.fontRenderMode = options.fontRenderMode ?? loadFontRenderMode();
     this.fontSize = options.fontSize ?? loadFontSize();
     this.gameSpeedValue = options.gameSpeed ?? 1;
+    this.logicFrameRateValue = options.logicFrameRate ?? DEFAULT_LOGIC_FRAME_RATE;
     this.gameClock = new VirtualClock();
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
     // 应用文本走设置页选择的统一字号，Symbian 系统页面用紧凑档避免超出固定栏高。
@@ -335,6 +342,11 @@ export class OsHost {
     return this.gameSpeedValue;
   }
 
+  /** 当前逻辑帧率档位（Hz）。 */
+  get logicFrameRate(): LogicFrameRate {
+    return this.logicFrameRateValue;
+  }
+
   /** 当前游戏虚拟时间（毫秒），供验收与调试读取（不触发推进）。 */
   virtualNow(): number {
     return this.gameClock.now();
@@ -418,6 +430,15 @@ export class OsHost {
   /** 切换游戏速度倍率：所有任务共用同一逻辑帧步进节奏，立即按新倍率运行。 */
   setGameSpeed(speed: GameSpeed): void {
     this.gameSpeedValue = speed;
+    this.needsPresent = true;
+  }
+
+  /** 切换逻辑帧率：重置累计并按当前时间重新起算节拍，避免突发补帧。 */
+  setLogicFrameRate(rate: LogicFrameRate): void {
+    if (this.logicFrameRateValue === rate) return;
+    this.logicFrameRateValue = rate;
+    this.lastTick = this.frame !== undefined ? performance.now() : 0;
+    this.stepAccumulator = 0;
     this.needsPresent = true;
   }
 
@@ -1004,25 +1025,28 @@ export class OsHost {
         this.onIfps?.(ifps);
       }
 
-      // 用时间累加把应用推进限制在 60Hz × 倍速：高刷新率屏幕/无节制 rAF 不会让
-      // 游戏逻辑跟着跑到 120/144Hz；倍速设置再按 1×/2× 显式放大逻辑帧率。
-      const delta = this.lastTick === 0 ? FRAME_MS : Math.min(100, now - this.lastTick);
+      // 用时间累加把应用推进限制在 60Hz：高刷新率屏幕/无节制 rAF 不会让
+      // 游戏逻辑跟着跑到 120/144Hz；逻辑帧率档位决定单步虚拟时间，倍速再放大每秒逻辑帧数。
+      const frameRate = this.logicFrameRateValue;
+      // lastTick 为 0 只表示首拍/恢复后的第一拍，按 0 真实时间累计，
+      // 不发放合成步长；切档时由 setter 对齐到当前时间。
+      const delta = this.lastTick === 0 ? 0 : now - this.lastTick;
       this.lastTick = now;
       if (!this.running || !this.session) {
         this.stepAccumulator = 0;
       } else {
-        const speed = this.gameSpeedValue;
-        // 倍速放大累计时间与每帧步数上限：每个逻辑帧推进固定虚拟时间 FRAME_MS。
-        this.stepAccumulator = Math.min(
-          FRAME_MS * MAX_STEPS_PER_FRAME * speed,
-          this.stepAccumulator + delta * speed,
+        const plan = planLogicSteps(
+          this.stepAccumulator,
+          delta,
+          frameRate,
+          this.gameSpeedValue,
         );
+        this.stepAccumulator = plan.accumulatorMs;
         let steps = 0;
         let appPainted = false;
-        while (this.stepAccumulator >= FRAME_MS && steps < MAX_STEPS_PER_FRAME * speed) {
-          this.stepAccumulator -= FRAME_MS;
+        while (steps < plan.steps) {
           steps += 1;
-          this.gameClock.advance(FRAME_MS);
+          this.gameClock.advance(plan.stepMs);
           let alive: boolean;
           const currentSession = this.session;
           try {

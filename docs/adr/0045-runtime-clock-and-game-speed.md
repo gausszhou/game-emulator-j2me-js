@@ -2,6 +2,7 @@
 
 - 状态：接受
 - 日期：2026-12-19
+- 修订：固定 1/60 秒逻辑步长与「仅 1×/2×」的假设由 [ADR-0046](./0046-logic-frame-rate-tiers.md) 扩展为可切换逻辑帧率档位，倍速语义不变。
 - 关联：修订 [ADR-0040](./0040-interpreter-hotpath-and-frame-budget.md) 的「每 rAF 一次多切片」节奏、
   延续 [ADR-0003](./0003-explicit-stack-cooperative-scheduling.md) 与
   [ADR-0015](./0015-symbian-shell-and-ams.md)

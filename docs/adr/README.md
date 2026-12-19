@@ -49,6 +49,7 @@
 | [ADR-0043](./0043-webgl1-shared-context-and-pixel-source.md) | WebGL1 共享上下文 GPU 后端（GLSL ES 1.00 变体/打包 uniform/VAO 回退）、直接合成与像素权威源直传，新增只读渲染统计 | 接受 |
 | [ADR-0044](./0044-webgl2-rendering-pipeline-optimizations.md) | WebGL2 渲染管线分阶段优化：overlay 跳过/脏标记、`texStorage2D`、M3G 矩阵合并与状态/shader 缓存、Micro3D 单次 VBO 与零分配准备 | 接受 |
 | [ADR-0045](./0045-runtime-clock-and-game-speed.md) | 运行时时钟统一注入与 Web 游戏倍速：所有 Java 时间读 `Runtime.now()`，宿主虚拟时钟按逻辑帧推进，直接/OS 共用帧切片，1×/2× 仅靠逻辑帧数缩放 | 接受（修订 ADR-0040 帧节奏） |
+| [ADR-0046](./0046-logic-frame-rate-tiers.md) | 逻辑帧率档位与倍速正交：10–60 Hz 档位决定单步虚拟时间，倍速放大每秒逻辑帧数，直接/OS 共用 `planLogicSteps` 节拍规划 | 接受（修订 ADR-0045 固定 1/60 假设） |
 
 ## 写作约定
 

@@ -16,6 +16,7 @@ import type { AudioStyle } from "./emulator/audio.ts";
 import type { FontRenderMode } from "./emulator/fontRender.ts";
 import type { FontSize } from "./emulator/fontSize.ts";
 import type { GameSpeed } from "./emulator/gameSpeed.ts";
+import type { LogicFrameRate } from "./emulator/logicFrameRate.ts";
 import {
   initialEmulatorMode,
   modeSwitchUrl,
@@ -128,6 +129,8 @@ const {
   setFontSize,
   gameSpeed,
   setGameSpeed,
+  logicFrameRate,
+  setLogicFrameRate,
   deviceProfile,
   setDeviceProfile,
   keyDown,
@@ -192,6 +195,11 @@ function applyFontSize(size: FontSize): void {
 function applyGameSpeed(speed: GameSpeed): void {
   setGameSpeed(speed);
   osHost?.setGameSpeed(speed);
+}
+
+function applyLogicFrameRate(rate: LogicFrameRate): void {
+  setLogicFrameRate(rate);
+  osHost?.setLogicFrameRate(rate);
 }
 
 /**
@@ -525,6 +533,7 @@ onMounted(async () => {
       fontRenderMode: fontRenderMode.value,
       fontSize: fontSize.value,
       gameSpeed: gameSpeed.value,
+      logicFrameRate: logicFrameRate.value,
       deviceProfile: deviceProfile.value,
       rendererMode: rendererMode.value,
       onIfps: (value) => {
@@ -793,6 +802,7 @@ function onWindowDrop(event: DragEvent): void {
       :font-render-mode="fontRenderMode"
       :font-size="fontSize"
       :game-speed="gameSpeed"
+      :logic-frame-rate="logicFrameRate"
       :zoom="zoom"
       :device-profile="deviceProfile"
       :open="settingsOpen"
@@ -803,6 +813,7 @@ function onWindowDrop(event: DragEvent): void {
       @update:font-render-mode="applyFontRenderMode"
       @update:font-size="applyFontSize"
       @update:game-speed="applyGameSpeed"
+      @update:logic-frame-rate="applyLogicFrameRate"
       @update:mode="applyEmulatorMode"
       @update:zoom="applyZoom"
       @update:device-profile="applyDeviceProfile"

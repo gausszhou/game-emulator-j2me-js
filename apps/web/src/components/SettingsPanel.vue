@@ -5,6 +5,7 @@ import { EMULATOR_MODES, type EmulatorMode } from "../emulator/emulatorMode.ts";
 import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.ts";
 import { FONT_SIZES, type FontSize } from "../emulator/fontSize.ts";
 import { GAME_SPEEDS, type GameSpeed } from "../emulator/gameSpeed.ts";
+import { LOGIC_FRAME_RATES, type LogicFrameRate } from "../emulator/logicFrameRate.ts";
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 import { RENDERER_MODES, type RendererMode } from "../emulator/rendererMode.ts";
 import { DEVICE_PROFILES } from "../emulator/deviceProfile.ts";
@@ -19,6 +20,7 @@ const props = defineProps<{
   fontRenderMode: FontRenderMode;
   fontSize: FontSize;
   gameSpeed: GameSpeed;
+  logicFrameRate: LogicFrameRate;
   zoom: number;
   deviceProfile: string;
   showHits: boolean;
@@ -33,6 +35,7 @@ const emit = defineEmits<{
   "update:fontRenderMode": [value: FontRenderMode];
   "update:fontSize": [value: FontSize];
   "update:gameSpeed": [value: GameSpeed];
+  "update:logicFrameRate": [value: LogicFrameRate];
   "update:zoom": [value: number];
   "update:deviceProfile": [value: string];
   "update:showHits": [value: boolean];
@@ -81,6 +84,10 @@ function selectFontSize(size: FontSize): void {
 
 function selectGameSpeed(speed: GameSpeed): void {
   emit("update:gameSpeed", speed);
+}
+
+function selectLogicFrameRate(rate: LogicFrameRate): void {
+  emit("update:logicFrameRate", rate);
 }
 
 function selectZoom(level: number): void {
@@ -237,6 +244,23 @@ function toggleShowFps(): void {
           </div>
         </div>
         <p class="settings__hint">2× 会以两倍速推进游戏逻辑、定时器与等待，实际帧率仍受宿主刷新率限制。</p>
+        <div class="settings__row">
+          <span>逻辑帧率</span>
+          <div class="settings__group" role="group" aria-label="逻辑帧率">
+            <button
+              v-for="rate in LOGIC_FRAME_RATES"
+              :key="rate.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': props.logicFrameRate === rate.id }"
+              :aria-pressed="props.logicFrameRate === rate.id"
+              @click="selectLogicFrameRate(rate.id)"
+            >
+              {{ rate.label }}
+            </button>
+          </div>
+        </div>
+        <p class="settings__hint">逻辑帧率决定每个逻辑帧推进的虚拟时间（10–20 Hz 接近早期 Java 手机）；仅影响按帧计时的游戏节奏，可与倍速叠加。</p>
         <div class="settings__row">
           <span id="show-fps-label">显示 FPS</span>
           <button

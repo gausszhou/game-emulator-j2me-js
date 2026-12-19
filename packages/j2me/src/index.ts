@@ -15,11 +15,16 @@ export { Attributes } from "./manifest/Attributes.ts";
 export { Suite } from "./midlet/Suite.ts";
 export type { MidletInfo } from "./midlet/Suite.ts";
 export {
+  DEFAULT_LOGIC_FPS,
   FRAME_MS,
   FRAME_RUN_BUDGET_MS,
+  MAX_FRAME_DELTA_MS,
   MAX_FRAME_SLICES,
   MAX_STEPS_PER_FRAME,
+  logicFrameMs,
+  planLogicSteps,
   runFrameSlices,
+  type LogicStepPlan,
 } from "./framePacing.ts";
 
 /* MIDP 类库透传：`j2me` 是平台的单一入口，宿主只依赖它。 */

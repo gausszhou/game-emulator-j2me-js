@@ -6,8 +6,7 @@ import {
   Jar,
   Suite,
   diagnostics,
-  FRAME_MS,
-  MAX_STEPS_PER_FRAME,
+  planLogicSteps,
   runFrameSlices,
   type DeviceProfile,
 } from "@gausszhou/j2me";
@@ -20,6 +19,11 @@ import {
 } from "./fontRender.ts";
 import { loadFontSize, saveFontSize, type FontSize } from "./fontSize.ts";
 import { loadGameSpeed, saveGameSpeed, type GameSpeed } from "./gameSpeed.ts";
+import {
+  loadLogicFrameRate,
+  saveLogicFrameRate,
+  type LogicFrameRate,
+} from "./logicFrameRate.ts";
 import { VirtualClock } from "./virtualClock.ts";
 import {
   resolveScreenSize,
@@ -108,6 +112,7 @@ export function useEmulator(
   const fontRenderMode = ref<FontRenderMode>(loadFontRenderMode());
   const fontSize = ref<FontSize>(loadFontSize());
   const gameSpeed = ref<GameSpeed>(loadGameSpeed());
+  const logicFrameRate = ref<LogicFrameRate>(loadLogicFrameRate());
   /** 游戏虚拟时钟：只在逻辑帧推进，Thread.sleep / 定时器 / 时间 API 都读它。 */
   const gameClock = new VirtualClock();
   const startupParams = new URLSearchParams(window.location.search);
@@ -132,7 +137,7 @@ export function useEmulator(
   let frameCount = 0;
   let paintedCount = 0;
   let fpsWindowStart = performance.now();
-  /** 逻辑帧累计：真实 delta × 倍速，每满 FRAME_MS 推进一步。 */
+  /** 逻辑帧累计：真实 delta × 倍速，每满一个逻辑帧步长推进一步。 */
   let lastTick = 0;
   let stepAccumulator = 0;
   let listenersAttached = false;
@@ -193,6 +198,9 @@ export function useEmulator(
       },
       get gameSpeed() {
         return gameSpeed.value;
+      },
+      get logicFrameRate() {
+        return logicFrameRate.value;
       },
       virtualNow: () => gameClock.now(),
       get screenSize() {
@@ -400,20 +408,19 @@ export function useEmulator(
       lastTick = 0;
       stepAccumulator = 0;
     } else {
-      const delta = lastTick === 0 ? FRAME_MS : Math.min(100, now - lastTick);
+      const frameRate = logicFrameRate.value;
+      // lastTick 为 0 只表示首拍/恢复后的第一拍，按 0 真实时间累计，
+      // 不发放合成步长；切档时由 setter 对齐到当前时间。
+      const delta = lastTick === 0 ? 0 : now - lastTick;
       lastTick = now;
-      const speed = gameSpeed.value;
-      // 倍速通过每秒执行更多逻辑帧实现；每个逻辑帧推进固定虚拟时间。
-      stepAccumulator = Math.min(
-        FRAME_MS * MAX_STEPS_PER_FRAME * speed,
-        stepAccumulator + delta * speed,
-      );
+      // 逻辑帧率决定单步虚拟时间；倍速只放大每秒执行的逻辑帧数。
+      const plan = planLogicSteps(stepAccumulator, delta, frameRate, gameSpeed.value);
+      stepAccumulator = plan.accumulatorMs;
       let steps = 0;
       let painted = false;
-      while (stepAccumulator >= FRAME_MS && steps < MAX_STEPS_PER_FRAME * speed) {
-        stepAccumulator -= FRAME_MS;
+      while (steps < plan.steps) {
         steps += 1;
-        gameClock.advance(FRAME_MS);
+        gameClock.advance(plan.stepMs);
         try {
           host.dispatchEvents(interpreter);
           runFrameSlices(interpreter);
@@ -593,6 +600,15 @@ export function useEmulator(
     if (gameSpeed.value === speed) return;
     gameSpeed.value = speed;
     saveGameSpeed(speed);
+  }
+
+  /** 切换逻辑帧率：改变单步虚拟时间，重置累计并按当前时间重新起算节拍。 */
+  function setLogicFrameRate(rate: LogicFrameRate): void {
+    if (logicFrameRate.value === rate) return;
+    logicFrameRate.value = rate;
+    saveLogicFrameRate(rate);
+    lastTick = loopStarted ? performance.now() : 0;
+    stepAccumulator = 0;
   }
 
   /** 字体切换后重画当前 Displayable（暂停/静态标题页同样立即生效）。 */
@@ -1052,6 +1068,7 @@ export function useEmulator(
     fontRenderMode,
     fontSize,
     gameSpeed,
+    logicFrameRate,
     screenSize,
     deviceProfile,
     canvasStyle,
@@ -1068,6 +1085,7 @@ export function useEmulator(
     setFontRenderMode,
     setFontSize,
     setGameSpeed,
+    setLogicFrameRate,
     setDeviceProfile,
     cycleZoom,
     resetZoom,
