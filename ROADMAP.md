@@ -63,8 +63,9 @@ sha256（顺序同上）：`a0d153bc06d8…` / `2d871f9ccb28…` / `f432cba0fa78
 
 这份画像直接决定了下面的优先级；各阶段里标了「首批目标」的条目就是按它排的。
 
-**安全边界**（ADR-0004）：JAR 视为不可信输入——不解压到文件系统、不访问网络、不 `eval` / `new Function`、
-不加载本地原生代码；任何时候给单帧设指令预算，防止死循环卡死宿主。
+**安全边界**（ADR-0004，网络边界经 ADR-0048/0049 修订）：JAR 视为不可信输入——不解压到文件系统、
+不 `eval` / `new Function`、不加载本地原生代码；网络仅在宿主显式注入后端并按套件授权后可用，
+未注入时仍不可访问；任何时候给单帧设指令预算，防止死循环卡死宿主。
 
 ---
 
@@ -743,7 +744,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 | 方向 | 内容 | 前置 |
 |---|---|---|
-| 网络 | 阶段 0–2 已实现：GCF 接口形状、JVM 原生异步等待/恢复（ADR-0047）、PAL `NetworkBackend` 与 MIDP HTTP/HTTPS 状态机（ADR-0048）；待接入浏览器/代理适配器、按套件授权界面、流式传输与其余 GCF 协议 | M6 |
+| 网络 | 阶段 0–3 已实现：GCF 接口形状、JVM 原生异步等待/恢复（ADR-0047）、PAL `NetworkBackend` 与 MIDP HTTP/HTTPS 状态机（ADR-0048）、浏览器适配器/代理、按套件授权与管理、资源限制与清理（ADR-0049）；待推进流式传输、其余 GCF 协议、`HttpsConnection.getSecurityInfo` 证书信息与本地 HTTP 人工验收 | M6 |
 | 存档快照 | JVM 对象图序列化（暂停/恢复），替代 RMS-only | M5 |
 | 性能 | 热路径 AOT 到 Wasm，或字节码 → 闭包编译（不用 eval） | M2 基准不达标时 |
 | 文件 | JSR-75 FileConnection 映射到宿主虚拟盘（已实现：PAL `FileStorage` + 浏览器 localStorage 适配器，见 ADR-0021） | M6 |
@@ -945,10 +946,11 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
 5. JSR-75/82/120/135/256 的离线基础能力已实现（阶段 8 与 12，ADR-0021～0024）；
    GCF 接口与 HTTP 常量/方法形状已补齐，JVM 原生异步等待与 MIDP HTTP/HTTPS 状态机已接入
-   PAL `NetworkBackend`（ADR-0047/0048 阶段 1–2）；默认宿主尚未注入网络后端，
-   `Connector` 仍抛 `ConnectionNotFoundException`；
+   PAL `NetworkBackend`（ADR-0047/0048 阶段 1–2）；浏览器宿主已默认接入网络适配器与按套件
+   授权（ADR-0049），未注入后端的宿主或 `network: false` 时 `Connector` 仍抛 `ConnectionNotFoundException`；
    PIM 的完整时区/重复规则与扩展字段、Web Bluetooth GATT 通知同步流与 M3D 未公开资源字段仍未实现。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用，会延长对象寿命）。
-8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`）；接入真实网络前 `Connector` 仍立即抛异常，
-   离线可玩，但排行榜/联网类功能不可用。
+8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`）；浏览器宿主默认接入网络
+   并按套件授权（ADR-0049），但未注入网络的宿主仍立即抛异常，且这些旧网关本身多在离线环境不可达，
+   排行榜/联网类功能仍可能失败。

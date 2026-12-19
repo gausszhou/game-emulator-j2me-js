@@ -52,6 +52,7 @@
 | [ADR-0046](./0046-logic-frame-rate-tiers.md) | 逻辑帧率档位与倍速正交：10–60 Hz 档位决定单步虚拟时间，倍速放大每秒逻辑帧数，直接/OS 共用 `planLogicSteps` 节拍规划 | 接受（修订 ADR-0045 固定 1/60 假设） |
 | [ADR-0047](./0047-async-native-wait-and-resume.md) | 原生方法的协作式异步等待与恢复：等待描述符、线程挂起/调度器恢复、取消，以及嵌套原生回调不得挂起 | 接受（扩展 ADR-0003） |
 | [ADR-0048](./0048-network-transport-and-authorization.md) | 真实 HTTP 经 PAL 注入与按套件授权：默认关闭、`NetworkBackend`、授权界面、整包缓冲与分阶段落地 | 接受（修订 ADR-0001 / ADR-0004 的网络边界） |
+| [ADR-0049](./0049-browser-network-adapter-and-grants.md) | 浏览器网络适配器与按套件授权：可取消授权、会话关闭钩子、代理契约、默认限制与授权持久化 | 接受（落实 ADR-0048 阶段 3–4，扩展 ADR-0047 的取消路径） |
 
 ## 写作约定
 

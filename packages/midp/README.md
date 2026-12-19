@@ -98,8 +98,10 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 - 核心不内置字形数据：宿主需调用 `Font.setTextPainter()` 注入绘制器（Web 端默认使用 Ark Pixel 点阵字体，可切换浏览器字体）；未注入时只保留占位度量且不绘制文字；
 - RMS 容量上限 1MB；`RecordStore` 按同步 API 语义实现，监听器同步回调；
 - `Connector`（网络）已实现 MIDP 2.0 GCF 接口、HTTP/HTTPS 状态机与整包缓冲流，
-  经 PAL `HostServices.network` 注入并默认关闭；未注入后端时 `open` 仍立即失败，
-  浏览器适配器与按套件授权界面待接入（ADR-0047/0048）；
+  经 PAL `HostServices.network` 注入；未注入后端时 `open` 仍立即失败。浏览器宿主已默认
+  接入适配器、按套件/按 origin 授权与受控 CORS 代理（ADR-0049），支持授权取消与
+  `DisplayHost` 会话关闭清理；`HttpsConnection.getSecurityInfo` 暂无证书信息，流式传输、
+  `socket://`/`ssl://`/`datagram://`/`comm:` 与 cookie jar 仍未实现；
 - 视频编解码与真实摄像头/麦克风由宿主 `MediaBackend` 注入，核心不内置编解码器；
 - 蓝牙/传感器/WMA 真实硬件能力由宿主 `HostServices` 注入，默认走无硬件/本地回环降级；
 - PIM 支持联系人/事件/待办（vCard/vCalendar 与 `PimStorage` 持久化）；完整时区/重复规则、扩展字段与其他串行格式未实现；

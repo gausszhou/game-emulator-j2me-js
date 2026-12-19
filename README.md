@@ -154,9 +154,9 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **RMS**：记录读写/删除、`RecordEnumeration`（含 `RecordFilter` / `RecordComparator` 回调）、`RecordStore.listRecordStores`、localStorage 持久化；
 - **media**：`Player` 状态机、WAV（PCM 8/16/24/32-bit、float、A-law/μ-law、IMA ADPCM）、MIDI、TTL 音序、`Tempo/Pitch/Rate/MIDIControl`，以及经宿主解码的 MP3/AAC/Ogg 等编码音频；`VideoControl` 支持宿主帧实时覆盖显示与截图、`RecordControl` 支持录制写入；
 - **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `DeviceControl`）、`com.nokia.mid.sound.Sound`（TTL/WAV 播放）、Sprint `Clip`/`Player`、Samsung `AudioClip`/`Vibration`/`LCDLight`/`SM`/`SMS` 等。
-- **可选包**：JSR-75 FileConnection 虚拟盘（含目录元数据）与 PIM 联系人/事件/待办（vCard/vCalendar）、JSR-82 蓝牙、JSR-120/205 WMA（含 `sms://`/`mms://`/`cbs://` 地址端口路由、MMS/CBS 限制与 MultipartMessage 透传）、JSR-256 Sensor；真实硬件/运营商能力经 PAL `HostServices` 由宿主注入，Web 宿主默认映射 DeviceMotion/DeviceOrientation 传感器、`getUserMedia` 摄像头采集与已授权 Web Bluetooth 设备（权限按需/用户手势触发）。
+- **网络**：MIDP `Connector` 的 HTTP/HTTPS、原生异步等待/取消（ADR-0047）、PAL `NetworkBackend` 与按套件授权（ADR-0048/0049）；Web 宿主默认接入浏览器适配器与受控 CORS 代理，按套件、按 origin 询问授权，并在设置页管理/撤销持久授权。
 
-未实现/受限：真实网络默认关闭（GCF/HTTP 接口、PAL `NetworkBackend` 与 MIDP HTTP/HTTPS 状态机已实现；需宿主注入后端并授权，浏览器默认适配器与授权界面尚未接入，此时 `Connector` 仍立即失败）、PIM 完整时区/重复规则与扩展字段、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
+未实现/受限：未注入 `HostServices.network` 的宿主（或显式 `network: false`）仍保持默认关闭、`Connector` 立即失败；`HttpsConnection.getSecurityInfo` 暂无证书信息，流式传输、`socket://`/`ssl://`/`datagram://`/`comm:` 与 cookie jar 未实现；浏览器直连跨源受 CORS 限制，需按 [docs/network-proxy.md](./docs/network-proxy.md) 配置代理。其余受限项：PIM 完整时区/重复规则与扩展字段、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
 详见 [COMPATIBILITY.md](./COMPATIBILITY.md) 与 [ROADMAP.md](./ROADMAP.md)。
 
 ## 规范用例
@@ -201,7 +201,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 
 - [路线图 ROADMAP](./ROADMAP.md) · [术语表 CONTEXT](./CONTEXT.md) · [兼容性 COMPATIBILITY](./COMPATIBILITY.md) · [更新日志 CHANGELOG](./CHANGELOG.md)
 - [class 文件速查](./docs/ClassFile.md) · [MIDP 速查](./docs/MIDP.md) · [ADR 索引](./docs/adr/README.md)
-- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0048](./docs/adr/0048-network-transport-and-authorization.md)
+- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0049](./docs/adr/0049-browser-network-adapter-and-grants.md)
 
 ## 参考规范
 

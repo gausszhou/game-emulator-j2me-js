@@ -7,6 +7,19 @@
 
 ## [Unreleased] 未发布
 
+### Added 新增
+
+- **浏览器网络适配器与按套件授权（ADR-0048/0049 阶段 3）**：
+  Web 宿主默认接入 `NetworkBackend`，首次访问 `http`/`https` 时按套件、按 origin 询问授权
+  （仅本次 / 本次运行 / 始终允许此主机 / 拒绝）；设置页可配置受控 CORS 代理
+  （`?netProxy=` > `localStorage` > `VITE_NETWORK_PROXY`）并查看、撤销持久授权；
+  默认禁止回环/私网目标（可由宿主选项或 `VITE_NETWORK_ALLOW_PRIVATE` 显式放行），
+  响应 8 MiB / 请求体 1 MiB / 每套件并发 4 / 全局并发 16 / 30s 超时，超并发 FIFO 排队；
+  卸载与撤销会取消未决授权和在途请求。代理契约与部署要求见 `docs/network-proxy.md`。
+- **可取消的网络授权等待与会话关闭钩子**：`NetworkBackend.authorize` 返回可取消的授权操作，
+  `NetworkBackend` 增加可选 `close()`；`DisplayHost` 在 `shutdown` 与 MIDlet 自毁时通知网络后端
+  取消未决授权/在途请求并清理会话授权（ADR-0049）。
+
 ### Fixed 修复
 
 - **隐藏 Canvas2D 回读告警**：浏览器宿主的主隐藏 canvas 仍关闭 `willReadFrequently` 走 GPU 路径，

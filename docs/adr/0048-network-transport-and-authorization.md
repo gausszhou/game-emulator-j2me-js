@@ -94,8 +94,8 @@ JAR 仍视为不可信输入：不因联网支持而允许任意访问宿主资�
 | 0（已完成） | 补 `HttpConnection` 常量与缺失方法、`HttpsConnection` / `SecurityInfo`、`pki.Certificate` / `CertificateException`、其余 GCF 接口形状与继承关系；默认行为不变 |
 | 1（已完成） | 按 ADR-0047 实现原生异步等待、取消与恢复；用假操作测试成功/失败/取消/中断/销毁 |
 | 2（已完成） | `pal.NetworkBackend` 与 MIDP HTTP/HTTPS 状态机；整包缓冲；假后端覆盖协议、URL、头、异常 |
-| 3 | 浏览器 `fetch` 适配器、按应用授权界面、同源/CORS 代理部署文档与诊断 |
-| 4 | 大小/并发/超时/关闭加固；本地 HTTP 人工验收；兼容性与发行说明 |
+| 3（已完成） | 浏览器 `fetch` 适配器、按应用授权界面、同源/CORS 代理部署文档与诊断；实现细节见 [ADR-0049](./0049-browser-network-adapter-and-grants.md) |
+| 4（部分完成） | 大小/并发/超时/关闭加固与兼容性说明已落地；本地 HTTP 人工验收、流式传输与其余 GCF 协议继续留在后续阶段 |
 
 ## 后果
 

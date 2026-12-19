@@ -18,7 +18,7 @@ J2ME 模拟器的 **平台抽象层（PAL）**：宿主必须实现的最小能�
 | `RecordStorage` | RMS 持久化：`load` / `save` / `remove` / `list` | 内存存档，刷新即丢 |
 | `FileStorage` | JSR-75 虚拟盘持久化：`load` / `save` / `remove`（按命名空间保存 `PersistedFileSystem` 快照，含目录元数据） | 内存虚拟盘，刷新即丢 |
 | `PimStorage` | JSR-75 PIM 持久化：`load` / `save` / `remove`（一个命名空间内的联系人 / 事件 / 待办快照） | 内存 PIM 库，刷新即丢 |
-| `HostServices` | 可选硬件/服务注入：`bluetooth?`（`BluetoothBackend`）、`sensor?`（`SensorProvider`）、`messaging?`（`MessagingGateway`，含 Multipart parts / 协议与端口）、`media?`（`MediaBackend`，视频帧/截图/生命周期/采集/录制） | 离线安全降级（无蓝牙/传感器、WMA 本地回环、录制回退源数据） |
+| `HostServices` | 可选硬件/服务注入：`bluetooth?`（`BluetoothBackend`）、`sensor?`（`SensorProvider`）、`messaging?`（`MessagingGateway`，含 Multipart parts / 协议与端口）、`media?`（`MediaBackend`，视频帧/截图/生命周期/采集/录制）、`network?`（`NetworkBackend`，完整 HTTP 请求 + 可取消授权 + 会话关闭钩子） | 离线安全降级（无蓝牙/传感器、WMA 本地回环、录制回退源数据、`http`/`https` 打开立即失败） |
 | `LogSink` | 诊断日志去处 | 打到 console |
 | `Platform` | 核心必需项的聚合：`screen` 加上可选的 `clock` / `audio` / `storage` / `log` | — |
 
@@ -79,6 +79,10 @@ src/
 - `PimStorage.save` 之后必须能 `load` 回来同一份 `PersistedPimStore` 快照——联系人
   在顶层 `categories` / `items`，事件与待办在可选 `events` / `todos`；二进制字段在
   快照中表示为字节数组 `number[]`，其余字段保持 JSON 可序列化。
+- `NetworkBackend.authorize` 返回 `NetworkAuthorization { decision, cancel }`；`cancel()`
+  必须让未决授权最终拒绝（ADR-0049）。`NetworkBackend.close?()` 在会话销毁时调用，
+  负责取消未决授权与在途请求并清理会话授权，必须幂等；取消后不能把迟到结果交回已结束
+  的会话。未注入 `network` 时保持默认关闭。
 
 ## 开发
 
@@ -95,5 +99,6 @@ pnpm --filter @gausszhou/j2me-pal build
 - [ADR-0005](../../docs/adr/0005-rgba-surface-bitmap-fonts.md)：RGBA surface 与字体策略
 - [ADR-0009](../../docs/adr/0009-rms-persistence.md) / [ADR-0021](../../docs/adr/0021-virtual-file-storage.md) / [ADR-0022](../../docs/adr/0022-pim-contact-storage.md) / [ADR-0023](../../docs/adr/0023-pim-host-persistence.md)：存储适配器
 - [ADR-0012](../../docs/adr/0012-split-jvm-package.md)：内核与类库的拆分
+- [ADR-0047](../../docs/adr/0047-async-native-wait-and-resume.md) / [ADR-0048](../../docs/adr/0048-network-transport-and-authorization.md) / [ADR-0049](../../docs/adr/0049-browser-network-adapter-and-grants.md)：原生异步等待、网络传输与浏览器适配
 - [ADR-0024](../../docs/adr/0024-optional-host-services.md) / [ADR-0029](../../docs/adr/0029-browser-host-services-and-service-details.md)：可选宿主服务
 - [ADR-0033](../../docs/adr/0033-gpu-overlay-and-host-owned-canvas.md) / [ADR-0036](../../docs/adr/0036-browser-2d-hidden-canvas2d-backend.md) / [ADR-0038](../../docs/adr/0038-rendering-pipeline-optimizations.md)：透明叠加层与隐藏 Canvas2D 按需回读
