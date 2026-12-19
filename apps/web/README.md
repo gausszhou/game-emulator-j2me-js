@@ -19,7 +19,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 运行 | `requestAnimationFrame` 驱动解释器，固定字节码预算，事件在拍间统一派发；设置面板「逻辑帧率」可在 10 / 15 / 20 / 30 / 50 / 60 Hz 间切换（默认 60 Hz，决定每步虚拟时间，10–20 Hz 接近早期手机节奏），「游戏速度」可在 1×（默认）/ 2× 间切换（放大每秒逻辑帧数，不改变单步时间）；宿主虚拟时钟由逻辑帧推进，`Thread.sleep`/定时器/时间 API 共用该虚拟时钟（直接模式与 OS 模式一致） |
 | 上屏 | 浏览器 2D 路径把 LCDUI `Graphics` 绘制到隐藏 Canvas2D（每块 Surface/Image 一块 canvas），可见 canvas 一次 `drawImage` 上屏；OS 模式无滤镜直接复用隐藏 canvas 给 zrender；可选 WebGL2 / WebGL1 零拷贝纹理上传 + shader LCD 滤镜；设置面板可在 Canvas2D / WebGL1 / WebGL2 间即时切换并持久化，未设置默认 Canvas2D |
 | 输入 | 键盘 / 触屏 / Gamepad，映射可编辑并持久化，折算成 MIDP 键码 |
-| 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |
+| 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext`；设置面板可选音频风格：现代 / 复古 / 8Bit / NES / GBA |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
 | 观测 | 设置面板可开启 `FPS` 浮层（默认关闭），开启后在页面左上角只显示模拟器真实绘制帧率（IFPS），机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag`；设置面板「调试 → vConsole 调试面板」可按需开启 vConsole（默认关闭、动态加载、开关持久化到 `j2me:show-vconsole`） |

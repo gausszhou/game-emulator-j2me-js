@@ -51,14 +51,16 @@ export interface GainLike {
 /** 同时存在的音效上限：超过就丢掉最老的，避免连续 `playTone` 把节点堆爆。 */
 const MAX_SFX = 12;
 
-/** 音频风格：现代（高保真 WebAudio）、复古（功能机合弦）、8Bit（芯片音乐）。 */
-export type AudioStyle = "modern" | "retro" | "8bit";
+/** 音频风格：现代、复古、8Bit、NES、GBA。 */
+export type AudioStyle = "modern" | "retro" | "8bit" | "nes" | "gba";
 
 /** UI 与持久化共用的风格列表。 */
 export const AUDIO_STYLES: ReadonlyArray<{ id: AudioStyle; label: string }> = [
   { id: "modern", label: "现代" },
   { id: "retro", label: "复古" },
   { id: "8bit", label: "8Bit" },
+  { id: "nes", label: "NES" },
+  { id: "gba", label: "GBA" },
 ];
 
 const AUDIO_STYLE_KEY = "j2me:audio-style";
@@ -147,12 +149,15 @@ interface AudioStyleProfile {
 }
 
 /**
- * 三套声音风格。
+ * 五套声音风格。
  *
  * - 现代：保留宽频 PCM 与原有的方波/三角波/锯齿波配器；
  * - 复古：模拟 2000 年代功能机的单声道合弦，三角波低音 + 方波中高音，
  *   PCM 降到 22.05kHz / 12bit；
  * - 8Bit：芯片音乐，全部方波 + 线性衰减包络，PCM 降到 11.025kHz / 4bit。
+ * - NES：2A03 式配器，三角波低音 + 方波中音 + 锯齿波高音，线性衰减包络，
+ *   PCM 降到 11.025kHz / 4bit；
+ * - GBA：方波/三角波混合配器与 8bit PCM，PCM 降到 32kHz / 8bit。
  */
 /** 现代风格的 GM 音色族 → 振荡器近似；让 program change 听得出变化。 */
 function modernMidiWave(pitch: number, program: number): string {
@@ -215,6 +220,31 @@ const STYLE_PROFILES: Record<AudioStyle, AudioStyleProfile> = {
     sfxDecay: true,
     pcmRateCap: 11025,
     pcmLevels: 7,
+    pcmNearest: true,
+  },
+  nes: {
+    midiWave: (pitch, _program) => (pitch < 48 ? "triangle" : pitch < 72 ? "square" : "sawtooth"),
+    midiAttack: 0.002,
+    midiPeak: 0.1,
+    midiLinearDecay: true,
+    sfxWave: "square",
+    sfxPeak: 0.14,
+    sfxDecay: true,
+    pcmRateCap: 11025,
+    pcmLevels: 15,
+    pcmNearest: true,
+  },
+  gba: {
+    midiWave: (pitch, program) =>
+      program >= 64 ? "triangle" : pitch < 48 ? "triangle" : "square",
+    midiAttack: 0.003,
+    midiPeak: 0.11,
+    midiLinearDecay: false,
+    sfxWave: "triangle",
+    sfxPeak: 0.11,
+    sfxDecay: false,
+    pcmRateCap: 32768,
+    pcmLevels: 127,
     pcmNearest: true,
   },
 };

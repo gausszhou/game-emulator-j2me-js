@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **NES / GBA 音频风格**：设置面板「音效设置 → 音频风格」新增 `NES` 与 `GBA` 两档，
+  与现有现代 / 复古 / 8Bit 一样作用于 MIDI 配器、音效波形与 PCM 重采样/量化，
+  选择持久化到 `localStorage` 的 `j2me:audio-style`。
 - **vConsole 调试面板**：设置面板新增「调试 → vConsole 调试面板」开关，默认关闭；开启时按需加载
   `vconsole` 并在页面内显示日志 / 网络 / 元素面板，关闭后隐藏面板与悬浮按钮，选择持久化到
   `localStorage` 的 `j2me:show-vconsole`（亦可用 `?vconsole` 临时开启）。

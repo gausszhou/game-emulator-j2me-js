@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MidiSong } from "@gausszhou/j2me";
 import {
+  AUDIO_STYLES,
   type AudioBufferLike,
   type AudioBufferSourceLike,
   type AudioContextLike,
@@ -243,6 +244,79 @@ describe("BrowserAudio 的音频风格", () => {
     // 默认产品风格是 8Bit；这一组测试验证各风格之间的相对行为，从 modern 开始。
     audio = new BrowserAudio(() => context, "modern");
     vi.useFakeTimers();
+  });
+
+  it("音频风格列表包含现代、复古、8Bit、NES 与 GBA", () => {
+    expect(AUDIO_STYLES.map((item) => item.id)).toEqual([
+      "modern",
+      "retro",
+      "8bit",
+      "nes",
+      "gba",
+    ]);
+    expect(AUDIO_STYLES.slice(-2).map((item) => item.label)).toEqual(["NES", "GBA"]);
+  });
+
+  it("NES 风格：三角低音、方波中音、锯齿高音，PCM 降到 11.025kHz / 4bit", () => {
+    audio.setStyle("nes");
+    expect(audio.audioStyle).toBe("nes");
+    const tune = {
+      notes: [
+        { at: 0, duration: 100, pitch: 36, velocity: 100, program: 0, channel: 0 },
+        { at: 100, duration: 100, pitch: 60, velocity: 100, program: 0, channel: 0 },
+        { at: 200, duration: 100, pitch: 84, velocity: 100, program: 0, channel: 0 },
+      ],
+      duration: 300,
+      channelVolume: [100],
+    } as unknown as MidiSong;
+    audio.playMidi(tune, false);
+    expect(context.oscillators.map((oscillator) => oscillator.type)).toEqual([
+      "triangle",
+      "square",
+      "sawtooth",
+    ]);
+    audio.playBeep(440, 100, 80);
+    expect(context.oscillators[3]!.type).toBe("square");
+
+    const samples = new Float32Array(4416);
+    for (let i = 0; i < samples.length; i += 1) samples[i] = Math.sin(i / 7) * 0.9;
+    audio.playPcm(samples, 44100, false);
+    const buffer = context.buffers[0]!;
+    expect(buffer.sampleRate).toBe(11025);
+    expect(buffer.length).toBe(1104);
+    for (const value of buffer.data) {
+      expect(Math.abs(value * 15 - Math.round(value * 15))).toBeLessThan(1e-5);
+    }
+  });
+
+  it("GBA 风格：常规方波、高 program 三角波，PCM 降到 32kHz / 8bit", () => {
+    audio.setStyle("gba");
+    expect(audio.audioStyle).toBe("gba");
+    const tune = {
+      notes: [
+        { at: 0, duration: 100, pitch: 60, velocity: 100, program: 0, channel: 0 },
+        { at: 100, duration: 100, pitch: 60, velocity: 100, program: 64, channel: 0 },
+      ],
+      duration: 200,
+      channelVolume: [100],
+    } as unknown as MidiSong;
+    audio.playMidi(tune, false);
+    expect(context.oscillators.map((oscillator) => oscillator.type)).toEqual([
+      "square",
+      "triangle",
+    ]);
+    audio.playBeep(440, 100, 80);
+    expect(context.oscillators[2]!.type).toBe("triangle");
+
+    const samples = new Float32Array(6554);
+    for (let i = 0; i < samples.length; i += 1) samples[i] = Math.sin(i / 9) * 0.9;
+    audio.playPcm(samples, 65536, false);
+    const buffer = context.buffers[0]!;
+    expect(buffer.sampleRate).toBe(32768);
+    expect(buffer.length).toBe(3277);
+    for (const value of buffer.data) {
+      expect(Math.abs(value * 127 - Math.round(value * 127))).toBeLessThan(1e-5);
+    }
   });
 
   it("复古风格：MIDI 低音三角波、中高音方波", () => {
