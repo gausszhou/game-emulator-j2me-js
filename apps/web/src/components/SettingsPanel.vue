@@ -122,7 +122,7 @@ function toggleShowVConsole(): void {
     <header class="settings__head">
       <div>
         <strong>设置</strong>
-        <p>运行模式、音效、画面、字体与按键响应显示。</p>
+        <p>运行模式、游戏、音效、画面、字体与按键响应显示。</p>
       </div>
       <button type="button" class="settings__close" aria-label="关闭设置" @click="close">✕</button>
     </header>
@@ -147,6 +147,44 @@ function toggleShowVConsole(): void {
           </div>
         </div>
         <p class="settings__hint">OS 模式进入 S60 外壳与待机界面；直接模式全屏运行 JAR。切换后页面会重新加载。</p>
+      </section>
+
+      <section class="settings__section">
+        <h3>游戏设置</h3>
+        <div class="settings__row">
+          <span>游戏速度</span>
+          <div class="settings__group" role="group" aria-label="游戏速度">
+            <button
+              v-for="speed in GAME_SPEEDS"
+              :key="speed.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': props.gameSpeed === speed.id }"
+              :aria-pressed="props.gameSpeed === speed.id"
+              @click="selectGameSpeed(speed.id)"
+            >
+              {{ speed.label }}
+            </button>
+          </div>
+        </div>
+        <p class="settings__hint">2× 会以两倍速推进游戏逻辑、定时器与等待，实际帧率仍受宿主刷新率限制。</p>
+        <div class="settings__row">
+          <span>逻辑帧率</span>
+          <div class="settings__group" role="group" aria-label="逻辑帧率">
+            <button
+              v-for="rate in LOGIC_FRAME_RATES"
+              :key="rate.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': props.logicFrameRate === rate.id }"
+              :aria-pressed="props.logicFrameRate === rate.id"
+              @click="selectLogicFrameRate(rate.id)"
+            >
+              {{ rate.label }}
+            </button>
+          </div>
+        </div>
+        <p class="settings__hint">逻辑帧率决定每个逻辑帧推进的虚拟时间（10–20 Hz 接近早期 Java 手机）；仅影响按帧计时的游戏节奏，可与倍速叠加。</p>
       </section>
 
       <section class="settings__section">
@@ -236,40 +274,6 @@ function toggleShowVConsole(): void {
             </button>
           </div>
         </div>
-        <div class="settings__row">
-          <span>游戏速度</span>
-          <div class="settings__group" role="group" aria-label="游戏速度">
-            <button
-              v-for="speed in GAME_SPEEDS"
-              :key="speed.id"
-              type="button"
-              class="settings__group-button"
-              :class="{ 'settings__group-button--active': props.gameSpeed === speed.id }"
-              :aria-pressed="props.gameSpeed === speed.id"
-              @click="selectGameSpeed(speed.id)"
-            >
-              {{ speed.label }}
-            </button>
-          </div>
-        </div>
-        <p class="settings__hint">2× 会以两倍速推进游戏逻辑、定时器与等待，实际帧率仍受宿主刷新率限制。</p>
-        <div class="settings__row">
-          <span>逻辑帧率</span>
-          <div class="settings__group" role="group" aria-label="逻辑帧率">
-            <button
-              v-for="rate in LOGIC_FRAME_RATES"
-              :key="rate.id"
-              type="button"
-              class="settings__group-button"
-              :class="{ 'settings__group-button--active': props.logicFrameRate === rate.id }"
-              :aria-pressed="props.logicFrameRate === rate.id"
-              @click="selectLogicFrameRate(rate.id)"
-            >
-              {{ rate.label }}
-            </button>
-          </div>
-        </div>
-        <p class="settings__hint">逻辑帧率决定每个逻辑帧推进的虚拟时间（10–20 Hz 接近早期 Java 手机）；仅影响按帧计时的游戏节奏，可与倍速叠加。</p>
         <div class="settings__row">
           <span id="show-fps-label">显示 FPS</span>
           <button
