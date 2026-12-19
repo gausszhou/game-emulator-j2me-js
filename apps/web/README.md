@@ -171,8 +171,9 @@ pnpm --filter @gausszhou/j2me-web typecheck
 pnpm test                        # 仓库根目录，包含 apps/web/test
 ```
 
-端到端验收在仓库根目录：`pnpm e2e:save-load`（存档 / 读档，不需要商业 ROM，
-CI 里也跑）、`node scripts/e2e-rbc-acceptance.mjs`（真实游戏进游戏验收）。
+端到端验收在仓库根目录由 `e2e/cli.mjs` 统一驱动：`pnpm e2e:no-rom`（不依赖商业 ROM，
+自动 build、启动静态服务与无头 Chrome，CI 里跑）、`pnpm e2e:rom`（真实 ROM 套件，
+缺 `.tmp/roms/` 默认跳过，`--strict` 视为失败）、`pnpm e2e`（全部）。
 
 ## 相关文档
 

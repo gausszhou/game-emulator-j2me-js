@@ -25,5 +25,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm bench
-      - run: pnpm e2e:save-load
       - run: pnpm build
+      - run: pnpm e2e:no-rom -- --skip-build

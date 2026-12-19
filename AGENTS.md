@@ -34,7 +34,10 @@ pnpm install --frozen-lockfile
 pnpm typecheck          # 所有 workspace 项目
 pnpm test               # Vitest 全量测试
 pnpm bench              # 解释器基准，同时校验返回值
-pnpm e2e:save-load      # 存档/读档跨进程验收（不依赖商业 ROM）
+pnpm e2e               # 一键跑全部 e2e（先不带 ROM，再带 ROM）
+pnpm e2e:no-rom        # 不带 ROM 的 e2e（自动 build、起服务与无头 Chrome）
+pnpm e2e:rom           # 带本地 .tmp/roms ROM 的 e2e（缺 ROM 会跳过，--strict 视为失败）
+pnpm e2e:save-load     # 仅存档/读档跨进程验收（不依赖商业 ROM 的快捷别名）
 pnpm build              # 各库类型产物 + web 静态站点
 pnpm dev                # 浏览器宿主 http://localhost:1648
 pnpm build:pages        # GitHub Pages 构建
@@ -62,10 +65,10 @@ pnpm vitest run packages/midp/test/font.test.ts
 2. `pnpm typecheck`
 3. `pnpm test`
 4. `pnpm bench`
-5. `pnpm e2e:save-load`
-6. `pnpm build`
+5. `pnpm build`
+6. `pnpm e2e:no-rom -- --skip-build`
 
-`tsconfig.base.json` 开启了 `strict`、`noUnusedLocals`、`noUnusedParameters`、`verbatimModuleSyntax`、`erasableSyntaxOnly`。提交前至少跑 `pnpm typecheck` 和 `pnpm test`；改动涉及交互/构建时再跑 `pnpm e2e:save-load`、`pnpm build`。
+`tsconfig.base.json` 开启了 `strict`、`noUnusedLocals`、`noUnusedParameters`、`verbatimModuleSyntax`、`erasableSyntaxOnly`。提交前至少跑 `pnpm typecheck` 和 `pnpm test`；改动涉及交互/构建时再跑 `pnpm e2e:no-rom`、`pnpm build`。
 
 ## 实现约定
 

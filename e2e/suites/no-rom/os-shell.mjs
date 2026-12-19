@@ -1,31 +1,30 @@
-/**
- * S3 验收：在真实浏览器里走一遍 OS 外壳 → 菜单 → 启动应用 → 全屏 → 退出。
- *
- * 用法：
- *   1. `pnpm build && pnpm --filter @gausszhou/j2me-web preview --port 4177`
- *   2. `node scripts/os-shell-e2e.mjs`
- *
- * 与应用无关的部分（待机/菜单/合成）在这里验收；
- * 具体游戏是否跑得起来由 `scripts/e2e-games.mjs` 负责。
- */
-import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
-import { Jar } from "../packages/j2me/src/index.ts";
-import { buildZip, textBytes } from "../packages/j2me/test/helpers/zip.ts";
+import { join } from "node:path";
+import { Jar } from "../../../packages/j2me/src/index.ts";
+import { buildZip, textBytes } from "../../../packages/j2me/test/helpers/zip.ts";
+import { delay } from "../../lib/util.mjs";
 
-const PORT = process.env.CDP_PORT ?? "9333";
-const URL_BASE = process.env.OS_URL ?? "http://127.0.0.1:4177/?os=1";
-const SHOTS = ".tmp/accept/os";
-const CHROME = process.env.CHROME ?? "google-chrome";
-
-await mkdir(SHOTS, { recursive: true });
+export default {
+  id: "os-shell",
+  group: "no-rom",
+  title: "OS 外壳端到端验收",
+  timeoutMs: 180_000,
+  requires: { web: true, chrome: true, roms: [] },
+  async run(ctx) {
+    const SHOTS = ctx.outDir;
+    const baseUrl = new URL((await ctx.ensureWeb()).url);
+    baseUrl.searchParams.set("os", "1");
+    const URL_BASE = baseUrl.toString();
+    await mkdir(SHOTS, { recursive: true });
+    const { client } = await ctx.launchBrowser({ windowSize: "800,700" });
+    const { send, evaluate } = client;
+    let failures = 0;
 
 // 第二个最小 JAR：与 hello-canvas 同字节码但 MIDlet 名不同，派生不同 uid，
 // 用于在「无预置应用」的干净系统里验证多任务切换。演示包包含内部 Canvas 类，
 // 必须把所有 class 条目一起复制，不能只拿主类。
-const HELLO_JAR = new Jar(new Uint8Array(readFileSync("apps/web/public/hello-canvas.jar")));
+const HELLO_JAR = new Jar(new Uint8Array(readFileSync(join(ctx.root, "apps/web/public/hello-canvas.jar"))));
 const HELLO_CLASSES = HELLO_JAR.entryNames
   .filter((name) => name.endsWith(".class"))
   .map((name) => ({ name, data: HELLO_JAR.read(name) }));
@@ -41,71 +40,6 @@ const SECOND_JAR = buildZip([
 ]);
 const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
 
-const chrome = spawn(
-  CHROME,
-  [
-    "--headless=new",
-    "--no-sandbox",
-    "--disable-gpu",
-    "--hide-scrollbars",
-    `--remote-debugging-port=${PORT}`,
-    "--window-size=800,700",
-    "about:blank",
-  ],
-  { stdio: "ignore" },
-);
-
-/** 等 DevTools 端口就绪。 */
-async function waitForPort() {
-  for (let i = 0; i < 60; i += 1) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${PORT}/json/version`);
-      if (response.ok) return;
-    } catch {
-      /* 还没起来 */
-    }
-    await delay(200);
-  }
-  throw new Error(`Chrome 调试端口 ${PORT} 未就绪`);
-}
-
-try {
-  await waitForPort();
-  const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-  const page = targets.find((target) => target.type === "page");
-  if (!page) throw new Error("没有可用页面");
-
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve) => ws.addEventListener("open", resolve, { once: true }));
-
-  let nextId = 1;
-  const pending = new Map();
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
-    const resolve = pending.get(message.id);
-    if (!resolve) return;
-    pending.delete(message.id);
-    resolve(message);
-  });
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = nextId++;
-      pending.set(id, (message) => {
-        if (message.error) reject(new Error(`${method}: ${message.error.message}`));
-        else resolve(message.result);
-      });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    return result.result?.value;
-  };
-
   /** 直接取 canvas 内容，避免被设置面板等 DOM 覆盖层挡住。 */
   const shot = async (name) => {
     const dataUrl = await evaluate(`(() => {
@@ -117,6 +51,7 @@ try {
       `${SHOTS}/${name}.png`,
       Buffer.from(dataUrl.split(",")[1] ?? "", "base64"),
     );
+    ctx.artifact(`${SHOTS}/${name}.png`);
     console.log(`  截图 ${name}.png`);
   };
 
@@ -202,7 +137,7 @@ try {
   const fpsHiddenByDefault = await evaluate(`!document.querySelector(".device__fps")`);
   if (!fpsHiddenByDefault) {
     console.error("FPS 默认应隐藏");
-    process.exitCode = 1;
+    failures += 1;
   }
 
   console.log("2. 左软键进入主菜单");
@@ -216,33 +151,33 @@ try {
   const screen = await evaluate("window.__os?.shell.snapshot().screen ?? null");
   if (!screen) {
     console.error("无法读取当前屏幕尺寸");
-    process.exitCode = 1;
+    failures += 1;
   } else {
     // 菜单右软键 → 待机，待机左软键 → 菜单。
     await clickCanvas(screen.width - 20, screen.height - 12);
     const clickedBack = await evaluate("window.__os?.shell.currentView ?? null");
     if (clickedBack !== "standby") {
       console.error(`画布右软键应回待机，实际 ${clickedBack}`);
-      process.exitCode = 1;
+      failures += 1;
     }
     await clickCanvas(20, screen.height - 12);
     const clickedMenu = await evaluate("window.__os?.shell.currentView ?? null");
     if (clickedMenu !== "menu") {
       console.error(`画布左软键应进菜单，实际 ${clickedMenu}`);
-      process.exitCode = 1;
+      failures += 1;
     }
     // 菜单第一项是内建「应用商店」入口；点击应直接进入商店。
     await clickCanvas(120, 65);
     const clickedStore = await evaluate("window.__os?.shell.currentView ?? null");
     if (clickedStore !== "store") {
       console.error(`点击菜单条目应打开应用商店，实际 ${clickedStore}`);
-      process.exitCode = 1;
+      failures += 1;
     }
     await clickCanvas(screen.width - 20, screen.height - 12);
     const backToMenu = await evaluate("window.__os?.shell.currentView ?? null");
     if (backToMenu !== "menu") {
       console.error(`商店右软键应回菜单，实际 ${backToMenu}`);
-      process.exitCode = 1;
+      failures += 1;
     }
     console.log("   软键与菜单条目点击通过");
   }
@@ -330,7 +265,7 @@ try {
   console.log(`   应用画面：${painted?.width}×${painted?.height}，不同颜色 ${painted?.distinct} 种`);
   if (!painted || painted.distinct < 2) {
     console.error("应用区没有实际绘制内容，验收失败");
-    process.exitCode = 1;
+    failures += 1;
   }
 
   console.log("5. 右软键透传不退出，挂断键切到后台并保留任务");
@@ -340,7 +275,7 @@ try {
   console.log(`   右软键后视图：${afterSoftRight}`);
   if (afterSoftRight !== "app") {
     console.error("右软键不应退出应用视图");
-    process.exitCode = 1;
+    failures += 1;
   }
   await press('[data-action="hangup"]');
   await delay(600);
@@ -354,7 +289,7 @@ try {
   );
   if (hangupState.view !== "menu" || hangupState.tasks < 1 || hangupState.status !== "paused") {
     console.error("挂断键应切到后台并保留暂停任务，不能关闭应用");
-    process.exitCode = 1;
+    failures += 1;
   }
   await shot("05-back-menu");
 
@@ -368,7 +303,7 @@ try {
   console.log(`   重新进入后任务数：${resumedState.tasks}，会话状态：${resumedState.status}`);
   if (resumedState.tasks !== 1 || resumedState.status !== "running") {
     console.error("重新进入应恢复挂起的后台任务");
-    process.exitCode = 1;
+    failures += 1;
   }
 
   console.log("6. 多任务：回主菜单保留后台任务，启动第二个应用并切换");
@@ -379,7 +314,7 @@ try {
   console.log(`   回主菜单视图：${homeView}，保留任务数：${afterHome}`);
   if (homeView !== "menu" || afterHome < 1) {
     console.error("回主菜单未保留后台任务");
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate("(async () => { await window.__os?.launch(1); return window.__os?.shell.currentView ?? null; })()");
   await delay(900);
@@ -387,7 +322,7 @@ try {
   console.log(`   启动第二个应用后任务数：${multiCount}`);
   if (multiCount !== 2) {
     console.error(`预期保留 2 个任务，实际 ${multiCount}`);
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate(`document.querySelector('button[aria-label="任务列表"]')?.click()`);
   await delay(300);
@@ -395,7 +330,7 @@ try {
   console.log(`   任务列表视图：${tasksView}`);
   if (tasksView !== "tasks") {
     console.error("未进入任务列表");
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate("window.__os?.shell.handleKey(-5)");
   await delay(600);
@@ -404,7 +339,7 @@ try {
   console.log(`   切换任务后视图：${switchedView}，任务数：${switchedCount}`);
   if (switchedView !== "app" || switchedCount !== 2) {
     console.error("任务切换后视图或任务数不正确");
-    process.exitCode = 1;
+    failures += 1;
   }
 
   console.log("7. 应用商店图标与安装中间过程（开始 → 下载进度 → 安装中 → 完成）");
@@ -427,7 +362,7 @@ try {
   console.log(`   打开商店后视图：${storeCatalog}`);
   if (storeCatalog !== "store") {
     console.error("未能打开应用商店");
-    process.exitCode = 1;
+    failures += 1;
   }
   let storeIconReady = false;
   for (let i = 0; i < 60; i += 1) {
@@ -438,7 +373,7 @@ try {
   console.log(`   商店条目图标已载入：${storeIconReady}`);
   if (!storeIconReady) {
     console.error("应用商店条目未载入图标");
-    process.exitCode = 1;
+    failures += 1;
   }
   await shot("06-store-icons");
 
@@ -525,12 +460,12 @@ try {
   for (const phase of ["starting", "downloading", "progress", "done"]) {
     if (!seenPhases.has(phase)) {
       console.error(`安装过程缺少阶段：${phase}`);
-      process.exitCode = 1;
+      failures += 1;
     }
   }
   if (!downloadProgress.some((value) => value > 0 && value < 1)) {
     console.error("下载进度没有出现 0 到 1 之间的中间值");
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate("window.fetch = window.__storeOriginalFetch");
   // 完成页按确定返回商店
@@ -540,7 +475,7 @@ try {
   console.log(`   完成页关闭后视图：${afterStoreInstall}`);
   if (afterStoreInstall !== "store") {
     console.error("安装完成后应回到应用商店");
-    process.exitCode = 1;
+    failures += 1;
   }
 
   console.log("7.1 已安装商店条目：左软键为选项，点击进入选项页并可取消返回");
@@ -561,7 +496,7 @@ try {
   })()`);
   if (!catalogSwitched) {
     console.error("无法把商店条目切到真实已安装应用的 uid");
-    process.exitCode = 1;
+    failures += 1;
   }
   const installedStore = await evaluate(`(() => {
     const os = window.__os;
@@ -582,7 +517,7 @@ try {
     installedStore.softkeys?.left !== "选项"
   ) {
     console.error("已安装商店条目的左软键应为“选项”");
-    process.exitCode = 1;
+    failures += 1;
   }
   await shot("06b-store-installed");
   const storeScreen = await evaluate("window.__os?.shell.snapshot().screen ?? null");
@@ -606,7 +541,7 @@ try {
       optionsState.softkeys?.left !== "选择"
     ) {
       console.error("商店选项页未作用于当前商店条目");
-      process.exitCode = 1;
+      failures += 1;
     }
     await shot("06c-store-options");
     // 第 4 行「取消」：44 + 3 × 42 + 21。
@@ -614,7 +549,7 @@ try {
     const afterCancel = await evaluate("window.__os?.shell.currentView ?? null");
     if (afterCancel !== "store") {
       console.error(`点击“取消”应回到商店，实际 ${afterCancel}`);
-      process.exitCode = 1;
+      failures += 1;
     }
 
     // 再从商店选项页卸载，验证商店条目回到未安装状态。
@@ -640,7 +575,7 @@ try {
     console.log(`   商店卸载后：${JSON.stringify(afterStoreUninstall)}`);
     if (!uninstalled || afterStoreUninstall.softkey !== "安装") {
       console.error("商店选项页卸载后应留在商店并把条目恢复为“安装”");
-      process.exitCode = 1;
+      failures += 1;
     }
     await shot("06d-store-uninstalled");
   }
@@ -673,7 +608,7 @@ try {
     !/^FPS\s*\d+$/.test(fpsPosition.text)
   ) {
     console.error("FPS 开启后应位于页面左上角且只显示模拟器 IFPS");
-    process.exitCode = 1;
+    failures += 1;
   }
   const panelShape = await evaluate(`(() => ({
     resolutionGroup: Boolean(document.querySelector('.settings__group[aria-label="屏幕分辨率"]')),
@@ -684,7 +619,7 @@ try {
   console.log(`   设置面板结构：${JSON.stringify(panelShape)}`);
   if (panelShape.resolutionGroup || panelShape.toolbarZoomSelect || !panelShape.fontSection || !panelShape.zoomGroup) {
     console.error("设置面板结构不符合要求：分辨率独立切换应移除，字体独立分组，缩放为设置面板按钮组");
-    process.exitCode = 1;
+    failures += 1;
   }
   const modeState = await evaluate(`(() => {
     const group = document.querySelector('.settings__group[aria-label="运行模式"]');
@@ -705,14 +640,14 @@ try {
     modeState[1]?.pressed !== false
   ) {
     console.error("设置面板应提供 OS 模式 / 直接模式切换，且当前 OS 模式应选中");
-    process.exitCode = 1;
+    failures += 1;
   }
   const zoomPicked = await clickSettingButton("缩放", "1.5×");
   await delay(150);
   const zoomValue = await evaluate(`document.querySelector('.device')?.style.zoom ?? null`);
   if (!zoomPicked || !String(zoomValue).includes("1.5")) {
     console.error(`设置面板缩放按钮组未生效：picked=${zoomPicked}, zoom=${zoomValue}`);
-    process.exitCode = 1;
+    failures += 1;
   }
   await clickSettingButton("缩放", "1×");
   await delay(150);
@@ -723,7 +658,7 @@ try {
   })()`);
   if (!speedLabels || speedLabels.join(",") !== "1×,2×") {
     console.error(`游戏速度应提供 1× / 2× 两档，实际 ${JSON.stringify(speedLabels)}`);
-    process.exitCode = 1;
+    failures += 1;
   }
   const initialSpeed = await evaluate(`(() => ({
     host: window.__os?.gameSpeed ?? null,
@@ -731,7 +666,7 @@ try {
   }))()`);
   if (initialSpeed.host !== 1) {
     console.error(`游戏速度默认应为 1×，实际 ${JSON.stringify(initialSpeed)}`);
-    process.exitCode = 1;
+    failures += 1;
   }
   const pickedTwice = await clickSettingButton("游戏速度", "2×");
   await delay(150);
@@ -746,7 +681,7 @@ try {
     speedTwice.stored !== "2"
   ) {
     console.error("游戏速度 2× 未生效或未持久化");
-    process.exitCode = 1;
+    failures += 1;
   }
   const pickedOnce = await clickSettingButton("游戏速度", "1×");
   await delay(150);
@@ -756,7 +691,7 @@ try {
   }))()`);
   if (!pickedOnce || speedOnce.host !== 1 || speedOnce.stored !== "1") {
     console.error("游戏速度未切回 1× 或未持久化", speedOnce);
-    process.exitCode = 1;
+    failures += 1;
   }
 
   const frameRateLabels = await evaluate(`(() => {
@@ -768,12 +703,12 @@ try {
     frameRateLabels.join(",") !== "10 Hz,15 Hz,20 Hz,30 Hz,50 Hz,60 Hz"
   ) {
     console.error(`逻辑帧率应提供 10–60 Hz 档位，实际 ${JSON.stringify(frameRateLabels)}`);
-    process.exitCode = 1;
+    failures += 1;
   }
   const initialFrameRate = await evaluate(`window.__os?.logicFrameRate ?? null`);
   if (initialFrameRate !== 60) {
     console.error(`逻辑帧率默认应为 60 Hz，实际 ${JSON.stringify(initialFrameRate)}`);
-    process.exitCode = 1;
+    failures += 1;
   }
   const pickedLowRate = await clickSettingButton("逻辑帧率", "15 Hz");
   await delay(150);
@@ -784,7 +719,7 @@ try {
   console.log(`   逻辑帧率 15 Hz：${JSON.stringify(lowRateState)}`);
   if (!pickedLowRate || lowRateState.host !== 15 || lowRateState.stored !== "15") {
     console.error("逻辑帧率 15 Hz 未生效或未持久化", lowRateState);
-    process.exitCode = 1;
+    failures += 1;
   }
   const pickedDefaultRate = await clickSettingButton("逻辑帧率", "60 Hz");
   await delay(150);
@@ -798,7 +733,7 @@ try {
     defaultRateState.stored !== "60"
   ) {
     console.error("逻辑帧率未切回 60 Hz 或未持久化", defaultRateState);
-    process.exitCode = 1;
+    failures += 1;
   }
 
   const pickProfile = async (profileId) => {
@@ -853,7 +788,7 @@ try {
     nokiaState.storedSize !== null
   ) {
     console.error("设备档案切换未同步到平台串 / 分辨率 / 会话 / canvas，或残留独立分辨率持久化");
-    process.exitCode = 1;
+    failures += 1;
   }
   await shot("08-device-nokia-6600");
   const pickedS700 = await pickProfile("sony-ericsson-s700");
@@ -878,7 +813,7 @@ try {
     s700State.storedSize !== null
   ) {
     console.error("设备档案切回 S700 未同步到平台串 / 分辨率 / 会话 / canvas，或残留独立分辨率持久化");
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await delay(150);
@@ -916,7 +851,7 @@ try {
   })()`);
   if (twoTasks !== 2) {
     console.error(`准备两个任务失败，实际 ${twoTasks}`);
-    process.exitCode = 1;
+    failures += 1;
   }
   const baselineClock = await measureVirtualClock(300);
   console.log(`   1× 虚拟时钟推进：${JSON.stringify(baselineClock)}`);
@@ -926,7 +861,7 @@ try {
     baselineClock.virtualElapsed < baselineClock.realElapsed * 0.5
   ) {
     console.error("1× 下应用运行时虚拟时钟未随逻辑帧推进");
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate(`document.querySelector('button[aria-label="设置"]')?.click()`);
   await delay(250);
@@ -940,7 +875,7 @@ try {
     twiceClock.virtualElapsed < twiceClock.realElapsed * 1.5
   ) {
     console.error("2× 下应用运行时虚拟时钟未按倍速推进");
-    process.exitCode = 1;
+    failures += 1;
   }
   await clickSettingButton("游戏速度", "1×");
   await delay(150);
@@ -951,7 +886,7 @@ try {
   const tasksViewForClear = await evaluate("window.__os?.shell.currentView ?? null");
   if (tasksViewForClear !== "tasks") {
     console.error("重新进入任务列表失败");
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate("window.__os?.shell.handleKey(-6)");
   await delay(400);
@@ -969,7 +904,7 @@ try {
     closedState.left !== "关闭"
   ) {
     console.error("左软键关闭选中任务后任务列表状态不正确");
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate(`document.querySelector('button[aria-label="主页"]')?.click()`);
   await delay(400);
@@ -987,7 +922,7 @@ try {
     clearedState.foreground !== null
   ) {
     console.error("主页键清空后任务列表或前台引用不正确");
-    process.exitCode = 1;
+    failures += 1;
   }
   await evaluate("window.__os?.shell.handleKey(-7)");
   await delay(300);
@@ -995,7 +930,7 @@ try {
   console.log(`   清空后返回视图：${afterClearBack}`);
   if (afterClearBack !== "menu") {
     console.error("清空全部任务后返回应回到主菜单");
-    process.exitCode = 1;
+    failures += 1;
   }
 
   console.log("8c. OS 设置页：应用排序在按时间 / 按名称间切换并持久化");
@@ -1057,18 +992,21 @@ try {
     sortState.nameOrder.join(",") !== "alpha,Beta,Zeta"
   ) {
     console.error("OS 设置页应用排序切换、持久化或按名称刷新菜单顺序未生效");
-    process.exitCode = 1;
+    failures += 1;
   }
 
   const errors = await evaluate("window.__osErrors ? window.__osErrors.length : 0");
   console.log(`9. 控制台错误数：${errors}`);
 
-  ws.close();
-  if (errors > 0) {
-    console.error("存在运行时错误，验收失败");
-    process.exit(1);
-  }
-  console.log("S3 外壳验收通过");
-} finally {
-  chrome.kill("SIGTERM");
-}
+    if (errors > 0) {
+      console.error("存在运行时错误，验收失败");
+      failures += 1;
+    }
+    ctx.check(
+      "OS 外壳全流程验收通过",
+      failures === 0,
+      failures > 0 ? `${failures} 项断言失败` : undefined,
+    );
+    return { data: { failures } };
+  },
+};

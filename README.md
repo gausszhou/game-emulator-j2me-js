@@ -106,9 +106,11 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 没有接进 CI；要当守卫用，把 `pnpm api:spec-gap` 加进流水线即可
 （退出码：0 无缺口、1 有缺口、2 文档没抓到）。
 
-`pnpm e2e:save-load` 跑存档 / 读档验收：进程内写一条 RecordStore 记录落盘到 JSON，
-再起一个**全新的虚拟机**把它读回来，判据是写入诊断、落盘内容、跨启动读回三方一致
-（不依赖商业 ROM，因此也在 CI 里跑）。
+端到端验收统一由 `e2e/` 下的 CLI 驱动：
+`pnpm e2e:no-rom` 跑不依赖商业 ROM 的部分（受控 MIDlet 存档/读档、OS 外壳与直接模式浏览器验收），
+会自动构建 Web 产物、启动本地服务与无头 Chrome，CI 里跑这一组；
+`pnpm e2e:rom` 跑需要 `.tmp/roms/` 的真实 ROM 套件（缺 ROM 默认跳过，`--strict` 视为失败）；
+`pnpm e2e` 一键按 no-rom → rom 顺序跑全部。产物与汇总在 `.tmp/e2e/REPORT.md`。
 
 推送到 `main` 后，[`deploy.yml`](./.github/workflows/deploy.yml) 会自动把 `apps/web`
 发布到 GitHub Pages（`https://<user>.github.io/game-emulator-j2me-js/`）。

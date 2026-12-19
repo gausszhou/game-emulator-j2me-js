@@ -78,7 +78,7 @@ src/
 
 - 本包是浏览器专用的（需要 DOM Canvas），不能在没有 DOM 的 Node 测试里直接实例化；
   状态、快照与布局由 `packages/symbian/test/` 覆盖，渲染与点击由
-  `scripts/os-shell-e2e.mjs` 在真实 Chrome 中验收。
+  `e2e/suites/no-rom/os-shell.mjs` 在真实 Chrome 中验收。
 - zrender 的根入口是纯导出；生产构建需要保留
   `import "zrender/lib/canvas/canvas"` 的注册副作用，否则 `init` 会拿不到 Canvas painter。
   已在 `SymbianUi.ts` 中显式引入。

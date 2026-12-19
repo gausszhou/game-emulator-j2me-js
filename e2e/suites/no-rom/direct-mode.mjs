@@ -1,153 +1,52 @@
-/**
- * 直接运行模式（`?os=0` / `?jar=`）的分辨率切换浏览器验收。
- *
- * 与 `os-shell-e2e.mjs` 互补：那个验证 Symbian 外壳内的分辨率切换，
- * 这个验证没有外壳时：
- *   1. 运行中的 MIDlet 切换 176×208 / 240×320 时，DisplayHost、canvas
- *      与 localStorage 同步，且画面按新尺寸重绘；
- *   2. 刷新后从 localStorage 恢复上次选择的分辨率；
- *   3. 还没有会话（JAR 加载失败/加载中）时，占位画面也随切换重排。
- *
- * 用法：
- *   pnpm build
- *   pnpm --filter @gausszhou/j2me-web preview --port 4180
- *   node scripts/direct-mode-e2e.mjs
- *
- * 可用 `DIRECT_URL` 覆盖入口（默认 `http://127.0.0.1:4180/?os=0&jar=hello-canvas.jar`），
- * `CDP_PORT` 覆盖调试端口（默认 9334）。
- */
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
+import { delay } from "../../lib/util.mjs";
 
-const PORT = process.env.CDP_PORT ?? "9334";
-const URL_BASE = process.env.DIRECT_URL ?? "http://127.0.0.1:4180/?os=0&jar=hello-canvas.jar";
-const SHOTS = ".tmp/accept/direct";
-const CHROME = process.env.CHROME ?? "google-chrome";
+export default {
+  id: "direct-mode",
+  group: "no-rom",
+  title: "直接运行模式分辨率切换验收",
+  timeoutMs: 120_000,
+  requires: { web: true, chrome: true, roms: [] },
+  async run(ctx) {
+    const SHOTS = ctx.outDir;
+    const baseUrl = new URL((await ctx.ensureWeb()).url);
+    baseUrl.searchParams.set("os", "0");
+    baseUrl.searchParams.set("jar", "hello-canvas.jar");
+    const URL_BASE = baseUrl.toString();
+    await mkdir(SHOTS, { recursive: true });
+    const { client } = await ctx.launchBrowser({ windowSize: "800,700" });
+    const { send, evaluate, waitFor, runtimeErrors } = client;
 
-const BG = [0x10, 0x20, 0x30, 0xff];
-const SKELETON_BORDER = [0x3d, 0x5a, 0x5a, 0xff];
+    const BG = [0x10, 0x20, 0x30, 0xff];
+    const SKELETON_BORDER = [0x3d, 0x5a, 0x5a, 0xff];
 
-await mkdir(SHOTS, { recursive: true });
-
-const chrome = spawn(
-  CHROME,
-  [
-    "--headless=new",
-    "--no-sandbox",
-    "--disable-gpu",
-    "--hide-scrollbars",
-    `--remote-debugging-port=${PORT}`,
-    "--window-size=800,700",
-    "about:blank",
-  ],
-  { stdio: "ignore" },
-);
-
-/** 等 DevTools 端口就绪。 */
-async function waitForPort() {
-  for (let i = 0; i < 60; i += 1) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${PORT}/json/version`);
-      if (response.ok) return;
-    } catch {
-      /* 还没起来 */
+    function expect(condition, message, detail) {
+      if (condition) return;
+      const suffix = detail === undefined ? "" : `：${JSON.stringify(detail)}`;
+      throw new Error(`${message}${suffix}`);
     }
-    await delay(200);
-  }
-  throw new Error(`Chrome 调试端口 ${PORT} 未就绪`);
-}
 
-function expect(condition, message, detail) {
-  if (condition) return;
-  const suffix = detail === undefined ? "" : `：${JSON.stringify(detail)}`;
-  throw new Error(`${message}${suffix}`);
-}
-
-function sameColor(actual, expected) {
-  return Array.isArray(actual) && actual.every((value, index) => value === expected[index]);
-}
-
-try {
-  await waitForPort();
-  const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-  const page = targets.find((target) => target.type === "page");
-  if (!page) throw new Error("没有可用页面");
-
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve) => ws.addEventListener("open", resolve, { once: true }));
-
-  let nextId = 1;
-  const pending = new Map();
-  const runtimeErrors = [];
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
-    if (message.method === "Runtime.exceptionThrown") {
-      const details = message.params.exceptionDetails;
-      runtimeErrors.push(details.exception?.description ?? details.text ?? "未知异常");
-      return;
+    function sameColor(actual, expected) {
+      return Array.isArray(actual) && actual.every((value, index) => value === expected[index]);
     }
-    if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
-      runtimeErrors.push(message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" "));
-      return;
-    }
-    const resolve = pending.get(message.id);
-    if (!resolve) return;
-    pending.delete(message.id);
-    resolve(message);
-  });
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = nextId++;
-      pending.set(id, (message) => {
-        if (message.error) reject(new Error(`${method}: ${message.error.message}`));
-        else resolve(message.result);
+
+    /** 只截 canvas 元素，避免被视口裁掉。 */
+    async function shot(name) {
+      const rect = await evaluate(`(() => {
+        const el = document.querySelector("canvas");
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      })()`);
+      const clip = rect ? { ...rect, scale: 1 } : undefined;
+      const { data } = await send("Page.captureScreenshot", {
+        format: "png",
+        ...(clip ? { clip } : {}),
       });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.exception?.description ?? "求值失败");
+      await writeFile(`${SHOTS}/${name}.png`, Buffer.from(data, "base64"));
+      ctx.artifact(`${SHOTS}/${name}.png`);
+      console.log(`  截图 ${name}.png`);
     }
-    return result.result?.value;
-  };
-
-  async function waitFor(expression, description, timeoutMs = 10000) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      try {
-        const value = await evaluate(expression);
-        if (value) return value;
-      } catch {
-        // 页面重载切换模式期间执行上下文会短暂不可用，继续等待。
-      }
-      await delay(100);
-    }
-    throw new Error(`等待超时：${description}`);
-  }
-
-  /** 只截 canvas 元素，避免被视口裁掉。 */
-  async function shot(name) {
-    const rect = await evaluate(`(() => {
-      const el = document.querySelector("canvas");
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
-    })()`);
-    const clip = rect ? { ...rect, scale: 1 } : undefined;
-    const { data } = await send("Page.captureScreenshot", {
-      format: "png",
-      ...(clip ? { clip } : {}),
-    });
-    await writeFile(`${SHOTS}/${name}.png`, Buffer.from(data, "base64"));
-    console.log(`  截图 ${name}.png`);
-  }
 
   /** 读取当前 canvas 像素、尺寸与调试钩子状态，供各步骤断言。 */
   const readState = () =>
@@ -645,8 +544,8 @@ try {
   );
 
   expect(runtimeErrors.length === 0, "浏览器运行期出现错误", runtimeErrors);
-  ws.close();
   console.log("直接运行模式分辨率切换验收通过");
-} finally {
-  chrome.kill("SIGTERM");
-}
+  ctx.check("直接运行模式分辨率切换验收通过", true);
+    return { data: { runtimeErrors } };
+  },
+};

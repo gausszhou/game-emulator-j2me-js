@@ -23,6 +23,10 @@
 
 ### Changed 变更
 
+- **端到端测试统一入口**：`e2e/` 目录整合原 `scripts/e2e-*.mjs`、`os-shell-e2e.mjs`、`direct-mode-e2e.mjs`，
+  抽出共享的 CDP、Chrome 生命周期、静态 Web 服务、Node VM 事件泵、像素探针与统一报告模块；
+  新增 `pnpm e2e` / `pnpm e2e:no-rom` / `pnpm e2e:rom`，CI 改跑 `pnpm e2e:no-rom -- --skip-build`，
+  报告与截图汇总到 `.tmp/e2e/`；诊断脚本移到 `e2e/diagnostics/`。
 - **OS 任务列表按键调整**：左软键由「清空」改为「关闭」当前选中的任务（结束该会话并留在任务列表），任务列表页的主页键改为清空全部任务；应用内的主页键仍挂起当前任务回主菜单。
 - **Micro3D WebGL2 零分配批次准备与单次 VBO 上传（ADR-0044 阶段 3）**：
   顶点数据直接写入可扩容 `Float32Array`，批次状态比较原地复用 `BatchState` 不按图元分配；
