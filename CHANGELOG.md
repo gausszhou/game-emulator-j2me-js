@@ -22,6 +22,8 @@
 
 ### Fixed 修复
 
+- **设置面板无法选中文字**：`@contextmenu.prevent` 与 `@selectstart.prevent` 从根 `<main>` 收窄到 `.device`，
+  只继续禁止机身按键/屏幕的长按选词与系统菜单，设置面板、错误报告等界面恢复文本选择。
 - **隐藏 Canvas2D 回读告警**：浏览器宿主的主隐藏 canvas 仍关闭 `willReadFrequently` 走 GPU 路径，
   像素回读改为先 `drawImage` 到带 `willReadFrequently` 的软件暂存 canvas 再 `getImageData`；
   `Canvas2DSurface` 新增可选 `readImageData` 宿主钩子，`syncPixelsFromCanvas` 与重叠 `copyArea` 统一走该回读路径。

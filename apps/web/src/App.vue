@@ -640,8 +640,6 @@ function onWindowDrop(event: DragEvent): void {
   <main
     class="app"
     :class="{ 'app--capture': capture }"
-    @contextmenu.prevent
-    @selectstart.prevent
   >
     <p v-if="showFps" class="debug device__fps" aria-label="模拟器帧率">
       <span>FPS {{ ifps }}</span>
@@ -715,6 +713,8 @@ function onWindowDrop(event: DragEvent): void {
         :class="{ 'device--screen-off': !screenOn }"
         :style="deviceStyle"
         aria-label="手机"
+        @contextmenu.prevent
+        @selectstart.prevent
         @pointerdown="onPointerDown"
         @pointerup="onPointerUp"
         @pointercancel="onPointerCancel"

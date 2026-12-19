@@ -223,6 +223,26 @@ export default {
 
   console.log("1.1 设置面板游戏速度：默认 1×，切 2× 后虚拟时钟约两倍速推进");
   await openSettings();
+  const selectionState = await evaluate(`(() => {
+    const probe = (selector) => {
+      const target = document.querySelector(selector);
+      if (!target) return null;
+      const event = new Event("selectstart", { bubbles: true, cancelable: true });
+      const notCanceled = target.dispatchEvent(event);
+      return { notCanceled, defaultPrevented: event.defaultPrevented };
+    };
+    return { hint: probe(".settings__hint"), device: probe(".device") };
+  })()`);
+  expect(
+    selectionState.hint?.notCanceled === true && selectionState.hint.defaultPrevented === false,
+    "设置面板文字应可选中（selectstart 不应被阻止）",
+    selectionState,
+  );
+  expect(
+    selectionState.device?.notCanceled === false && selectionState.device.defaultPrevented === true,
+    "机身仍应禁用长按选词（selectstart 被阻止）",
+    selectionState,
+  );
   const modeButtons = await evaluate(`(() => {
     const group = document.querySelector('.settings__group[aria-label="运行模式"]');
     return group
