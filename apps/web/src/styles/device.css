@@ -4,11 +4,12 @@
  * 参考照片量得的比例（机身宽 219px）：屏幕宽 167px（0.762），屏幕到键盘 21px（0.096），
  * 键盘 6 行 169px（0.77），下巴 40px（0.18）。顶部按用户要求只留与左右边距相同的
  * 留白，不再画听筒、传感器和 NOKIA 字。
- * 1× 下机身定为 315px = 屏幕 240px + 75px，上表数值按 1.438 倍换算后写死；
+ * 1× 下机身定为 296px = 屏幕 240px + 56px（含屏幕框、左右/顶部留白与机身边框），
+ * 其余数值按参考比例换算后写死；
  * 这样在外壳上作任何缩放都不改变比例。颜色取自实物：机身 #323135、按键 #59565f。
  *
  * 为什么不再用 PNG 皮肤：位图皮肤在每个缩放下都要重新出图，改一个按键位置就得
- * 重新导出；而且 0.5×–2× 之间有非整数倍率，位图会被重采样糊掉。CSS 画的外壳
+ * 重新导出；而且 1×–2× 之间有 1.25×/1.5× 等非整数倍率，位图会被重采样糊掉。CSS 画的外壳
  * 任意倍率都是矢量，键盘命中区与实际形状天然一致。
  */
 
@@ -28,7 +29,7 @@
 
   position: relative;
   justify-self: center;
-  width: calc(var(--screen-w) + 75px);
+  width: calc(var(--screen-w) + 56px);
   padding: 0;
   border: 3px solid #706e73;
   border-radius: 23px;
@@ -92,12 +93,12 @@
 /*
  * 窗框画在画布外侧（padding 区），不叠加到画布上：
  * 画布始终完整占用 --screen-w × 屏幕高度，实际显示区域不会被黑框盖住 3px。
- * 顶边留白 = 左右边距：机身内容宽 309、含框屏幕宽 246，留白 31.5。
+ * 顶边留白 = 左右边距：机身内容宽 290、含框屏幕宽 246，留白 22。
  */
 .device__screen {
   position: relative;
   width: calc(var(--screen-w) + var(--screen-frame) * 2);
-  margin: 31.5px auto 0;
+  margin: 22px auto 0;
   padding: var(--screen-frame);
   border-radius: var(--screen-radius);
   background: #131217;
@@ -132,14 +133,14 @@
 .device__keypad {
   display: grid;
   gap: 8px;
-  padding: 20px 20px 0;
+  padding: 20px 12px 0;
 }
 
 .keypad__top {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: 34px 33px;
-  gap: 8px 20px;
+  grid-template-rows: 36px 36px;
+  gap: 8px 12px;
 }
 
 .key {
@@ -233,9 +234,9 @@
   grid-row: 1 / span 2;
   justify-self: center;
   display: block;
-  width: 75px;
-  height: 75px;
-  border-radius: 16px;
+  width: 80px;
+  height: 80px;
+  border-radius: 17px;
   /* 外圈是凸起的沿，中间方框向内凹。 */
   background: linear-gradient(180deg, #5a5761 0%, #4b4950 55%, #434147 100%);
   box-shadow:
@@ -250,8 +251,8 @@
 .device__dpad::after {
   content: "";
   position: absolute;
-  inset: 11px;
-  border-radius: 12px;
+  inset: 12px;
+  border-radius: 13px;
   pointer-events: none;
   background: linear-gradient(180deg, #36343a 0%, #403e45 55%, #4a484f 100%);
   box-shadow:
@@ -302,40 +303,40 @@
 }
 
 /*
- * 方向键命中区：外圈分成上、下、左、右四个等腰梯形，围着中间的 39×39 正方形。
- * 外圈 75px；中心方框距边 18px，梯形内沿距边 13px，两者留 5px 间隔；
+ * 方向键命中区：外圈分成上、下、左、右四个等腰梯形，围着中间的 36×36 正方形。
+ * 外圈 80px；中心方框距边 22px，梯形内沿距边 18px（22.5%），两者留 4px 间隔；
  * 梯形之间沿对角线各缩 2px（横向 4px 空隙），外角也留出小缺口。
  */
 .key--up {
   inset: 0;
-  clip-path: polygon(2.667% 0, 97.333% 0, 80% 17.333%, 20% 17.333%);
+  clip-path: polygon(2.667% 0, 97.333% 0, 80% 22.5%, 20% 22.5%);
 }
 
 .key--left {
   inset: 0;
-  clip-path: polygon(0 2.667%, 17.333% 20%, 17.333% 80%, 0 97.333%);
+  clip-path: polygon(0 2.667%, 22.5% 20%, 22.5% 80%, 0 97.333%);
 }
 
 .key--fire {
-  inset: 18px;
+  inset: 22px;
   z-index: 1;
 }
 
 .key--right {
   inset: 0;
-  clip-path: polygon(100% 2.667%, 100% 97.333%, 82.667% 80%, 82.667% 20%);
+  clip-path: polygon(100% 2.667%, 100% 97.333%, 77.5% 80%, 77.5% 20%);
 }
 
 .key--down {
   inset: 0;
-  clip-path: polygon(20% 82.667%, 80% 82.667%, 97.333% 100%, 2.667% 100%);
+  clip-path: polygon(20% 77.5%, 80% 77.5%, 97.333% 100%, 2.667% 100%);
 }
 
 /* 数字键 3×4 */
 .device__numpad {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px 20px;
+  gap: 8px 12px;
 }
 
 .key--num {
@@ -415,8 +416,8 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   align-items: center;
-  height: 46px;
-  margin-top: 8px;
+  height: 42px;
+  margin-top: 2px;
   padding: 0 26px;
 }
 
