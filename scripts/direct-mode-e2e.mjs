@@ -121,8 +121,12 @@ try {
   async function waitFor(expression, description, timeoutMs = 10000) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const value = await evaluate(expression);
-      if (value) return value;
+      try {
+        const value = await evaluate(expression);
+        if (value) return value;
+      } catch {
+        // 页面重载切换模式期间执行上下文会短暂不可用，继续等待。
+      }
       await delay(100);
     }
     throw new Error(`等待超时：${description}`);
@@ -320,6 +324,44 @@ try {
 
   console.log("1.1 设置面板游戏速度：默认 1×，切 2× 后虚拟时钟约两倍速推进");
   await openSettings();
+  const modeButtons = await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="运行模式"]');
+    return group
+      ? [...group.querySelectorAll("button")].map((item) => ({
+          label: item.textContent?.trim() ?? "",
+          pressed: item.getAttribute("aria-pressed") === "true",
+        }))
+      : null;
+  })()`);
+  expect(
+    Array.isArray(modeButtons) &&
+      modeButtons.length === 2 &&
+      modeButtons[0]?.label === "OS 模式" &&
+      modeButtons[0]?.pressed === false &&
+      modeButtons[1]?.label === "直接模式" &&
+      modeButtons[1]?.pressed === true,
+    "运行模式应提供 OS 模式 / 直接模式，且直接模式入口应选中直接模式",
+    modeButtons,
+  );
+  // URL 覆盖进入直接模式时，再点当前已选中的直接模式也应写入持久化默认值。
+  await evaluate(`window.__modeSameMarker = true`);
+  const sameModePicked = await clickSettingButton("运行模式", "直接模式");
+  await delay(150);
+  const sameModeState = await evaluate(`(() => ({
+    stored: localStorage.getItem("j2me:mode"),
+    osMode: Boolean(window.__os),
+    running: Boolean(window.__j2me?.running),
+    notReloaded: window.__modeSameMarker === true,
+  }))()`);
+  expect(
+    sameModePicked &&
+      sameModeState.stored === "direct" &&
+      !sameModeState.osMode &&
+      sameModeState.running &&
+      sameModeState.notReloaded,
+    "点击当前直接模式应持久化为默认且不重载页面",
+    sameModeState,
+  );
   const speedLabels = await evaluate(`(() => {
     const group = document.querySelector('.settings__group[aria-label="游戏速度"]');
     return group ? [...group.querySelectorAll("button")].map((item) => item.textContent?.trim()) : null;
@@ -493,6 +535,46 @@ try {
       `platform=${nokia6600.j2me.platform}`,
   );
   await shot("06-device-url-nokia-6600");
+
+  console.log("7. 设置面板切换运行模式：直接模式 → OS 模式 → 直接模式");
+  await openSettings();
+  const pickedOs = await clickSettingButton("运行模式", "OS 模式");
+  expect(pickedOs, "找不到 OS 模式按钮");
+  await waitFor("Boolean(window.__os)", "切换到 OS 模式后重新加载", 15000);
+  const osState = await evaluate(`(() => ({
+    osMode: Boolean(window.__os),
+    stored: localStorage.getItem("j2me:mode"),
+    query: new URLSearchParams(location.search).get("os"),
+    hasJar: new URLSearchParams(location.search).has("jar"),
+  }))()`);
+  console.log(`   切到 OS 模式：${JSON.stringify(osState)}`);
+  expect(
+    osState.osMode &&
+      osState.stored === "os" &&
+      osState.query === null &&
+      osState.hasJar === false,
+    "切换后未进入 OS 模式、未持久化或 URL 仍含覆盖参数",
+    osState,
+  );
+  await openSettings();
+  const pickedDirect = await clickSettingButton("运行模式", "直接模式");
+  expect(pickedDirect, "找不到直接模式按钮");
+  await waitFor("Boolean(window.__j2me?.running)", "切回直接模式后重新加载", 15000);
+  const directState = await evaluate(`(() => ({
+    osMode: Boolean(window.__os),
+    stored: localStorage.getItem("j2me:mode"),
+    query: new URLSearchParams(location.search).get("os"),
+    hasJar: new URLSearchParams(location.search).has("jar"),
+  }))()`);
+  console.log(`   切回直接模式：${JSON.stringify(directState)}`);
+  expect(
+    !directState.osMode &&
+      directState.stored === "direct" &&
+      directState.query === null &&
+      directState.hasJar === false,
+    "切回直接模式失败、未持久化或 URL 仍含覆盖参数",
+    directState,
+  );
 
   expect(runtimeErrors.length === 0, "浏览器运行期出现错误", runtimeErrors);
   ws.close();

@@ -23,7 +23,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
 | 观测 | 设置面板可开启 `FPS` 浮层（默认关闭），开启后在页面左上角只显示模拟器真实绘制帧率（IFPS），机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
-| OS 模式 | `?os=1` 切到 S60 外壳：待机屏、应用网格、安装 / 卸载 / 导出 JAR；设置页可切换应用列表布局（列表 / 宫格）与排序（按时间 / 按名称）；手机底部「返回 / 主页 / 任务列表」导航键 |
+| OS 模式 | 默认进入 S60 外壳（设置面板「运行模式」可在 OS 模式 / 直接模式间切换并持久化，切换后重载；`?os=1` 强制进入）：待机屏、应用网格、安装 / 卸载 / 导出 JAR；设置页可切换应用列表布局（列表 / 宫格）与排序（按时间 / 按名称）；手机底部「返回 / 主页 / 任务列表」导航键 |
 
 ## 快速开始
 
@@ -51,6 +51,7 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/rms.ts` | 普通模式的存档后端：`localStorage` |
 | `src/emulator/textPainter.ts` | 文字渲染：默认 Ark Pixel 点阵字体、备选浏览器系统字体；应用字号由设置统一为 12/14/16px 三档（外壳紧凑档 10/12/16px），支持粗体/斜体/下划线/裁剪；字形与着色 canvas 缓存按条目数与像素预算 LRU 淘汰，避免动态文本无限增长 |
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：pixel（默认）/ browser，持久化到 `localStorage` 的 `j2me:font-render`；点阵字体在 OS 外壳/应用首帧渲染前预加载就绪，避免先出现浏览器回落字体再跳变 |
+| `src/emulator/emulatorMode.ts` | 运行模式：OS 模式（默认）/ 直接模式，持久化到 `localStorage` 的 `j2me:mode`；点击当前模式也保存为默认，切换时清除 URL `os`/`jar` 覆盖并替换历史记录后重载；URL `?os=1`/`?os=0` 优先，`?jar=` 快速试玩直达直接模式 |
 | `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |
 | `src/emulator/presenter.ts` | 帧呈现器：默认 Canvas2D；显式 `webgl2` / `webgl1` 只探测对应版本，旧版 `webgl` / `auto` 依次尝试 WebGL2 → WebGL1；隐藏 Canvas2D 仍是最新权威源时直接作为纹理源（不读 `surface.pixels` 回读），外部写像素后直接上传原始 RGBA 缓冲避免整帧 `putImageData` 往返，否则零拷贝上传像素 + shader LCD 滤镜，不可用自动回落 2D Canvas；WebGL1/WebGL2 都支持共享 GPU 帧按 `GpuTextureFrame.flipY` 合成 M3G/Micro3D 底图与透明叠加层；宿主显式传 `2d` 走 Canvas2D |
 | `src/emulator/m3dBackend.ts` | Micro3D 可选 WebGL1/WebGL2（GLES2 语义）后端：CPU 顶点准备 + GPU 三角形/线段/点光栅化、深度、纹理/球面贴图、colorkey 与四种混合模式；WebGL1 使用 GLSL ES 1.00 与 `texture2D` 最近邻坐标、VAO 扩展回退；与 WebGL1/WebGL2 呈现器共享上下文时渲染到持久 FBO 纹理直接合成（不再每帧 `readPixels`，CPU 2D 作为透明叠加层按需合入/回写），GameCanvas flush 迁移 GPU 帧，独立上下文回落回读；默认 auto，`?m3d=software` 关闭，失败回落软件光栅器（ADR-0039 / ADR-0043） |
@@ -121,7 +122,7 @@ Shell.snapshot()
 | `?jar=<https://…>` | 直接加载远程套件（需允许 CORS） |
 | `?theme=nokia216` / `?theme=ngage` | 指定机型主题；N-Gage 暂时不在下拉里，但可直达 |
 | `?zoom=1.25` | 初始缩放；合法值 `0.5 / 1 / 1.25 / 1.5 / 2` |
-| `?os=1` | 进入 OS 模式（S60 外壳：待机屏、应用网格、安装/卸载） |
+| `?os=1` / `?os=0` | 强制进入 OS 模式 / 直接模式，覆盖设置面板保存的运行模式（默认 OS 模式） |
 | `?settings` / `?keymap` | 打开设置面板（`?keymap` 为旧参数，兼容保留） |
 | `?capture` | 隐藏工具栏（带任意值即可），配合无头浏览器截图做布局验收 |
 | `?renderer=2d` / `?renderer=webgl1` / `?renderer=webgl2` | 强制 Canvas2D / WebGL1 / WebGL2 呈现器（默认 Canvas2D，`webgl1`/`webgl2` 不可用时回落 2D；旧参数 `?renderer=webgl` 按 WebGL2 处理） |

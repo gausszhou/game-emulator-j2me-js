@@ -686,6 +686,27 @@ try {
     console.error("设置面板结构不符合要求：分辨率独立切换应移除，字体独立分组，缩放为设置面板按钮组");
     process.exitCode = 1;
   }
+  const modeState = await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="运行模式"]');
+    return group
+      ? [...group.querySelectorAll("button")].map((item) => ({
+          label: item.textContent?.trim() ?? "",
+          pressed: item.getAttribute("aria-pressed") === "true",
+        }))
+      : null;
+  })()`);
+  console.log(`   运行模式按钮：${JSON.stringify(modeState)}`);
+  if (
+    !modeState ||
+    modeState.length !== 2 ||
+    modeState[0]?.label !== "OS 模式" ||
+    modeState[0]?.pressed !== true ||
+    modeState[1]?.label !== "直接模式" ||
+    modeState[1]?.pressed !== false
+  ) {
+    console.error("设置面板应提供 OS 模式 / 直接模式切换，且当前 OS 模式应选中");
+    process.exitCode = 1;
+  }
   const zoomPicked = await clickSettingButton("缩放", "1.5×");
   await delay(150);
   const zoomValue = await evaluate(`document.querySelector('.device')?.style.zoom ?? null`);

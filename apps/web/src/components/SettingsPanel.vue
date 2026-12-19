@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from "vue";
 import { AUDIO_STYLES, type AudioStyle } from "../emulator/audio.ts";
+import { EMULATOR_MODES, type EmulatorMode } from "../emulator/emulatorMode.ts";
 import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.ts";
 import { FONT_SIZES, type FontSize } from "../emulator/fontSize.ts";
 import { GAME_SPEEDS, type GameSpeed } from "../emulator/gameSpeed.ts";
@@ -11,6 +12,7 @@ import { ZOOM_LEVELS } from "../emulator/zoom.ts";
 
 const props = defineProps<{
   open: boolean;
+  mode: EmulatorMode;
   audioStyle: AudioStyle;
   renderFilter: RenderFilter;
   rendererMode: RendererMode;
@@ -24,6 +26,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
+  "update:mode": [value: EmulatorMode];
   "update:audioStyle": [value: AudioStyle];
   "update:renderFilter": [value: RenderFilter];
   "update:rendererMode": [value: RendererMode];
@@ -50,6 +53,10 @@ onBeforeUnmount(() => {
 
 function close(): void {
   emit("close");
+}
+
+function selectMode(mode: EmulatorMode): void {
+  emit("update:mode", mode);
 }
 
 function selectAudioStyle(style: AudioStyle): void {
@@ -99,12 +106,33 @@ function toggleShowFps(): void {
     <header class="settings__head">
       <div>
         <strong>设置</strong>
-        <p>音效、画面、字体与按键响应显示。</p>
+        <p>运行模式、音效、画面、字体与按键响应显示。</p>
       </div>
       <button type="button" class="settings__close" aria-label="关闭设置" @click="close">✕</button>
     </header>
 
     <div class="settings__body">
+      <section class="settings__section">
+        <h3>运行模式</h3>
+        <div class="settings__row">
+          <span>模拟器模式</span>
+          <div class="settings__group" role="group" aria-label="运行模式">
+            <button
+              v-for="mode in EMULATOR_MODES"
+              :key="mode.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': props.mode === mode.id }"
+              :aria-pressed="props.mode === mode.id"
+              @click="selectMode(mode.id)"
+            >
+              {{ mode.label }}
+            </button>
+          </div>
+        </div>
+        <p class="settings__hint">OS 模式进入 S60 外壳与待机界面；直接模式全屏运行 JAR。切换后页面会重新加载。</p>
+      </section>
+
       <section class="settings__section">
         <h3>音效设置</h3>
         <div class="settings__row">

@@ -16,6 +16,12 @@ import type { AudioStyle } from "./emulator/audio.ts";
 import type { FontRenderMode } from "./emulator/fontRender.ts";
 import type { FontSize } from "./emulator/fontSize.ts";
 import type { GameSpeed } from "./emulator/gameSpeed.ts";
+import {
+  initialEmulatorMode,
+  modeSwitchUrl,
+  saveEmulatorMode,
+  type EmulatorMode,
+} from "./emulator/emulatorMode.ts";
 import type { RenderFilter } from "./emulator/renderFilter.ts";
 import type { RendererMode } from "./emulator/rendererMode.ts";
 import {
@@ -93,10 +99,7 @@ function closeErrorDialog(): void {
 }
 
 const startupParams = new URLSearchParams(window.location.search);
-const osMode = ref(
-  startupParams.get("os") === "1" ||
-    (startupParams.get("os") !== "0" && !startupParams.has("jar")),
-);
+const osMode = ref(initialEmulatorMode(window.location.search) === "os");
 const osCanvas = ref<HTMLCanvasElement | null>(null);
 let osHost: OsHost | null = null;
 let unmounted = false;
@@ -189,6 +192,18 @@ function applyFontSize(size: FontSize): void {
 function applyGameSpeed(speed: GameSpeed): void {
   setGameSpeed(speed);
   osHost?.setGameSpeed(speed);
+}
+
+/**
+ * 切换运行模式：先保存选择（点击当前模式也保存为默认，不重载），
+ * 真正切换时去掉 URL 覆盖参数并替换当前历史记录后重载页面。
+ */
+function applyEmulatorMode(mode: EmulatorMode): void {
+  saveEmulatorMode(mode);
+  if ((mode === "os") === osMode.value) return;
+  const target = modeSwitchUrl(window.location.href);
+  if (target === window.location.href) window.location.reload();
+  else window.location.replace(target);
 }
 
 function applyDeviceProfile(id: string): void {
@@ -769,6 +784,7 @@ function onWindowDrop(event: DragEvent): void {
     </select>
 
     <SettingsPanel
+      :mode="osMode ? 'os' : 'direct'"
       v-model:show-hits="showHits"
       v-model:show-fps="showFps"
       :audio-style="audioStyle"
@@ -787,6 +803,7 @@ function onWindowDrop(event: DragEvent): void {
       @update:font-render-mode="applyFontRenderMode"
       @update:font-size="applyFontSize"
       @update:game-speed="applyGameSpeed"
+      @update:mode="applyEmulatorMode"
       @update:zoom="applyZoom"
       @update:device-profile="applyDeviceProfile"
     />
