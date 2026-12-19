@@ -225,6 +225,14 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - [phoneME](https://github.com/magicus/phoneME)
 - [nano_j2me](https://github.com/lucinhu/nano_j2me)（C99 可移植运行时；其 `docs/COMPATIBILITY_MATRIX.md` 作为异常与兼容性对照）
 
+## 参考开源样本
+
+以下三个 MIT 开源 J2ME 项目仅作为本地兼容性冒烟样本，JAR 不进仓库（按需放到 `.tmp/`）：
+
+- [Ghasan/FlappyPlaneJM](https://github.com/Ghasan/FlappyPlaneJM)（MIT）：本地路径 `.tmp/flappy/flappy-plane.jar`；测试版按 `COMPATIBILITY.md` 打了最小冒烟补丁
+- [RehanSaeed/Shooter](https://github.com/RehanSaeed/Shooter)（MIT）：本地路径 `.tmp/roms/free/shooter-fixed.jar`；原 JAR 无 MIDlet 清单，本地补入清单
+- [woodie/Sudoku-J2ME](https://github.com/woodie/Sudoku-J2ME)（MIT）：本地路径 `.tmp/roms/free/sudoku.jar`；使用上游 `dist/SudokuJ2ME-0.1.jar`
+
 ## License
 
 [Apache-2.0](./LICENSE)。Web 端点阵字体渲染使用的 10/12/16px 中文字体来自 Ark Pixel Font（OFL-1.1），详见 [NOTICE](./NOTICE)。
