@@ -123,7 +123,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - 键盘映射：方向键、回车（FIRE）、数字键、`Q`/`W` 软键；
 - 触屏：方向键 / FIRE / 左右软键，横屏自动并排；
 - 地址栏 `?jar=https://…/game.jar` 可直接加载远程套件（需允许 CORS）。
-- 设置面板可切换设备档案（Sony Ericsson S700 240×320、Nokia N-Gage 176×208、Nokia 6600 176×220），
+- 设置面板可切换设备档案（Sony Ericsson S700 240×320、Nokia 6600 176×220），
   分辨率由档案决定，不再单独提供分辨率切换；地址栏 `?device=nokia-6600` 可直接以指定机型启动。
   缩放、字体设置（字体渲染 / 字号）、屏幕滤镜与截图都在设置面板/工具栏中；
   详见 [ADR-0020](./docs/adr/0020-device-profiles-and-extended-screens.md)、[ADR-0025](./docs/adr/0025-screen-scope-portrait-240x320.md)
@@ -138,7 +138,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 - **RGBA surface + 宿主字体绘制器**：绘制结果逐像素确定；Web 宿主注入 Ark Pixel / 系统字体绘制器，核心包不内置字形数据。见 [ADR-0005](./docs/adr/0005-rgba-surface-bitmap-fonts.md)。
 - **Web 宿主默认 Canvas2D 上屏，WebGL 可选加速**：核心仍写 RGBA surface，浏览器宿主默认用 2D Canvas 直接上屏；显式选择 WebGL 时用 WebGL2/WebGL1 上传纹理并在 shader 中做 LCD 滤镜，不可用时回落 2D Canvas；软件光栅器写入像素时直接上传原始 RGBA 缓冲，不再经隐藏 canvas 整帧往返。M3G / Micro3D 另有可选 WebGL 后端，WebGL1 与 WebGL2 都与呈现器共享上下文直接合成纹理、同步正常帧不 `readPixels`；WebGL2 呈现器跳过空/未变化 overlay 上传并用不可变纹理，M3G 合并视图投影、按值缓存 uniform/纹理状态并懒编译高频 shader 变体，Micro3D 单次 VBO 上传并复用批次缓冲。默认 Canvas2D 下 M3G 走软件光栅器，失败/不支持时整帧回落软件光栅器，见 [ADR-0030](./docs/adr/0030-webgl-frame-presenter.md)、[ADR-0032](./docs/adr/0032-default-canvas2d-presenter.md)、[ADR-0043](./docs/adr/0043-webgl1-shared-context-and-pixel-source.md) 与 [ADR-0044](./docs/adr/0044-webgl2-rendering-pipeline-optimizations.md)。
 - **数值语义**：`int` 32 位回绕；`long` 用 JVM 的 hi/lo 双槽（[ADR-0007](./docs/adr/0007-long-representation-hi-lo.md)）；`float` 单槽 `Math.fround`、`double` 双槽 `DataView` 位模式（[ADR-0008](./docs/adr/0008-float-double-representation.md)）。
-- **设备档案**：默认 SonyEricsson S700（240×320），另含 Nokia N-Gage（176×208）、Nokia 6600（176×220）；
+- **设备档案**：默认 SonyEricsson S700（240×320），另含 Nokia 6600（176×220）；
   平台串与分辨率都由档案决定并写入系统属性，设置面板与 `?device=` 可切换（ADR-0026）。
 
 ## 兼容性摘要

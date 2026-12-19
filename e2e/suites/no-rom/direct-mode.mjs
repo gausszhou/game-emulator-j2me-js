@@ -461,21 +461,36 @@ export default {
   );
   await closeSettings();
 
-  console.log("2. 选择设备档案 Nokia N-Gage（176×208）：分辨率随档案切换");
-  await setDeviceProfile("nokia-ngage");
-  const small = await assertActiveSize(
-    { width: 176, height: 208 },
-    "176x208",
-    "选择设备档案 Nokia N-Gage",
+  console.log("2. 设备档案仅提供 S700 与 Nokia 6600（不含 N-Gage），切换 6600 176×220");
+  await openSettings();
+  const deviceOptions = await evaluate(`(() =>
+    [...document.querySelectorAll('select[aria-label="设备档案"] option')].map((option) => ({
+      value: option.value,
+      label: option.textContent?.trim() ?? "",
+    }))
+  )()`);
+  expect(
+    deviceOptions.length === 2 &&
+      deviceOptions.map((item) => item.value).join(",") === "sony-ericsson-s700,nokia-6600" &&
+      !deviceOptions.some((item) => item.value === "nokia-ngage" || item.label.includes("N-Gage")),
+    "设备档案应仅提供 S700 与 Nokia 6600，不提供 N-Gage",
+    deviceOptions,
   );
-  expect(small.j2me?.deviceProfile === "nokia-ngage", "调试钩子设备档案未同步", small.j2me?.deviceProfile);
-  expect(small.j2me?.platform?.includes("NokiaN-Gage") === true, "平台串未切到 NokiaN-Gage", small.j2me?.platform);
-  expect(small.storedDevice === "nokia-ngage", "设备档案未持久化", small.storedDevice);
+  await closeSettings();
+  await setDeviceProfile("nokia-6600");
+  const small = await assertActiveSize(
+    { width: 176, height: 220 },
+    "176x220",
+    "选择设备档案 Nokia 6600",
+  );
+  expect(small.j2me?.deviceProfile === "nokia-6600", "调试钩子设备档案未同步", small.j2me?.deviceProfile);
+  expect(small.j2me?.platform?.includes("Nokia6600") === true, "平台串未切到 Nokia6600", small.j2me?.platform);
+  expect(small.storedDevice === "nokia-6600", "设备档案未持久化", small.storedDevice);
   console.log(
     `   surface=${small.j2me.surfaceSize.width}×${small.j2me.surfaceSize.height}，` +
       `canvas=${small.canvas.width}×${small.canvas.height}，deviceStored=${small.storedDevice}`,
   );
-  await shot("02-direct-176x208");
+  await shot("02-direct-176x220");
 
   console.log("3. 切回 Sony Ericsson S700（240×320）");
   await setDeviceProfile("sony-ericsson-s700");
@@ -528,21 +543,21 @@ export default {
     })()`,
     "默认占位画面",
   );
-  await setDeviceProfile("nokia-ngage");
+  await setDeviceProfile("nokia-6600");
   await waitFor(
     `(() => {
       const el = document.querySelector("canvas");
-      if (!el || el.width !== 176 || el.height !== 208) return false;
+      if (!el || el.width !== 176 || el.height !== 220) return false;
       const frame = window.__j2meFrame?.snapshot?.();
       if (!frame) return false;
-      const index = (207 * frame.width + 175) * 4;
+      const index = (219 * frame.width + 175) * 4;
       return frame.pixels[index] === 0x3d && frame.pixels[index + 1] === 0x5a && frame.pixels[index + 2] === 0x5a;
     })()`,
-    "176×208 占位画面",
+    "176×220 占位画面",
   );
   const placeholder = await readState();
   expect(placeholder.j2me === null, "占位模式不应启动 MIDlet", placeholder);
-  expect(placeholder.storedDevice === "nokia-ngage", "占位模式设备档案未持久化", placeholder.storedDevice);
+  expect(placeholder.storedDevice === "nokia-6600", "占位模式设备档案未持久化", placeholder.storedDevice);
   expect(placeholder.pixels?.distinct > 3, "占位画面内容过于单调", placeholder.pixels);
   expect(
     sameColor(placeholder.pixels?.topLeft, SKELETON_BORDER) &&
@@ -554,7 +569,7 @@ export default {
     `   占位 canvas=${placeholder.canvas.width}×${placeholder.canvas.height}，` +
       `deviceStored=${placeholder.storedDevice}`,
   );
-  await shot("05-placeholder-176x208");
+  await shot("05-placeholder-176x220");
 
   console.log("6. ?device= 参数启动时覆盖档案与原生分辨率（Nokia 6600，176×220）");
   const deviceUrl = new URL(URL_BASE);

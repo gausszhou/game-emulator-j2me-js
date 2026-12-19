@@ -27,7 +27,7 @@ apps/web / 脚本
 | 套件 | `Suite`：读 `META-INF/MANIFEST.MF`，**JAD 覆盖 manifest**，解析 `MIDlet-N` 列表与图标；`Suite` 实现内核的 `ProgramSource` |
 | 属性 | `Attributes`：大小写不敏感，支持 `Key: Value` 与 `Key: Value` 续行 |
 | 类路径 | `ClassPath`：JVM 内部名 → `ClassFile`，带缓存，缺类抛 `ClassNotFoundException` |
-| 设备档案 | `DEVICE_PROFILES` / `DEFAULT_DEVICE_PROFILE` / `findDeviceProfile` / `findDeviceProfileBySize`：Sony Ericsson S700（240×320，默认）/ Nokia N-Gage（176×208）/ Nokia 6600（176×220，ADR-0026）；`applyDeviceProfile` 写入平台串、屏幕、左右软键、键码表与三档 `fontSet` 系统属性，分辨率由档案决定 |
+| 设备档案 | `DEVICE_PROFILES` / `DEFAULT_DEVICE_PROFILE` / `findDeviceProfile` / `findDeviceProfileBySize`：Sony Ericsson S700（240×320，默认）/ Nokia 6600（176×220，ADR-0026 / ADR-0054）；`applyDeviceProfile` 写入平台串、屏幕、左右软键、键码表与三档 `fontSet` 系统属性，分辨率由档案决定 |
 | 帧调度 | `DEFAULT_LOGIC_FPS` / `FRAME_MS` / `MAX_STEPS_PER_FRAME` / `MAX_FRAME_DELTA_MS` / `FRAME_RUN_BUDGET_MS` / `MAX_FRAME_SLICES`、`logicFrameMs` / `planLogicSteps` 与 `runFrameSlices`：逻辑帧率档位对应的单步虚拟时间、按真实时间与倍速的节拍规划，以及直接模式与 OS 会话共用的单帧 8ms/32 切片预算（ADR-0040 / ADR-0045 / ADR-0046） |
 | 透传 | `export *` 自 `midp`；`midp` 再导出 `cldc` / PAL，`cldc` 再导出 `jvm` 公共接口，因此 `j2me` 单一入口仍能看到全部下层符号 |
 
@@ -100,7 +100,7 @@ pnpm bench           # 五类解释器基准（数字见根 README）
 - 线程是协作式单线程调度，没有真正的抢占；
 - `long` 用 hi/lo 双槽，超过 2⁵³ 的数值会损失精度（[ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)）；
 - `Jar` 只支持 stored / deflate，不支持 ZIP64 与加密条目；
-- 设备档案（Sony Ericsson S700 / Nokia N-Gage / Nokia 6600，ADR-0026）已接入 Web 宿主与 Symbian OS 外壳
+- 设备档案（Sony Ericsson S700 / Nokia 6600，ADR-0026 / ADR-0054）已接入 Web 宿主与 Symbian OS 外壳
   （设置面板 / `?device=` 选择，持久化到 localStorage）；分辨率由档案决定，不再单独提供分辨率切换或
   `j2me:screen-size` / `custom:screenSize` 持久化；
   `keymap` / `softkeys` / `fontSet` 已建模并随档案写入运行时系统属性；宿主的全局按键映射与

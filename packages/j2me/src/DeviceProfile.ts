@@ -113,13 +113,6 @@ function profile(
 export const DEVICE_PROFILES: readonly DeviceProfile[] = [
   profile("sony-ericsson-s700", "Sony Ericsson S700", "SonyEricssonS700", 240, 320),
   profile(
-    "nokia-ngage",
-    "Nokia N-Gage",
-    "NokiaN-Gage/1.0 Profile/MIDP-2.0 Configuration/CLDC-1.1",
-    176,
-    208,
-  ),
-  profile(
     "nokia-6600",
     "Nokia 6600",
     "Nokia6600/2.0 (4.03.38) Profile/MIDP-2.0 Configuration/CLDC-1.1",

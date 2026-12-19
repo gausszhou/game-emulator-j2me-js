@@ -1,6 +1,7 @@
 # ADR-0026：分辨率由设备档案决定，设置面板与设备档案收敛
 
-- 状态：接受
+- 状态：接受（设备档案列表由 [ADR-0054](./0054-remove-ngage-device-profile.md) 修订为
+  Sony Ericsson S700 / Nokia 6600 两档）
 - 日期：2026-12-16
 - 关联：修订 [ADR-0019](./0019-screen-resolution-profiles.md)、[ADR-0020](./0020-device-profiles-and-extended-screens.md)、
   [ADR-0025](./0025-screen-scope-portrait-240x320.md)；补充设置面板 UI 交互
