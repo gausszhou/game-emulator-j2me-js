@@ -32,6 +32,7 @@ import {
 } from "./emulator/deviceProfile.ts";
 import { publicUrl } from "./publicUrl.ts";
 import { waitForPixelFonts } from "./emulator/textPainter.ts";
+import { syncVConsole } from "./emulator/vconsole.ts";
 import {
   createBrowserNetworkRuntime,
   type GrantChoice,
@@ -64,6 +65,18 @@ watch(
   showFps,
   (visible) => {
     localStorage.setItem("j2me:show-fps", visible ? "1" : "0");
+  },
+  { immediate: true },
+);
+const showVConsole = ref(
+  new URLSearchParams(window.location.search).has("vconsole") ||
+    localStorage.getItem("j2me:show-vconsole") === "1",
+);
+watch(
+  showVConsole,
+  (visible) => {
+    localStorage.setItem("j2me:show-vconsole", visible ? "1" : "0");
+    syncVConsole(visible);
   },
   { immediate: true },
 );
@@ -624,6 +637,7 @@ onBeforeUnmount(() => {
   stopRepeat();
   window.removeEventListener("dragover", preventDefault);
   window.removeEventListener("drop", onWindowDrop);
+  syncVConsole(false);
 });
 
 function preventDefault(event: Event): void {
@@ -846,6 +860,7 @@ function onWindowDrop(event: DragEvent): void {
       :mode="osMode ? 'os' : 'direct'"
       v-model:show-hits="showHits"
       v-model:show-fps="showFps"
+      v-model:show-v-console="showVConsole"
       :audio-style="audioStyle"
       :render-filter="renderFilter"
       :renderer-mode="rendererMode"

@@ -27,6 +27,7 @@ const props = defineProps<{
   deviceProfile: string;
   showHits: boolean;
   showFps: boolean;
+  showVConsole: boolean;
   network?: BrowserNetworkRuntime;
 }>();
 const emit = defineEmits<{
@@ -43,6 +44,7 @@ const emit = defineEmits<{
   "update:deviceProfile": [value: string];
   "update:showHits": [value: boolean];
   "update:showFps": [value: boolean];
+  "update:showVConsole": [value: boolean];
 }>();
 
 watch(
@@ -107,6 +109,10 @@ function toggleShowHits(): void {
 
 function toggleShowFps(): void {
   emit("update:showFps", !props.showFps);
+}
+
+function toggleShowVConsole(): void {
+  emit("update:showVConsole", !props.showVConsole);
 }
 </script>
 
@@ -334,6 +340,27 @@ function toggleShowFps(): void {
           </button>
         </div>
         <p class="settings__hint">用半透明高亮核对机身按键的响应范围。</p>
+      </section>
+
+      <section class="settings__section">
+        <h3>调试</h3>
+        <div class="settings__row">
+          <span id="show-vconsole-label">vConsole 调试面板</span>
+          <button
+            type="button"
+            class="settings__switch"
+            :class="{ 'settings__switch--on': showVConsole }"
+            role="switch"
+            :aria-checked="showVConsole"
+            aria-labelledby="show-vconsole-label"
+            @click="toggleShowVConsole"
+          >
+            <span class="settings__switch-thumb" aria-hidden="true" />
+          </button>
+        </div>
+        <p class="settings__hint">
+          在页面内打开 vConsole，查看控制台日志、网络请求与页面元素；默认关闭，仅排查问题时开启。
+        </p>
       </section>
 
       <NetworkSettings :runtime="props.network" />

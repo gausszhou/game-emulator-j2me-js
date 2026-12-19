@@ -22,7 +22,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext` |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
-| 观测 | 设置面板可开启 `FPS` 浮层（默认关闭），开启后在页面左上角只显示模拟器真实绘制帧率（IFPS），机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag` |
+| 观测 | 设置面板可开启 `FPS` 浮层（默认关闭），开启后在页面左上角只显示模拟器真实绘制帧率（IFPS），机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag`；设置面板「调试 → vConsole 调试面板」可按需开启 vConsole（默认关闭、动态加载、开关持久化到 `j2me:show-vconsole`） |
 | OS 模式 | 默认进入 S60 外壳（设置面板「运行模式」可在 OS 模式 / 直接模式间切换并持久化，切换后重载；`?os=1` 强制进入）：待机屏、应用网格、安装 / 卸载 / 导出 JAR；设置页可切换应用列表布局（列表 / 宫格）与排序（按时间 / 按名称）；手机底部「返回 / 主页 / 任务列表」导航键 |
 
 ## 快速开始
@@ -58,6 +58,7 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/m3dBackend.ts` | Micro3D 可选 WebGL1/WebGL2（GLES2 语义）后端：CPU 顶点准备 + GPU 三角形/线段/点光栅化、深度、纹理/球面贴图、colorkey 与四种混合模式；WebGL1 使用 GLSL ES 1.00 与 `texture2D` 最近邻坐标、VAO 扩展回退；与 WebGL1/WebGL2 呈现器共享上下文时渲染到持久 FBO 纹理直接合成（不再每帧 `readPixels`，CPU 2D 作为透明叠加层按需合入/回写），GameCanvas flush 迁移 GPU 帧，独立上下文回落回读；默认 auto，`?m3d=software` 关闭，失败回落软件光栅器（ADR-0039 / ADR-0043） |
 | `src/emulator/m3gBackend.ts` | M3G 可选 WebGL1/WebGL2 光栅化后端：静态几何 VAO/VBO/IBO 缓存、顶点着色器完成变换与光照（形态键/蒙皮/平直着色等回落 CPU 准备），GPU 做深度/纹理/雾/混合；WebGL1 使用 GLSL ES 1.00、打包片元 uniform、`bindAttribLocation` 与 `RGBA`/`DEPTH_COMPONENT16` FBO；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；默认 Canvas2D 下不启用，`?m3g=software` 可关闭，软件 GL 自动回落软件；`window.__j2me.m3gStats`/`m3dStats`/`rendererStats` 暴露绘制/回读/纹理上传统计 |
 | `src/emulator/rendererMode.ts` | 渲染器设置：Canvas2D（默认）/ WebGL1 / WebGL2 选择与持久化（`localStorage` 的 `j2me:renderer`），支持 `?renderer=` 覆盖；旧值 `webgl` 迁移为 `webgl2` |
+| `src/emulator/vconsole.ts` | vConsole 调试面板挂载/隐藏：设置开启时才动态 `import("vconsole")`，关闭后隐藏面板与悬浮按钮，再次开启复用实例 |
 | `src/emulator/skeleton.ts` | 未加载游戏时的占位画面 |
 | `src/os/host.ts` | **OS 模式**（S60 外壳）在浏览器里的驱动器：挂载 zrender 渲染器、转发按键/点击意图、管理任务；按脏标记（应用重绘 / 壳状态 / 状态栏分钟）驱动上屏，静态画面不空转 `present` |
 | `src/os/idb.ts` | OS 模式的存储：IndexedDB 五张表（`packages` / `blobs` / `apps` / `rms` / `settings`） |
@@ -130,6 +131,7 @@ Shell.snapshot()
 | `?m3g=webgl` / `?m3g=software` | 强制 M3G WebGL1/WebGL2 后端（共享当前 WebGL 呈现器上下文）/ 软件光栅器（默认 Canvas2D 下使用软件路径；WebGL 呈现器下硬件 GPU 才自动启用，软件 GL 自动回落软件） |
 | `?m3d=webgl` / `?m3d=software` | 强制 Micro3D WebGL1/WebGL2 后端（共享当前 WebGL 呈现器上下文）/ 软件光栅器（默认 auto：WebGL1/WebGL2 可用且非软件 GL 时启用，失败自动回落软件） |
 | `?netProxy=<https://…>` | 本次会话强制使用指定 CORS 代理；空值表示强制直连（优先于设置页保存值与 `VITE_NETWORK_PROXY`） |
+| `?vconsole` | 临时开启 vConsole 调试面板（默认不展示；设置面板开关与 `localStorage` 的 `j2me:show-vconsole` 控制持久选择） |
 
 ## 两套存储，别搞混
 

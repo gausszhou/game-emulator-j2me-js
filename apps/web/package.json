@@ -15,6 +15,7 @@
     "@gausszhou/j2me": "workspace:*",
     "@gausszhou/j2me-symbian": "workspace:*",
     "@gausszhou/j2me-symbian-ui": "workspace:*",
+    "vconsole": "catalog:",
     "vue": "catalog:"
   },
   "devDependencies": {

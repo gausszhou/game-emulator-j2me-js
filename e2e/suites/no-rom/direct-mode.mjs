@@ -243,6 +243,69 @@ export default {
     "机身仍应禁用长按选词（selectstart 被阻止）",
     selectionState,
   );
+  const vconsoleBefore = await evaluate(`(() => ({
+    loaded: Boolean(document.querySelector("#__vconsole")),
+    stored: localStorage.getItem("j2me:show-vconsole"),
+  }))()`);
+  expect(
+    vconsoleBefore.loaded === false && vconsoleBefore.stored !== "1",
+    "vConsole 默认不应展示",
+    vconsoleBefore,
+  );
+  const vconsoleToggled = await evaluate(`(async () => {
+    const toggle = document
+      .querySelector("#show-vconsole-label")
+      ?.closest(".settings__row")
+      ?.querySelector(".settings__switch");
+    if (!toggle) return null;
+    const waitFor = async (predicate) => {
+      for (let index = 0; index < 50; index += 1) {
+        if (predicate()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return predicate();
+    };
+    const switchVisible = () => {
+      const element = document.querySelector(".vc-switch");
+      return Boolean(element) && getComputedStyle(element).display !== "none";
+    };
+    toggle.click();
+    const on = await waitFor(switchVisible);
+    const stateOn = {
+      visible: switchVisible(),
+      stored: localStorage.getItem("j2me:show-vconsole"),
+      checked: toggle.getAttribute("aria-checked"),
+    };
+    toggle.click();
+    const off = await waitFor(() => !switchVisible());
+    const stateOff = {
+      visible: switchVisible(),
+      panelOpen: document.querySelector("#__vconsole")?.classList.contains("vc-toggle") ?? false,
+      stored: localStorage.getItem("j2me:show-vconsole"),
+      checked: toggle.getAttribute("aria-checked"),
+    };
+    toggle.click();
+    const reOn = await waitFor(switchVisible);
+    toggle.click();
+    const reOff = await waitFor(() => !switchVisible());
+    return { on, stateOn, off, stateOff, reOn, reOff };
+  })()`);
+  expect(
+    vconsoleToggled &&
+      vconsoleToggled.on === true &&
+      vconsoleToggled.stateOn.visible === true &&
+      vconsoleToggled.stateOn.checked === "true" &&
+      vconsoleToggled.stateOn.stored === "1" &&
+      vconsoleToggled.off === true &&
+      vconsoleToggled.stateOff.visible === false &&
+      vconsoleToggled.stateOff.panelOpen === false &&
+      vconsoleToggled.stateOff.checked === "false" &&
+      vconsoleToggled.stateOff.stored === "0" &&
+      vconsoleToggled.reOn === true &&
+      vconsoleToggled.reOff === true,
+    "设置面板开关应能显示并隐藏 vConsole，且持久化选择",
+    vconsoleToggled,
+  );
   const modeButtons = await evaluate(`(() => {
     const group = document.querySelector('.settings__group[aria-label="运行模式"]');
     return group

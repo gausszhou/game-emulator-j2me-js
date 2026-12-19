@@ -9,6 +9,9 @@
 
 ### Added 新增
 
+- **vConsole 调试面板**：设置面板新增「调试 → vConsole 调试面板」开关，默认关闭；开启时按需加载
+  `vconsole` 并在页面内显示日志 / 网络 / 元素面板，关闭后隐藏面板与悬浮按钮，选择持久化到
+  `localStorage` 的 `j2me:show-vconsole`（亦可用 `?vconsole` 临时开启）。
 - **浏览器网络适配器与按套件授权（ADR-0048/0049 阶段 3）**：
   Web 宿主默认接入 `NetworkBackend`，首次访问 `http`/`https` 时按套件、按 origin 询问授权
   （仅本次 / 本次运行 / 始终允许此主机 / 拒绝）；设置页可配置受控 CORS 代理

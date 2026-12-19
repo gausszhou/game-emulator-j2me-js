@@ -3,6 +3,7 @@ packages:
   - packages/*
 
 allowBuilds:
+  core-js: false
   esbuild: true
 
 # 共享 devDependencies 的唯一版本来源：各包用 "catalog:" 引用，避免版本漂移。
@@ -12,5 +13,6 @@ catalog:
   vite: ^7.2.4
   vitest: ^5.1.2
   vue: ^3.5.13
+  vconsole: ^3.15.1
   "@vitejs/plugin-vue": ^6.0.1
   vue-tsc: ^3.1.1
