@@ -87,6 +87,18 @@ export interface Canvas2DSurface {
    * 不提供时回退 createImageData + data.set 复制。
    */
   imageDataFromPixels?(pixels: Uint8ClampedArray, width: number, height: number): Canvas2DImageData;
+  /**
+   * 可选：宿主实现的像素回读。主 canvas 关闭 `willReadFrequently` 走 GPU 路径时，
+   * 宿主可先把区域 `drawImage` 到带 `willReadFrequently` 的软件暂存 canvas 再
+   * `getImageData`，避免主 canvas 反复回读触发浏览器性能告警。
+   * 不提供时回退 `context.getImageData`。
+   */
+  readImageData?(
+    sx: number,
+    sy: number,
+    width: number,
+    height: number,
+  ): Canvas2DImageData;
 }
 
 /** 宿主提供的隐藏 canvas 工厂：浏览器用 document.createElement("canvas")，Node 可接 node-canvas。 */
@@ -319,9 +331,21 @@ export class CanvasGraphicsBackend {
 
   syncPixelsFromCanvas(): void {
     if (this.pixelsDirty || this.pixelsValid) return;
-    const image = this.context.getImageData(0, 0, this.width, this.height);
+    const image = this.readImageData(0, 0, this.width, this.height);
     this.rawPixels.set(image.data);
     this.pixelsValid = true;
+  }
+
+  private readImageData(
+    sx: number,
+    sy: number,
+    width: number,
+    height: number,
+  ): Canvas2DImageData {
+    if (this.surface.readImageData) {
+      return this.surface.readImageData(sx, sy, width, height);
+    }
+    return this.context.getImageData(sx, sy, width, height);
   }
 
   private uploadPixels(pixels: Uint8ClampedArray): void {
@@ -721,7 +745,7 @@ export class CanvasGraphicsBackend {
     const overlapHeight = bottom - top;
     const sourceX = srcX + (left - dstX);
     const sourceY = srcY + (top - dstY);
-    const image = this.context.getImageData(sourceX, sourceY, overlapWidth, overlapHeight);
+    const image = this.readImageData(sourceX, sourceY, overlapWidth, overlapHeight);
     this.context.putImageData(image, left, top);
     this.pixelsDirty = false;
     this.pixelsValid = false;

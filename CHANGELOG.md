@@ -9,6 +9,9 @@
 
 ### Fixed 修复
 
+- **隐藏 Canvas2D 回读告警**：浏览器宿主的主隐藏 canvas 仍关闭 `willReadFrequently` 走 GPU 路径，
+  像素回读改为先 `drawImage` 到带 `willReadFrequently` 的软件暂存 canvas 再 `getImageData`；
+  `Canvas2DSurface` 新增可选 `readImageData` 宿主钩子，`syncPixelsFromCanvas` 与重叠 `copyArea` 统一走该回读路径。
 - **解释器热路径与游戏帧率**：
   `Interpreter.runSliceInner` 只在 `sleepUntil !== 0` 时读 `Date.now()`（到期清零），不再每条字节码调用时钟；
   按 `ClassFile` + 常量池下标缓存字段/方法引用解析（声明类、静态/实例槽位键、参数槽数、调用目标）与虚方法查找结果；

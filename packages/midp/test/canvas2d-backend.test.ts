@@ -247,4 +247,40 @@ describe("隐藏 Canvas2D 2D 后端", () => {
     expect(ctx.createImageDataCalls).toBe(0);
     expect([...ctx.backing.slice(0, 4)]).toEqual([9, 8, 7, 255]);
   });
+
+  it("宿主提供 readImageData 时同步与 copyArea 回读都走宿主钩子", () => {
+    const created: FakeCanvas2DContext[] = [];
+    const reads: Array<[number, number, number, number]> = [];
+    setCanvas2DFactory({
+      createSurface(width, height) {
+        const canvas = { width, height };
+        const context = new FakeCanvas2DContext(canvas, width, height);
+        created.push(context);
+        return {
+          canvas,
+          context: context as unknown as Canvas2DContext,
+          readImageData(sx, sy, readWidth, readHeight) {
+            reads.push([sx, sy, readWidth, readHeight]);
+            return {
+              width: readWidth,
+              height: readHeight,
+              data: new Uint8ClampedArray(context.backing),
+            };
+          },
+        };
+      },
+    });
+    const surface = new Surface(2, 2);
+    const graphics = new Graphics(surface);
+    graphics.fillRect(0, 0, 2, 2);
+    const ctx = created[0]!;
+    ctx.backing.set([10, 20, 30, 255, 40, 50, 60, 255]);
+
+    expect([...surface.pixels.slice(0, 4)]).toEqual([10, 20, 30, 255]);
+    expect(reads).toEqual([[0, 0, 2, 2]]);
+
+    graphics.copyArea(0, 0, 1, 1, 1, 1);
+    expect(reads.at(-1)).toEqual([0, 0, 1, 1]);
+    expect(ctx.calls.some((call) => call.name === "getImageData")).toBe(false);
+  });
 });
