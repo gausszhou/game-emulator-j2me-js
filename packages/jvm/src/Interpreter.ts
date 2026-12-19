@@ -4,7 +4,13 @@ import {
   type MethodInfo,
 } from "./ClassFile.ts";
 import * as diagnostics from "./Diagnostics.ts";
-import { JavaException, MissingClassError, type HeapArray, type Runtime } from "./Runtime.ts";
+import {
+  JavaException,
+  MissingClassError,
+  NativeWaitSignal,
+  type HeapArray,
+  type Runtime,
+} from "./Runtime.ts";
 
 /**
  * 单帧字节码预算：调度器每拍最多让解释器执行这么多条字节码。
@@ -38,6 +44,25 @@ const MAX_YIELDS_PER_SLICE = 4;
 /** Java 显式调用栈深度上限；超出时抛可被 catch 的 StackOverflowError。 */
 const MAX_FRAME_DEPTH = 2048;
 
+/** 原生调用返回「线程已挂起」的控制流标记（与普通返回值区分）。 */
+const SUSPENDED = Symbol("native-wait");
+
+type NativeWaitOutcome =
+  | { readonly ok: true; readonly value: number | undefined }
+  | { readonly ok: false; readonly error: unknown };
+
+interface PendingNativeWait {
+  readonly promise: Promise<number | undefined>;
+  readonly cancel?: () => void;
+  readonly descriptor: string;
+  readonly callPc: number;
+  readonly className: string;
+  readonly methodName: string;
+  settled: boolean;
+  outcome?: NativeWaitOutcome;
+  cancelled: boolean;
+}
+
 interface ThreadState {
   readonly frames: Frame[];
   alive: boolean;
@@ -48,6 +73,8 @@ interface ThreadState {
   sleepUntil: number;
   /** `Thread.join` 等待的目标线程句柄。 */
   waitingFor?: number;
+  /** 当前线程正在等待的宿主异步操作。 */
+  pendingWait?: PendingNativeWait;
 }
 
 interface Frame {
@@ -119,15 +146,12 @@ export class Interpreter {
   private lastReturn: number | undefined;
 
   /**
-   * 嵌套调用的「返回边界」帧深度。
+   * 当前调用栈中有多少层是「原生实现通过 `Runtime.callVirtual` 回调 Java」。
    *
-   * `invokeNested` 在 Java 执行过程中回调一个 Java 方法时，被调方法的返回值
-   * 必须回到 `lastReturn`，而不是压进**发起回调的那一层**的操作数栈——
-   * 那一层是原生实现（例如 `Hashtable.get`），它根本不会去弹这个值。
-   * 之前缺这道判断，导致所有「原生里回调 Java」的返回值丢失（`undefined`），
-   * 表现是 `Hashtable` 用对象作键时哈希恒为 0、equals 恒为 false，查表全废。
+   * 这类嵌套回调不能把线程挂起：外层的原生实现正在等 Java 方法同步返回，
+   * 没有地方保存它的续体（ADR-0047）。
    */
-  private nestedBoundary: number | undefined;
+  private nativeCallbackDepth = 0;
   /** 合法让出点计数：noteYield 递增它，正在执行的批次据此清空死循环步数。 */
   private yieldEpoch = 0;
   /** 本次 runSlice 内的让出次数；超限就让线程睡一下，把控制权还给宿主。 */
@@ -212,7 +236,7 @@ export class Interpreter {
   constructor(runtime: Runtime) {
     this.runtime = runtime;
     runtime.setVirtualCaller((handle, name, descriptor, args) =>
-      this.invokeNested(handle, name, descriptor, args),
+      this.invokeFromNative(handle, name, descriptor, args),
     );
     runtime.setStackProvider(() =>
       this.frames
@@ -230,6 +254,11 @@ export class Interpreter {
   /** 主线程是否仍有挂起帧（例如 startApp/主循环被预算切在中途）。 */
   get mainThreadBusy(): boolean {
     return (this.threads[0]?.frames.length ?? 0) > 0;
+  }
+
+  /** 当前活动线程是否正在等待宿主异步操作；宿主事件入口据此避免重入。 */
+  get isWaiting(): boolean {
+    return this.threads[this.activeThread]?.pendingWait !== undefined;
   }
 
   /** 累计执行的字节码条数（含嵌套 paint/生命周期调用）。 */
@@ -269,6 +298,9 @@ export class Interpreter {
         thread.alive ? "alive" : "dead",
         thread.sleepUntil > now ? `sleep:${thread.sleepUntil - now}ms` : "",
         thread.waitingFor !== undefined ? `waiting:${thread.waitingFor}` : "",
+        thread.pendingWait
+          ? `io-wait:${thread.pendingWait.settled ? "ready" : "pending"}:${thread.pendingWait.className}.${thread.pendingWait.methodName}`
+          : "",
       ].filter(Boolean);
       return `#${index} ${thread.name} [${flags.join(" ")}] depth=${thread.frames.length} at ${where}`;
     });
@@ -312,7 +344,7 @@ export class Interpreter {
 
     this.lastReturn = undefined;
     if (this.runtime.isNative(method)) {
-      this.lastReturn = this.runtime.invokeNative(className, methodName, descriptor, args);
+      this.lastReturn = this.invokeNativeEntry(className, methodName, descriptor, args);
       return this.lastReturn;
     }
     this.pushFrame(classFile, method, args);
@@ -366,7 +398,7 @@ export class Interpreter {
 
     this.lastReturn = undefined;
     if (this.runtime.isNative(target.method)) {
-      this.lastReturn = this.runtime.invokeNative(
+      this.lastReturn = this.invokeNativeEntry(
         target.classFile.name,
         methodName,
         descriptor,
@@ -396,15 +428,14 @@ export class Interpreter {
     const previousThread = this.activeThread;
     this.activeThread = 0;
     try {
+      if (this.threads[0]?.pendingWait) return undefined;
       if (this.frames.length === 0) {
         return this.invokeVirtualOnThread0(handle, methodName, descriptor, args);
       }
       const depth = this.frames.length;
       const previousReturn = this.lastReturn;
-      const previousBoundary = this.nestedBoundary;
       const previousYieldAbort = this.yieldAbort;
       this.lastReturn = undefined;
-      this.nestedBoundary = depth;
       this.yieldAbort = false;
       try {
         const classFile = this.classOf(handle);
@@ -417,7 +448,7 @@ export class Interpreter {
           );
         }
         if (this.runtime.isNative(target.method)) {
-          this.lastReturn = this.runtime.invokeNative(
+          this.lastReturn = this.invokeNativeEntry(
             target.classFile.name,
             methodName,
             descriptor,
@@ -425,12 +456,11 @@ export class Interpreter {
           );
           return this.lastReturn;
         }
-        this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
+        this.pushFrame(target.classFile, target.method, [handle, ...args], 0, true);
         this.runToDepth(depth);
         return this.lastReturn;
       } finally {
         this.lastReturn = previousReturn;
-        this.nestedBoundary = previousBoundary;
         this.yieldAbort = previousYieldAbort;
       }
     } finally {
@@ -454,6 +484,7 @@ export class Interpreter {
     const previousThread = this.activeThread;
     this.activeThread = 0;
     try {
+      if (this.threads[0]?.pendingWait) return;
       const classFile = this.classOf(handle);
       this.ensureInitialized(classFile);
       const target = this.findVirtual(classFile, methodName, descriptor);
@@ -464,7 +495,7 @@ export class Interpreter {
         );
       }
       if (this.runtime.isNative(target.method)) {
-        this.runtime.invokeNative(
+        this.invokeNativeEntry(
           target.classFile.name,
           methodName,
           descriptor,
@@ -504,7 +535,7 @@ export class Interpreter {
       );
     }
     if (this.runtime.isNative(target.method)) {
-      this.runtime.invokeNative(target.classFile.name, methodName, descriptor, [handle, ...args]);
+      this.invokeNativeEntry(target.classFile.name, methodName, descriptor, [handle, ...args]);
       return;
     }
     this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
@@ -522,6 +553,9 @@ export class Interpreter {
     descriptor: string,
     args: readonly number[] = [],
   ): number | undefined {
+    // 等待期间不从宿主事件入口重入 Java；等待结算后由 runSlice 统一恢复，
+    // 事件留在各自的宿主队列里。
+    if (this.threads[this.activeThread]?.pendingWait) return undefined;
     const classFile = this.classOf(handle);
     this.ensureInitialized(classFile);
     const target = this.findVirtual(classFile, methodName, descriptor);
@@ -533,21 +567,104 @@ export class Interpreter {
     }
     const depth = this.frames.length;
     const previousReturn = this.lastReturn;
-    const previousBoundary = this.nestedBoundary;
     this.lastReturn = undefined;
     try {
       if (this.runtime.isNative(target.method)) {
-        return this.runtime.invokeNative(target.classFile.name, methodName, descriptor, [handle, ...args]);
+        return this.nativeCallbackDepth > 0
+          ? this.invokeNativeFromCallback(
+              target.classFile.name,
+              methodName,
+              descriptor,
+              [handle, ...args],
+            )
+          : this.invokeNativeEntry(
+              target.classFile.name,
+              methodName,
+              descriptor,
+              [handle, ...args],
+            );
       }
-      this.pushFrame(target.classFile, target.method, [handle, ...args], 0);
-      // 返回到 depth 时，返回值归 lastReturn，不进调用者的操作数栈。
-      this.nestedBoundary = depth;
+      // 入口帧的返回值归 lastReturn，不进调用者的操作数栈；标记在帧上，
+      // 这样入口挂起后由 runSlice 恢复时也能保持同样的返回归属。
+      this.pushFrame(target.classFile, target.method, [handle, ...args], 0, true);
       this.runToDepth(depth);
       return this.lastReturn;
     } finally {
-      this.nestedBoundary = previousBoundary;
       this.lastReturn = previousReturn;
     }
+  }
+
+  /**
+   * 宿主（paint / 按键 / callSerially）或原生实现回调 Java 方法。
+   *
+   * 只有来自原生实现的路径会标记 `nativeCallbackDepth`，该路径内的等待会被
+   * 拒绝；宿主入口之外的调用方仍需自己处理 `pendingWait`，不能把未返回的
+   * 方法值当成正常返回值（ADR-0047）。
+   */
+  private invokeFromNative(
+    handle: number,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[] = [],
+  ): number | undefined {
+    this.nativeCallbackDepth += 1;
+    try {
+      return this.invokeNested(handle, methodName, descriptor, args);
+    } finally {
+      this.nativeCallbackDepth -= 1;
+    }
+  }
+
+  /**
+   * 宿主同步入口调用原生方法：没有 Java 调用帧可挂起，因此等待必须显式失败。
+   */
+  private invokeNativeEntry(
+    className: string,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[],
+  ): number | undefined {
+    try {
+      return this.runtime.invokeNative(className, methodName, descriptor, args);
+    } catch (error) {
+      if (error instanceof NativeWaitSignal) {
+        error.cancel?.();
+        throw new Error(
+          `宿主同步入口不能等待原生方法 ${className}.${methodName}${descriptor}（ADR-0047）`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * 原生回调的 Java 方法里再次进入原生方法并尝试等待：同步嵌套栈上没有续体，
+   * 按设计拒绝，取消已经开始的操作并抛出可被 Java 捕获的 IOException。
+   */
+  private invokeNativeFromCallback(
+    className: string,
+    methodName: string,
+    descriptor: string,
+    args: readonly number[],
+  ): number | undefined {
+    try {
+      return this.runtime.invokeNative(className, methodName, descriptor, args);
+    } catch (error) {
+      if (error instanceof NativeWaitSignal) {
+        error.cancel?.();
+        throw this.makeJavaException(
+          "java/io/IOException",
+          `原生回调内部不能等待 ${className}.${methodName}${descriptor}`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  private makeJavaException(className: string, message: string): JavaException {
+    const handle = this.runtime.allocateObject(className);
+    this.runtime.setField(handle, "__message", this.runtime.internString(message));
+    return new JavaException(handle);
   }
 
   /** 分配对象并调用构造器，返回对象句柄（宿主创建 MIDlet 用）。 */
@@ -573,7 +690,7 @@ export class Interpreter {
 
     const handle = this.runtime.allocateObject(classFile.name);
     if (this.runtime.isNative(method)) {
-      this.runtime.invokeNative(classFile.name, "<init>", descriptor, [handle, ...args]);
+      this.invokeNativeEntry(classFile.name, "<init>", descriptor, [handle, ...args]);
       return handle;
     }
     this.pushFrame(classFile, method, [handle, ...args], 0);
@@ -667,6 +784,8 @@ export class Interpreter {
 
   private isRunnable(thread: ThreadState, now: number): boolean {
     if (!thread.alive || thread.frames.length === 0) return false;
+    // 原生等待只有结算后才重新可运行；完成回调本身不执行 Java。
+    if (thread.pendingWait) return thread.pendingWait.settled;
     if (thread.sleepUntil !== 0) {
       if (thread.sleepUntil > now) return false;
       thread.sleepUntil = 0;
@@ -726,6 +845,7 @@ export class Interpreter {
     method: MethodInfo,
     args: readonly number[],
     callerPc?: number,
+    discardReturn = false,
   ): void {
     if (this.frames.length >= MAX_FRAME_DEPTH) {
       const pc = callerPc ?? this.frames.at(-1)?.pc ?? 0;
@@ -736,7 +856,9 @@ export class Interpreter {
       );
       return;
     }
-    this.frames.push(this.createFrame(classFile, method, args, callerPc));
+    const frame = this.createFrame(classFile, method, args, callerPc);
+    if (discardReturn) frame.discardReturn = true;
+    this.frames.push(frame);
   }
 
   private createFrame(
@@ -782,10 +904,6 @@ export class Interpreter {
   }
 
   /** 当前返回是否正好落在嵌套调用的边界上。 */
-  private atNestedBoundary(): boolean {
-    return this.nestedBoundary !== undefined && this.frames.length === this.nestedBoundary;
-  }
-
   /** 释放在帧退出/展开时持有的 synchronized 方法监视器。 */
   private releaseFrameMonitor(frame: Frame | undefined): void {
     if (!frame || !frame.monitorHeld || frame.monitor === undefined) return;
@@ -803,7 +921,7 @@ export class Interpreter {
   private finishFrame(value: number | undefined): void {
     const frame = this.frames.pop();
     this.releaseFrameMonitor(frame);
-    if (frame?.discardReturn || this.atNestedBoundary()) {
+    if (frame?.discardReturn) {
       this.lastReturn = value;
       return;
     }
@@ -821,7 +939,7 @@ export class Interpreter {
   private finishFrameLong(high: number, low: number): void {
     const frame = this.frames.pop();
     this.releaseFrameMonitor(frame);
-    if (frame?.discardReturn || this.atNestedBoundary()) {
+    if (frame?.discardReturn) {
       this.lastReturn = low | 0;
       return;
     }
@@ -878,7 +996,7 @@ export class Interpreter {
   private finishFrameDouble(high: number, low: number): void {
     const frame = this.frames.pop();
     this.releaseFrameMonitor(frame);
-    if (frame?.discardReturn || this.atNestedBoundary()) {
+    if (frame?.discardReturn) {
       this.lastReturn = low | 0;
       return;
     }
@@ -1013,6 +1131,11 @@ export class Interpreter {
     let executed = 0;
     let stepsSinceYield = 0;
     let seenYieldEpoch = this.yieldEpoch;
+
+    if (thread.pendingWait) {
+      if (!thread.pendingWait.settled) return 0;
+      this.resumePendingWait(thread);
+    }
 
     try {
       retry: for (;;) {
@@ -1580,7 +1703,15 @@ export class Interpreter {
                     break dispatch;
                   }
                   if (this.runtime.isNative(method)) {
-                    const result = this.callNative(frame, resolved.classFile.name, name, descriptor, args);
+                    const result = this.callNative(
+                      frame,
+                      resolved.classFile.name,
+                      name,
+                      descriptor,
+                      args,
+                      pc,
+                    );
+                    if (result === SUSPENDED) return executed;
                     if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
                     break dispatch;
                   }
@@ -1623,7 +1754,15 @@ export class Interpreter {
                   if (resolved.classFile !== classFile) this.ensureInitialized(resolved.classFile, pc);
                   const method = resolved.method;
                   if (this.runtime.isNative(method)) {
-                    const result = this.callNative(frame, resolved.classFile.name, name, descriptor, args);
+                    const result = this.callNative(
+                      frame,
+                      resolved.classFile.name,
+                      name,
+                      descriptor,
+                      args,
+                      pc,
+                    );
+                    if (result === SUSPENDED) return executed;
                     if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
                     break dispatch;
                   }
@@ -1675,6 +1814,7 @@ export class Interpreter {
                       // 终止当前线程——总比静默无操作更接近语义。
                       const victim = targetThread ?? this.threads[this.activeThread];
                       const victimIndex = this.threads.indexOf(victim);
+                      this.cancelPendingWait(victim);
                       victim.frames.length = 0;
                       victim.alive = false;
                       if (victimIndex >= 0) this.releaseThreadMonitors(victimIndex);
@@ -1682,7 +1822,18 @@ export class Interpreter {
                       break dispatch;
                     }
                     if (name === "interrupt" && descriptor === "()V") {
-                      if (targetThread) targetThread.sleepUntil = 0;
+                      if (targetThread) {
+                        targetThread.sleepUntil = 0;
+                        if (targetThread.pendingWait) {
+                          this.cancelPendingWait(
+                            targetThread,
+                            this.makeJavaException(
+                              "java/io/InterruptedIOException",
+                              "等待原生操作时被中断",
+                            ),
+                          );
+                        }
+                      }
                       break dispatch;
                     }
                     if (name === "join" && descriptor === "()V") {
@@ -1699,7 +1850,15 @@ export class Interpreter {
                   }
                   if (target.classFile.name === "java/lang/Thread" && name === "start") {
                     // start 仍交给原生：把句柄交给调度队列。
-                    const result = this.callNative(frame, target.classFile.name, name, descriptor, callArgs);
+                    const result = this.callNative(
+                      frame,
+                      target.classFile.name,
+                      name,
+                      descriptor,
+                      callArgs,
+                      pc,
+                    );
+                    if (result === SUSPENDED) return executed;
                     if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
                     break dispatch;
                   }
@@ -1710,7 +1869,9 @@ export class Interpreter {
                       name,
                       descriptor,
                       callArgs,
+                      pc,
                     );
+                    if (result === SUSPENDED) return executed;
                     if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
                     break dispatch;
                   }
@@ -1759,6 +1920,7 @@ export class Interpreter {
                       // 终止当前线程——总比静默无操作更接近语义。
                       const victim = targetThread ?? this.threads[this.activeThread];
                       const victimIndex = this.threads.indexOf(victim);
+                      this.cancelPendingWait(victim);
                       victim.frames.length = 0;
                       victim.alive = false;
                       if (victimIndex >= 0) this.releaseThreadMonitors(victimIndex);
@@ -1766,7 +1928,18 @@ export class Interpreter {
                       break dispatch;
                     }
                     if (name === "interrupt" && descriptor === "()V") {
-                      if (targetThread) targetThread.sleepUntil = 0;
+                      if (targetThread) {
+                        targetThread.sleepUntil = 0;
+                        if (targetThread.pendingWait) {
+                          this.cancelPendingWait(
+                            targetThread,
+                            this.makeJavaException(
+                              "java/io/InterruptedIOException",
+                              "等待原生操作时被中断",
+                            ),
+                          );
+                        }
+                      }
                       break dispatch;
                     }
                     if (name === "join" && descriptor === "()V") {
@@ -1783,7 +1956,15 @@ export class Interpreter {
                   }
                   if (target.classFile.name === "java/lang/Thread" && name === "start") {
                     // start 仍交给原生：把句柄交给调度队列。
-                    const result = this.callNative(frame, target.classFile.name, name, descriptor, callArgs);
+                    const result = this.callNative(
+                      frame,
+                      target.classFile.name,
+                      name,
+                      descriptor,
+                      callArgs,
+                      pc,
+                    );
+                    if (result === SUSPENDED) return executed;
                     if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
                     break dispatch;
                   }
@@ -1794,7 +1975,9 @@ export class Interpreter {
                       name,
                       descriptor,
                       callArgs,
+                      pc,
                     );
+                    if (result === SUSPENDED) return executed;
                     if (result !== undefined) this.pushNativeResult(stack, descriptor, result);
                     break dispatch;
                   }
@@ -3043,17 +3226,120 @@ export class Interpreter {
     name: string,
     descriptor: string,
     args: readonly number[],
-  ): number | undefined {
+    callPc = frame.pc,
+  ): number | undefined | typeof SUSPENDED {
     try {
       return this.runtime.invokeNative(className, name, descriptor, args);
     } catch (error) {
+      if (error instanceof NativeWaitSignal) {
+        if (this.nativeCallbackDepth > 0) {
+          error.cancel?.();
+          this.raiseJava(
+            "java/io/IOException",
+            `原生回调内部不能等待 ${className}.${name}${descriptor}`,
+            callPc,
+          );
+          return undefined;
+        }
+        this.suspendNative(className, name, descriptor, callPc, error);
+        return SUSPENDED;
+      }
       if (error instanceof JavaException) {
-        this.captureStack(error.handle, frame.pc);
-        this.throwException(error.handle, frame.pc);
+        this.captureStack(error.handle, callPc);
+        this.throwException(error.handle, callPc);
         return undefined;
       }
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(this.context(frame, `${message}（原生 ${className}.${name}）`));
+    }
+  }
+
+  /** 在原生调用点挂起当前线程，只记录结果，不在这里恢复 Java。 */
+  private suspendNative(
+    className: string,
+    methodName: string,
+    descriptor: string,
+    callPc: number,
+    signal: NativeWaitSignal,
+  ): void {
+    const thread = this.threads[this.activeThread];
+    if (thread.pendingWait) {
+      throw new Error(
+        `线程 ${thread.name} 已有未完成的原生等待，拒绝再次挂起：${className}.${methodName}${descriptor}`,
+      );
+    }
+    const pending: PendingNativeWait = {
+      promise: signal.promise,
+      cancel: signal.cancel,
+      descriptor,
+      callPc,
+      className,
+      methodName,
+      settled: false,
+      cancelled: false,
+    };
+    thread.pendingWait = pending;
+    signal.promise.then(
+      (value) => {
+        if (pending.cancelled) return;
+        pending.outcome = { ok: true, value };
+        pending.settled = true;
+      },
+      (error: unknown) => {
+        if (pending.cancelled) return;
+        pending.outcome = { ok: false, error };
+        pending.settled = true;
+      },
+    );
+  }
+
+  /** 在调度器选中线程后，把已结算的原生等待结果送回调用点。 */
+  private resumePendingWait(thread: ThreadState): void {
+    const pending = thread.pendingWait;
+    if (!pending) return;
+    if (!pending.settled || !pending.outcome) {
+      throw new Error(
+        `原生等待状态异常：${pending.className}.${pending.methodName}${pending.descriptor}`,
+      );
+    }
+    thread.pendingWait = undefined;
+    if (pending.outcome.ok) {
+      const frame = thread.frames[thread.frames.length - 1];
+      if (!frame) {
+        throw new Error(
+          `原生等待恢复时没有 Java 帧：${pending.className}.${pending.methodName}${pending.descriptor}`,
+        );
+      }
+      if (pending.outcome.value !== undefined) {
+        this.pushNativeResult(frame.stack, pending.descriptor, pending.outcome.value);
+      }
+      return;
+    }
+    const error = pending.outcome.error;
+    if (error instanceof JavaException) {
+      this.captureStack(error.handle, pending.callPc);
+      this.throwException(error.handle, pending.callPc);
+      return;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `原生等待失败：${pending.className}.${pending.methodName}${pending.descriptor}：${message}`,
+    );
+  }
+
+  /** 取消线程上的原生等待；`error` 存在时确保线程以该 Java 异常恢复。 */
+  private cancelPendingWait(thread: ThreadState, error?: JavaException): void {
+    const pending = thread.pendingWait;
+    if (!pending || pending.settled) return;
+    pending.cancelled = true;
+    try {
+      pending.cancel?.();
+    } catch {
+      // 取消回调由宿主实现；失败不能阻塞线程结束或异常恢复。
+    }
+    if (error) {
+      pending.outcome = { ok: false, error };
+      pending.settled = true;
     }
   }
 

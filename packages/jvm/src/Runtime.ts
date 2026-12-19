@@ -23,6 +23,31 @@ export class JavaException extends Error {
   }
 }
 
+/** 原生方法交给解释器等待的外部操作。 */
+export interface NativeWaitOperation {
+  /** 结果值；拒绝时必须携带 `JavaException`。 */
+  readonly promise: Promise<number | undefined>;
+  /** 宿主取消在途操作；实现应保证 promise 最终结算。 */
+  readonly cancel?: () => void;
+}
+
+/**
+ * 原生等待控制流信号。
+ *
+ * 只应由 `Runtime.suspend` 抛出，并由 `Interpreter` 在原生调用点接住。
+ * 它不是 Java 异常，不能被 Java 的 `catch` 捕获，也不能在原生回调的
+ * 同步嵌套调用中穿透。
+ */
+export class NativeWaitSignal {
+  readonly promise: Promise<number | undefined>;
+  readonly cancel?: () => void;
+
+  constructor(operation: NativeWaitOperation) {
+    this.promise = operation.promise;
+    this.cancel = operation.cancel;
+  }
+}
+
 export type NativeFunction = (
   runtime: Runtime,
   args: readonly number[],
@@ -159,6 +184,17 @@ export class Runtime {
       throw new Error(`找不到原生方法：${key}`);
     }
     return fn(this, args);
+  }
+
+  /**
+   * 暂停当前 Java 线程，等待宿主完成一个异步操作。
+   *
+   * 原生方法通过 `return runtime.suspend({ promise })` 使用；解释器在调用点
+   * 接住控制流信号并保留显式帧栈，`promise` 完成后再恢复。不能在
+   * `Runtime.callVirtual` 的原生回调路径或宿主同步原生入口中使用。
+   */
+  suspend(operation: NativeWaitOperation): never {
+    throw new NativeWaitSignal(operation);
   }
 
   /**

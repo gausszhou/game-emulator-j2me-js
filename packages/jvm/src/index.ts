@@ -23,7 +23,8 @@ export type {
   MethodInfo,
 } from "./ClassFile.ts";
 
-export { JavaException, Runtime } from "./Runtime.ts";
+export { JavaException, NativeWaitSignal, Runtime } from "./Runtime.ts";
+export type { NativeWaitOperation } from "./Runtime.ts";
 export type { HeapArray, HeapObject, HeapString } from "./Runtime.ts";
 
 export { Interpreter, INSTRUCTION_BUDGET } from "./Interpreter.ts";
