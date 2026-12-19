@@ -610,15 +610,46 @@ const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
     console.error("FPS 开启后应位于页面左上角且只显示模拟器 IFPS");
     failures += 1;
   }
-  const panelShape = await evaluate(`(() => ({
-    resolutionGroup: Boolean(document.querySelector('.settings__group[aria-label="屏幕分辨率"]')),
-    fontSection: [...document.querySelectorAll('.settings__section h3')].some((el) => el.textContent?.trim() === "字体设置"),
-    zoomGroup: Boolean(document.querySelector('.settings__group[aria-label="缩放"]')),
-    toolbarZoomSelect: Boolean(document.querySelector('.toolbar select[aria-label="缩放"]')),
-  }))()`);
+  const panelShape = await evaluate(`(() => {
+    const sections = [...document.querySelectorAll('.settings__section')];
+    const titles = sections.map((section) => section.querySelector('h3')?.textContent?.trim() ?? "");
+    const gameSection = sections.find((section) => section.querySelector('h3')?.textContent?.trim() === "游戏设置");
+    return {
+      resolutionGroup: Boolean(document.querySelector('.settings__group[aria-label="屏幕分辨率"]')),
+      fontSection: titles.includes("字体设置"),
+      zoomGroup: Boolean(document.querySelector('.settings__group[aria-label="缩放"]')),
+      zoomLabels: [...document.querySelectorAll('.settings__group[aria-label="缩放"] button')].map((button) => button.textContent?.trim() ?? ""),
+      audioLabels: [...document.querySelectorAll('.settings__group[aria-label="音频风格"] button')].map((button) => button.textContent?.trim() ?? ""),
+      toolbarZoomSelect: Boolean(document.querySelector('.toolbar select[aria-label="缩放"]')),
+      sectionTitles: titles,
+      gameSpeedInGameSection: Boolean(gameSection?.querySelector('.settings__group[aria-label="游戏速度"]')),
+      logicRateInGameSection: Boolean(gameSection?.querySelector('.settings__group[aria-label="逻辑帧率"]')),
+    };
+  })()`);
   console.log(`   设置面板结构：${JSON.stringify(panelShape)}`);
   if (panelShape.resolutionGroup || panelShape.toolbarZoomSelect || !panelShape.fontSection || !panelShape.zoomGroup) {
     console.error("设置面板结构不符合要求：分辨率独立切换应移除，字体独立分组，缩放为设置面板按钮组");
+    failures += 1;
+  }
+  if (panelShape.zoomLabels.includes("0.5×")) {
+    console.error(`缩放按钮组不应提供 0.5×，实际：${JSON.stringify(panelShape.zoomLabels)}`);
+    failures += 1;
+  }
+  if (panelShape.audioLabels.join(",") !== "现代,复古,8Bit,NES,GBA") {
+    console.error(`音频风格应提供现代、复古、8Bit、NES、GBA，实际：${JSON.stringify(panelShape.audioLabels)}`);
+    failures += 1;
+  }
+  const modeSectionIndex = panelShape.sectionTitles.indexOf("运行模式");
+  const gameSectionIndex = panelShape.sectionTitles.indexOf("游戏设置");
+  const audioSectionIndex = panelShape.sectionTitles.indexOf("音效设置");
+  if (
+    modeSectionIndex < 0 ||
+    gameSectionIndex !== modeSectionIndex + 1 ||
+    audioSectionIndex !== gameSectionIndex + 1 ||
+    !panelShape.gameSpeedInGameSection ||
+    !panelShape.logicRateInGameSection
+  ) {
+    console.error("设置面板应在运行模式与音效设置之间提供游戏设置，包含游戏速度与逻辑帧率");
     failures += 1;
   }
   const modeState = await evaluate(`(() => {
@@ -651,6 +682,22 @@ const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
   }
   await clickSettingButton("缩放", "1×");
   await delay(150);
+  const pickedNes = await clickSettingButton("音频风格", "NES");
+  await delay(100);
+  const nesStored = await evaluate(`localStorage.getItem("j2me:audio-style")`);
+  if (!pickedNes || nesStored !== "nes") {
+    console.error(`音频风格切换到 NES 未生效或未持久化：picked=${pickedNes}, stored=${nesStored}`);
+    failures += 1;
+  }
+  const pickedGba = await clickSettingButton("音频风格", "GBA");
+  await delay(100);
+  const gbaStored = await evaluate(`localStorage.getItem("j2me:audio-style")`);
+  if (!pickedGba || gbaStored !== "gba") {
+    console.error(`音频风格切换到 GBA 未生效或未持久化：picked=${pickedGba}, stored=${gbaStored}`);
+    failures += 1;
+  }
+  await clickSettingButton("音频风格", "8Bit");
+  await delay(100);
 
   const speedLabels = await evaluate(`(() => {
     const group = document.querySelector('.settings__group[aria-label="游戏速度"]');
