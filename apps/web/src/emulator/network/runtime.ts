@@ -8,13 +8,11 @@
 
 import {
   DEFAULT_NETWORK_LIMITS,
-  NETWORK_PROXY_STORAGE_KEY,
   allowPrivateFromEnv,
   resolveBrowserStorage,
   resolveBuiltinProxyUrl,
   resolveLocationSearch,
   resolveProxyConfig,
-  validateProxyUrl,
   type NetworkLimits,
   type ProxyResolution,
   type StorageLike,
@@ -114,27 +112,12 @@ export class BrowserNetworkRuntime {
     );
   }
 
-  /** 当前生效的代理配置（含来源）；供请求与设置页共用。 */
+  /** 当前生效的代理配置（含来源）。 */
   proxyConfig(): ProxyResolution {
     return resolveProxyConfig({
       search: this.search,
-      storage: this.storage ?? null,
       builtin: this.builtinProxyUrl,
     });
-  }
-
-  /** 保存/清除设置页里的代理地址；空串表示清除（回落到构建时默认或直连）。 */
-  setProxyUrl(value: string): { ok: boolean; error?: string } {
-    const validation = validateProxyUrl(value);
-    if (!validation.ok) return { ok: false, error: validation.error ?? "代理地址无效" };
-    if (!this.storage) return { ok: false, error: "当前环境无法持久化代理设置" };
-    try {
-      if (!validation.url) this.storage.removeItem(NETWORK_PROXY_STORAGE_KEY);
-      else this.storage.setItem(NETWORK_PROXY_STORAGE_KEY, validation.url);
-      return { ok: true };
-    } catch {
-      return { ok: false, error: "保存代理设置失败" };
-    }
   }
 
   setPromptHandler(handler: NetworkPromptHandler | undefined): void {

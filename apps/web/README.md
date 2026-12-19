@@ -48,7 +48,7 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/useEmulator.ts` | 宿主编排：装载 JAR、驱动运行循环、上屏、输入、音频、存档、截图；运行期异常统一上报错误弹窗 |
 | `src/emulator/audio.ts` | `AudioOutput` 的 Web Audio 实现（首次播放才创建 `AudioContext`，绕开自动播放限制） |
 | `src/emulator/browserServices.ts` | 浏览器默认 `HostServices` 适配器：DeviceMotion/DeviceOrientation 传感器、`getUserMedia` 摄像头采集、Web Bluetooth 已授权设备；不伪造硬件，权限按需/用户手势触发，消息网关需显式注入 |
-| `src/emulator/network/` | 浏览器网络：代理配置（`?netProxy=` > 设置页 > `VITE_NETWORK_PROXY`）、按套件/按 origin 授权控制器（四选项、`localStorage` 持久化、撤销/卸载清理）、`fetch` 适配器（`credentials: omit`、`cache: no-store`、`redirect: manual`、禁止头过滤、大小/并发/超时与取消）和共享运行时；每个会话按套件身份创建绑定后端，由 `DisplayHost` 销毁时关闭（ADR-0049、[docs/network-proxy.md](../../docs/network-proxy.md)） |
+| `src/emulator/network/` | 浏览器网络：代理配置（`?netProxy=` > `VITE_NETWORK_PROXY`）、按套件/按 origin 授权控制器（四选项、`localStorage` 持久化、撤销/卸载清理）、`fetch` 适配器（`credentials: omit`、`cache: no-store`、`redirect: manual`、禁止头过滤、大小/并发/超时与取消）和共享运行时；每个会话按套件身份创建绑定后端，由 `DisplayHost` 销毁时关闭（ADR-0049、ADR-0053、[docs/network-proxy.md](../../docs/network-proxy.md)） |
 | `src/emulator/rms.ts` | 普通模式的存档后端：`localStorage` |
 | `src/emulator/textPainter.ts` | 文字渲染：默认 Ark Pixel 点阵字体、备选浏览器系统字体；应用字号由设置统一为 12/14/16px 三档（外壳紧凑档 10/12/16px），支持粗体/斜体/下划线/裁剪；字形与着色 canvas 缓存按条目数与像素预算 LRU 淘汰，避免动态文本无限增长 |
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：pixel（默认）/ browser，持久化到 `localStorage` 的 `j2me:font-render`；点阵字体在 OS 外壳/应用首帧渲染前预加载就绪，避免先出现浏览器回落字体再跳变 |
@@ -66,7 +66,7 @@ pnpm typecheck    # vue-tsc
 | `src/layouts/` | 机型主题（CSS + 皮肤图 + SVG 按键命中层），见 [layouts/README.md](./src/layouts/README.md) |
 | `src/keymap.ts` | 键盘 / 手柄到手机动作的映射，可编辑并持久化 |
 | `src/input.ts` | 把原始输入折算成 MIDP 键码（`-1`…`-5`），含手柄摇杆阈值 |
-| `src/components/` | 设置面板（含「网络」代理与持久授权管理）、联网授权弹窗、按键映射编辑器、运行错误弹窗（可复制错误报告、移动端可长按选择）、工具图标 |
+| `src/components/` | 设置面板（含「网络」持久授权管理）、联网授权弹窗、按键映射编辑器、运行错误弹窗（可复制错误报告、移动端可长按选择）、工具图标 |
 
 ## 运行链路
 
@@ -130,7 +130,7 @@ Shell.snapshot()
 | `?renderer=2d` / `?renderer=webgl1` / `?renderer=webgl2` | 强制 Canvas2D / WebGL1 / WebGL2 呈现器（默认 Canvas2D，`webgl1`/`webgl2` 不可用时回落 2D；旧参数 `?renderer=webgl` 按 WebGL2 处理） |
 | `?m3g=webgl` / `?m3g=software` | 强制 M3G WebGL1/WebGL2 后端（共享当前 WebGL 呈现器上下文）/ 软件光栅器（默认 Canvas2D 下使用软件路径；WebGL 呈现器下硬件 GPU 才自动启用，软件 GL 自动回落软件） |
 | `?m3d=webgl` / `?m3d=software` | 强制 Micro3D WebGL1/WebGL2 后端（共享当前 WebGL 呈现器上下文）/ 软件光栅器（默认 auto：WebGL1/WebGL2 可用且非软件 GL 时启用，失败自动回落软件） |
-| `?netProxy=<https://…>` | 本次会话强制使用指定 CORS 代理；空值表示强制直连（优先于设置页保存值与 `VITE_NETWORK_PROXY`） |
+| `?netProxy=<https://…>` | 本次会话强制使用指定 CORS 代理；空值表示强制直连（优先于 `VITE_NETWORK_PROXY`） |
 | `?vconsole` | 临时开启 vConsole 调试面板（默认不展示；设置面板开关与 `localStorage` 的 `j2me:show-vconsole` 控制持久选择） |
 
 ## 两套存储，别搞混
@@ -146,15 +146,16 @@ OS 模式要支持多个已安装应用，存档按键隔离到每个 `uid`，�
 ## 网络
 
 - 默认**直连**：未配置代理时直接请求目标，跨域由游戏服务端通过 CORS 处理；本仓库不预设
-  `VITE_NETWORK_PROXY`。只有通过 URL 参数、设置页或构建时默认显式配置了代理，才走代理转发。
+  `VITE_NETWORK_PROXY`。只有通过 URL 参数或构建时默认显式配置了代理，才走代理转发。
 - Web 宿主默认按会话创建绑定套件身份（OS 为 `app.uid`，直接模式为 `sha1(jar)` 前 8 字节）的
   `NetworkBackend`；每次打开 `http`/`https` 连接都会按「套件 + origin」询问授权，选项为
   「仅本次 / 本次运行 / 始终允许此主机 / 拒绝」，未接授权界面时默认拒绝。
 - 「始终允许」存在 `localStorage` 的 `j2me:network-grants`，可在「设置 → 网络」逐个撤销或全部清除；
   撤销与卸载会取消对应排队/在途请求，应用自毁与宿主销毁会关闭网络后端。
-- 代理地址来自设置页（`j2me:network-proxy`）、URL 参数 `?netProxy=` 或构建时
-  `VITE_NETWORK_PROXY`；`VITE_NETWORK_ALLOW_PRIVATE=1` 可在开发构建中放行回环/私网目标。
-  代理契约、CORS 头与部署检查清单见 [docs/network-proxy.md](../../docs/network-proxy.md)。
+- 代理地址来自 URL 参数 `?netProxy=` 或构建时 `VITE_NETWORK_PROXY`（设置面板不再提供代理
+  配置，旧版本遗留的 `localStorage` 键 `j2me:network-proxy` 不再读取，ADR-0053）；
+  `VITE_NETWORK_ALLOW_PRIVATE=1` 可在开发构建中放行回环/私网目标。代理契约、CORS 头与
+  部署检查清单见 [docs/network-proxy.md](../../docs/network-proxy.md)。
 - 默认限制：响应 8 MiB、请求体 1 MiB、每套件并发 4、全局并发 16、超时 30s；超并发 FIFO 排队，
   全部可由宿主选项覆盖。不携带浏览器 Cookie、不共享缓存、不自动跟随重定向。
 - 已知限制：`HttpsConnection.getSecurityInfo` 无证书信息；浏览器禁止/裁剪部分请求与响应头；

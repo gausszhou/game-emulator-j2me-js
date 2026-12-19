@@ -14,8 +14,8 @@
   `localStorage` 的 `j2me:show-vconsole`（亦可用 `?vconsole` 临时开启）。
 - **浏览器网络适配器与按套件授权（ADR-0048/0049 阶段 3）**：
   Web 宿主默认接入 `NetworkBackend`，首次访问 `http`/`https` 时按套件、按 origin 询问授权
-  （仅本次 / 本次运行 / 始终允许此主机 / 拒绝）；设置页可配置受控 CORS 代理
-  （`?netProxy=` > `localStorage` > `VITE_NETWORK_PROXY`）并查看、撤销持久授权；
+  （仅本次 / 本次运行 / 始终允许此主机 / 拒绝）；可通过 `?netProxy=` 或
+  `VITE_NETWORK_PROXY` 配置受控 CORS 代理，设置页可查看、撤销持久授权；
   默认禁止回环/私网目标（可由宿主选项或 `VITE_NETWORK_ALLOW_PRIVATE` 显式放行），
   响应 8 MiB / 请求体 1 MiB / 每套件并发 4 / 全局并发 16 / 30s 超时，超并发 FIFO 排队；
   卸载与撤销会取消未决授权和在途请求。代理契约与部署要求见 `docs/network-proxy.md`。
@@ -41,6 +41,10 @@
 
 ### Changed 变更
 
+- **移除设置面板的代理地址配置（ADR-0053）**：设置面板「网络」不再提供代理地址输入与
+  保存/清除按钮，只保留持久联网授权管理；删除 `localStorage` 的 `j2me:network-proxy`
+  读写（`setProxyUrl`），代理地址仅来自 URL 参数 `?netProxy=` 或构建时
+  `VITE_NETWORK_PROXY`，旧版本保存的代理值不再生效。
 - **放弃浏览器 TCP/UDP 类网游支持（ADR-0052）**：移除独立网关 `apps/gateway` 与 `ws` 依赖，
   `socket://`/`ssl://`/`datagram://` 等不在支持范围；TCP/UDP 类网游改用 PC 端模拟器，
   现有 HTTP/HTTPS 网络能力不变。

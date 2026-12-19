@@ -1,7 +1,8 @@
 # ADR-0049：浏览器网络适配器、按套件授权与代理契约
 
 - 状态：接受（代理目标传递方式由 [ADR-0050](./0050-proxy-target-header.md) 修订为
-  `X-Proxy-Target` 请求头）
+  `X-Proxy-Target` 请求头；代理地址来源由 [ADR-0053](./0053-remove-proxy-setting-panel.md)
+  收窄为 URL 参数与构建时默认）
 - 日期：2026-12-20
 - 关联：落实 [ADR-0048](./0048-network-transport-and-authorization.md) 的阶段 3–4 加固；
   扩展 [ADR-0047](./0047-async-native-wait-and-resume.md) 的取消路径；

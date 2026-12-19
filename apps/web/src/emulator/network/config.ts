@@ -1,9 +1,9 @@
 /**
  * 浏览器网络适配器的配置解析（ADR-0049）。
  *
- * 代理地址优先级：URL 参数 `?netProxy=` > 设置页持久化 > 构建时默认
- * `VITE_NETWORK_PROXY`。显式传入空字符串视为「本次直连」。配置了但无法解析
- * 的代理地址不会回退直连，调用方按 `invalid` 拒绝请求（fail closed）。
+ * 代理地址优先级：URL 参数 `?netProxy=` > 构建时默认 `VITE_NETWORK_PROXY`。
+ * 显式传入空字符串视为「本次直连」。配置了但无法解析的代理地址不会回退直连，
+ * 调用方按 `invalid` 拒绝请求（fail closed）。
  */
 
 export interface StorageLike {
@@ -12,7 +12,6 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-export const NETWORK_PROXY_STORAGE_KEY = "j2me:network-proxy";
 export const NETWORK_PROXY_QUERY_PARAM = "netProxy";
 export const NETWORK_GRANTS_STORAGE_KEY = "j2me:network-grants";
 
@@ -37,7 +36,7 @@ export const DEFAULT_NETWORK_LIMITS: NetworkLimits = Object.freeze({
   timeoutMs: 30_000,
 });
 
-export type ProxySource = "query" | "storage" | "builtin";
+export type ProxySource = "query" | "builtin";
 
 export type ProxyResolution =
   | { readonly kind: "none" }
@@ -125,8 +124,6 @@ function resolveProxyValue(raw: string, source: ProxySource): ProxyResolution {
 export interface ProxyResolutionOptions {
   /** 注入 location.search；缺省读当前页面。 */
   readonly search?: string;
-  /** 注入存储；`null` 表示禁用持久化，`undefined` 表示使用 localStorage。 */
-  readonly storage?: StorageLike | null;
   /** 注入构建时默认值；缺省读 `VITE_NETWORK_PROXY`。 */
   readonly builtin?: string;
 }
@@ -138,14 +135,6 @@ export function resolveProxyConfig(options: ProxyResolutionOptions = {}): ProxyR
     // 显式 URL 参数优先；空值表示本次强制直连。
     return resolveProxyValue(params.get(NETWORK_PROXY_QUERY_PARAM) ?? "", "query");
   }
-  const storage = options.storage === undefined ? resolveBrowserStorage() : options.storage;
-  let stored: string | null = null;
-  try {
-    stored = storage?.getItem(NETWORK_PROXY_STORAGE_KEY) ?? null;
-  } catch {
-    stored = null;
-  }
-  if (stored !== null && stored.trim() !== "") return resolveProxyValue(stored, "storage");
   const builtin = options.builtin ?? resolveBuiltinProxyUrl();
   if (builtin.trim() !== "") return resolveProxyValue(builtin, "builtin");
   return { kind: "none" };

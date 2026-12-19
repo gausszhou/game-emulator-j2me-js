@@ -56,6 +56,7 @@
 | [ADR-0050](./0050-proxy-target-header.md) | 代理目标改用 `X-Proxy-Target` 请求头：标准 nginx 不解码 `$arg_*`，避免 `?url=` 查询参数契约 | 接受（修订 ADR-0049 的代理契约） |
 | [ADR-0051](./0051-browser-tcp-gateway.md) | 浏览器 TCP 支持采用独立 WebSocket 网关（`j2me-socket.v1`）：白名单、Origin、私网限制、TLS 校验与资源上限；模拟器 socket 接入后续阶段 | 被 ADR-0052 取代 |
 | [ADR-0052](./0052-drop-tcp-network-games.md) | 放弃 TCP/UDP 类网游支持：移除 `apps/gateway`，浏览器网络范围限定为 HTTP/HTTPS，TCP/UDP 类网游改用 PC 端模拟器 | 接受 |
+| [ADR-0053](./0053-remove-proxy-setting-panel.md) | 移除设置面板的代理地址配置：代理地址仅来自 `?netProxy=` 与 `VITE_NETWORK_PROXY`，不再读写 `j2me:network-proxy` | 接受（修订 ADR-0049 的代理地址来源） |
 
 ## 写作约定
 

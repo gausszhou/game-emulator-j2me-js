@@ -2,7 +2,6 @@ export {
   DEFAULT_NETWORK_LIMITS,
   NETWORK_GRANTS_STORAGE_KEY,
   NETWORK_PROXY_QUERY_PARAM,
-  NETWORK_PROXY_STORAGE_KEY,
   allowPrivateFromEnv,
   resolveBrowserStorage,
   resolveBuiltinProxyUrl,

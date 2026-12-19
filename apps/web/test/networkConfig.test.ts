@@ -1,27 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  NETWORK_PROXY_STORAGE_KEY,
   resolveProxyConfig,
   validateProxyUrl,
-  type StorageLike,
 } from "../src/emulator/network/index.ts";
 import {
   isBlockedNetworkHost,
   normalizeOrigin,
 } from "../src/emulator/network/index.ts";
-
-class MemoryStorage implements StorageLike {
-  readonly values = new Map<string, string>();
-  getItem(key: string): string | null {
-    return this.values.get(key) ?? null;
-  }
-  setItem(key: string, value: string): void {
-    this.values.set(key, value);
-  }
-  removeItem(key: string): void {
-    this.values.delete(key);
-  }
-}
 
 describe("代理地址解析", () => {
   it("校验 http/https 绝对地址并拒绝内嵌凭据", () => {
@@ -35,54 +20,32 @@ describe("代理地址解析", () => {
     expect(validateProxyUrl("https://user:pass@proxy.example.com/").ok).toBe(false);
   });
 
-  it("优先级：URL 参数 > 设置页存储 > 构建时默认", () => {
-    const storage = new MemoryStorage();
-    storage.setItem(NETWORK_PROXY_STORAGE_KEY, "https://stored.example/proxy");
+  it("优先级：URL 参数 > 构建时默认", () => {
     expect(
       resolveProxyConfig({
         search: "?netProxy=https%3A%2F%2Fquery.example%2Fproxy",
-        storage,
         builtin: "https://builtin.example/proxy",
       }),
     ).toMatchObject({ kind: "configured", source: "query" });
-    expect(resolveProxyConfig({ search: "", storage, builtin: "https://builtin.example/proxy" })).toEqual({
-      kind: "configured",
-      url: "https://stored.example/proxy",
-      source: "storage",
-    });
-    storage.removeItem(NETWORK_PROXY_STORAGE_KEY);
-    expect(resolveProxyConfig({ search: "", storage, builtin: "https://builtin.example/proxy" })).toEqual({
+    expect(resolveProxyConfig({ search: "", builtin: "https://builtin.example/proxy" })).toEqual({
       kind: "configured",
       url: "https://builtin.example/proxy",
       source: "builtin",
     });
-    expect(resolveProxyConfig({ search: "", storage, builtin: "" })).toEqual({ kind: "none" });
+    expect(resolveProxyConfig({ search: "", builtin: "" })).toEqual({ kind: "none" });
   });
 
   it("URL 参数显式为空表示本次直连；非法配置返回 invalid 且不回退", () => {
-    const storage = new MemoryStorage();
-    storage.setItem(NETWORK_PROXY_STORAGE_KEY, "https://stored.example/proxy");
     expect(
-      resolveProxyConfig({ search: "?netProxy=", storage, builtin: "https://builtin.example/proxy" }),
+      resolveProxyConfig({ search: "?netProxy=", builtin: "https://builtin.example/proxy" }),
     ).toEqual({ kind: "none" });
-    expect(resolveProxyConfig({ search: "?netProxy=not-a-url", storage, builtin: "" })).toMatchObject({
+    expect(resolveProxyConfig({ search: "?netProxy=not-a-url", builtin: "" })).toMatchObject({
       kind: "invalid",
       source: "query",
     });
     expect(
-      resolveProxyConfig({ search: "", storage: null, builtin: "https://user:pass@proxy.example/" }),
+      resolveProxyConfig({ search: "", builtin: "https://user:pass@proxy.example/" }),
     ).toMatchObject({ kind: "invalid", source: "builtin" });
-  });
-
-  it("存储读取异常按未配置处理", () => {
-    const storage: StorageLike = {
-      getItem: () => {
-        throw new Error("blocked");
-      },
-      setItem: () => undefined,
-      removeItem: () => undefined,
-    };
-    expect(resolveProxyConfig({ search: "", storage, builtin: "" })).toEqual({ kind: "none" });
   });
 });
 
