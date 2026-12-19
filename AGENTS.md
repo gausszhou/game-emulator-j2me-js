@@ -9,6 +9,7 @@
 - 无头核心：`packages/pal`（平台接口，零依赖）、`packages/jvm`（零依赖）、`packages/cldc`、`packages/midp`
 - 装配与 OS 层：`packages/j2me`、`packages/symbian`、`packages/symbian-ui`
 - 浏览器宿主：`apps/web`（Vue 3 + Vite + zrender）
+- 独立 TCP/TLS 网关：`apps/gateway`（Node + `ws`，WebSocket 到游戏服务器的受控桥接；不依赖模拟器核心，默认不部署）
 
 包依赖是严格单向的，由 `packages/jvm/test/layering.test.ts` 连同 `package.json` 一起断言：
 
@@ -26,6 +27,7 @@ pal / jvm ──▶ 零依赖
 - `symbian` 只依赖 `j2me`，不依赖 DOM/zrender；`symbian-ui` 是唯一使用 zrender 的包。
 - 无头核心（`j2me` / `midp` / `cldc` / `jvm` / `symbian`）不能依赖 DOM。
 - 平台能力（屏幕、音频、存储、时钟、PIM、FileStorage、HostServices 等）一律通过 `pal` 接口注入，核心不内置宿主实现。
+- `apps/gateway` 不参与核心依赖链；核心包不得依赖 `ws` 或网关代码。
 
 ## 常用命令
 
@@ -38,6 +40,7 @@ pnpm e2e               # 一键跑全部 e2e（先不带 ROM，再带 ROM）
 pnpm e2e:no-rom        # 不带 ROM 的 e2e（自动 build、起服务与无头 Chrome）
 pnpm e2e:rom           # 带本地 .tmp/roms ROM 的 e2e（缺 ROM 会跳过，--strict 视为失败）
 pnpm e2e:save-load     # 仅存档/读档跨进程验收（不依赖商业 ROM 的快捷别名）
+pnpm --filter @gausszhou/j2me-gateway build   # 构建独立 TCP/TLS 网关
 pnpm build              # 各库类型产物 + web 静态站点
 pnpm dev                # 浏览器宿主 http://localhost:1648
 pnpm build:pages        # GitHub Pages 构建

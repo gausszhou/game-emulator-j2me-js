@@ -253,3 +253,6 @@ server {
 - [ADR-0048](./adr/0048-network-transport-and-authorization.md)：网络传输与按套件授权的总体方案；
 - [ADR-0049](./adr/0049-browser-network-adapter-and-grants.md)：浏览器适配器、授权记录与限制；
 - [ADR-0050](./adr/0050-proxy-target-header.md)：代理目标改用 `X-Proxy-Target` 请求头。
+- [ADR-0051](./adr/0051-browser-tcp-gateway.md) 与 [`apps/gateway/README.md`](../apps/gateway/README.md)：
+  `socket://`/`ssl://` 所需的独立 TCP/TLS 网关（WebSocket `j2me-socket.v1`；当前只实现网关服务，
+  模拟器侧接入尚未完成）。

@@ -26,6 +26,7 @@
 | `@gausszhou/j2me-symbian` | `packages/symbian` | OS 外壳：AMS 安装管理、S60 状态机、只读界面快照、纯布局、`RuntimeSession`（DOM-free） |
 | `@gausszhou/j2me-symbian-ui` | `packages/symbian-ui` | Symbian 浏览器渲染器：zrender 场景、应用帧合成与 OS 界面点击 |
 | `@gausszhou/j2me-web` | `apps/web` | Vue 3 浏览器宿主：canvas 上屏、键盘/触屏/手柄、Web Audio、IndexedDB 游戏库 |
+| `@gausszhou/j2me-gateway` | `apps/gateway` | 独立 TCP/TLS 网关：WebSocket 到游戏服务器，白名单/Origin/限制/TLS 校验；默认不部署，模拟器 `socket://` 接入待后续 |
 
 依赖方向（由 `packages/jvm/test/layering.test.ts` 逐条守卫，含 `package.json` 断言）：
 
@@ -36,6 +37,8 @@ apps/web ──▶ { j2me, symbian, symbian-ui }
 
 pal / jvm ──▶ （零依赖）
 ```
+
+`apps/gateway` 是独立部署的 Node 服务，不参与上述依赖链，也不被核心反向依赖。
 
 主链是 `j2me → midp → cldc → jvm`，`midp` 另有一条指向平台端口 `pal` 的旁路边。
 `midp` 依赖 `cldc` 是因为 MIDP 是 CLDC 之上的 profile：MIDP 的类继承 CLDC 的 `java.lang.Object`、
@@ -57,6 +60,7 @@ pal / jvm ──▶ （零依赖）
 - [`packages/symbian-ui/README.md`](./packages/symbian-ui/README.md)：zrender 渲染器与 OS 界面点击
 - [`packages/j2me/README.md`](./packages/j2me/README.md)：JAR/class、套件装配
 - [`apps/web/README.md`](./apps/web/README.md)：浏览器宿主的结构、运行链路与 URL 参数
+- [`apps/gateway/README.md`](./apps/gateway/README.md)：TCP/TLS 网关协议、配置与 nginx 部署
 
 ## 操作方式
 

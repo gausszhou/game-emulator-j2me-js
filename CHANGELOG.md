@@ -9,6 +9,11 @@
 
 ### Added 新增
 
+- **独立 TCP/TLS 网关服务（ADR-0051）**：新增 `apps/gateway`（Node + `ws`），实现
+  `j2me-socket.v1`：WebSocket 握手 JSON → 目标 `host:port`/`tls` → 双向二进制字节流；
+  Origin 白名单、精确目标白名单、DNS/IP 私网检查、上游 TLS 证书校验、连接/帧/缓冲/超时限制、
+  可选共享令牌与脱敏日志，并提供 nginx WebSocket 部署示例与测试。默认不部署；模拟器侧
+  `socket://`/`ssl://` 接入与阻塞流等待改造仍待后续阶段。
 - **浏览器网络适配器与按套件授权（ADR-0048/0049 阶段 3）**：
   Web 宿主默认接入 `NetworkBackend`，首次访问 `http`/`https` 时按套件、按 origin 询问授权
   （仅本次 / 本次运行 / 始终允许此主机 / 拒绝）；设置页可配置受控 CORS 代理
