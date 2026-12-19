@@ -32,7 +32,7 @@
 
 | 缺失项 | 影响 | 为什么不补 |
 |---|---|---|
-| `Connector` / `HttpConnection` 的真实网络 | 联网功能当前不可用（MIDP 2.0 GCF 接口、`HttpConnection` 常量/方法与 `HttpsConnection` / `SecurityInfo` 形状已补齐；`open` 仍立即抛 `ConnectionNotFoundException`；真实 HTTP/HTTPS 按 ADR-0048 分阶段接入，默认关闭并按套件授权） | ADR-0001 原为不做；现由 ADR-0048 修订为经 PAL `HostServices.network` 显式注入，需要宿主网络栈与权限模型 |
+| `Connector` / `HttpConnection` 的真实网络 | 宿主注入 PAL `NetworkBackend` 后可用 HTTP/HTTPS（ADR-0047/0048 阶段 1–2）：授权等待、GET/POST/HEAD、请求/响应头、整包缓冲流与超时映射；未注入后端时 `open` 仍立即抛 `ConnectionNotFoundException`；浏览器默认适配器、按套件授权界面与 `HttpsConnection.getSecurityInfo` 的有效信息待阶段 3 接入 | 网络由宿主 `HostServices.network` 显式注入，默认关闭；核心只做 MIDP 语义与 PAL 契约 |
 | 视频解码/录制输出 | `VideoControl` 通过 PAL `MediaBackend` 支持源尺寸、PNG/宿主截图、`videoDurationMs` 时长与 `USE_DIRECT_VIDEO` 实时帧覆盖绘制（按位置/尺寸/全屏）；`videoStart`/`videoStop`/`videoSeek` 生命周期与跳转回调；`capture://` 采集定位器与 `Manager.getSupportedProtocols`/`getSupportedContentTypes` 按协议过滤；`Player.setLoopCount` 按次数触发 `END_OF_MEDIA` / 再次 `STARTED`；`RecordControl` 支持宿主录制或播放器源数据回退，并写入输出流/`file://` 虚拟盘与大小限制；不内置视频编解码器 | 编解码仍由宿主或样本资源负责，见 ADR-0024；浏览器默认适配器支持摄像头采集取帧与 `MediaRecorder` 尽力录制 |
 | Nokia UI | 已补齐 `DirectGraphics` 像素/多边形/三角形/alpha 混合、`FullCanvas` 自动全屏、`DeviceControl` 与 `SoftkeyCodes`；`CanvasItem`/手势/帧动画仍未实现 | 按 ADR-0014 只补高频子集 |
 | M3G（JSR-184）/ OpenGL ES | M3G 1.1 三档已实现：类形状、静态场景软件光栅器（基线）、关键帧动画/蒙皮/光照/拾取，以及可选的浏览器 WebGL1/WebGL2 渲染后端（共享呈现器上下文直接合成、正常帧无 `readPixels`；WebGL2 合并视图投影、uniform/状态缓存与懒编译 shader 变体；默认 Canvas2D 下不启用，失败回落软件；ADR-0017/0031/0033/0043/0044） | OpenGL ES 不在范围 |
@@ -171,8 +171,8 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
    真实样本的未公开字段仍近似或可读降级。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。
 7. GC 语义由 JS 引擎决定：`finalize()` 不调用；`WeakReference` 直接用 JS `WeakRef`（宿主没有时退化为强引用）。
-8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），联网类功能当前仍不可用；
-   真实网络按 ADR-0047/ADR-0048 分阶段接入，接入前 `Connector.open` 继续立即失败。
+8. 首批目标会访问已失效的移动网关（`http://10.0.0.172:80`、`3gnpc.com`），默认宿主仍未注入网络后端，
+   联网类功能在默认配置下不可用；真实 HTTP/HTTPS 通过 ADR-0047/0048 的 PAL 后端按套件开启。
 9. `showNotify` / `hideNotify` 在本实现里由**下一次 `render()`** 触发，而不是
    `setCurrent` 生效的那一刻。规范只规定「可见前调用 showNotify、移除后调用
    hideNotify」，未规定精确时刻，因此这是实现相关的时序差异；对游戏无影响

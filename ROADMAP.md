@@ -743,7 +743,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 | 方向 | 内容 | 前置 |
 |---|---|---|
-| 网络 | 阶段 0 已补齐 GCF 接口形状；后续为 `HttpConnection`（`Connector.open`）、CLDC/PAL 异步等待（ADR-0047）、`NetworkBackend` 注入、按套件授权、域名白名单、超时与大小限制（ADR-0048） | M6；决策已定，真实传输待实现 |
+| 网络 | 阶段 0–2 已实现：GCF 接口形状、JVM 原生异步等待/恢复（ADR-0047）、PAL `NetworkBackend` 与 MIDP HTTP/HTTPS 状态机（ADR-0048）；待接入浏览器/代理适配器、按套件授权界面、流式传输与其余 GCF 协议 | M6 |
 | 存档快照 | JVM 对象图序列化（暂停/恢复），替代 RMS-only | M5 |
 | 性能 | 热路径 AOT 到 Wasm，或字节码 → 闭包编译（不用 eval） | M2 基准不达标时 |
 | 文件 | JSR-75 FileConnection 映射到宿主虚拟盘（已实现：PAL `FileStorage` + 浏览器 localStorage 适配器，见 ADR-0021） | M6 |
@@ -944,7 +944,8 @@ goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的�
 3. 音频合成与设备声音芯片不同，MIDI 音色为近似。
 4. 屏幕尺寸按设备档案，游戏自绘分辨率不做像素级「真机自适应」。
 5. JSR-75/82/120/135/256 的离线基础能力已实现（阶段 8 与 12，ADR-0021～0024）；
-   GCF 接口与 HTTP 常量/方法形状已补齐（ADR-0048 阶段 0），真实网络尚未接入，
+   GCF 接口与 HTTP 常量/方法形状已补齐，JVM 原生异步等待与 MIDP HTTP/HTTPS 状态机已接入
+   PAL `NetworkBackend`（ADR-0047/0048 阶段 1–2）；默认宿主尚未注入网络后端，
    `Connector` 仍抛 `ConnectionNotFoundException`；
    PIM 的完整时区/重复规则与扩展字段、Web Bluetooth GATT 通知同步流与 M3D 未公开资源字段仍未实现。
 6. 不做 OTA 安装、签名校验与权限域；所有套件按 untrusted 处理。

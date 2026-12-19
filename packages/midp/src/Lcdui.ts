@@ -371,6 +371,7 @@ export class DisplayHost {
    * 返回本拍处理的事件数。事件线程与渲染分离，避免在绘制中重入 Java。
    */
   dispatchEvents(interpreter: Interpreter): number {
+    if (interpreter.isWaiting) return 0;
     let count = 0;
     while (this.eventQueue.length > 0 && count < 64) {
       const event = this.eventQueue.shift();
@@ -421,6 +422,7 @@ export class DisplayHost {
 
   /** 执行一次 Java 的 `Canvas.paint(Graphics)`；返回是否真的画了。 */
   render(interpreter: Interpreter): boolean {
+    if (interpreter.isWaiting) return false;
     if (this.current === 0) return false;
     if (this.current !== this.shown) {
       if (this.shown !== 0 && interpreter.hasVirtual(this.shown, "hideNotify", "()V")) {
@@ -1381,7 +1383,13 @@ export function installLcdui(runtime: Runtime, host: DisplayHost): void {
   defineIfMissing(runtime, canvasClass);
   installGame(runtime, canvasClass, host.pressedBits, host);
   installVendor(runtime, host.audio, host.device);
-  installIo(runtime, host.fileStorage, host.fileStorageName, host.services?.messaging);
+  installIo(
+    runtime,
+    host.fileStorage,
+    host.fileStorageName,
+    host.services?.messaging,
+    host.services?.network,
+  );
   installPim(runtime);
   if (host.pimStorage) attachPimStorage(runtime, host.pimStorage, host.pimStorageName);
   installBluetooth(runtime, host.services?.bluetooth);

@@ -91,6 +91,12 @@
 
 ### Added 新增
 
+- **MIDP 网络执行基础与 HTTP/HTTPS（ADR-0047/0048 阶段 1–2）**：`Runtime.suspend` 支持原生方法
+  经线程挂起、调度器恢复等待宿主异步操作，拒绝原生回调内部的嵌套等待并支持中断/关闭取消；
+  PAL 新增 `NetworkBackend` / `NetworkRequest` / `NetworkResponse` / `NetworkError`，
+  `HostServices.network` 可按应用注入；MIDP 实现 `HttpConnection` / `HttpsConnection` 三态、
+  GET/POST/HEAD、请求/响应头、整包缓冲输入/输出流与超时映射。未注入后端时行为不变，
+  浏览器适配器、授权界面与真实证书信息待阶段 3。
 - **设置面板运行模式切换**：新增「运行模式」分组，可在「OS 模式」（默认）与「直接模式」间切换；选择持久化到 `localStorage` 的 `j2me:mode`，点击当前模式也会保存为默认，真正切换时移除 URL 的 `os` / `jar` 覆盖并替换历史记录后重新加载以重建宿主；URL `?os=1` / `?os=0` 仍可强制覆盖。
 - **Web 游戏速度 1× / 2×**：设置面板「画面设置」新增「游戏速度」按钮组（默认 1×，可切 2×，持久化到 `localStorage` 的 `j2me:game-speed`）；宿主每个逻辑帧推进固定虚拟时间并按倍速提高每秒逻辑帧数，Java `Thread.sleep` / 定时器 / `System.currentTimeMillis` / `Date`、LCDUI Alert 超时与媒体计时都读运行时注入时钟；直接模式与 OS 模式共用帧内切片策略（ADR-0045）。
 - **Web 逻辑帧率档位**：设置面板新增「逻辑帧率」按钮组（10 / 15 / 20 / 30 / 50 / 60 Hz，默认 60 Hz，持久化到 `localStorage` 的 `j2me:logic-fps`）；档位决定每个逻辑帧推进的虚拟时间（`1000 / Hz`），与倍速正交（倍速只放大每秒逻辑帧数），直接模式与 OS 模式共用 `@gausszhou/j2me` 的 `planLogicSteps` 节拍规划（ADR-0046）。

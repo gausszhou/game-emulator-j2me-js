@@ -8,10 +8,11 @@ import {
 } from "@gausszhou/j2me-cldc";
 import { installFileConnection, openFileConnection } from "./FileConnection.ts";
 import { attachVirtualFileStorage } from "./FileSystem.ts";
+import { installHttp, openHttpConnection, openHttpStream } from "./Http.ts";
 import { installPki } from "./Pki.ts";
 import { installWirelessMessaging, openMessageConnection } from "./WirelessMessaging.ts";
 import { openBluetoothConnection } from "./Bluetooth.ts";
-import type { FileStorage, MessagingGateway } from "@gausszhou/j2me-pal";
+import type { FileStorage, MessagingGateway, NetworkBackend } from "@gausszhou/j2me-pal";
 
 /**
  * `javax.microedition.io` 的最小实现。
@@ -299,6 +300,7 @@ export function installIo(
   fileStorage?: FileStorage,
   fileStorageName?: string,
   messaging?: MessagingGateway,
+  network?: NetworkBackend,
 ): void {
   installPki(runtime);
   installFileConnection(runtime);
@@ -320,6 +322,7 @@ export function installIo(
   for (const [name, value] of SOCKET_OPTION_CONSTANTS) {
     runtime.setStatic(runtime.staticKey(SOCKET_CONNECTION, name, "B"), value);
   }
+  installHttp(runtime, network);
 
   // ConnectionNotFoundException：Connector.open 失败时抛它。
   const notFound = "javax/microedition/io/ConnectionNotFoundException";
@@ -440,6 +443,7 @@ export function installIo(
   const dispatch = (mode: number, fallbackMode = false) =>
     (runtime_: Runtime, args: readonly number[]): number | undefined => {
       const url = args[0] === 0 ? "" : runtime_.stringAt(args[0]);
+      const timeouts = !fallbackMode && args.length >= 3 && args[2] !== 0;
       const actualMode = fallbackMode
         ? mode
         : args[1] === 1 || args[1] === 2 || args[1] === 3
@@ -459,6 +463,13 @@ export function installIo(
       if (/^btspp:\/\//i.test(url)) {
         const connection = openBluetoothConnection(runtime_, url, actualMode);
         if (connection !== null) return connection;
+      }
+      if (/^https?:\/\//i.test(url)) {
+        if (!network) return fail(runtime_, args);
+        if (fallbackMode) {
+          return openHttpStream(runtime_, url, mode, timeouts, network, false) ?? 0;
+        }
+        return openHttpConnection(runtime_, url, actualMode, timeouts, network);
       }
       return fail(runtime_, args);
     };
@@ -489,6 +500,9 @@ export function installIo(
       runtime_.setField(data, "__in", stream);
       return data;
     }
+    if (network && /^https?:\/\//i.test(url)) {
+      return openHttpStream(runtime_, url, 1, false, network, true) ?? 0;
+    }
     return dispatch(1, true)(runtime_, args) ?? 0;
   };
   const openFileDataOutputStream = (runtime_: Runtime, args: readonly number[]): number => {
@@ -499,6 +513,9 @@ export function installIo(
       const data = runtime_.allocateObject("java/io/DataOutputStream");
       runtime_.setField(data, "__out", stream);
       return data;
+    }
+    if (network && /^https?:\/\//i.test(url)) {
+      return openHttpStream(runtime_, url, 2, false, network, true) ?? 0;
     }
     return dispatch(2, true)(runtime_, args) ?? 0;
   };
@@ -524,6 +541,9 @@ export function installIo(
         const connection = openFileConnection(runtime_, url, 1);
         return runtime_.callVirtual(connection, "openInputStream", "(J)Ljava/io/InputStream;", [0, 0]) ?? 0;
       }
+      if (network && /^https?:\/\//i.test(url)) {
+        return openHttpStream(runtime_, url, 1, false, network, false) ?? 0;
+      }
       return dispatch(1, true)(runtime_, args) ?? 0;
     },
   );
@@ -536,6 +556,9 @@ export function installIo(
       if (/^file:\/\//i.test(url)) {
         const connection = openFileConnection(runtime_, url, 2);
         return runtime_.callVirtual(connection, "openOutputStream", "(J)Ljava/io/OutputStream;", [0, 0]) ?? 0;
+      }
+      if (network && /^https?:\/\//i.test(url)) {
+        return openHttpStream(runtime_, url, 2, false, network, false) ?? 0;
       }
       return dispatch(2, true)(runtime_, args) ?? 0;
     },

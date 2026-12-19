@@ -343,6 +343,64 @@ export interface MessagingGateway {
   receive?(): readonly MessagingGatewayMessage[] | MessagingGatewayMessage | undefined;
 }
 
+/** 一条有序的 HTTP 头字段。 */
+export type NetworkHeader = readonly [name: string, value: string];
+
+export interface NetworkRequest {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: readonly NetworkHeader[];
+  readonly body?: Uint8Array;
+  /** 单次请求/响应的总预算；缺省由宿主决定默认值。 */
+  readonly timeoutMs?: number;
+}
+
+export interface NetworkResponse {
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: readonly NetworkHeader[];
+  /** 第一版由宿主把响应体完整缓冲后交给 MIDP 同步流。 */
+  readonly body: Uint8Array;
+  /** 重定向后的最终 URL。 */
+  readonly url: string;
+}
+
+export type NetworkErrorKind =
+  | "denied"
+  | "timeout"
+  | "network"
+  | "tls"
+  | "too-large"
+  | "unsupported";
+
+/** 宿主网络失败分类；MIDP 据此映射 SecurityException / IOException 等。 */
+export class NetworkError extends Error {
+  readonly kind: NetworkErrorKind;
+
+  constructor(kind: NetworkErrorKind, message: string) {
+    super(message);
+    this.name = "NetworkError";
+    this.kind = kind;
+  }
+}
+
+export interface NetworkOperation {
+  readonly response: Promise<NetworkResponse>;
+  /** 取消在途请求；实现必须让 `response` 最终拒绝。 */
+  cancel(): void;
+}
+
+/**
+ * 宿主网络后端（按 ADR-0048 由宿主按运行中的应用绑定）。
+ *
+ * `authorize` 在 `Connector.open` 阶段询问权限；`request` 只负责一次完整
+ * 请求并返回可取消的操作。两者都只接受/返回纯数据，不暴露宿主运行时类型。
+ */
+export interface NetworkBackend {
+  authorize(url: string): Promise<void>;
+  request(request: NetworkRequest): NetworkOperation;
+}
+
 /** 视频帧（RGBA）。 */
 export interface MediaVideoFrame {
   width: number;
@@ -384,6 +442,7 @@ export interface HostServices {
   readonly sensor?: SensorProvider;
   readonly messaging?: MessagingGateway;
   readonly media?: MediaBackend;
+  readonly network?: NetworkBackend;
 }
 
 /** 诊断日志的去处。宿主可打到 console、文件或远端。 */
