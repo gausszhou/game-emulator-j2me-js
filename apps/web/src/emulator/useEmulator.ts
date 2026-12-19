@@ -6,6 +6,9 @@ import {
   Jar,
   Suite,
   diagnostics,
+  FRAME_MS,
+  MAX_STEPS_PER_FRAME,
+  runFrameSlices,
   type DeviceProfile,
 } from "@gausszhou/j2me";
 import { DisplayHost, Font, installLcdui, Surface } from "@gausszhou/j2me";
@@ -16,6 +19,8 @@ import {
   type FontRenderMode,
 } from "./fontRender.ts";
 import { loadFontSize, saveFontSize, type FontSize } from "./fontSize.ts";
+import { loadGameSpeed, saveGameSpeed, type GameSpeed } from "./gameSpeed.ts";
+import { VirtualClock } from "./virtualClock.ts";
 import {
   resolveScreenSize,
   type ScreenSizeId,
@@ -75,16 +80,6 @@ interface LastBoot {
   index: number;
 }
 
-/**
- * 单个 rAF 内推进 Java 线程的 CPU 预算（毫秒）。
- *
- * 固定 10k 字节码/帧对带工作线程的动作游戏太少（60Hz 下仅 600k 字节码/秒，
- * 一帧绘制要跨越多个 rAF）；但放成固定大预算又会在忙等线程上卡住宿主。
- * 宿主改为在时间预算内连续切片，额度用完或线程睡着/让出就停。
- */
-const FRAME_RUN_BUDGET_MS = 8;
-const MAX_FRAME_SLICES = 32;
-
 export function useEmulator(
   screenHost: Ref<HTMLElement | null>,
   options: { readonly onError?: (error: unknown) => void } = {},
@@ -112,6 +107,9 @@ export function useEmulator(
   const rendererMode = ref<RendererMode>(initialRendererMode());
   const fontRenderMode = ref<FontRenderMode>(loadFontRenderMode());
   const fontSize = ref<FontSize>(loadFontSize());
+  const gameSpeed = ref<GameSpeed>(loadGameSpeed());
+  /** 游戏虚拟时钟：只在逻辑帧推进，Thread.sleep / 定时器 / 时间 API 都读它。 */
+  const gameClock = new VirtualClock();
   const startupParams = new URLSearchParams(window.location.search);
   const startupDevice = startupParams.get("device");
   const startupProfile = startupDevice ? findDeviceProfile(startupDevice) : undefined;
@@ -134,6 +132,9 @@ export function useEmulator(
   let frameCount = 0;
   let paintedCount = 0;
   let fpsWindowStart = performance.now();
+  /** 逻辑帧累计：真实 delta × 倍速，每满 FRAME_MS 推进一步。 */
+  let lastTick = 0;
+  let stepAccumulator = 0;
   let listenersAttached = false;
   /** 启动序号：等字体加载期间又切了游戏/重置时，丢弃过期的启动。 */
   let bootGeneration = 0;
@@ -190,6 +191,10 @@ export function useEmulator(
       get running() {
         return running.value;
       },
+      get gameSpeed() {
+        return gameSpeed.value;
+      },
+      virtualNow: () => gameClock.now(),
       get screenSize() {
         return screenSize.value;
       },
@@ -356,22 +361,14 @@ export function useEmulator(
   function startLoop(): void {
     if (loopStarted) return;
     loopStarted = true;
+    lastTick = 0;
+    stepAccumulator = 0;
     frameId = requestAnimationFrame(frame);
   }
 
   function stopLoop(): void {
     loopStarted = false;
     cancelAnimationFrame(frameId);
-  }
-
-  /** 在单帧 CPU 预算内连续推进 Java 线程；线程睡着、忙等让出或超时就停。 */
-  function runSliceForFrame(vm: Interpreter): void {
-    const startedAt = performance.now();
-    for (let slices = 0; slices < MAX_FRAME_SLICES; slices += 1) {
-      const executed = vm.runSlice();
-      if (executed === 0 || vm.lastSliceYielded) return;
-      if (performance.now() - startedAt >= FRAME_RUN_BUDGET_MS) return;
-    }
   }
 
   function frame(): void {
@@ -399,24 +396,39 @@ export function useEmulator(
       fpsWindowStart = now;
     }
 
-    if (!paused.value) {
-      try {
-        host.dispatchEvents(interpreter);
-        runSliceForFrame(interpreter);
-      } catch (error) {
-        fail(error);
-        return;
-      }
-
-      if (host.repaintRequested) {
+    if (paused.value) {
+      lastTick = 0;
+      stepAccumulator = 0;
+    } else {
+      const delta = lastTick === 0 ? FRAME_MS : Math.min(100, now - lastTick);
+      lastTick = now;
+      const speed = gameSpeed.value;
+      // 倍速通过每秒执行更多逻辑帧实现；每个逻辑帧推进固定虚拟时间。
+      stepAccumulator = Math.min(
+        FRAME_MS * MAX_STEPS_PER_FRAME * speed,
+        stepAccumulator + delta * speed,
+      );
+      let steps = 0;
+      let painted = false;
+      while (stepAccumulator >= FRAME_MS && steps < MAX_STEPS_PER_FRAME * speed) {
+        stepAccumulator -= FRAME_MS;
+        steps += 1;
+        gameClock.advance(FRAME_MS);
         try {
-          host.render(interpreter);
-          present();
-          paintedCount += 1;
+          host.dispatchEvents(interpreter);
+          runFrameSlices(interpreter);
+          if (host.repaintRequested) {
+            host.render(interpreter);
+            painted = true;
+          }
         } catch (error) {
           fail(error);
           return;
         }
+      }
+      if (painted) {
+        present();
+        paintedCount += 1;
       }
     }
 
@@ -477,6 +489,8 @@ export function useEmulator(
       teardown();
       const runtime = createRuntime();
       currentRuntime = runtime;
+      gameClock.reset();
+      runtime.setClock(() => gameClock.now());
       applyProfileToRuntime(
         runtime,
         resolveDeviceProfile(deviceProfile.value),
@@ -572,6 +586,13 @@ export function useEmulator(
     rendererMode.value = mode;
     saveRendererMode(mode);
     remountCanvas();
+  }
+
+  /** 切换游戏速度倍率：1× / 2×，持久化并立即改变每秒执行的逻辑帧数。 */
+  function setGameSpeed(speed: GameSpeed): void {
+    if (gameSpeed.value === speed) return;
+    gameSpeed.value = speed;
+    saveGameSpeed(speed);
   }
 
   /** 字体切换后重画当前 Displayable（暂停/静态标题页同样立即生效）。 */
@@ -1030,6 +1051,7 @@ export function useEmulator(
     rendererMode,
     fontRenderMode,
     fontSize,
+    gameSpeed,
     screenSize,
     deviceProfile,
     canvasStyle,
@@ -1045,6 +1067,7 @@ export function useEmulator(
     setRendererMode,
     setFontRenderMode,
     setFontSize,
+    setGameSpeed,
     setDeviceProfile,
     cycleZoom,
     resetZoom,

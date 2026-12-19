@@ -3,6 +3,7 @@ import { onBeforeUnmount, watch } from "vue";
 import { AUDIO_STYLES, type AudioStyle } from "../emulator/audio.ts";
 import { FONT_RENDER_MODES, type FontRenderMode } from "../emulator/fontRender.ts";
 import { FONT_SIZES, type FontSize } from "../emulator/fontSize.ts";
+import { GAME_SPEEDS, type GameSpeed } from "../emulator/gameSpeed.ts";
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 import { RENDERER_MODES, type RendererMode } from "../emulator/rendererMode.ts";
 import { DEVICE_PROFILES } from "../emulator/deviceProfile.ts";
@@ -15,6 +16,7 @@ const props = defineProps<{
   rendererMode: RendererMode;
   fontRenderMode: FontRenderMode;
   fontSize: FontSize;
+  gameSpeed: GameSpeed;
   zoom: number;
   deviceProfile: string;
   showHits: boolean;
@@ -27,6 +29,7 @@ const emit = defineEmits<{
   "update:rendererMode": [value: RendererMode];
   "update:fontRenderMode": [value: FontRenderMode];
   "update:fontSize": [value: FontSize];
+  "update:gameSpeed": [value: GameSpeed];
   "update:zoom": [value: number];
   "update:deviceProfile": [value: string];
   "update:showHits": [value: boolean];
@@ -67,6 +70,10 @@ function selectFontRenderMode(mode: FontRenderMode): void {
 
 function selectFontSize(size: FontSize): void {
   emit("update:fontSize", size);
+}
+
+function selectGameSpeed(speed: GameSpeed): void {
+  emit("update:gameSpeed", speed);
 }
 
 function selectZoom(level: number): void {
@@ -185,6 +192,23 @@ function toggleShowFps(): void {
             </button>
           </div>
         </div>
+        <div class="settings__row">
+          <span>游戏速度</span>
+          <div class="settings__group" role="group" aria-label="游戏速度">
+            <button
+              v-for="speed in GAME_SPEEDS"
+              :key="speed.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': props.gameSpeed === speed.id }"
+              :aria-pressed="props.gameSpeed === speed.id"
+              @click="selectGameSpeed(speed.id)"
+            >
+              {{ speed.label }}
+            </button>
+          </div>
+        </div>
+        <p class="settings__hint">2× 会以两倍速推进游戏逻辑、定时器与等待，实际帧率仍受宿主刷新率限制。</p>
         <div class="settings__row">
           <span id="show-fps-label">显示 FPS</span>
           <button

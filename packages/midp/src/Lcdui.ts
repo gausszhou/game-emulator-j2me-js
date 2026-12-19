@@ -847,7 +847,7 @@ export class DisplayHost {
     if (!runtime.isAssignable(runtime.classNameOf(alert), ALERT)) return false;
     const timeout = runtime.getField(alert, "__timeout");
     if (timeout <= 0) return false;
-    if (Date.now() < this.alertShownAt + timeout) return false;
+    if (runtime.now() < this.alertShownAt + timeout) return false;
     this.alertTimeoutFiredFor = alert;
     this.dismissAlert(interpreter);
     return true;
@@ -3889,7 +3889,7 @@ function registerNatives(runtime: Runtime, host: DisplayHost): void {
       host.returnDisplay = host.current;
     }
     if (target !== 0 && runtime_.isAssignable(runtime_.classNameOf(target), ALERT)) {
-      host.alertShownAt = Date.now();
+      host.alertShownAt = runtime_.now();
       host.alertTimeoutFiredFor = 0;
     } else {
       host.alertShownAt = undefined;

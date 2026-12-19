@@ -157,7 +157,7 @@ interface PlayerState {
   /** 媒体时间（毫秒）。我们按「从 start 起算的播放时长」估算。 */
   mediaTime?: number;
   duration?: number;
-  /** 本次开始播放的时间戳（Date.now），用于估算媒体时间与 END_OF_MEDIA。 */
+  /** 本次开始播放的时间戳（运行时时钟），用于估算媒体时间与 END_OF_MEDIA。 */
   startedAt?: number;
   /** 本次播放的预计总时长（毫秒）；未知为 -1。 */
   playDurationMs?: number;
@@ -303,7 +303,7 @@ export function dispatchMediaEvents(interpreter: Interpreter): number {
   const runtime = interpreter.runtime;
   const state = mediaStates.get(runtime);
   if (!state) return 0;
-  const now = Date.now();
+  const now = runtime.now();
   for (const [handle, player] of state.players) {
     if (player.state !== PLAYER_STARTED) continue;
     const duration = player.playDurationMs;
@@ -1401,7 +1401,7 @@ export function installMedia(
   });
   const currentMediaTime = (player: PlayerState): number => {
     if (player.state === PLAYER_STARTED && player.startedAt !== undefined) {
-      const elapsed = Math.max(0, Date.now() - player.startedAt);
+      const elapsed = Math.max(0, runtime.now() - player.startedAt);
       const duration = player.playDurationMs;
       return Math.floor(duration !== undefined && duration >= 0 ? Math.min(duration, elapsed) : elapsed);
     }
@@ -1434,7 +1434,7 @@ export function installMedia(
     if (player.state === PLAYER_UNREALIZED) player.state = PLAYER_REALIZED;
     if (player.state === PLAYER_REALIZED) player.state = PLAYER_PREFETCHED;
     player.state = PLAYER_STARTED;
-    player.startedAt = Date.now() - Math.max(0, player.mediaTime ?? 0);
+    player.startedAt = runtime_.now() - Math.max(0, player.mediaTime ?? 0);
     player.endEmitted = false;
     player.playDurationMs = -1;
     const kind = sniffAudioType(player.data, player.type);
@@ -1897,7 +1897,7 @@ export function installMedia(
     const target =
       duration !== undefined && duration >= 0 ? Math.min(duration, resolved) : resolved;
     player.mediaTime = target;
-    if (player.state === PLAYER_STARTED) player.startedAt = Date.now() - target;
+    if (player.state === PLAYER_STARTED) player.startedAt = runtime_.now() - target;
     player.endEmitted = false;
     player.playsRemaining = player.loopCount === -1 ? -1 : player.loopCount;
     notifyVideoSeek(runtime_, player, target);

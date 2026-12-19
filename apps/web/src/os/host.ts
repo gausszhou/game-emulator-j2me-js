@@ -31,6 +31,8 @@ import { createM3dBackendSlot, syncM3dBackend, type WebM3dBackendSlot } from "..
 import { loadRendererMode, type RendererMode } from "../emulator/rendererMode.ts";
 import { loadFontRenderMode, type FontRenderMode } from "../emulator/fontRender.ts";
 import { loadFontSize, type FontSize } from "../emulator/fontSize.ts";
+import type { GameSpeed } from "../emulator/gameSpeed.ts";
+import { VirtualClock } from "../emulator/virtualClock.ts";
 import { localStorageFileStorage } from "../emulator/fileStorage.ts";
 import { localStoragePimStorage } from "../emulator/pimStorage.ts";
 import {
@@ -39,7 +41,13 @@ import {
   type BrowserBluetoothBackend,
 } from "../emulator/browserServices.ts";
 import type { BluetoothDeviceInfo } from "@gausszhou/j2me";
-import { Font, canvas2dCurrentCanvasOf, type TextPainter } from "@gausszhou/j2me";
+import {
+  Font,
+  FRAME_MS,
+  MAX_STEPS_PER_FRAME,
+  canvas2dCurrentCanvasOf,
+  type TextPainter,
+} from "@gausszhou/j2me";
 import { createCanvasTextPainter, preloadPixelFonts } from "../emulator/textPainter.ts";
 import { publicUrl } from "../publicUrl.ts";
 import { downloadJarFile, formatBytes, readResponseBytes } from "./download.ts";
@@ -91,6 +99,8 @@ export interface OsHostOptions {
   readonly deviceProfile?: string;
   /** 应用帧呈现器：Canvas2D / WebGL1 / WebGL2；缺省读取持久化设置。 */
   readonly rendererMode?: RendererMode;
+  /** 游戏速度倍率：1× / 2×；缺省 1×。 */
+  readonly gameSpeed?: GameSpeed;
   /** JSR-75 虚拟盘存储适配器；缺省使用浏览器 localStorage 适配器。 */
   readonly fileStorage?: FileStorage;
   /** JSR-75 PIM 联系人存储适配器；缺省使用浏览器 localStorage 适配器。 */
@@ -123,6 +133,9 @@ export class OsHost {
   private settingsLayout: "list" | "grid" = "list";
   private settingsSort: AppSort = "time";
   private settingsLoaded = false;
+  private gameSpeedValue: GameSpeed;
+  /** OS 模式所有任务共用同一虚拟时钟；切换倍速立即生效。 */
+  private readonly gameClock: VirtualClock;
   private screenSizeValue: ScreenSize;
   private deviceProfileValue: string;
   private readonly fileStorage: FileStorage;
@@ -181,6 +194,8 @@ export class OsHost {
     this.renderFilter = options.renderFilter ?? loadRenderFilter();
     this.fontRenderMode = options.fontRenderMode ?? loadFontRenderMode();
     this.fontSize = options.fontSize ?? loadFontSize();
+    this.gameSpeedValue = options.gameSpeed ?? 1;
+    this.gameClock = new VirtualClock();
     // 中文要靠宿主的字体绘制器；核心保持 DOM-free，所以在这里注入。
     // 应用文本走设置页选择的统一字号，Symbian 系统页面用紧凑档避免超出固定栏高。
     this.rebuildPainters();
@@ -315,6 +330,16 @@ export class OsHost {
     return this.tasks.length;
   }
 
+  /** 当前游戏速度倍率（1× / 2×）。 */
+  get gameSpeed(): GameSpeed {
+    return this.gameSpeedValue;
+  }
+
+  /** 当前游戏虚拟时间（毫秒），供验收与调试读取（不触发推进）。 */
+  virtualNow(): number {
+    return this.gameClock.now();
+  }
+
   /** 当前正在前台或最近被用户激活的任务 id；回主菜单后仍指向挂起任务。 */
   get foregroundTaskId(): string | undefined {
     return this.activeTaskId;
@@ -388,6 +413,12 @@ export class OsHost {
     this.rebuildPainters();
     this.redrawForFontChange();
     this.reloadPixelPainters(generation);
+  }
+
+  /** 切换游戏速度倍率：所有任务共用同一逻辑帧步进节奏，立即按新倍率运行。 */
+  setGameSpeed(speed: GameSpeed): void {
+    this.gameSpeedValue = speed;
+    this.needsPresent = true;
   }
 
   private redrawForFontChange(): void {
@@ -607,6 +638,9 @@ export class OsHost {
       const jar = await this.storage.getJar(app.uid);
       if (!record || !jar) return;
 
+      // 空闲后启动首个任务时把虚拟时间对齐到真实当前时间；
+      // 已有任务时继续共用同一虚拟时钟，保持任务间时间连续。
+      if (this.tasks.length === 0) this.gameClock.reset();
       const storage = await this.sessionStorage(app.uid);
       taskAudio = new BrowserAudio(undefined, this.audioStyle, this.audioVolume);
       session = new RuntimeSession({
@@ -615,6 +649,7 @@ export class OsHost {
         jar,
         storage,
         audio: taskAudio,
+        clock: () => this.gameClock.now(),
         screenSize: this.screenSizeValue,
         deviceProfile: resolveDeviceProfile(this.deviceProfileValue),
         fileStorage: this.fileStorage,
@@ -954,7 +989,6 @@ export class OsHost {
   /** 启动帧循环。 */
   start(): void {
     if (this.frame !== undefined) return;
-    const FRAME_MS = 1000 / 60;
     const tick = (now: number): void => {
       this.frame = requestAnimationFrame(tick);
 
@@ -970,19 +1004,25 @@ export class OsHost {
         this.onIfps?.(ifps);
       }
 
-      // 用时间累加把应用推进限制在 60Hz：高刷新率屏幕/无节制 rAF 不会让
-      // 游戏逻辑跟着跑到 120/144Hz，从而避免「游戏速度过快」。
+      // 用时间累加把应用推进限制在 60Hz × 倍速：高刷新率屏幕/无节制 rAF 不会让
+      // 游戏逻辑跟着跑到 120/144Hz；倍速设置再按 1×/2× 显式放大逻辑帧率。
       const delta = this.lastTick === 0 ? FRAME_MS : Math.min(100, now - this.lastTick);
       this.lastTick = now;
       if (!this.running || !this.session) {
         this.stepAccumulator = 0;
       } else {
-        this.stepAccumulator = Math.min(FRAME_MS * 2, this.stepAccumulator + delta);
+        const speed = this.gameSpeedValue;
+        // 倍速放大累计时间与每帧步数上限：每个逻辑帧推进固定虚拟时间 FRAME_MS。
+        this.stepAccumulator = Math.min(
+          FRAME_MS * MAX_STEPS_PER_FRAME * speed,
+          this.stepAccumulator + delta * speed,
+        );
         let steps = 0;
         let appPainted = false;
-        while (this.stepAccumulator >= FRAME_MS && steps < 2) {
+        while (this.stepAccumulator >= FRAME_MS && steps < MAX_STEPS_PER_FRAME * speed) {
           this.stepAccumulator -= FRAME_MS;
           steps += 1;
+          this.gameClock.advance(FRAME_MS);
           let alive: boolean;
           const currentSession = this.session;
           try {

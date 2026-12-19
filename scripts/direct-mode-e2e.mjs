@@ -229,6 +229,31 @@ try {
     await delay(150);
   }
 
+  async function clickSettingButton(groupLabel, label) {
+    return evaluate(`(() => {
+      const group = document.querySelector('.settings__group[aria-label=${JSON.stringify(groupLabel)}]');
+      const button = group
+        ? [...group.querySelectorAll("button")].find((item) => item.textContent?.trim() === ${JSON.stringify(label)})
+        : undefined;
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+  }
+
+  /** 读取直接模式虚拟时钟在真实毫秒内的推进量（需 MIDlet 正在运行）。 */
+  const measureVirtualClock = (ms = 300) =>
+    evaluate(`(async () => {
+      const j2me = window.__j2me;
+      const realStart = Date.now();
+      const virtualStart = j2me?.virtualNow?.() ?? null;
+      await new Promise((resolve) => setTimeout(resolve, ${ms}));
+      return {
+        realElapsed: Date.now() - realStart,
+        virtualElapsed: virtualStart === null ? null : (j2me?.virtualNow?.() ?? 0) - virtualStart,
+      };
+    })()`);
+
   async function setDeviceProfile(profileId) {
     await openSettings();
     const picked = await evaluate(`(() => {
@@ -292,6 +317,57 @@ try {
       `canvas=${initial.canvas.width}×${initial.canvas.height}`,
   );
   await shot("01-direct-240x320");
+
+  console.log("1.1 设置面板游戏速度：默认 1×，切 2× 后虚拟时钟约两倍速推进");
+  await openSettings();
+  const speedLabels = await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="游戏速度"]');
+    return group ? [...group.querySelectorAll("button")].map((item) => item.textContent?.trim()) : null;
+  })()`);
+  expect(
+    Array.isArray(speedLabels) && speedLabels.join(",") === "1×,2×",
+    "游戏速度应提供 1× / 2× 两档",
+    speedLabels,
+  );
+  const initialSpeed = await evaluate(`(() => ({
+    host: window.__j2me?.gameSpeed ?? null,
+    stored: localStorage.getItem("j2me:game-speed"),
+  }))()`);
+  expect(initialSpeed.host === 1, "游戏速度默认应为 1×", initialSpeed);
+  const oneXClock = await measureVirtualClock(300);
+  expect(
+    oneXClock.virtualElapsed !== null &&
+      oneXClock.realElapsed > 0 &&
+      oneXClock.virtualElapsed >= oneXClock.realElapsed * 0.5,
+    "1× 下直接模式虚拟时钟未随逻辑帧推进",
+    oneXClock,
+  );
+  const pickedTwice = await clickSettingButton("游戏速度", "2×");
+  expect(pickedTwice, "找不到 2× 按钮");
+  await delay(150);
+  const twiceClock = await measureVirtualClock(300);
+  const twiceState = await evaluate(`(() => ({
+    host: window.__j2me?.gameSpeed ?? null,
+    stored: localStorage.getItem("j2me:game-speed"),
+  }))()`);
+  console.log(`   1×：${JSON.stringify(oneXClock)}，2×：${JSON.stringify(twiceClock)}，${JSON.stringify(twiceState)}`);
+  expect(
+    twiceClock.virtualElapsed !== null &&
+      twiceClock.realElapsed > 0 &&
+      twiceClock.virtualElapsed >= twiceClock.realElapsed * 1.5,
+    "2× 下直接模式虚拟时钟未按倍速推进",
+    twiceClock,
+  );
+  expect(twiceState.host === 2 && twiceState.stored === "2", "2× 未生效或未持久化", twiceState);
+  const pickedOnce = await clickSettingButton("游戏速度", "1×");
+  expect(pickedOnce, "找不到 1× 按钮");
+  await delay(150);
+  const onceState = await evaluate(`(() => ({
+    host: window.__j2me?.gameSpeed ?? null,
+    stored: localStorage.getItem("j2me:game-speed"),
+  }))()`);
+  expect(onceState.host === 1 && onceState.stored === "1", "1× 未恢复或未持久化", onceState);
+  await closeSettings();
 
   console.log("2. 选择设备档案 Nokia N-Gage（176×208）：分辨率随档案切换");
   await setDeviceProfile("nokia-ngage");

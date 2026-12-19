@@ -14,6 +14,13 @@ export type { ZipEntryInfo } from "./Jar.ts";
 export { Attributes } from "./manifest/Attributes.ts";
 export { Suite } from "./midlet/Suite.ts";
 export type { MidletInfo } from "./midlet/Suite.ts";
+export {
+  FRAME_MS,
+  FRAME_RUN_BUDGET_MS,
+  MAX_FRAME_SLICES,
+  MAX_STEPS_PER_FRAME,
+  runFrameSlices,
+} from "./framePacing.ts";
 
 /* MIDP 类库透传：`j2me` 是平台的单一入口，宿主只依赖它。 */
 export * from "@gausszhou/j2me-midp";

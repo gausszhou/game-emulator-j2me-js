@@ -220,7 +220,7 @@ export function registerCoreNatives(runtime: Runtime): void {
     args[0] | 0,
   );
   runtime.registerNative("java/lang/System", "exit", "(I)V", () => undefined);
-  runtime.registerNative("java/lang/System", "currentTimeMillis", "()J", () => Date.now());
+  runtime.registerNative("java/lang/System", "currentTimeMillis", "()J", (runtime_) => runtime_.now());
   runtime.registerNative("java/lang/System", "gc", "()V", () => undefined);
   runtime.registerNative("java/lang/Runtime", "getRuntime", "()Ljava/lang/Runtime;", (runtime_) => {
     let handle = runtimeInstances.get(runtime_);

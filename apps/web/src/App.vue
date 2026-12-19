@@ -15,6 +15,7 @@ import { mapKey } from "./input.ts";
 import type { AudioStyle } from "./emulator/audio.ts";
 import type { FontRenderMode } from "./emulator/fontRender.ts";
 import type { FontSize } from "./emulator/fontSize.ts";
+import type { GameSpeed } from "./emulator/gameSpeed.ts";
 import type { RenderFilter } from "./emulator/renderFilter.ts";
 import type { RendererMode } from "./emulator/rendererMode.ts";
 import {
@@ -122,6 +123,8 @@ const {
   setFontRenderMode,
   fontSize,
   setFontSize,
+  gameSpeed,
+  setGameSpeed,
   deviceProfile,
   setDeviceProfile,
   keyDown,
@@ -181,6 +184,11 @@ function applyFontRenderMode(mode: FontRenderMode): void {
 function applyFontSize(size: FontSize): void {
   setFontSize(size);
   osHost?.setFontSize(size);
+}
+
+function applyGameSpeed(speed: GameSpeed): void {
+  setGameSpeed(speed);
+  osHost?.setGameSpeed(speed);
 }
 
 function applyDeviceProfile(id: string): void {
@@ -501,6 +509,7 @@ onMounted(async () => {
       renderFilter: renderFilter.value,
       fontRenderMode: fontRenderMode.value,
       fontSize: fontSize.value,
+      gameSpeed: gameSpeed.value,
       deviceProfile: deviceProfile.value,
       rendererMode: rendererMode.value,
       onIfps: (value) => {
@@ -767,6 +776,7 @@ function onWindowDrop(event: DragEvent): void {
       :renderer-mode="rendererMode"
       :font-render-mode="fontRenderMode"
       :font-size="fontSize"
+      :game-speed="gameSpeed"
       :zoom="zoom"
       :device-profile="deviceProfile"
       :open="settingsOpen"
@@ -776,6 +786,7 @@ function onWindowDrop(event: DragEvent): void {
       @update:renderer-mode="applyRendererMode"
       @update:font-render-mode="applyFontRenderMode"
       @update:font-size="applyFontSize"
+      @update:game-speed="applyGameSpeed"
       @update:zoom="applyZoom"
       @update:device-profile="applyDeviceProfile"
     />

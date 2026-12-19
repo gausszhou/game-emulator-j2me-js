@@ -44,7 +44,7 @@ interface ThreadState {
   readonly name: string;
   /** 对应 Java Thread 对象句柄；main 线程没有。 */
   handle?: number;
-  /** `Thread.sleep` 的唤醒时间（Date.now 毫秒）。 */
+  /** `Thread.sleep` 的唤醒时间（运行时时钟毫秒）。 */
   sleepUntil: number;
   /** `Thread.join` 等待的目标线程句柄。 */
   waitingFor?: number;
@@ -261,12 +261,13 @@ export class Interpreter {
   describeThreads(): string[] {
     return this.threads.map((thread, index) => {
       const frame = thread.frames[thread.frames.length - 1];
+      const now = this.runtime.now();
       const where = frame
         ? `${frame.classFile.name}.${frame.method.name}${frame.method.descriptor}@${frame.pc}`
         : "(empty)";
       const flags = [
         thread.alive ? "alive" : "dead",
-        thread.sleepUntil > Date.now() ? `sleep:${thread.sleepUntil - Date.now()}ms` : "",
+        thread.sleepUntil > now ? `sleep:${thread.sleepUntil - now}ms` : "",
         thread.waitingFor !== undefined ? `waiting:${thread.waitingFor}` : "",
       ].filter(Boolean);
       return `#${index} ${thread.name} [${flags.join(" ")}] depth=${thread.frames.length} at ${where}`;
@@ -609,7 +610,7 @@ export class Interpreter {
   }
 
   private runSliceInner(budget: number): number {
-    for (const task of this.runtime.dueTimerTasks(Date.now())) {
+    for (const task of this.runtime.dueTimerTasks(this.runtime.now())) {
       try {
         this.invokeVirtual(task, "run", "()V");
       } catch (error) {
@@ -622,7 +623,7 @@ export class Interpreter {
     let executed = 0;
     while (executed < budget && !this.yieldAbort) {
       this.drainThreadStarts();
-      const now = Date.now();
+      const now = this.runtime.now();
       const runnable = this.threads.filter((thread) => this.isRunnable(thread, now));
       if (runnable.length === 0) break;
 
@@ -1020,7 +1021,7 @@ export class Interpreter {
             if (executed >= limit || frames.length <= minDepth) return executed;
             if (checkYield && this.yieldAbort) return executed;
             if (checkSleep && thread.sleepUntil !== 0) {
-              if (thread.sleepUntil > Date.now()) return executed;
+              if (thread.sleepUntil > this.runtime.now()) return executed;
               thread.sleepUntil = 0;
             }
             if (checkSleep && thread.waitingFor !== undefined) {
@@ -1037,7 +1038,7 @@ export class Interpreter {
             if (!frame) return executed;
             if (!frame.monitorHeld && frame.monitor !== undefined) {
               if (!this.acquireMonitor(frame.monitor)) {
-                thread.sleepUntil = Date.now() + 1;
+                thread.sleepUntil = this.runtime.now() + 1;
                 // runSlice/step 没有可运行的持锁线程时就交还宿主/调用方，
                 // 不能在单线程 JS 里原地重试；同步回调由下面的步数上限兜底。
                 if (!trackSteps) return executed;
@@ -1575,7 +1576,7 @@ export class Interpreter {
                       this.raiseJava("java/lang/IllegalArgumentException", "Thread.sleep 的毫秒数为负", pc);
                       break dispatch;
                     }
-                    this.threads[this.activeThread].sleepUntil = Date.now() + millis;
+                    this.threads[this.activeThread].sleepUntil = this.runtime.now() + millis;
                     break dispatch;
                   }
                   if (this.runtime.isNative(method)) {
@@ -1923,7 +1924,7 @@ export class Interpreter {
                   }
                   // 被别的线程占着：让出这一片时间片，pc 不动，下轮重试。
                   frame.pc = pc;
-                  this.threads[this.activeThread]!.sleepUntil = Date.now() + 1;
+                  this.threads[this.activeThread]!.sleepUntil = this.runtime.now() + 1;
                   break dispatch;
                 }
 

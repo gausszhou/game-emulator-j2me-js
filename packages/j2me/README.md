@@ -28,6 +28,7 @@ apps/web / 脚本
 | 属性 | `Attributes`：大小写不敏感，支持 `Key: Value` 与 `Key: Value` 续行 |
 | 类路径 | `ClassPath`：JVM 内部名 → `ClassFile`，带缓存，缺类抛 `ClassNotFoundException` |
 | 设备档案 | `DEVICE_PROFILES` / `DEFAULT_DEVICE_PROFILE` / `findDeviceProfile` / `findDeviceProfileBySize`：Sony Ericsson S700（240×320，默认）/ Nokia N-Gage（176×208）/ Nokia 6600（176×220，ADR-0026）；`applyDeviceProfile` 写入平台串、屏幕、左右软键、键码表与三档 `fontSet` 系统属性，分辨率由档案决定 |
+| 帧调度 | `FRAME_MS` / `MAX_STEPS_PER_FRAME` / `FRAME_RUN_BUDGET_MS` / `MAX_FRAME_SLICES` 与 `runFrameSlices`：直接模式与 OS 会话共用的逻辑帧间隔与单帧 8ms/32 切片预算（ADR-0040 / ADR-0045） |
 | 透传 | `export *` 自 `midp`；`midp` 再导出 `cldc` / PAL，`cldc` 再导出 `jvm` 公共接口，因此 `j2me` 单一入口仍能看到全部下层符号 |
 
 解释器、`Runtime`、线程调度、`float` / `long` 语义都在 [`@gausszhou/j2me-jvm`](../jvm/README.md)；
@@ -63,6 +64,7 @@ src/
 ├── manifest/Attributes.ts  # manifest / JAD 属性，大小写不敏感
 ├── midlet/Suite.ts         # 套件：属性 + MIDlet 列表 + 类路径
 ├── DeviceProfile.ts        # 设备档案与系统属性注入
+├── framePacing.ts          # 逻辑帧间隔与单帧内多切片预算
 └── index.ts                # 单一出口：本包 API + 四层透传
 ```
 

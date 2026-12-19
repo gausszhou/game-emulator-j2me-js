@@ -167,6 +167,31 @@ try {
     await delay(250);
   };
 
+  /** 点击设置面板内某个按钮组里的指定文案按钮，返回是否找到。 */
+  const clickSettingButton = async (groupLabel, label) =>
+    evaluate(`(() => {
+      const group = document.querySelector('.settings__group[aria-label=${JSON.stringify(groupLabel)}]');
+      const button = group
+        ? [...group.querySelectorAll("button")].find((item) => item.textContent?.trim() === ${JSON.stringify(label)})
+        : undefined;
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+
+  /** 读取 OS 虚拟时钟在真实毫秒内的推进量（需应用正在运行）。 */
+  const measureVirtualClock = (ms = 300) =>
+    evaluate(`(async () => {
+      const os = window.__os;
+      const realStart = Date.now();
+      const virtualStart = os?.virtualNow?.() ?? null;
+      await new Promise((resolve) => setTimeout(resolve, ${ms}));
+      return {
+        realElapsed: Date.now() - realStart,
+        virtualElapsed: virtualStart === null ? null : (os?.virtualNow?.() ?? 0) - virtualStart,
+      };
+    })()`);
+
   await send("Page.enable");
   await send("Runtime.enable");
   await send("Page.navigate", { url: URL_BASE });
@@ -661,26 +686,57 @@ try {
     console.error("设置面板结构不符合要求：分辨率独立切换应移除，字体独立分组，缩放为设置面板按钮组");
     process.exitCode = 1;
   }
-  const zoomPicked = await evaluate(`(() => {
-    const group = document.querySelector('.settings__group[aria-label="缩放"]');
-    const button = group ? [...group.querySelectorAll("button")].find((item) => item.textContent?.trim() === "1.5×") : undefined;
-    if (!button) return false;
-    button.click();
-    return true;
-  })()`);
+  const zoomPicked = await clickSettingButton("缩放", "1.5×");
   await delay(150);
   const zoomValue = await evaluate(`document.querySelector('.device')?.style.zoom ?? null`);
   if (!zoomPicked || !String(zoomValue).includes("1.5")) {
     console.error(`设置面板缩放按钮组未生效：picked=${zoomPicked}, zoom=${zoomValue}`);
     process.exitCode = 1;
   }
-  await evaluate(`(() => {
-    const group = document.querySelector('.settings__group[aria-label="缩放"]');
-    const button = group ? [...group.querySelectorAll("button")].find((item) => item.textContent?.trim() === "1×") : undefined;
-    button?.click();
-    return true;
-  })()`);
+  await clickSettingButton("缩放", "1×");
   await delay(150);
+
+  const speedLabels = await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="游戏速度"]');
+    return group ? [...group.querySelectorAll("button")].map((item) => item.textContent?.trim()) : null;
+  })()`);
+  if (!speedLabels || speedLabels.join(",") !== "1×,2×") {
+    console.error(`游戏速度应提供 1× / 2× 两档，实际 ${JSON.stringify(speedLabels)}`);
+    process.exitCode = 1;
+  }
+  const initialSpeed = await evaluate(`(() => ({
+    host: window.__os?.gameSpeed ?? null,
+    stored: localStorage.getItem("j2me:game-speed"),
+  }))()`);
+  if (initialSpeed.host !== 1) {
+    console.error(`游戏速度默认应为 1×，实际 ${JSON.stringify(initialSpeed)}`);
+    process.exitCode = 1;
+  }
+  const pickedTwice = await clickSettingButton("游戏速度", "2×");
+  await delay(150);
+  const speedTwice = await evaluate(`(() => ({
+    host: window.__os?.gameSpeed ?? null,
+    stored: localStorage.getItem("j2me:game-speed"),
+  }))()`);
+  console.log(`   游戏速度 2×：${JSON.stringify(speedTwice)}`);
+  if (
+    !pickedTwice ||
+    speedTwice.host !== 2 ||
+    speedTwice.stored !== "2"
+  ) {
+    console.error("游戏速度 2× 未生效或未持久化");
+    process.exitCode = 1;
+  }
+  const pickedOnce = await clickSettingButton("游戏速度", "1×");
+  await delay(150);
+  const speedOnce = await evaluate(`(() => ({
+    host: window.__os?.gameSpeed ?? null,
+    stored: localStorage.getItem("j2me:game-speed"),
+  }))()`);
+  if (!pickedOnce || speedOnce.host !== 1 || speedOnce.stored !== "1") {
+    console.error("游戏速度未切回 1× 或未持久化", speedOnce);
+    process.exitCode = 1;
+  }
 
   const pickProfile = async (profileId) => {
     const changed = await evaluate(`(() => {
@@ -799,6 +855,34 @@ try {
     console.error(`准备两个任务失败，实际 ${twoTasks}`);
     process.exitCode = 1;
   }
+  const baselineClock = await measureVirtualClock(300);
+  console.log(`   1× 虚拟时钟推进：${JSON.stringify(baselineClock)}`);
+  if (
+    baselineClock.virtualElapsed === null ||
+    baselineClock.realElapsed <= 0 ||
+    baselineClock.virtualElapsed < baselineClock.realElapsed * 0.5
+  ) {
+    console.error("1× 下应用运行时虚拟时钟未随逻辑帧推进");
+    process.exitCode = 1;
+  }
+  await evaluate(`document.querySelector('button[aria-label="设置"]')?.click()`);
+  await delay(250);
+  const twicePickedWhileRunning = await clickSettingButton("游戏速度", "2×");
+  await delay(150);
+  const twiceClock = await measureVirtualClock(300);
+  console.log(`   2× 虚拟时钟推进：${JSON.stringify(twiceClock)}`);
+  if (
+    !twicePickedWhileRunning ||
+    twiceClock.virtualElapsed === null ||
+    twiceClock.virtualElapsed < twiceClock.realElapsed * 1.5
+  ) {
+    console.error("2× 下应用运行时虚拟时钟未按倍速推进");
+    process.exitCode = 1;
+  }
+  await clickSettingButton("游戏速度", "1×");
+  await delay(150);
+  await evaluate(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+  await delay(150);
   await evaluate(`document.querySelector('button[aria-label="任务列表"]')?.click()`);
   await delay(300);
   const tasksViewForClear = await evaluate("window.__os?.shell.currentView ?? null");

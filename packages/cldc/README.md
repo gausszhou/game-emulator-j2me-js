@@ -10,12 +10,12 @@ J2ME 模拟器的 **CLDC 1.1 类库**：`java.lang` / `java.io` / `java.util` �
 
 | 包 | 内容 |
 |---|---|
-| `java.lang` | `Object`、`String`（含 `regionMatches`、编码转换）、`StringBuffer` / `StringBuilder`、`Math`（含 `round`）、`System`（`arraycopy` / `currentTimeMillis` / `getProperty` / 数组类型检查）、`Runtime`、`Class`（`forName` / 反射查询 / `newInstance`）、`Throwable` 家族与栈轨迹 |
+| `java.lang` | `Object`、`String`（含 `regionMatches`、编码转换）、`StringBuffer` / `StringBuilder`、`Math`（含 `round`）、`System`（`arraycopy` / `currentTimeMillis`（读运行时注入时钟）/ `getProperty` / 数组类型检查）、`Runtime`、`Class`（`forName` / 反射查询 / `newInstance`）、`Throwable` 家族与栈轨迹 |
 | 装箱类 | `Boolean` `Byte` `Short` `Character` `Integer` `Long`，含 `parseXxx` / `valueOf` / `equals` / `hashCode` / 进制转换与数值转换 |
 | `java.io` | `InputStream` / `OutputStream` 及 `ByteArray*` / `Data*Stream`；CLDC 1.1 的字符流 `Reader` / `Writer` / `InputStreamReader` / `OutputStreamWriter`；`PrintStream`；修改版 UTF-8 `readUTF` / `writeUTF` |
 | `java.util` | `Hashtable`（按 `equals`/`hashCode` 语义）、`Vector`（边界检查与相等语义）、`Stack`、`Enumeration`、`Random`（与 Java 序列逐位一致）、`Date`、`Calendar`、`TimeZone`、`Timer` / `TimerTask` |
 | `java.lang.ref` | `Reference` / `WeakReference`（CLDC 1.1 增补） |
-| 线程 | `Thread`（`start` / `run` / `sleep` / `join` / `yield` / `interrupt` / `currentThread` / 优先级 / `activeCount` / `exit`）、`Runnable` |
+| 线程 | `Thread`（`start` / `run` / `sleep`（按运行时注入时钟等待）/ `join` / `yield` / `interrupt` / `currentThread` / 优先级 / `activeCount` / `exit`）、`Runnable` |
 | 编码转换 | `String(byte[], String)` / `getBytes(String)`：支持 `UTF-8`、`ISO-8859-1`（含常见别名）与 `US-ASCII`；未知编码抛 `UnsupportedEncodingException` |
 
 ## 快速使用
