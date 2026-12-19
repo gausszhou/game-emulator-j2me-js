@@ -1,0 +1,21 @@
+{
+  "name": "@gausszhou/j2me-gateway",
+  "private": true,
+  "version": "0.0.0",
+  "description": "J2ME 模拟器的 TCP/TLS 网关：把浏览器 WebSocket 受控桥接到游戏服务器",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ws": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

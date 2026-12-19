@@ -8,9 +8,11 @@ allowBuilds:
 # 共享 devDependencies 的唯一版本来源：各包用 "catalog:" 引用，避免版本漂移。
 catalog:
   "@types/node": ^24.19.4
+  "@types/ws": ^8.18.2
   typescript: ~5.9.3
   vite: ^7.2.4
   vitest: ^5.1.2
   vue: ^3.5.13
   "@vitejs/plugin-vue": ^6.0.1
   vue-tsc: ^3.1.1
+  ws: ^8.23.4
