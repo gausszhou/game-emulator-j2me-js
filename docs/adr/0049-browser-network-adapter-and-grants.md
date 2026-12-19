@@ -35,6 +35,8 @@ ADR-0048 的阶段 1–2 已经落地 PAL `NetworkBackend` 与 MIDP HTTP/HTTPS �
 
 ### 2. 浏览器传输
 
+- **默认直连**：未显式配置代理时直接请求目标，跨域由游戏服务端通过 CORS 处理；本仓库不设置
+  默认代理，只有配置了代理地址（URL 参数、设置页或构建时默认）才经代理转发。
 - 请求由 `fetch` 发出，固定 `credentials: "omit"`、`cache: "no-store"`、`mode: "cors"`、
   `redirect: "manual"`、`referrerPolicy: "no-referrer"`，不携带浏览器 Cookie/Referer、
   不共享缓存、不自动跟随重定向。

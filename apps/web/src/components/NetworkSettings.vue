@@ -114,8 +114,9 @@ onMounted(refresh);
       </div>
     </div>
     <p id="network-proxy-hint" class="settings__hint">
+      默认直连，由游戏服务端处理 CORS；跨源目标或服务端未开放 CORS 时才需要配置受控代理。
       留空并保存表示清除本页设置（回落到构建时默认或直连）。优先级：URL 参数 ?netProxy=
-      &gt; 本页设置 &gt; 构建时默认。跨源目标或服务端未开放 CORS 时，需要配置受控代理。
+      &gt; 本页设置 &gt; 构建时默认。
     </p>
     <p class="network-settings__status" role="status" aria-live="polite">{{ proxyStatusText }}</p>
     <p v-if="queryOverride" class="settings__hint">
