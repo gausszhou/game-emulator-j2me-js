@@ -397,8 +397,8 @@ export default {
   })()`);
   expect(
     Array.isArray(frameRateLabels) &&
-      frameRateLabels.join(",") === "10 Hz,15 Hz,20 Hz,30 Hz,50 Hz,60 Hz",
-    "逻辑帧率应提供 10–60 Hz 档位",
+      frameRateLabels.join(",") === "10 Hz,15 Hz,30 Hz,60 Hz",
+    "逻辑帧率应提供 10 / 15 / 30 / 60 Hz 档位",
     frameRateLabels,
   );
   const initialFrameRate = await evaluate(`window.__j2me?.logicFrameRate ?? null`);

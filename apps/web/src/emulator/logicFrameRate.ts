@@ -1,17 +1,15 @@
 /**
  * 逻辑帧率档位（Hz）：决定每个逻辑帧推进多少虚拟时间。
  *
- * 早期 Java 手机游戏常见 10–20 Hz；50 Hz 对应 20ms 固定步长；
- * 60 Hz 保持既有默认行为。倍速在此基础上放大每秒逻辑帧数。
+ * 早期 Java 手机游戏常见 10–15 Hz；60 Hz 保持既有默认行为。
+ * 倍速在此基础上放大每秒逻辑帧数。
  */
-export type LogicFrameRate = 10 | 15 | 20 | 30 | 50 | 60;
+export type LogicFrameRate = 10 | 15 | 30 | 60;
 
 export const LOGIC_FRAME_RATES: ReadonlyArray<{ id: LogicFrameRate; label: string }> = [
   { id: 10, label: "10 Hz" },
   { id: 15, label: "15 Hz" },
-  { id: 20, label: "20 Hz" },
   { id: 30, label: "30 Hz" },
-  { id: 50, label: "50 Hz" },
   { id: 60, label: "60 Hz" },
 ];
 

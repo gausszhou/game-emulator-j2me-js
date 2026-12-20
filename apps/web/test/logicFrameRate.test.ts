@@ -26,14 +26,12 @@ afterEach(() => {
 });
 
 describe("逻辑帧率设置", () => {
-  it("提供 10–60Hz 档位，默认 60Hz", () => {
-    expect(LOGIC_FRAME_RATES.map((item) => item.id)).toEqual([10, 15, 20, 30, 50, 60]);
+  it("提供 10 / 15 / 30 / 60Hz 档位，默认 60Hz", () => {
+    expect(LOGIC_FRAME_RATES.map((item) => item.id)).toEqual([10, 15, 30, 60]);
     expect(LOGIC_FRAME_RATES.map((item) => item.label)).toEqual([
       "10 Hz",
       "15 Hz",
-      "20 Hz",
       "30 Hz",
-      "50 Hz",
       "60 Hz",
     ]);
     expect(DEFAULT_LOGIC_FRAME_RATE).toBe(60);
@@ -50,6 +48,11 @@ describe("逻辑帧率设置", () => {
     data.set("j2me:logic-fps", "25");
     expect(loadLogicFrameRate()).toBe(60);
     data.set("j2me:logic-fps", "invalid");
+    expect(loadLogicFrameRate()).toBe(60);
+    // 已移除的 20 / 50 Hz 旧值回落默认 60 Hz。
+    data.set("j2me:logic-fps", "20");
+    expect(loadLogicFrameRate()).toBe(60);
+    data.set("j2me:logic-fps", "50");
     expect(loadLogicFrameRate()).toBe(60);
   });
 });

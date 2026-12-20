@@ -184,7 +184,7 @@ function toggleShowVConsole(): void {
             </button>
           </div>
         </div>
-        <p class="settings__hint">逻辑帧率决定每个逻辑帧推进的虚拟时间（10–20 Hz 接近早期 Java 手机）；仅影响按帧计时的游戏节奏，可与倍速叠加。</p>
+        <p class="settings__hint">逻辑帧率决定每个逻辑帧推进的虚拟时间（10–15 Hz 接近早期 Java 手机）；仅影响按帧计时的游戏节奏，可与倍速叠加。</p>
       </section>
 
       <section class="settings__section">

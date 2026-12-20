@@ -747,9 +747,9 @@ const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
   })()`);
   if (
     !frameRateLabels ||
-    frameRateLabels.join(",") !== "10 Hz,15 Hz,20 Hz,30 Hz,50 Hz,60 Hz"
+    frameRateLabels.join(",") !== "10 Hz,15 Hz,30 Hz,60 Hz"
   ) {
-    console.error(`逻辑帧率应提供 10–60 Hz 档位，实际 ${JSON.stringify(frameRateLabels)}`);
+    console.error(`逻辑帧率应提供 10 / 15 / 30 / 60 Hz 档位，实际 ${JSON.stringify(frameRateLabels)}`);
     failures += 1;
   }
   const initialFrameRate = await evaluate(`window.__os?.logicFrameRate ?? null`);

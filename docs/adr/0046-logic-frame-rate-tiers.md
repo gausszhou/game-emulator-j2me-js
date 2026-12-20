@@ -1,6 +1,7 @@
 # ADR-0046：逻辑帧率档位与倍速正交
 
-- 状态：接受
+- 状态：接受（档位列表由 [ADR-0055](./0055-remove-20hz-50hz-frame-rates.md) 修订为
+  `10 / 15 / 30 / 60 Hz`）
 - 日期：2026-12-19
 - 关联：修订 [ADR-0045](./0045-runtime-clock-and-game-speed.md) 中「固定 1/60 秒逻辑步长」的假设，
   延续 [ADR-0040](./0040-interpreter-hotpath-and-frame-budget.md)
