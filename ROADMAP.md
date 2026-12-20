@@ -207,7 +207,8 @@ jvm   ──▶ （零依赖）
       `arraylength` / 数组读写）、`invokespecial` / `invokevirtual` / `invokeinterface`、
       `checkcast` / `instanceof`、`athrow` + 异常表（当前帧与跨帧展开）
 - [x] 方法分派：类内方法索引 + 接口分派；构造器 `invokespecial <init>` 与 `this` 传递
-- [x] 明确不支持 `jsr` / `ret` / `wide ret`（CLDC preverify 已把它们内联掉，`javac --release 8` 也不再生成），遇到时报错并指出方法
+- [x] 支持 `jsr` / `jsr_w` / `ret` / `wide ret`：兼容未预验证或保留子程序的老式 JAR
+      （CLDC preverify 通常会内联它们，但线上仍有不经过 preverify 的包；ADR-0058）
 
 ### 1.4 核心类库最小集合 · P0
 
@@ -268,7 +269,7 @@ jvm   ──▶ （零依赖）
 - [x] 原生方法抛 Java 异常：`JavaException` 携带异常对象，解释器查找异常表并跳转处理
 - [x] float/double 家族：常量、load/store、算术、`fcmpl` / `fcmpg` / `dcmpl` / `dcmpg`、
       与 int/long 的转换、`freturn` / `dreturn`（ADR-0008）
-- [ ] 剩余 CLDC 字节码（除 `jsr` / `ret`）：`pop2`、`tableswitch` 边界、`monitorenter` / `monitorexit`
+- [ ] 剩余 CLDC 字节码：`pop2`、`tableswitch` 边界、`monitorenter` / `monitorexit`
 - [ ] 整数语义：32 位回绕、除法截断与 `ArithmeticException`、移位掩码、`char` 16 位、数组越界 / 空指针 / 类型转换异常语义
 - [x] `long` 用 hi/lo 双槽（ADR-0007）；`float` 单槽 + `Math.fround`，`double` 用 hi/lo 位模式（ADR-0008）
 - [ ] 热点快速路径：`iload|istore` 小索引、`iinc`、`if_icmp*`、`getfield` 槽位缓存；避免每次分派都做字符串查找

@@ -7,7 +7,7 @@
 | [ADR-0001](./0001-scope-cldc11-midp20.md) | 范围：CLDC 1.1 + MIDP 2.0，不做 M3G | 接受 |
 | [ADR-0002](./0002-ts-interpreter-native-classlib.md) | 架构：自研 TS 解释器 + TS 原生类库 | 接受 |
 | [ADR-0003](./0003-explicit-stack-cooperative-scheduling.md) | 线程模型：显式调用栈 + 协作调度 | 接受 |
-| [ADR-0004](./0004-trust-preverified-structural-check.md) | 校验与安全：信任 preverified，只做结构校验 | 接受 |
+| [ADR-0004](./0004-trust-preverified-structural-check.md) | 校验与安全：信任 preverified，只做结构校验 | 接受（`jsr`/`ret` 边界由 ADR-0058 修订） |
 | [ADR-0005](./0005-rgba-surface-bitmap-fonts.md) | 渲染与字体：核心 RGBA surface + 宿主注入字体 | 接受（随包点阵字体选择由 ADR-0057 修订） |
 | [ADR-0006](./0006-numeric-semantics.md) | 数值：int 32 位、long 用 BigInt、float 逐运算 fround | 部分被 ADR-0007 / 0008 修订 |
 | [ADR-0007](./0007-long-representation-hi-lo.md) | `long` 用 hi/lo 双槽表示 | 接受（修订 0006） |
@@ -61,6 +61,7 @@
 | [ADR-0055](./0055-remove-20hz-50hz-frame-rates.md) | 逻辑帧率档位移除 20 Hz 与 50 Hz：可选档位收窄为 10 / 15 / 30 / 60 Hz，旧值回落默认 60 Hz | 接受（修订 ADR-0046 的档位列表） |
 | [ADR-0056](./0056-default-allow-network.md) | 默认允许所有应用联网：移除按套件/按 origin 授权弹窗、`j2me:network-grants` 与设置面板「网络」分组，保留协议/私网/代理/资源限制 | 接受（修订 ADR-0048 的按套件授权与 ADR-0049 的授权界面） |
 | [ADR-0057](./0057-pixel-font-gamehanfont.md) | 点阵字体由 Ark Pixel 切换为 GameHanFont 10 / 12 / 14 / 16px：原生 14px、覆盖 GB2312 全量汉字与符号，`j2me.font.set` 改为 `gamehanfont` | 接受（修订 ADR-0005 / ADR-0028 的随包字体选择） |
+| [ADR-0058](./0058-support-jsr-ret.md) | 解释器支持旧式子程序 `jsr` / `jsr_w` / `ret` / `wide ret`：按 JVM 语义执行，保留 `hasSubroutines` 标记与结构校验 | 接受（修订 ADR-0004 的 `jsr`/`ret` 边界） |
 
 ## 写作约定
 

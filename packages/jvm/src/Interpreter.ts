@@ -2089,6 +2089,9 @@ export class Interpreter {
                       pc = pc + 6;
                       continue dispatch;
                     }
+                    case 0xa9: // ret
+                      pc = this.retTarget(frame, locals[index], pc);
+                      continue dispatch;
                     default:
                       frame.pc = pc;
                       throw new Error(this.context(frame, `wide 不支持的操作码 0x${inner.toString(16)}`));
@@ -2835,12 +2838,19 @@ export class Interpreter {
                   break dispatch;
 
                 case 0xa8: // jsr
-                case 0xa9: // ret
+                  // 老 javac 的 finally / synchronized 会生成子程序：把返回地址压栈后跳转。
+                  stack.push(pc + 3);
+                  pc = pc + view.getInt16(pc + 1);
+                  continue dispatch;
+
                 case 0xc9: // jsr_w
-                  frame.pc = pc;
-                  throw new Error(
-                    this.context(frame, `不支持子程序调用（jsr/ret，操作码 0x${opcode.toString(16)}）`),
-                  );
+                  stack.push(pc + 5);
+                  pc = pc + view.getInt32(pc + 1);
+                  continue dispatch;
+
+                case 0xa9: // ret
+                  pc = this.retTarget(frame, locals[code[pc + 1]], pc);
+                  continue dispatch;
 
                 default:
                   frame.pc = pc;
@@ -3165,6 +3175,26 @@ export class Interpreter {
   /** 类型可赋值判定：规则在 `Runtime` 里，解释器与类库共用同一份。 */
   private isAssignable(actual: string, target: string): boolean {
     return this.runtime.isAssignable(actual, target);
+  }
+
+  /**
+   * `ret` / `wide ret` 的跳转目标校验。
+   *
+   * 我们不做字节码类型校验（ADR-0004），所以 `ret` 读到的局部变量可能不是
+   * `jsr` 压入的返回地址；至少把越界目标拦成可读错误，避免 pc 跑到字节码外后
+   * 表现为一个莫名其妙的「不支持的操作码」。
+   */
+  private retTarget(frame: Frame, target: number | undefined, pc: number): number {
+    if (
+      target === undefined ||
+      !Number.isInteger(target) ||
+      target < 0 ||
+      target >= frame.code.length
+    ) {
+      frame.pc = pc;
+      throw new Error(this.context(frame, `ret 返回地址非法：${target}`, pc));
+    }
+    return target;
   }
 
   private testIf(opcode: number, value: number): boolean {

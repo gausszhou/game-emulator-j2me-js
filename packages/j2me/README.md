@@ -96,7 +96,8 @@ pnpm bench           # 五类解释器基准（数字见根 README）
 
 以下限制属于下层，在这里登记便于检索：
 
-- `jsr` / `ret` / `invokedynamic` 不支持，遇到时抛错并指出方法（解释器在 `jvm`）；
+- `invokedynamic` 不支持，遇到时抛错并指出方法；旧式子程序 `jsr` / `jsr_w` / `ret` / `wide ret`
+  已支持（解释器在 `jvm`，ADR-0058）；
 - 线程是协作式单线程调度，没有真正的抢占；
 - `long` 用 hi/lo 双槽，超过 2⁵³ 的数值会损失精度（[ADR-0007](../../docs/adr/0007-long-representation-hi-lo.md)）；
 - `Jar` 只支持 stored / deflate，不支持 ZIP64 与加密条目；

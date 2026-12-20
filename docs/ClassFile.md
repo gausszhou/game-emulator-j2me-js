@@ -75,7 +75,8 @@ CLDC preverify 做两件事：
 2. **加 `StackMap`**：在 `Code` 的子属性里记录每个分支目标处的局部变量与操作数栈类型。
 
 本项目：**只跳过、不解析** `StackMap`，也不做类型校验（ADR-0004）；
-遇到 `jsr` / `ret` 直接拒绝（说明不是预验证产物）。
+`jsr` / `jsr_w` / `ret` / `wide ret` 按 JVM 语义执行，兼容未预验证或保留子程序的老式 JAR
+（ADR-0058）。
 
 ## 解析器实际校验什么
 
@@ -86,7 +87,8 @@ CLDC preverify 做两件事：
 - 字节码在指令中间截断、出现未知操作码；
 - 分支目标（含 `tableswitch` / `lookupswitch`）不是指令边界或越界；
 - 异常表的 `startPc / endPc / handlerPc` 不合法；
-- `jsr` / `ret` / `wide ret` 不报错，但会标记 `hasSubroutines`，解释器再拒绝执行。
+- `jsr` / `jsr_w` / `ret` / `wide ret` 不报错，会标记 `hasSubroutines` 供检视与诊断；
+  解释器执行时校验分支目标与 `ret` 返回地址。
 
 跳过的属性：`StackMap`、`StackMapTable`、`LineNumberTable`、`LocalVariableTable`、`ConstantValue`、`Exceptions`。
 `StackMap` 只记录是否存在，用于判断是否为预验证产物。

@@ -33,6 +33,10 @@
 
 ### Fixed 修复
 
+- **解释器支持旧式子程序（`jsr` / `jsr_w` / `ret` / `wide ret`）**：未预验证或由老 `javac`
+  生成、未内联 `finally` / `synchronized` 子程序的 MIDlet 不再在启动时因
+  「不支持子程序调用（jsr/ret）」退出；按 JVM 语义压入返回地址、跳转并在 `ret` 时返回，
+  并校验 `ret` 目标地址（ADR-0058，修订 ADR-0004 的 `jsr`/`ret` 边界）。
 - **设置面板无法选中文字**：`@contextmenu.prevent` 与 `@selectstart.prevent` 从根 `<main>` 收窄到 `.device`，
   只继续禁止机身按键/屏幕的长按选词与系统菜单，设置面板、错误报告等界面恢复文本选择。
 - **隐藏 Canvas2D 回读告警**：浏览器宿主的主隐藏 canvas 仍关闭 `willReadFrequently` 走 GPU 路径，
