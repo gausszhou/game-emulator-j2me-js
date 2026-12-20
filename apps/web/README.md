@@ -22,6 +22,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 界面 | 设置面板「画面设置 → 机身位置」可切换「居上 / 居中 / 居下」（默认居上，选择持久化），工具栏固定在页面顶部 |
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext`；设置面板可选音频风格：现代 / 复古 / 8Bit / NES / GBA |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
+| 离线应用外壳 | 生产构建注册 Service Worker，预缓存全部非 sourcemap 产物；已安装/导入到 IndexedDB 的游戏离线可运行，未下载的远程示例 JAR 仍需联网；新版本提示后由用户刷新切换（ADR-0059） |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
 | 观测 | 设置面板可开启 `FPS` 浮层（默认关闭），开启后在页面左上角只显示模拟器真实绘制帧率（IFPS），机身下方一行状态（屏幕 · 缩放 · 手柄），另有只读钩子 `window.__j2me`、`window.__j2meDiag`；设置面板「调试设置 → vConsole 调试面板」可按需开启 vConsole（默认关闭、动态加载、开关持久化到 `j2me:show-vconsole`） |
 | OS 模式 | 默认进入 S60 外壳（设置面板「运行模式」可在 OS 模式 / 直接模式间切换并持久化，切换后重载；`?os=1` 强制进入）：待机屏、应用网格、安装 / 卸载 / 导出 JAR；设置页可切换应用列表布局（列表 / 宫格）与排序（按时间 / 按名称）；手机底部「返回 / 主页 / 任务列表」导航键 |
@@ -40,6 +41,25 @@ pnpm typecheck    # vue-tsc
 端口 **1648** 是刻意与其它模拟器错开的（见 [`vite.config.ts`](./vite.config.ts)）。
 发布构建开启外部 sourcemap（`dist/assets/*.map` 与 `sourceMappingURL` 一起部署），
 浏览器 Performance 里可直接把压缩后的 `core-*` 热点映射回 TS 源文件行号（ADR-0041）。
+
+## 离线外壳（Service Worker）
+
+生产构建会在 `dist/sw.js` 生成应用外壳 Service Worker，预缓存所有非 `.map` 产物
+（HTML、JS/CSS、点阵字体、`samples.json`、商店图标、`hello-canvas.jar` 与许可证文本）。
+开发服务器（`pnpm dev`）不注册 Service Worker；验证离线时请用 `pnpm build && pnpm preview`，
+或直接运行 `pnpm e2e:no-rom -- --suite offline-shell`。
+
+- 首次在线访问在首屏空闲后注册并完成预缓存；之后导航由 Service Worker 返回缓存的
+  `index.html`，静态资源缓存优先；
+- 断网后可打开页面，并运行已安装/导入到 IndexedDB 的游戏；RMS、设置与存档沿用原有存储；
+- `gausszhou.top` 的示例 JAR 不缓存，未下载的示例仍需联网；sourcemap 不进入预缓存，
+  在线调试时仍从网络请求；
+- 新版本安装后进入 waiting，页面底部显示「有新版本，刷新后生效」；游戏运行时暂不显示，
+  退出游戏后再提示。用户点击刷新后才会激活新版本并重载；缓存保留当前与上一版；
+- 应急开关：`?sw=0` 会注销 Service Worker、清理 `j2me-shell-*` 缓存，并让本次页面
+  不再注册；若当前页仍被旧 controller 控制会刷新一次脱离。
+
+缓存策略与边界见 [ADR-0059](../../docs/adr/0059-service-worker-offline-shell.md)。
 
 ## 目录结构
 
@@ -69,6 +89,10 @@ pnpm typecheck    # vue-tsc
 | `src/keymap.ts` | 键盘 / 手柄到手机动作的映射，可编辑并持久化 |
 | `src/input.ts` | 把原始输入折算成 MIDP 键码（`-1`…`-5`），含手柄摇杆阈值 |
 | `src/components/` | 设置面板、按键映射编辑器、运行错误弹窗（可复制错误报告、移动端可长按选择）、工具图标 |
+| `src/serviceWorker.ts` | Service Worker 注册（仅生产构建、首屏空闲后）、更新等待状态、`?sw=0` 注销与缓存清理 |
+| `src/components/ServiceWorkerUpdateBar.vue` | 新版本持久提示条（刷新 / 稍后），游戏运行时由 `App.vue` 暂缓显示 |
+| `sw/service-worker.js` | 经典 Service Worker 模板；构建时注入版本与预缓存清单，输出 `dist/sw.js` |
+| `vite.config.ts` | Vite 配置与 `j2me-service-worker` 构建插件：扫描 `dist`、生成版本与 `sw.js` |
 
 ## 运行链路
 

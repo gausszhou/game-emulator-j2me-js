@@ -24,6 +24,8 @@
 - 键盘映射：方向键、回车（FIRE）、数字键、`Q`/`W` 软键；
 - 触屏：方向键 / FIRE / 左右软键，横屏自动并排；
 - 地址栏 `?jar=https://…/game.jar` 可直接加载远程套件（需允许 CORS）。
+- 生产构建支持 Service Worker 离线应用外壳：首次在线访问后，断网仍可打开页面并运行
+  已安装/导入的游戏；远程示例 JAR 仍需联网。`?sw=0` 可注销并清理外壳缓存（[ADR-0059](./docs/adr/0059-service-worker-offline-shell.md)）。
 - 设置面板可切换设备档案（Sony Ericsson S700 240×320、Nokia 6600 176×220），
   分辨率由档案决定，不再单独提供分辨率切换；地址栏 `?device=nokia-6600` 可直接以指定机型启动。
   缩放、字体设置（字体渲染 / 字号）、屏幕滤镜与截图都在设置面板/工具栏中；
@@ -79,7 +81,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 （退出码：0 无缺口、1 有缺口、2 文档没抓到）。
 
 端到端验收统一由 `e2e/` 下的 CLI 驱动：
-`pnpm e2e:no-rom` 跑不依赖商业 ROM 的部分（受控 MIDlet 存档/读档、OS 外壳与直接模式浏览器验收），
+`pnpm e2e:no-rom` 跑不依赖商业 ROM 的部分（受控 MIDlet 存档/读档、OS 外壳、直接模式与 Service Worker 离线外壳浏览器验收），
 会自动构建 Web 产物、启动本地服务与无头 Chrome，CI 里跑这一组；
 `pnpm e2e:rom` 跑需要 `.tmp/roms/` 的真实 ROM 套件（缺 ROM 默认跳过，`--strict` 视为失败）；
 `pnpm e2e` 一键按 no-rom → rom 顺序跑全部。产物与汇总在 `.tmp/e2e/REPORT.md`。
@@ -109,7 +111,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 
 - [设计 DESIGN_ARCH](./DESIGN_ARCH.md) · [路线图 ROADMAP](./ROADMAP.md) · [术语表 CONTEXT](./CONTEXT.md) · [兼容性 COMPATIBILITY](./COMPATIBILITY.md) · [规范用例](./docs/spec-tests.md) · [更新日志 CHANGELOG](./CHANGELOG.md)
 - [class 文件速查](./docs/ClassFile.md) · [MIDP 速查](./docs/MIDP.md) · [ADR 索引](./docs/adr/README.md)
-- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0052](./docs/adr/0052-drop-tcp-network-games.md)
+- 架构决策：[ADR-0001](./docs/adr/0001-scope-cldc11-midp20.md) ～ [ADR-0059](./docs/adr/0059-service-worker-offline-shell.md)
 
 ## 参考规范
 

@@ -1068,3 +1068,73 @@ html.show-hits .device .key:active {
     flex: 1.4 1 0;
   }
 }
+
+/* ---------- Service Worker 更新提示 ---------- */
+.sw-update {
+  position: fixed;
+  left: 50%;
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+  translate: -50% 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(92vw, 420px);
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: rgb(28 30 33 / 94%);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 28%);
+  animation: sw-update-in 140ms ease-out;
+}
+
+html.capture .sw-update {
+  display: none;
+}
+
+.sw-update__text {
+  white-space: nowrap;
+}
+
+.sw-update__action,
+.sw-update__dismiss {
+  border: 0;
+  color: #fff;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sw-update__action {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  font-size: 12px;
+}
+
+.sw-update__action:hover {
+  background: #4c916c;
+}
+
+.sw-update__dismiss {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #d7ddd9;
+  line-height: 1;
+}
+
+.sw-update__dismiss:hover {
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+}
+
+@keyframes sw-update-in {
+  from {
+    opacity: 0;
+    translate: -50% 6px;
+  }
+}

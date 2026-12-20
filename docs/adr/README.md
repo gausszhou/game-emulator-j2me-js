@@ -62,6 +62,7 @@
 | [ADR-0056](./0056-default-allow-network.md) | 默认允许所有应用联网：移除按套件/按 origin 授权弹窗、`j2me:network-grants` 与设置面板「网络」分组，保留协议/私网/代理/资源限制 | 接受（修订 ADR-0048 的按套件授权与 ADR-0049 的授权界面） |
 | [ADR-0057](./0057-pixel-font-gamehanfont.md) | 点阵字体由 Ark Pixel 切换为 GameHanFont 10 / 12 / 14 / 16px：原生 14px、覆盖 GB2312 全量汉字与符号，`j2me.font.set` 改为 `gamehanfont` | 接受（修订 ADR-0005 / ADR-0028 的随包字体选择） |
 | [ADR-0058](./0058-support-jsr-ret.md) | 解释器支持旧式子程序 `jsr` / `jsr_w` / `ret` / `wide ret`：按 JVM 语义执行，保留 `hasSubroutines` 标记与结构校验 | 接受（修订 ADR-0004 的 `jsr`/`ret` 边界） |
+| [ADR-0059](./0059-service-worker-offline-shell.md) | Web 宿主 Service Worker 离线应用外壳：预缓存非 sourcemap 产物、用户确认后更新、保留两代缓存与 `?sw=0` 应急清理 | 接受 |
 
 ## 写作约定
 

@@ -4,6 +4,7 @@ import SettingsPanel from "./components/SettingsPanel.vue";
 import KeymapPanel from "./components/KeymapPanel.vue";
 import ErrorDialog from "./components/ErrorDialog.vue";
 import ToolIcon from "./components/ToolIcon.vue";
+import ServiceWorkerUpdateBar from "./components/ServiceWorkerUpdateBar.vue";
 import { diagnostics } from "@gausszhou/j2me";
 import { errorSummary, formatErrorReport, type ErrorDetails } from "./errorReport.ts";
 import { useEmulator } from "./emulator/useEmulator.ts";
@@ -38,6 +39,7 @@ import { publicUrl } from "./publicUrl.ts";
 import { waitForPixelFonts } from "./emulator/textPainter.ts";
 import { syncVConsole } from "./emulator/vconsole.ts";
 import { createBrowserNetworkRuntime } from "./emulator/network/index.ts";
+import { serviceWorkerUpdateReady } from "./serviceWorker.ts";
 
 
 const screenHost = ref<HTMLElement | null>(null);
@@ -130,6 +132,7 @@ function closeErrorDialog(): void {
 
 const startupParams = new URLSearchParams(window.location.search);
 const osMode = ref(initialEmulatorMode(window.location.search) === "os");
+const osGameRunning = ref(false);
 const osCanvas = ref<HTMLCanvasElement | null>(null);
 let osHost: OsHost | null = null;
 let unmounted = false;
@@ -183,6 +186,9 @@ const {
 });
 
 const activeProfile = computed(() => resolveDeviceProfile(deviceProfile.value));
+const showUpdateBar = computed(
+  () => serviceWorkerUpdateReady.value && !osGameRunning.value && !running.value,
+);
 
 const library = useLibrary({
   onPlay: (name, bytes) => {
@@ -575,6 +581,7 @@ onMounted(async () => {
       rendererMode: rendererMode.value,
       onIfps: (value) => {
         ifps.value = value;
+        osGameRunning.value = osHost?.shell.currentView === "app";
       },
       onTaskEvicted: (name) => {
         showToast(`后台任务过多，已关闭「${name}」`);
@@ -875,6 +882,8 @@ function onWindowDrop(event: DragEvent): void {
     <KeymapPanel :open="keymapOpen" @close="keymapOpen = false" />
 
     <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>
+
+    <ServiceWorkerUpdateBar :open="showUpdateBar" />
 
     <ErrorDialog v-if="errorDetails" :details="errorDetails" @close="closeErrorDialog" />
 

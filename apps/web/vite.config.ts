@@ -1,4 +1,8 @@
-import { defineConfig } from "vite";
+import { createHash } from "node:crypto";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
 
 /**
@@ -12,9 +16,69 @@ const PAGES_BASE = "/game-emulator-j2me-js/";
 /** 开发服务器端口（与其它模拟器错开，默认 1648）。 */
 const DEV_PORT = 1648;
 
+const SW_TEMPLATE = fileURLToPath(new URL("./sw/service-worker.js", import.meta.url));
+
+async function collectFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const absolute = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectFiles(absolute)));
+    } else if (entry.isFile()) {
+      files.push(absolute);
+    }
+  }
+  return files;
+}
+
+/**
+ * 构建完成后生成 `dist/sw.js`。
+ *
+ * 预缓存清单来自实际产物，而不是手写列表：所有非 sourcemap 文件都进清单，
+ * `sw.js` 自身除外。版本号由构建时间戳和清单内容哈希组成，缓存名带时间戳，
+ * 这样 activate 时按名字排序就能稳定保留当前和上一版缓存。
+ */
+function serviceWorkerPlugin(): Plugin {
+  let outDir = "";
+  return {
+    name: "j2me-service-worker",
+    apply: "build",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      const files = await collectFiles(outDir);
+      const entries = files
+        .map((absolute) => ({
+          absolute,
+          path: relative(outDir, absolute).split(sep).join("/"),
+        }))
+        .filter(({ path }) => !path.endsWith(".map") && path !== "sw.js")
+        .sort((left, right) => left.path.localeCompare(right.path));
+
+      const hash = createHash("sha256");
+      const urls: string[] = [];
+      for (const entry of entries) {
+        hash.update(entry.path);
+        hash.update("\0");
+        hash.update(await readFile(entry.absolute));
+        urls.push(encodeURI(entry.path));
+      }
+
+      const buildId = `${Date.now()}-${hash.digest("hex").slice(0, 12)}`;
+      const template = await readFile(SW_TEMPLATE, "utf8");
+      const source = template
+        .replaceAll("__BUILD_ID__", buildId)
+        .replaceAll("__PRECACHE_URLS__", JSON.stringify(urls));
+      await writeFile(join(outDir, "sw.js"), source);
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   base: mode === "pages" ? PAGES_BASE : "/",
-  plugins: [vue()],
+  plugins: [vue(), serviceWorkerPlugin()],
   server: {
     port: DEV_PORT,
   },
