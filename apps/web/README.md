@@ -19,6 +19,7 @@ canvas 上屏、键盘 / 触屏 / 手柄输入、Web Audio 与持久化存储上
 | 运行 | `requestAnimationFrame` 驱动解释器，固定字节码预算，事件在拍间统一派发；设置面板「逻辑帧率」可在 10 / 15 / 30 / 60 Hz 间切换（默认 60 Hz，决定每步虚拟时间，10–15 Hz 接近早期手机节奏），「游戏速度」可在 1×（默认）/ 2× 间切换（放大每秒逻辑帧数，不改变单步时间）；宿主虚拟时钟由逻辑帧推进，`Thread.sleep`/定时器/时间 API 共用该虚拟时钟（直接模式与 OS 模式一致） |
 | 上屏 | 浏览器 2D 路径把 LCDUI `Graphics` 绘制到隐藏 Canvas2D（每块 Surface/Image 一块 canvas），可见 canvas 一次 `drawImage` 上屏；OS 模式无滤镜直接复用隐藏 canvas 给 zrender；可选 WebGL2 / WebGL1 零拷贝纹理上传 + shader LCD 滤镜；设置面板可在 Canvas2D / WebGL1 / WebGL2 间即时切换并持久化，未设置默认 Canvas2D |
 | 输入 | 键盘 / 触屏 / Gamepad，映射可编辑并持久化，折算成 MIDP 键码；机身 3×4 数字键盘可在设置面板「按键显示 → 显示数字键盘」隐藏（默认开启，选择持久化） |
+| 界面 | 设置面板「画面设置 → 机身位置」可切换「居上 / 居中 / 居下」（默认居上，选择持久化），工具栏固定在页面顶部 |
 | 音频 | Web Audio（PCM / 音调 / MIDI），首次播放才创建 `AudioContext`；设置面板可选音频风格：现代 / 复古 / 8Bit / NES / GBA |
 | 存储 | 普通模式 `localStorage`；OS 模式 IndexedDB 五张表，按应用 uid 隔离 |
 | 机型皮肤 | 参考图裁切去底 + SVG 按键命中层，像素级还原 |
@@ -44,7 +45,7 @@ pnpm typecheck    # vue-tsc
 
 | 路径 | 职责 |
 |---|---|
-| `src/App.vue` | 页面骨架：工具栏、可选页面左上角 FPS、机身（底部导航）、游戏库抽屉、状态行、事件绑定 |
+| `src/App.vue` | 页面骨架：工具栏、可选页面左上角 FPS、机身（底部导航，垂直位置可调）、游戏库抽屉、状态行、事件绑定 |
 | `src/emulator/useEmulator.ts` | 宿主编排：装载 JAR、驱动运行循环、上屏、输入、音频、存档、截图；运行期异常统一上报错误弹窗 |
 | `src/emulator/audio.ts` | `AudioOutput` 的 Web Audio 实现（首次播放才创建 `AudioContext`，绕开自动播放限制） |
 | `src/emulator/browserServices.ts` | 浏览器默认 `HostServices` 适配器：DeviceMotion/DeviceOrientation 传感器、`getUserMedia` 摄像头采集、Web Bluetooth 已授权设备；不伪造硬件，权限按需/用户手势触发，消息网关需显式注入 |
@@ -54,6 +55,7 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：pixel（默认）/ browser，持久化到 `localStorage` 的 `j2me:font-render`；点阵字体在 OS 外壳/应用首帧渲染前预加载就绪，避免先出现浏览器回落字体再跳变 |
 | `src/emulator/emulatorMode.ts` | 运行模式：OS 模式（默认）/ 直接模式，持久化到 `localStorage` 的 `j2me:mode`；点击当前模式也保存为默认，切换时清除 URL `os`/`jar` 覆盖并替换历史记录后重载；URL `?os=1`/`?os=0` 优先，`?jar=` 快速试玩直达直接模式 |
 | `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |
+| `src/emulator/devicePosition.ts` | 机身位置：居上 / 居中 / 居下三档与 `localStorage`（`j2me:device-position`）持久化，默认居上 |
 | `src/emulator/presenter.ts` | 帧呈现器：默认 Canvas2D；显式 `webgl2` / `webgl1` 只探测对应版本，旧版 `webgl` / `auto` 依次尝试 WebGL2 → WebGL1；隐藏 Canvas2D 仍是最新权威源时直接作为纹理源（不读 `surface.pixels` 回读），外部写像素后直接上传原始 RGBA 缓冲避免整帧 `putImageData` 往返，否则零拷贝上传像素 + shader LCD 滤镜，不可用自动回落 2D Canvas；WebGL1/WebGL2 都支持共享 GPU 帧按 `GpuTextureFrame.flipY` 合成 M3G/Micro3D 底图与透明叠加层；宿主显式传 `2d` 走 Canvas2D |
 | `src/emulator/m3dBackend.ts` | Micro3D 可选 WebGL1/WebGL2（GLES2 语义）后端：CPU 顶点准备 + GPU 三角形/线段/点光栅化、深度、纹理/球面贴图、colorkey 与四种混合模式；WebGL1 使用 GLSL ES 1.00 与 `texture2D` 最近邻坐标、VAO 扩展回退；与 WebGL1/WebGL2 呈现器共享上下文时渲染到持久 FBO 纹理直接合成（不再每帧 `readPixels`，CPU 2D 作为透明叠加层按需合入/回写），GameCanvas flush 迁移 GPU 帧，独立上下文回落回读；默认 auto，`?m3d=software` 关闭，失败回落软件光栅器（ADR-0039 / ADR-0043） |
 | `src/emulator/m3gBackend.ts` | M3G 可选 WebGL1/WebGL2 光栅化后端：静态几何 VAO/VBO/IBO 缓存、顶点着色器完成变换与光照（形态键/蒙皮/平直着色等回落 CPU 准备），GPU 做深度/纹理/雾/混合；WebGL1 使用 GLSL ES 1.00、打包片元 uniform、`bindAttribLocation` 与 `RGBA`/`DEPTH_COMPONENT16` FBO；与 WebGL 呈现器共享上下文时直接把场景纹理交给呈现器与 2D 叠加层合成，兼容路径才回写 Surface；默认 Canvas2D 下不启用，`?m3g=software` 可关闭，软件 GL 自动回落软件；`window.__j2me.m3gStats`/`m3dStats`/`rendererStats` 暴露绘制/回读/纹理上传统计 |

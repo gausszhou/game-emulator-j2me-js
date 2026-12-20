@@ -57,34 +57,39 @@ select {
 .app {
   width: 100%;
   max-width: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas:
-    "toolbar"
-    "device"
-    "status";
-  align-content: start;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  column-gap: 24px;
-  row-gap: 10px;
-  justify-items: center;
+  gap: 10px;
 }
-
-.device { justify-self: center; }
-.status { grid-area: status; }
 
 /*
  * 顶部工具栏：设置与其它工具按钮同一行、整体水平居中；
- * 手机模型在下方居中，不再为已删除的左侧工具栏保留占位。
+ * 手机模型在下方居中；机身位置由 `app--device-*` 的纵向自动外边距控制。
  */
 .device-stage {
   --tool-size: 32px;
-  grid-area: device;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   row-gap: 8px;
   width: 100%;
+}
+
+/* 工具栏留在顶部，手机模型在剩余高度里居上 / 居中 / 居下。 */
+.app--device-top .device {
+  margin-block: 0;
+}
+
+.app--device-center .device {
+  margin-block: auto;
+}
+
+.app--device-bottom .device {
+  margin-top: auto;
+  margin-bottom: 0;
 }
 
 .corner-tool {

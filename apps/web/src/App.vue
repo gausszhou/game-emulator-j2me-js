@@ -29,6 +29,11 @@ import {
   deviceProfileFontSize,
   resolveDeviceProfile,
 } from "./emulator/deviceProfile.ts";
+import {
+  loadDevicePosition,
+  saveDevicePosition,
+  type DevicePosition,
+} from "./emulator/devicePosition.ts";
 import { publicUrl } from "./publicUrl.ts";
 import { waitForPixelFonts } from "./emulator/textPainter.ts";
 import { syncVConsole } from "./emulator/vconsole.ts";
@@ -83,6 +88,8 @@ watch(
   },
   { immediate: true },
 );
+const devicePosition = ref<DevicePosition>(loadDevicePosition());
+watch(devicePosition, saveDevicePosition);
 const capture = new URLSearchParams(window.location.search).has("capture");
 /** 工具栏动作的短暂反馈：按钮本身只有图标，没有 toast 时用户不知道点没点上。 */
 const toast = ref("");
@@ -622,7 +629,7 @@ function onWindowDrop(event: DragEvent): void {
 <template>
   <main
     class="app"
-    :class="{ 'app--capture': capture }"
+    :class="[`app--device-${devicePosition}`, { 'app--capture': capture }]"
   >
     <p v-if="showFps" class="debug device__fps" aria-label="模拟器帧率">
       <span>FPS {{ ifps }}</span>
@@ -841,6 +848,7 @@ function onWindowDrop(event: DragEvent): void {
       v-model:show-fps="showFps"
       v-model:show-v-console="showVConsole"
       v-model:show-keypad="showKeypad"
+      v-model:device-position="devicePosition"
       :audio-style="audioStyle"
       :render-filter="renderFilter"
       :renderer-mode="rendererMode"

@@ -9,6 +9,7 @@ import { LOGIC_FRAME_RATES, type LogicFrameRate } from "../emulator/logicFrameRa
 import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 import { RENDERER_MODES, type RendererMode } from "../emulator/rendererMode.ts";
 import { DEVICE_PROFILES } from "../emulator/deviceProfile.ts";
+import { DEVICE_POSITIONS, type DevicePosition } from "../emulator/devicePosition.ts";
 import { ZOOM_LEVELS } from "../emulator/zoom.ts";
 
 const props = defineProps<{
@@ -23,6 +24,7 @@ const props = defineProps<{
   logicFrameRate: LogicFrameRate;
   zoom: number;
   deviceProfile: string;
+  devicePosition: DevicePosition;
   showHits: boolean;
   showFps: boolean;
   showVConsole: boolean;
@@ -40,6 +42,7 @@ const emit = defineEmits<{
   "update:logicFrameRate": [value: LogicFrameRate];
   "update:zoom": [value: number];
   "update:deviceProfile": [value: string];
+  "update:devicePosition": [value: DevicePosition];
   "update:showHits": [value: boolean];
   "update:showFps": [value: boolean];
   "update:showVConsole": [value: boolean];
@@ -100,6 +103,10 @@ function selectZoom(level: number): void {
 
 function selectDeviceProfile(event: Event): void {
   emit("update:deviceProfile", (event.target as HTMLSelectElement).value);
+}
+
+function selectDevicePosition(position: DevicePosition): void {
+  emit("update:devicePosition", position);
 }
 
 function toggleShowHits(): void {
@@ -277,6 +284,23 @@ function toggleShowKeypad(): void {
             </button>
           </div>
         </div>
+        <div class="settings__row">
+          <span>机身位置</span>
+          <div class="settings__group" role="group" aria-label="机身位置">
+            <button
+              v-for="position in DEVICE_POSITIONS"
+              :key="position.id"
+              type="button"
+              class="settings__group-button"
+              :class="{ 'settings__group-button--active': devicePosition === position.id }"
+              :aria-pressed="devicePosition === position.id"
+              @click="selectDevicePosition(position.id)"
+            >
+              {{ position.label }}
+            </button>
+          </div>
+        </div>
+        <p class="settings__hint">控制手机模型在页面中的垂直位置，默认居上；工具栏始终留在顶部。</p>
       </section>
 
       <section class="settings__section">

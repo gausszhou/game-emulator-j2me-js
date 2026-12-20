@@ -352,6 +352,72 @@ export default {
     "数字键盘开关应能隐藏/显示数字键盘并持久化选择",
     keypadToggled,
   );
+  const positionButtons = await evaluate(`(() => {
+    const group = document.querySelector('.settings__group[aria-label="机身位置"]');
+    return group
+      ? [...group.querySelectorAll("button")].map((item) => ({
+          label: item.textContent?.trim() ?? "",
+          pressed: item.getAttribute("aria-pressed") === "true",
+        }))
+      : null;
+  })()`);
+  expect(
+    Array.isArray(positionButtons) &&
+      positionButtons.map((item) => item.label).join(",") === "居上,居中,居下" &&
+      positionButtons[0]?.pressed === true &&
+      positionButtons[1]?.pressed === false &&
+      positionButtons[2]?.pressed === false,
+    "机身位置应提供居上 / 居中 / 居下三档且默认居上",
+    positionButtons,
+  );
+  // 默认 800×700 视口里手机几乎占满高度，切到更高的视口才能验证自动外边距生效。
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 800,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const positionToggled = await evaluate(`(async () => {
+    const group = document.querySelector('.settings__group[aria-label="机身位置"]');
+    const button = (label) =>
+      [...(group?.querySelectorAll("button") ?? [])].find(
+        (item) => item.textContent?.trim() === label,
+      );
+    const snapshot = () => {
+      const rect = document.querySelector(".device")?.getBoundingClientRect();
+      return {
+        className: document.querySelector(".app")?.className ?? "",
+        top: rect?.top ?? null,
+        stored: localStorage.getItem("j2me:device-position"),
+      };
+    };
+    if (!button("居中") || !button("居下") || !button("居上")) return null;
+    const initial = snapshot();
+    button("居中").click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const center = snapshot();
+    button("居下").click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const bottom = snapshot();
+    button("居上").click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return { initial, center, bottom, restored: snapshot() };
+  })()`);
+  await send("Emulation.clearDeviceMetricsOverride");
+  expect(
+    positionToggled &&
+      positionToggled.initial.className.includes("app--device-top") &&
+      positionToggled.center.className.includes("app--device-center") &&
+      positionToggled.center.stored === "center" &&
+      positionToggled.bottom.className.includes("app--device-bottom") &&
+      positionToggled.bottom.stored === "bottom" &&
+      positionToggled.restored.className.includes("app--device-top") &&
+      positionToggled.restored.stored === "top" &&
+      positionToggled.center.top > positionToggled.initial.top &&
+      positionToggled.bottom.top > positionToggled.center.top,
+    "机身位置切换应移动手机模型并持久化选择",
+    positionToggled,
+  );
   const modeButtons = await evaluate(`(() => {
     const group = document.querySelector('.settings__group[aria-label="运行模式"]');
     return group
