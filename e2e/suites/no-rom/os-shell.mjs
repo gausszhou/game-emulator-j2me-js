@@ -621,6 +621,7 @@ const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
       zoomLabels: [...document.querySelectorAll('.settings__group[aria-label="缩放"] button')].map((button) => button.textContent?.trim() ?? ""),
       audioLabels: [...document.querySelectorAll('.settings__group[aria-label="音频风格"] button')].map((button) => button.textContent?.trim() ?? ""),
       toolbarZoomSelect: Boolean(document.querySelector('.toolbar select[aria-label="缩放"]')),
+      networkSection: titles.includes("网络"),
       sectionTitles: titles,
       gameSpeedInGameSection: Boolean(gameSection?.querySelector('.settings__group[aria-label="游戏速度"]')),
       logicRateInGameSection: Boolean(gameSection?.querySelector('.settings__group[aria-label="逻辑帧率"]')),
@@ -629,6 +630,10 @@ const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
   console.log(`   设置面板结构：${JSON.stringify(panelShape)}`);
   if (panelShape.resolutionGroup || panelShape.toolbarZoomSelect || !panelShape.fontSection || !panelShape.zoomGroup) {
     console.error("设置面板结构不符合要求：分辨率独立切换应移除，字体独立分组，缩放为设置面板按钮组");
+    failures += 1;
+  }
+  if (panelShape.networkSection) {
+    console.error("设置面板不应再提供网络授权分组");
     failures += 1;
   }
   if (panelShape.zoomLabels.includes("0.5×")) {

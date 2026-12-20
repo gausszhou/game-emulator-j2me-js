@@ -1,6 +1,7 @@
 # ADR-0048：真实 HTTP 经 PAL 注入与按套件授权
 
-- 状态：接受
+- 状态：接受（按套件授权与联网默认拒绝部分由 [ADR-0056](./0056-default-allow-network.md)
+  修订为默认允许所有应用联网）
 - 日期：2026-12-19
 - 关联：修订 [ADR-0001](./0001-scope-cldc11-midp20.md) 中「HttpConnection 网络不做」的范围，
   以及 [ADR-0004](./0004-trust-preverified-structural-check.md) 中「JAR 不访问网络」的边界；

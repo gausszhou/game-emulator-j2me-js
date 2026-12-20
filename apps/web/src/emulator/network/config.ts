@@ -6,14 +6,7 @@
  * 调用方按 `invalid` 拒绝请求（fail closed）。
  */
 
-export interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
-
 export const NETWORK_PROXY_QUERY_PARAM = "netProxy";
-export const NETWORK_GRANTS_STORAGE_KEY = "j2me:network-grants";
 
 export interface NetworkLimits {
   /** 单个响应体上限（字节）。 */
@@ -91,15 +84,6 @@ export function resolveBuiltinProxyUrl(override?: string): string {
 export function allowPrivateFromEnv(): boolean {
   const value = envValue("VITE_NETWORK_ALLOW_PRIVATE");
   return value === "1" || value?.toLowerCase() === "true";
-}
-
-export function resolveBrowserStorage(): StorageLike | undefined {
-  try {
-    const storage = (globalThis as { localStorage?: StorageLike }).localStorage;
-    return storage ?? undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 export function resolveLocationSearch(override?: string): string {

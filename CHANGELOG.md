@@ -15,16 +15,15 @@
 - **vConsole 调试面板**：设置面板新增「调试 → vConsole 调试面板」开关，默认关闭；开启时按需加载
   `vconsole` 并在页面内显示日志 / 网络 / 元素面板，关闭后隐藏面板与悬浮按钮，选择持久化到
   `localStorage` 的 `j2me:show-vconsole`（亦可用 `?vconsole` 临时开启）。
-- **浏览器网络适配器与按套件授权（ADR-0048/0049 阶段 3）**：
-  Web 宿主默认接入 `NetworkBackend`，首次访问 `http`/`https` 时按套件、按 origin 询问授权
-  （仅本次 / 本次运行 / 始终允许此主机 / 拒绝）；可通过 `?netProxy=` 或
-  `VITE_NETWORK_PROXY` 配置受控 CORS 代理，设置页可查看、撤销持久授权；
+- **浏览器网络适配器与默认联网（ADR-0048/0049/0056）**：
+  Web 宿主默认接入 `NetworkBackend`，所有应用的 `http`/`https` 请求默认放行，不弹授权询问；
+  可通过 `?netProxy=` 或 `VITE_NETWORK_PROXY` 配置受控 CORS 代理；
   默认禁止回环/私网目标（可由宿主选项或 `VITE_NETWORK_ALLOW_PRIVATE` 显式放行），
   响应 8 MiB / 请求体 1 MiB / 每套件并发 4 / 全局并发 16 / 30s 超时，超并发 FIFO 排队；
-  卸载与撤销会取消未决授权和在途请求。代理契约与部署要求见 `docs/network-proxy.md`。
-- **可取消的网络授权等待与会话关闭钩子**：`NetworkBackend.authorize` 返回可取消的授权操作，
+  会话销毁会取消在途请求。代理契约与部署要求见 `docs/network-proxy.md`。
+- **可取消的网络授权接口与会话关闭钩子**：`NetworkBackend.authorize` 返回可取消的授权操作，
   `NetworkBackend` 增加可选 `close()`；`DisplayHost` 在 `shutdown` 与 MIDlet 自毁时通知网络后端
-  取消未决授权/在途请求并清理会话授权（ADR-0049）。
+  取消在途请求（浏览器后端默认放行，ADR-0049 / ADR-0056）。
 
 ### Fixed 修复
 
@@ -44,6 +43,10 @@
 
 ### Changed 变更
 
+- **默认允许所有应用联网（ADR-0056）**：移除按套件/按 origin 授权弹窗、
+  `NetworkPermissionController`、`localStorage` 的 `j2me:network-grants` 持久授权与设置面板
+  「网络」分组；浏览器 `NetworkBackend` 在协议、回环/私网与代理配置检查通过后直接放行请求，
+  保留大小/并发/超时/取消限制与 `VITE_NETWORK_ALLOW_PRIVATE`。
 - **数字键盘 0 键图标间距收紧**：0 键右侧地球图标底部横线向上收拢，缩小上下间隔，
   并将图标整体下移、与按键内容垂直居中。
 - **逻辑帧率移除 20 Hz 与 50 Hz 档位（ADR-0055）**：设置面板可选档位收窄为

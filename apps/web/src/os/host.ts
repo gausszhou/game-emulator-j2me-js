@@ -522,7 +522,6 @@ export class OsHost {
     }
     const { uninstall } = await import("@gausszhou/j2me-symbian");
     await uninstall(this.storage, app.uid, { keepRms });
-    this.networkRuntime?.removeSuite(app.uid);
     if (!keepRms) {
       this.fileStorage.remove(app.uid);
       this.pimStorage.remove(app.uid);

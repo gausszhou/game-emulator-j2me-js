@@ -1,12 +1,12 @@
 /**
- * 浏览器 `NetworkBackend` 实现（ADR-0048 / ADR-0049）。
+ * 浏览器 `NetworkBackend` 实现（ADR-0048 / ADR-0049 / ADR-0056）。
  *
- * - 授权前先检查回环/私网与代理配置，授权询问由 `NetworkPermissionController` 负责；
+ * - 默认允许所有应用联网，不再有授权弹窗或持久化授权；请求前仍检查回环/私网与代理配置；
  * - 请求走 `fetch`，配置代理时以 `X-Proxy-Target` 请求头传递绝对目标 URL（代理地址本身
  *   作为 fetch 地址）；标准 nginx 不解码 `$arg_*`，所以目标不能放在查询参数里；
  * - `credentials: "omit"`、`cache: "no-store"`、`redirect: "manual"`，不跟随重定向；
  * - 响应体流式读取并按上限截断；并发/超时由共享调度器控制；
- * - 会话销毁、撤销与卸载会取消在途/排队请求与未决授权询问。
+ * - 会话销毁会取消在途/排队请求。
  */
 
 import {
@@ -21,19 +21,19 @@ import {
   type NetworkResponse,
 } from "@gausszhou/j2me";
 import type { NetworkLimits, ProxyResolution } from "./config.ts";
-import type {
-  NetworkPermissionController,
-  NetworkSuite,
-  RevocableNetworkSession,
-} from "./permissions.ts";
 import type { NetworkScheduler } from "./scheduler.ts";
 import { isBlockedNetworkHost, parseHttpTarget } from "./url.ts";
 
 export type BrowserFetch = (input: string, init: RequestInit) => Promise<Response>;
 
+export interface NetworkSuite {
+  readonly id: string;
+  readonly name?: string;
+  readonly vendor?: string;
+}
+
 export interface BrowserNetworkBackendOptions {
   readonly suite: NetworkSuite;
-  readonly permissions: NetworkPermissionController;
   readonly limits: NetworkLimits;
   readonly allowPrivate: boolean;
   readonly scheduler: NetworkScheduler;
@@ -45,7 +45,6 @@ export interface BrowserNetworkBackendOptions {
 }
 
 interface ActiveRequest {
-  readonly origin: string;
   cancel(reason: NetworkError): void;
 }
 
@@ -212,7 +211,6 @@ async function readResponseBody(
 
 export class BrowserNetworkBackend implements NetworkBackend {
   readonly suite: NetworkSuite;
-  private readonly permissions: NetworkPermissionController;
   private readonly limits: NetworkLimits;
   private readonly allowPrivate: boolean;
   private readonly scheduler: NetworkScheduler;
@@ -220,16 +218,13 @@ export class BrowserNetworkBackend implements NetworkBackend {
   private readonly fetchImpl: BrowserFetch;
   private readonly now: () => number;
   private readonly onClose: (() => void) | undefined;
-  private readonly session: object = {};
   private readonly active = new Set<ActiveRequest>();
-  private readonly unregister: () => void;
   private closed = false;
   private readonly suiteId: string;
 
   constructor(options: BrowserNetworkBackendOptions) {
     this.suite = options.suite;
     this.suiteId = options.suite.id;
-    this.permissions = options.permissions;
     this.limits = options.limits;
     this.allowPrivate = options.allowPrivate;
     this.scheduler = options.scheduler;
@@ -237,12 +232,6 @@ export class BrowserNetworkBackend implements NetworkBackend {
     this.fetchImpl = options.fetch;
     this.now = options.now ?? (() => Date.now());
     this.onClose = options.onClose;
-    const record: RevocableNetworkSession = {
-      suiteId: this.suiteId,
-      cancelOrigin: (origin) => this.cancelOrigin(origin),
-      cancelAll: () => this.cancelAll(),
-    };
-    this.unregister = this.permissions.registerSession(this.session, record);
   }
 
   authorize(url: string): NetworkAuthorization {
@@ -262,7 +251,7 @@ export class BrowserNetworkBackend implements NetworkBackend {
     if (proxy.kind === "invalid") {
       return rejectedAuthorization(new NetworkError("unsupported", `代理地址无效：${proxy.error}`));
     }
-    return this.permissions.requestAuthorization(this.suite, parsed.origin, this.session);
+    return { decision: Promise.resolve(), cancel: () => undefined };
   }
 
   request(request: NetworkRequest): NetworkOperation {
@@ -312,7 +301,6 @@ export class BrowserNetworkBackend implements NetworkBackend {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     const activeRequest: ActiveRequest = {
-      origin: parsed.origin,
       cancel: (reason) => fail(reason),
     };
     this.active.add(activeRequest);
@@ -453,26 +441,11 @@ export class BrowserNetworkBackend implements NetworkBackend {
     for (const request of [...this.active]) {
       request.cancel(new NetworkError("network", "网络后端已关闭"));
     }
-    this.unregister();
     try {
       this.onClose?.();
     } catch {
       // 运行时清理失败不影响会话结束
     }
-  }
-
-  /** 撤销某 origin 授权时取消仍在排队/在途的对应请求。 */
-  cancelOrigin(origin: string): void {
-    const reason = new NetworkError("denied", `联网授权已撤销：${origin}`);
-    for (const request of [...this.active]) {
-      if (request.origin === origin) request.cancel(reason);
-    }
-  }
-
-  /** 撤销全部或卸载套件时取消该会话的全部请求。 */
-  cancelAll(): void {
-    const reason = new NetworkError("denied", "联网授权已失效或套件已卸载");
-    for (const request of [...this.active]) request.cancel(reason);
   }
 
   private shouldBlock(hostname: string): boolean {

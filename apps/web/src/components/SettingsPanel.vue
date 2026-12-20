@@ -10,8 +10,6 @@ import { RENDER_FILTERS, type RenderFilter } from "../emulator/renderFilter.ts";
 import { RENDERER_MODES, type RendererMode } from "../emulator/rendererMode.ts";
 import { DEVICE_PROFILES } from "../emulator/deviceProfile.ts";
 import { ZOOM_LEVELS } from "../emulator/zoom.ts";
-import type { BrowserNetworkRuntime } from "../emulator/network/index.ts";
-import NetworkSettings from "./NetworkSettings.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -28,7 +26,6 @@ const props = defineProps<{
   showHits: boolean;
   showFps: boolean;
   showVConsole: boolean;
-  network?: BrowserNetworkRuntime;
 }>();
 const emit = defineEmits<{
   close: [];
@@ -366,8 +363,6 @@ function toggleShowVConsole(): void {
           在页面内打开 vConsole，查看控制台日志、网络请求与页面元素；默认关闭，仅排查问题时开启。
         </p>
       </section>
-
-      <NetworkSettings :runtime="props.network" />
 
     </div>
   </section>

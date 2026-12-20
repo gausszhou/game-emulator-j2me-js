@@ -78,10 +78,11 @@ MIDP 2.0（JSR 118）中与「跑游戏」直接相关的 API 范围，作为类
 
 - 已实现 MIDP 2.0 GCF 接口、`HttpConnection` / `HttpsConnection` 状态机、HTTP 方法/状态码常量、
   请求/响应头、整包缓冲的输入输出流、超时与异常映射；传输经 PAL `HostServices.network`
-  （`NetworkBackend`）注入，授权在 `Connector.open` 的等待阶段完成，默认不注入。
+  （`NetworkBackend`）注入，联网检查在 `Connector.open` 的等待阶段完成，默认不注入；
+  Web 宿主默认允许所有应用联网（ADR-0056）。
 - 未注入后端时 `Connector.open` 对 http/https 仍抛 `ConnectionNotFoundException`，首批目标
   走「网络失败」分支而不是挂起事件线程。
-- 后续阶段：浏览器/代理适配器、按套件授权界面、流式请求/响应与 `HttpsConnection.getSecurityInfo`
+- 后续阶段：流式请求/响应与 `HttpsConnection.getSecurityInfo`
   的真实证书信息；执行基础见 ADR-0047，范围与安全边界见 ADR-0048。
 
 ## 首批目标实际用到的 API

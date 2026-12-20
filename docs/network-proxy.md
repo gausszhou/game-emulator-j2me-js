@@ -249,8 +249,9 @@ server {
 ## 相关 ADR
 
 - [ADR-0047](./adr/0047-async-native-wait-and-resume.md)：原生异步等待、取消与恢复；
-- [ADR-0048](./adr/0048-network-transport-and-authorization.md)：网络传输与按套件授权的总体方案；
-- [ADR-0049](./adr/0049-browser-network-adapter-and-grants.md)：浏览器适配器、授权记录与限制；
+- [ADR-0048](./adr/0048-network-transport-and-authorization.md)：网络传输与授权契约的总体方案；
+- [ADR-0049](./adr/0049-browser-network-adapter-and-grants.md)：浏览器适配器、代理契约与限制；
+- [ADR-0056](./adr/0056-default-allow-network.md)：默认允许所有应用联网，移除授权界面与持久授权。
 - [ADR-0050](./adr/0050-proxy-target-header.md)：代理目标改用 `X-Proxy-Target` 请求头。
 - [ADR-0052](./adr/0052-drop-tcp-network-games.md)：放弃 TCP/UDP 类网游支持；
   `socket://`/`ssl://`/`datagram://` 等不在范围，改用 PC 端模拟器。

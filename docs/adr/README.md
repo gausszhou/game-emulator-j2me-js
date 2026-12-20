@@ -59,6 +59,7 @@
 | [ADR-0053](./0053-remove-proxy-setting-panel.md) | 移除设置面板的代理地址配置：代理地址仅来自 `?netProxy=` 与 `VITE_NETWORK_PROXY`，不再读写 `j2me:network-proxy` | 接受（修订 ADR-0049 的代理地址来源） |
 | [ADR-0054](./0054-remove-ngage-device-profile.md) | 设备档案移除 Nokia N-Gage：用户可选档案仅保留 S700 与 Nokia 6600，旧值回落默认 S700；低层 176×208 屏幕尺寸保留 | 接受（修订 ADR-0026 的设备档案列表） |
 | [ADR-0055](./0055-remove-20hz-50hz-frame-rates.md) | 逻辑帧率档位移除 20 Hz 与 50 Hz：可选档位收窄为 10 / 15 / 30 / 60 Hz，旧值回落默认 60 Hz | 接受（修订 ADR-0046 的档位列表） |
+| [ADR-0056](./0056-default-allow-network.md) | 默认允许所有应用联网：移除按套件/按 origin 授权弹窗、`j2me:network-grants` 与设置面板「网络」分组，保留协议/私网/代理/资源限制 | 接受（修订 ADR-0048 的按套件授权与 ADR-0049 的授权界面） |
 
 ## 写作约定
 
