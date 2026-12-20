@@ -288,8 +288,13 @@ function toggleScreen(): void {
 
 const VOLUME_LEVELS = [0, 20, 40, 60, 80, 100] as const;
 
-function cycleVolume(): void {
-  const next = VOLUME_LEVELS.find((level) => level > volume.value) ?? VOLUME_LEVELS[0];
+/** 机身音量键：每按一次前进/后退一档，到边界后保持不动。 */
+function stepVolume(direction: 1 | -1): void {
+  const next =
+    direction > 0
+      ? VOLUME_LEVELS.find((level) => level > volume.value) ?? VOLUME_LEVELS[VOLUME_LEVELS.length - 1]
+      : [...VOLUME_LEVELS].reverse().find((level) => level < volume.value) ?? VOLUME_LEVELS[0];
+  if (next === volume.value) return;
   setVolume(next);
   osHost?.setVolume(next);
   showToast(next === 0 ? "已静音（0%）" : `音量 ${next}%`);
@@ -646,23 +651,6 @@ function onWindowDrop(event: DragEvent): void {
           >
             <ToolIcon name="keyboard" />
           </button>
-          <button
-            type="button"
-            :aria-label="screenOn ? '熄灭屏幕' : '点亮屏幕'"
-            :title="screenOn ? '熄灭屏幕' : '点亮屏幕'"
-            :aria-pressed="!screenOn"
-            @click="toggleScreen"
-          >
-            <ToolIcon :name="screenOn ? 'screen-off' : 'screen'" />
-          </button>
-          <button
-            type="button"
-            :aria-label="`音量控制（当前 ${volume}%）`"
-            :title="`音量控制（当前 ${volume}%）`"
-            @click="cycleVolume"
-          >
-            <ToolIcon :name="volume === 0 ? 'mute' : volume < 50 ? 'volume-down' : 'volume-up'" />
-          </button>
           <button type="button" aria-label="截图" title="截图" @click="captureScreenshot">
             <ToolIcon name="camera" />
           </button>
@@ -797,6 +785,33 @@ function onWindowDrop(event: DragEvent): void {
         </nav>
         <div v-else class="device__chin">
           <span class="device__mic" aria-hidden="true"></span>
+        </div>
+
+        <div class="device__side" role="group" aria-label="机身侧键">
+          <button
+            type="button"
+            class="device__side-key device__side-key--power"
+            :aria-label="screenOn ? '熄灭屏幕' : '点亮屏幕'"
+            :title="screenOn ? '电源：熄灭屏幕' : '电源：点亮屏幕'"
+            :aria-pressed="!screenOn"
+            @click="toggleScreen"
+          ></button>
+          <span class="device__rocker" role="group" aria-label="音量键">
+            <button
+              type="button"
+              class="device__side-key"
+              aria-label="增大音量"
+              title="增大音量"
+              @click="stepVolume(1)"
+            >+</button>
+            <button
+              type="button"
+              class="device__side-key"
+              aria-label="减小音量"
+              title="减小音量"
+              @click="stepVolume(-1)"
+            >−</button>
+          </span>
         </div>
       </section>
     </div>
