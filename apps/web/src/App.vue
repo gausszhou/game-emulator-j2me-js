@@ -75,6 +75,14 @@ watch(
   },
   { immediate: true },
 );
+const showKeypad = ref(localStorage.getItem("j2me:show-keypad") !== "0");
+watch(
+  showKeypad,
+  (visible) => {
+    localStorage.setItem("j2me:show-keypad", visible ? "1" : "0");
+  },
+  { immediate: true },
+);
 const capture = new URLSearchParams(window.location.search).has("capture");
 /** 工具栏动作的短暂反馈：按钮本身只有图标，没有 toast 时用户不知道点没点上。 */
 const toast = ref("");
@@ -718,7 +726,7 @@ function onWindowDrop(event: DragEvent): void {
           </button>
         </div>
 
-        <div class="device__numpad" aria-label="数字键">
+        <div v-if="showKeypad" class="device__numpad" aria-label="数字键">
           <button
             v-for="item in keypad"
             :key="item.code"
@@ -832,6 +840,7 @@ function onWindowDrop(event: DragEvent): void {
       v-model:show-hits="showHits"
       v-model:show-fps="showFps"
       v-model:show-v-console="showVConsole"
+      v-model:show-keypad="showKeypad"
       :audio-style="audioStyle"
       :render-filter="renderFilter"
       :renderer-mode="rendererMode"

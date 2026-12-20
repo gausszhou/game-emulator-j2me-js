@@ -26,6 +26,7 @@ const props = defineProps<{
   showHits: boolean;
   showFps: boolean;
   showVConsole: boolean;
+  showKeypad: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
@@ -42,6 +43,7 @@ const emit = defineEmits<{
   "update:showHits": [value: boolean];
   "update:showFps": [value: boolean];
   "update:showVConsole": [value: boolean];
+  "update:showKeypad": [value: boolean];
 }>();
 
 watch(
@@ -111,6 +113,10 @@ function toggleShowFps(): void {
 function toggleShowVConsole(): void {
   emit("update:showVConsole", !props.showVConsole);
 }
+
+function toggleShowKeypad(): void {
+  emit("update:showKeypad", !props.showKeypad);
+}
 </script>
 
 <template>
@@ -119,7 +125,7 @@ function toggleShowVConsole(): void {
     <header class="settings__head">
       <div>
         <strong>设置</strong>
-        <p>运行模式、游戏、音效、画面、字体与按键响应显示。</p>
+        <p>运行模式、游戏、音效、画面、字体与按键显示。</p>
       </div>
       <button type="button" class="settings__close" aria-label="关闭设置" @click="close">✕</button>
     </header>
@@ -311,6 +317,21 @@ function toggleShowVConsole(): void {
 
       <section class="settings__section">
         <h3>按键显示</h3>
+        <div class="settings__row">
+          <span id="show-keypad-label">显示数字键盘</span>
+          <button
+            type="button"
+            class="settings__switch"
+            :class="{ 'settings__switch--on': showKeypad }"
+            role="switch"
+            :aria-checked="showKeypad"
+            aria-labelledby="show-keypad-label"
+            @click="toggleShowKeypad"
+          >
+            <span class="settings__switch-thumb" aria-hidden="true" />
+          </button>
+        </div>
+        <p class="settings__hint">关闭后隐藏机身的数字键盘，方向键与功能键仍保留；默认开启。</p>
         <div class="settings__row">
           <span id="show-hits-label">显示按键响应区域</span>
           <button

@@ -306,6 +306,52 @@ export default {
     "设置面板开关应能显示并隐藏 vConsole，且持久化选择",
     vconsoleToggled,
   );
+  const keypadBefore = await evaluate(`(() => ({
+    visible: Boolean(document.querySelector(".device__numpad")),
+    checked: document
+      .querySelector("#show-keypad-label")
+      ?.closest(".settings__row")
+      ?.querySelector(".settings__switch")
+      ?.getAttribute("aria-checked") ?? null,
+    stored: localStorage.getItem("j2me:show-keypad"),
+  }))()`);
+  expect(
+    keypadBefore.visible === true &&
+      keypadBefore.checked === "true" &&
+      keypadBefore.stored === "1",
+    "数字键盘默认应显示并选中开关",
+    keypadBefore,
+  );
+  const keypadToggled = await evaluate(`(async () => {
+    const toggle = document
+      .querySelector("#show-keypad-label")
+      ?.closest(".settings__row")
+      ?.querySelector(".settings__switch");
+    if (!toggle) return null;
+    const visible = () => Boolean(document.querySelector(".device__numpad"));
+    const snapshot = () => ({
+      visible: visible(),
+      checked: toggle.getAttribute("aria-checked"),
+      stored: localStorage.getItem("j2me:show-keypad"),
+    });
+    toggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const hidden = snapshot();
+    toggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return { hidden, shown: snapshot() };
+  })()`);
+  expect(
+    keypadToggled &&
+      keypadToggled.hidden.visible === false &&
+      keypadToggled.hidden.checked === "false" &&
+      keypadToggled.hidden.stored === "0" &&
+      keypadToggled.shown.visible === true &&
+      keypadToggled.shown.checked === "true" &&
+      keypadToggled.shown.stored === "1",
+    "数字键盘开关应能隐藏/显示数字键盘并持久化选择",
+    keypadToggled,
+  );
   const modeButtons = await evaluate(`(() => {
     const group = document.querySelector('.settings__group[aria-label="运行模式"]');
     return group
