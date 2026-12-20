@@ -795,9 +795,9 @@ function onWindowDrop(event: DragEvent): void {
                   aria-hidden="true"
                 >
                   <template v-if="glyph === 'globe'">
-                    <circle cx="12" cy="8" r="5" />
-                    <path d="M7 8h10M12 3c2 1.8 2 8.2 0 10M12 3c-2 1.8-2 8.2 0 10" />
-                    <path d="M8 21h8" />
+                    <circle cx="12" cy="9.5" r="5" />
+                    <path d="M7 9.5h10M12 4.5c2 1.8 2 8.2 0 10M12 4.5c-2 1.8-2 8.2 0 10" />
+                    <path d="M8 19.5h8" />
                   </template>
                   <template v-else-if="glyph === 'lock'">
                     <rect x="6" y="10" width="12" height="11" rx="2" />

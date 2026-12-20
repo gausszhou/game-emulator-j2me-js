@@ -408,7 +408,7 @@
 .key__glyph--globe {
   width: 30px;
   height: 30px;
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 
 /* ---------- 底部导航（Android 经典三按键） ---------- */
