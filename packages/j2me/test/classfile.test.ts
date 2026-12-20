@@ -4,7 +4,7 @@ import {
   ClassFormatError,
   UnsupportedClassVersionError,
 } from "../src/index.ts";
-import { buildClass } from "../../jvm/test/helpers/classfile.ts";
+import { buildClass, buildClassWithMethods } from "../../jvm/test/helpers/classfile.ts";
 
 describe("ClassFile.parse", () => {
   it("解析名字、父类与版本", () => {
@@ -33,11 +33,30 @@ describe("ClassFile.parse", () => {
     expect(classFile.methods[0].code?.hasStackMap).toBe(true);
   });
 
-  it("识别 jsr / ret（预验证产物不应出现）", () => {
+  it("识别 jsr / ret（老式或未预验证字节码）", () => {
     const classFile = ClassFile.parse(
       buildClass({ code: [0xa8, 0x00, 0x00, 0xb1] }),
     );
     expect(classFile.methods[0].code?.hasSubroutines).toBe(true);
+  });
+
+  it("按 modified UTF-8 解码常量字符串（NUL 与增补平面字符）", () => {
+    const literal = "A\u0000B😀";
+    const classFile = ClassFile.parse(
+      buildClassWithMethods({
+        methods: [
+          {
+            name: "run",
+            descriptor: "()V",
+            code: (context) => {
+              context.stringConstant(literal);
+              return [0xb1];
+            },
+          },
+        ],
+      }).bytes,
+    );
+    expect(classFile.constantStrings).toContain(literal);
   });
 
   it("拒绝不支持的分支目标", () => {

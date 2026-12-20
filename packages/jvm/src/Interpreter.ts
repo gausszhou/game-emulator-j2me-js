@@ -127,7 +127,7 @@ interface ResolvedMethodRef {
  * 静态字段与 `invokestatic`。Java 方法调用不递归进 JS 栈——每次调用压入
  * 一个新的显式帧（ADR-0003），`return` 只负责弹帧。
  *
- * 对象、数组、异常、虚分派、`jsr/ret` 都还没有；遇到时抛错并指出方法。
+ * 对象、数组、异常、虚分派与旧式子程序都由本类执行；不支持的操作码会抛错并指出方法。
  */
 export class Interpreter {
   readonly runtime: Runtime;
@@ -1740,7 +1740,14 @@ export class Interpreter {
                   this.ensureInitialized(classFile, pc);
                   let resolved = ref.staticTarget;
                   if (resolved === undefined) {
-                    resolved = this.lookupMethodInHierarchy(classFile, name, descriptor) ?? null;
+                    const lookupClass = this.invokespecialLookupClass(
+                      frame,
+                      index,
+                      className,
+                      name,
+                      classFile,
+                    );
+                    resolved = this.lookupMethodInHierarchy(lookupClass, name, descriptor) ?? null;
                     ref.staticTarget = resolved;
                   }
                   if (!resolved) {
@@ -1785,6 +1792,26 @@ export class Interpreter {
 
                   if (args[0] === 0) {
                     this.raiseJava("java/lang/NullPointerException", "空指针：invokevirtual", pc);
+                    break dispatch;
+                  }
+
+                  // 数组的 clone() 由 JVM 隐式提供，字节码里是 invokevirtual [I.clone
+                  // 之类的调用；数组没有 ClassFile，不能走普通的方法查找。
+                  if (
+                    name === "clone" &&
+                    descriptor === "()Ljava/lang/Object;" &&
+                    this.runtime.arrayElementTypeOf(args[0]) !== undefined
+                  ) {
+                    const source = this.runtime.arrayAt(args[0]);
+                    const copy = this.runtime.allocateArray(
+                      source.elementType,
+                      source.values.length,
+                    );
+                    const target = this.runtime.arrayAt(copy);
+                    for (let i = 0; i < source.values.length; i += 1) {
+                      target.values[i] = source.values[i] ?? 0;
+                    }
+                    stack.push(copy);
                     break dispatch;
                   }
 
@@ -3175,6 +3202,46 @@ export class Interpreter {
   /** 类型可赋值判定：规则在 `Runtime` 里，解释器与类库共用同一份。 */
   private isAssignable(actual: string, target: string): boolean {
     return this.runtime.isAssignable(actual, target);
+  }
+
+  /**
+   * `invokespecial` 里 `ACC_SUPER` 的查找起点。
+   *
+   * JVMS 规定：当前类带 `ACC_SUPER`、方法引用指向当前类的某个父类且调用的
+   * 不是 `<init>` 时，实际查找要从**直接父类**开始。早期编译器（以及一些
+   * 混淆器）会发出指向非直接父类的方法引用；如果直接从引用的类开始找，
+   * 可能跳过直接父类的覆盖方法，调用到错误的实现。
+   */
+  private invokespecialLookupClass(
+    frame: Frame,
+    refIndex: number,
+    referencedName: string,
+    methodName: string,
+    referencedClass: ClassFile,
+  ): ClassFile {
+    const owner = frame.classFile;
+    if (
+      methodName === "<init>" ||
+      (owner.accessFlags & 0x0020) === 0 ||
+      owner.constantPool.entry(refIndex).tag === 11 || // InterfaceMethodref
+      !this.isSuperclass(referencedName, owner)
+    ) {
+      return referencedClass;
+    }
+    const directSuper = owner.superName ? this.runtime.getClass(owner.superName) : undefined;
+    return directSuper ?? referencedClass;
+  }
+
+  /** `candidate` 是否当前类（不含自身）沿父类链可达的祖先。 */
+  private isSuperclass(candidate: string, current: ClassFile): boolean {
+    let superName = current.superName;
+    const visited = new Set<string>();
+    while (superName && !visited.has(superName)) {
+      visited.add(superName);
+      if (superName === candidate) return true;
+      superName = this.runtime.getClass(superName)?.superName ?? null;
+    }
+    return false;
   }
 
   /**

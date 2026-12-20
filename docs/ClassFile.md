@@ -40,7 +40,7 @@ CLDC 产物只需要以下 tag（其余直接报错）：
 
 | tag | 名称 | 负载 |
 |---|---|---|
-| 1 | Utf8 | `length u2 + bytes`（modified UTF-8 只用于 `DataInput`，class 文件里是标准 UTF-8） |
+| 1 | Utf8 | `length u2 + bytes`（modified UTF-8：`U+0000` 写成 `C0 80`，增补平面字符按代理对拆成两个三字节序列） |
 | 3 | Integer | `u4` |
 | 4 | Float | `u4` |
 | 5 | Long | `u8`，**占两个槽位** |

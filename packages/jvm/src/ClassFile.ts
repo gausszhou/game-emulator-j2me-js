@@ -1,4 +1,5 @@
 import { BinaryReader } from "./util/BinaryReader.ts";
+import { decodeModifiedUtf8 } from "./util/ModifiedUtf8.ts";
 
 /** class 文件结构错误。 */
 export class ClassFormatError extends Error {
@@ -448,8 +449,6 @@ function parseClassBytes(bytes: Uint8Array): ParsedClassData {
 
   const entryCount = reader.u2();
   const entries: Array<ConstantEntry | null> = new Array(entryCount).fill(null);
-  const decoder = new TextDecoder("utf-8");
-
   for (let i = 1; i < entryCount; i += 1) {
     const tag = reader.u1();
     switch (tag) {
@@ -457,7 +456,7 @@ function parseClassBytes(bytes: Uint8Array): ParsedClassData {
         const length = reader.u2();
         entries[i] = {
           tag,
-          utf8: decoder.decode(reader.bytesOf(length)),
+          utf8: decodeModifiedUtf8(reader.bytesOf(length)),
         };
         break;
       }

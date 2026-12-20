@@ -37,6 +37,9 @@
   生成、未内联 `finally` / `synchronized` 子程序的 MIDlet 不再在启动时因
   「不支持子程序调用（jsr/ret）」退出；按 JVM 语义压入返回地址、跳转并在 `ret` 时返回，
   并校验 `ret` 目标地址（ADR-0058，修订 ADR-0004 的 `jsr`/`ret` 边界）。
+- **Java 1.3 / 1.4 老字节码兼容补齐**：解释器支持数组的隐式 `clone()`（字节码
+  `invokevirtual [I.clone`），`invokespecial` 按 `ACC_SUPER` 从直接父类开始查找；
+  class 文件常量池按 modified UTF-8 解码，支持 `\u0000` 与代理对/增补平面字符。
 - **设置面板无法选中文字**：`@contextmenu.prevent` 与 `@selectstart.prevent` 从根 `<main>` 收窄到 `.device`，
   只继续禁止机身按键/屏幕的长按选词与系统菜单，设置面板、错误报告等界面恢复文本选择。
 - **隐藏 Canvas2D 回读告警**：浏览器宿主的主隐藏 canvas 仍关闭 `willReadFrequently` 走 GPU 路径，

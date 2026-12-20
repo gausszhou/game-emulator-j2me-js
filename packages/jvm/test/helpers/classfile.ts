@@ -132,6 +132,26 @@ type CpEntry =
   | { tag: 10; classIndex: number; nameAndTypeIndex: number }
   | { tag: 12; nameIndex: number; descriptorIndex: number };
 
+/** class 文件的 modified UTF-8：NUL 用 `C0 80`，代理对拆成两个三字节序列。 */
+function encodeModifiedUtf8(text: string): Uint8Array {
+  const bytes: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x0001 && code <= 0x007f) {
+      bytes.push(code);
+    } else if (code <= 0x07ff) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else {
+      bytes.push(
+        0xe0 | (code >> 12),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
+    }
+  }
+  return Uint8Array.from(bytes);
+}
+
 export interface BuiltFieldSpec {
   readonly name: string;
   readonly descriptor: string;
@@ -361,7 +381,7 @@ export function buildClassWithMethods(
   for (const entry of entries) {
     switch (entry.tag) {
       case 1: {
-        const bytes = new TextEncoder().encode(entry.text);
+        const bytes = encodeModifiedUtf8(entry.text);
         writer.u1(1);
         writer.u2(bytes.length);
         writer.raw(bytes);

@@ -62,6 +62,9 @@
 
 ### 已补齐的语义（此前登记为限制）
 
+- **老式 Java 字节码**：`jsr` / `jsr_w` / `ret` / `wide ret` 子程序（ADR-0058）、数组隐式
+  `clone()`、`invokespecial` 的 `ACC_SUPER` 查找规则，以及 class 文件常量池的
+  modified UTF-8 解码（`\u0000`、代理对/增补平面字符）
 - `RecordEnumeration` 现在**真的**执行 `RecordFilter.matches()` 与
   `RecordComparator.compare()`，`rebuild()` / `keepUpdated()` 也生效
 - `Font.getFont(face, style, size)` 按参数返回不同字体（同参数复用），
