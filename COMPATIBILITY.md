@@ -5,6 +5,24 @@
 > 本仓库**不附带任何商业 JAR**。首批验证目标由使用者在本地放到 `.tmp/roms/`（已 gitignore），
 > 自动化测试（`pnpm test`）覆盖的是 VM 与类库语义，不代表具体游戏一定正常。
 
+## 兼容性摘要
+
+已实现并测试覆盖：
+
+- **核心**：`Object` / `String`（含 `regionMatches`）/ `StringBuffer` / `StringBuilder` / 包装类型（含 `equals`·`hashCode`）/ `Math`（含 `round`）/ `Random`（与 Java 逐位一致的 48 位 LCG）/ `System` / `Date` / `TimeZone` / `Calendar` / `Timer` / 异常族；
+- **IO**：`ByteArrayInputStream` / `ByteArrayOutputStream` / `DataInput(Stream)` / `DataOutput(Stream)` / Reader-Writer UTF-8 / 修改版 UTF-8 的 `readUTF`·`writeUTF`；
+- **引用**：`java.lang.ref.Reference` / `WeakReference`（CLDC 1.1 增补，不主动清除）；
+- **线程**：`Thread`（`start` / `sleep` / `join` / `interrupt` / `currentThread` 按线程身份）、`Runnable`；
+- **LCDUI**：`Display`、`Canvas`（按键、动作码、全屏）、`TextBox`、`Alert`、`List`（隐式/显式/多选）、`Form` 与 `StringItem`/`ImageItem`/`TextField`/`ChoiceGroup`/`Gauge`/`DateField`/`Spacer`、`Command` 菜单、`Ticker`；
+- **game**：`GameCanvas` 按键位、`Layer`/`Sprite` 帧与碰撞、`TiledLayer`、`LayerManager`、`drawRegion`/`drawRGB`；
+- **RMS**：记录读写/删除、`RecordEnumeration`（含 `RecordFilter` / `RecordComparator` 回调）、`RecordStore.listRecordStores`、localStorage 持久化；
+- **media**：`Player` 状态机、WAV（PCM 8/16/24/32-bit、float、A-law/μ-law、IMA ADPCM）、MIDI、TTL 音序、`Tempo/Pitch/Rate/MIDIControl`，以及经宿主解码的 MP3/AAC/Ogg 等编码音频；`VideoControl` 支持宿主帧实时覆盖显示与截图、`RecordControl` 支持录制写入；
+- **厂商垫片**：`com.nokia.mid.ui`（`FullCanvas` / `DirectGraphics` / `DirectUtils` / `DeviceControl`）、`com.nokia.mid.sound.Sound`（TTL/WAV 播放）、Sprint `Clip`/`Player`、Samsung `AudioClip`/`Vibration`/`LCDLight`/`SM`/`SMS` 等。
+- **网络**：MIDP `Connector` 的 HTTP/HTTPS、原生异步等待/取消（ADR-0047）、PAL `NetworkBackend` 与浏览器适配器（ADR-0048/0049）；Web 宿主默认接入浏览器适配器并**直连**（跨域由游戏服务端通过 CORS 处理），仅当显式配置代理时才经代理转发；默认允许所有应用联网，不再逐站点询问或管理持久授权（ADR-0056）。
+
+未实现/受限：未注入 `HostServices.network` 的宿主（或显式 `network: false`）仍保持默认关闭、`Connector` 立即失败；`HttpsConnection.getSecurityInfo` 暂无证书信息，流式传输、`comm:` 与 cookie jar 未实现；`socket://`/`ssl://`/`datagram://` 等 TCP/UDP 类网游不在支持范围（ADR-0052，请改用 PC 端模拟器）；浏览器直连跨源受 CORS 限制，需按 [docs/network-proxy.md](./docs/network-proxy.md) 配置代理。其余受限项：PIM 完整时区/重复规则与扩展字段、Nokia `CanvasItem`/手势/帧动画、视频编解码（控制面已支持宿主 `MediaBackend` 注入）、部分厂商 API。
+更细的缺口与已知偏差见下文，路线图见 [ROADMAP.md](./ROADMAP.md)。
+
 ## 支持范围
 
 **结论：本地样本用到的 API 已 100% 覆盖**（`scripts/audit-api.mjs` 可复现），
@@ -104,7 +122,7 @@
 | 彩虹城堡1-七彩宝石篇（`a0d153bc06d8`） | 45.3 | SonyEricssonS700 | 标题画面 ✅，加载循环未推进（M6） |
 | 彩虹城堡2-魔界双星篇（`2d871f9ccb28`） | 48.0 | SonyEricssonS700i | 启动即缺 RMS 记录（M6） |
 | 彩虹城堡3-命运的征程（`f432cba0fa78`） | 48.0 | SonyEricssonW900i | 静态画面（M6） |
-| [FlappyPlaneJM](https://github.com/Ghasan/FlappyPlaneJM)（MIT，本地编译 `flappy-plane.jar`） | 52.0 | 默认 SonyEricsson | 菜单 ✅、开局 ✅、管道滚动/得分 ✅、碰撞 ✅、Time left 倒计时 ✅（补丁后完整可玩） |
+| [FlappyPlaneJM](https://github.com/Ghasan/FlappyPlaneJM)（MIT，本地编译 `flappy-plane.jar`，放 `.tmp/roms/`） | 52.0 | 默认 SonyEricsson | 菜单 ✅、开局 ✅、管道滚动/得分 ✅、碰撞 ✅、Time left 倒计时 ✅（补丁后完整可玩） |
 | MaxFPS Test（MIT，本地编译） | 52.0 | 默认 SonyEricsson | 运行 ✅，黑底白字显示 `FPS: 1982.33 (0.53 ms)` |
 | HelloME（Apache-2.0，本地编译） | 52.0 | 默认 SonyEricsson | 运行 ✅，Form 标题 `Hello ME`、软键 `Hello`/`Exit` |
 | [Shooter](https://github.com/RehanSaeed/Shooter)（MIT，原 JAR 无 MIDlet 清单，本地补清单） | 48.0 | 默认 SonyEricsson | 运行 ✅，List 菜单；FIRE 选 New Game → `LEVEL 1 THE BEGINNING` 开局画面 |

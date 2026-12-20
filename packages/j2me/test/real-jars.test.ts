@@ -12,9 +12,9 @@ import { describe, expect, it } from "vitest";
 
 /** 本地免费 JAR；fixture 不进仓库，缺失时整组跳过。 */
 const SAMPLES: { name: string; paths: string[] }[] = [
-  { name: "FlappyPlane", paths: [".tmp/flappy/flappy-plane.jar"] },
-  { name: "Shooter", paths: [".tmp/roms/free/shooter-fixed.jar"] },
-  { name: "SudokuJ2ME", paths: [".tmp/roms/free/sudoku.jar"] },
+  { name: "FlappyPlane", paths: [".tmp/roms/flappy-plane.jar"] },
+  { name: "Shooter", paths: [".tmp/roms/shooter-fixed.jar"] },
+  { name: "SudokuJ2ME", paths: [".tmp/roms/sudoku.jar"] },
 ];
 
 function samplePath(paths: string[]): string | undefined {

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件写给在此仓库工作的编码代理。动手前先看 [CONTEXT.md](./CONTEXT.md) 的术语与 [README.md](./README.md) 的包结构。
+本文件写给在此仓库工作的编码代理。动手前先看 [CONTEXT.md](./CONTEXT.md) 的术语与 [DESIGN_ARCH.md](./DESIGN_ARCH.md) 的包结构。
 
 ## 项目概览
 
