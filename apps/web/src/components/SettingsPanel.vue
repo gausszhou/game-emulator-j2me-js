@@ -271,21 +271,6 @@ function toggleShowVConsole(): void {
             </button>
           </div>
         </div>
-        <div class="settings__row">
-          <span id="show-fps-label">显示 FPS</span>
-          <button
-            type="button"
-            class="settings__switch"
-            :class="{ 'settings__switch--on': showFps }"
-            role="switch"
-            :aria-checked="showFps"
-            aria-labelledby="show-fps-label"
-            @click="toggleShowFps"
-          >
-            <span class="settings__switch-thumb" aria-hidden="true" />
-          </button>
-        </div>
-        <p class="settings__hint">在页面左上角显示模拟器的实际绘制帧率（IFPS）。</p>
       </section>
 
       <section class="settings__section">
@@ -344,7 +329,22 @@ function toggleShowVConsole(): void {
       </section>
 
       <section class="settings__section">
-        <h3>调试</h3>
+        <h3>调试设置</h3>
+        <div class="settings__row">
+          <span id="show-fps-label">显示 FPS</span>
+          <button
+            type="button"
+            class="settings__switch"
+            :class="{ 'settings__switch--on': showFps }"
+            role="switch"
+            :aria-checked="showFps"
+            aria-labelledby="show-fps-label"
+            @click="toggleShowFps"
+          >
+            <span class="settings__switch-thumb" aria-hidden="true" />
+          </button>
+        </div>
+        <p class="settings__hint">在页面左上角显示模拟器的实际绘制帧率（IFPS）。</p>
         <div class="settings__row">
           <span id="show-vconsole-label">vConsole 调试面板</span>
           <button

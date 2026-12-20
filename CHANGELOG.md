@@ -12,7 +12,7 @@
 - **NES / GBA 音频风格**：设置面板「音效设置 → 音频风格」新增 `NES` 与 `GBA` 两档，
   与现有现代 / 复古 / 8Bit 一样作用于 MIDI 配器、音效波形与 PCM 重采样/量化，
   选择持久化到 `localStorage` 的 `j2me:audio-style`。
-- **vConsole 调试面板**：设置面板新增「调试 → vConsole 调试面板」开关，默认关闭；开启时按需加载
+- **vConsole 调试面板**：设置面板新增「调试设置 → vConsole 调试面板」开关，默认关闭；开启时按需加载
   `vconsole` 并在页面内显示日志 / 网络 / 元素面板，关闭后隐藏面板与悬浮按钮，选择持久化到
   `localStorage` 的 `j2me:show-vconsole`（亦可用 `?vconsole` 临时开启）。
 - **浏览器网络适配器与默认联网（ADR-0048/0049/0056）**：
@@ -43,6 +43,8 @@
 
 ### Changed 变更
 
+- **「显示 FPS」迁入「调试设置」分组**：设置面板「显示 FPS」开关及说明从「画面设置」移到「调试设置」分组，
+  与 vConsole 调试面板并列。
 - **默认允许所有应用联网（ADR-0056）**：移除按套件/按 origin 授权弹窗、
   `NetworkPermissionController`、`localStorage` 的 `j2me:network-grants` 持久授权与设置面板
   「网络」分组；浏览器 `NetworkBackend` 在协议、回环/私网与代理配置检查通过后直接放行请求，
