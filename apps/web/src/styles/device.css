@@ -98,7 +98,7 @@
 .device__screen {
   position: relative;
   width: calc(var(--screen-w) + var(--screen-frame) * 2);
-  margin: 22px auto 0;
+  margin: 20px auto 0;
   padding: var(--screen-frame);
   border-radius: var(--screen-radius);
   background: #131217;
@@ -132,7 +132,7 @@
 /* ---------- 键盘 ---------- */
 .device__keypad {
   display: grid;
-  gap: 8px;
+  gap: 16px;
   padding: 20px 12px 0;
 }
 
