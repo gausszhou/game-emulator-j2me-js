@@ -141,7 +141,7 @@ describe("点阵字体预加载等待", () => {
     return { appended, loaded };
   }
 
-  it("点阵模式先注入 @font-face 并等三套字号都加载完成", async () => {
+  it("点阵模式先注入 @font-face 并等四套字号都加载完成", async () => {
     const pending: Array<() => void> = [];
     const { appended, loaded } = installDocument(
       () => new Promise<void>((resolve) => pending.push(resolve)),
@@ -152,13 +152,15 @@ describe("点阵字体预加载等待", () => {
     });
     await Promise.resolve();
     expect(appended).toHaveLength(1);
-    expect(appended[0]?.textContent).toContain("Ark Pixel 10px");
-    expect(appended[0]?.textContent).toContain("Ark Pixel 12px");
-    expect(appended[0]?.textContent).toContain("Ark Pixel 16px");
+    expect(appended[0]?.textContent).toContain("GameHanFont 10px");
+    expect(appended[0]?.textContent).toContain("GameHanFont 12px");
+    expect(appended[0]?.textContent).toContain("GameHanFont 14px");
+    expect(appended[0]?.textContent).toContain("GameHanFont 16px");
     expect(loaded).toEqual([
-      '10px "Ark Pixel 10px"',
-      '12px "Ark Pixel 12px"',
-      '16px "Ark Pixel 16px"',
+      '10px "GameHanFont 10px"',
+      '12px "GameHanFont 12px"',
+      '14px "GameHanFont 14px"',
+      '16px "GameHanFont 16px"',
     ]);
     expect(done).toBe(false);
     for (const resolve of pending) resolve();

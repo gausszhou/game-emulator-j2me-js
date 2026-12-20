@@ -20,7 +20,7 @@ describe("public/ 资源路径（WEB-ASSET-001）", () => {
   });
 
   it("点阵字体走 publicUrl", () => {
-    expect(painter).toContain('publicUrl("fonts/ark-pixel-12px.woff2")');
-    expect(painter).not.toContain('"/fonts/ark-pixel-12px.woff2"');
+    expect(painter).toContain('publicUrl("fonts/gamehanfont-12px.woff2")');
+    expect(painter).not.toContain('"/fonts/gamehanfont-12px.woff2"');
   });
 });

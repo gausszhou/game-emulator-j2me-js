@@ -146,7 +146,7 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 
 ## 已知偏差
 
-1. 字体字形由宿主 `TextPainter` 提供（Web 端为 Ark Pixel 点阵或浏览器系统字体），字形与真机不同（度量对齐，字形可能不一致）。
+1. 字体字形由宿主 `TextPainter` 提供（Web 端为 GameHanFont 点阵或浏览器系统字体），字形与真机不同（度量对齐，字形可能不一致）。
 2. `long` 用 hi/lo 双槽与 `DataView` 组合运算，语义对齐 JVM 栈，极端密集的 long 运算比真机慢。
 3. TTL/MIDI 用 Web Audio 振荡器近似合成，与设备声音芯片音色不同；MIDI 按 GM program 族选择近似波形。
 4. 设备档案仅保留 Sony Ericsson S700（240×320，默认）、Nokia 6600（176×220）两档
@@ -201,11 +201,14 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
     不做数值断言，见 `packages/midp/test/spec/canvas-display.test.ts`。
 11. 文字渲染（2026-12-15 与 KEmulator 2.22.1 的 `text-acid` / `key-test` 截图对比）：
     Web 宿主提供可切换的两种字体渲染模式，默认使用**点阵字体渲染**（随包分发的
-    Ark Pixel 二值点阵字体，底层三套原生字体为 10 / 12 / 16px），设置面板可切换为
+    GameHanFont 二值点阵字体，底层四套原生字体为 10 / 12 / 14 / 16px），设置面板可切换为
     **浏览器字体**备选（系统字体栈 + 浏览器抗锯齿，粗体/斜体交给浏览器合成）；
     应用字号统一由设置页在 12 / 14 / 16px 三档间切换，浏览器与点阵模式共用
     （所选挡位作为 MEDIUM，SMALL / LARGE 各 ±2px，默认 14px 时为 12/14/16px），
     Symbian OS 外壳紧凑档仍用 10 / 12 / 16px，粗体/斜体/下划线/裁剪都在位图上处理；
+    14px 使用原生 14px 黑体字形，不再由 12px 缩放二值化；18px 等没有原生字号的放大档
+    使用不大于目标字号的最大原生字体。GameHanFont 覆盖 GB2312 全部汉字、符号与 ASCII，
+    其余字符回落到字体栈里的浏览器系统字体；
     Symbian OS 外壳共用同一个宿主绘制器并立即重绘。
     KEmulator 用系统抗锯齿比例字体，中文块宽度与行位置基本对齐，ASCII 行宽更宽、有灰阶描边，
     属于参考实现与设备字体差异。核心不再内置字形数据；Node 宿主需要可复现文字像素时由测试或调用方
@@ -222,7 +225,7 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
     直接运行 canvas 与占位画面；后台暂停会话只换缓冲，不回放 `sizeChanged`，恢复后按新尺寸绘制。
     小于 240 宽时宫格为 2 列，选项/设置/任务/安装页按可用高度自适应；128×160 下选项行高压缩、
     安装对话框夹在软键栏之上、待机时钟与运营商文字不重叠（低层尺寸能力仍由单测覆盖）。
-    设备档案同时决定 `microedition.platform`、keymap/softkeys 与 fontSet（ark-pixel 12/14/16）；
+    设备档案同时决定 `microedition.platform`、keymap/softkeys 与 fontSet（gamehanfont 12/14/16）；
     选择档案时浏览器虚拟方向键/软键与字号跟随档案，实体键盘映射与字号仍可手动覆盖。
 
 ## 自测方法

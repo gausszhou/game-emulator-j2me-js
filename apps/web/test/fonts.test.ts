@@ -1,39 +1,47 @@
 import { describe, expect, it } from "vitest";
-import font10Url from "../public/fonts/ark-pixel-10px.woff2?url";
-import font12Url from "../public/fonts/ark-pixel-12px.woff2?url";
-import font16Url from "../public/fonts/ark-pixel-16px.woff2?url";
-import license from "../public/fonts/ark-pixel-12px-OFL.txt?raw";
+import font10Url from "../public/fonts/gamehanfont-10px.woff2?url";
+import font12Url from "../public/fonts/gamehanfont-12px.woff2?url";
+import font14Url from "../public/fonts/gamehanfont-14px.woff2?url";
+import font16Url from "../public/fonts/gamehanfont-16px.woff2?url";
+import license from "../public/fonts/gamehanfont-OFL.txt?raw";
+import fusionLicense from "../public/fonts/gamehanfont-upstream-fusion-pixel.txt?raw";
+import notoLicense from "../public/fonts/gamehanfont-upstream-noto-cjk.txt?raw";
 import painter from "../src/emulator/textPainter.ts?raw";
 import app from "../src/App.vue?raw";
 
 /**
- * 字体是「还原度」的一部分，不是可选装饰：没有它，12px 中文会糊成色块，
+ * 字体是「还原度」的一部分，不是可选装饰：没有它，点阵模式的中文会糊成色块，
  * 和 KEmulator 一比立刻看得出差距。
  *
- * 这里守住：10/12/16px 三套字体文件都能被打包器解析、绘制器为每个字号注入
+ * 这里守住：10/12/14/16px 四套字体文件都能被打包器解析、绘制器为每个字号注入
  * `@font-face`、路径经过 `publicUrl`、字体排在回落字体之前、许可证随包分发。
  */
-describe("Ark Pixel 点阵字体（WEB-FONT-001）", () => {
-  it("10/12/16px 字体文件存在并能被解析成资源 URL", () => {
-    expect(font10Url).toContain("ark-pixel-10px");
-    expect(font12Url).toContain("ark-pixel-12px");
-    expect(font16Url).toContain("ark-pixel-16px");
+describe("GameHanFont 点阵字体（WEB-FONT-001）", () => {
+  it("10/12/14/16px 字体文件存在并能被解析成资源 URL", () => {
+    expect(font10Url).toContain("gamehanfont-10px");
+    expect(font12Url).toContain("gamehanfont-12px");
+    expect(font14Url).toContain("gamehanfont-14px");
+    expect(font16Url).toContain("gamehanfont-16px");
   });
 
-  it("OFL 许可证随包分发", () => {
+  it("OFL 许可证与上游版权声明随包分发", () => {
     expect(license).toContain("SIL OPEN FONT LICENSE");
     expect(license).toContain("Version 1.1");
+    expect(fusionLicense).toContain("SIL Open Font License");
+    expect(notoLicense).toContain("SIL Open Font License");
   });
 
-  it("绘制器为三档字号注入 @font-face，并指向随包分发的文件", () => {
+  it("绘制器为四档字号注入 @font-face，并指向随包分发的文件", () => {
     expect(painter).toContain("@font-face");
     // 路径必须经 publicUrl() 拼上 BASE_URL，否则 Pages 子路径部署会 404。
-    expect(painter).toContain('publicUrl("fonts/ark-pixel-10px.woff2")');
-    expect(painter).toContain('publicUrl("fonts/ark-pixel-12px.woff2")');
-    expect(painter).toContain('publicUrl("fonts/ark-pixel-16px.woff2")');
-    expect(painter).toContain('"Ark Pixel 10px"');
-    expect(painter).toContain('"Ark Pixel 12px"');
-    expect(painter).toContain('"Ark Pixel 16px"');
+    expect(painter).toContain('publicUrl("fonts/gamehanfont-10px.woff2")');
+    expect(painter).toContain('publicUrl("fonts/gamehanfont-12px.woff2")');
+    expect(painter).toContain('publicUrl("fonts/gamehanfont-14px.woff2")');
+    expect(painter).toContain('publicUrl("fonts/gamehanfont-16px.woff2")');
+    expect(painter).toContain('"GameHanFont 10px"');
+    expect(painter).toContain('"GameHanFont 12px"');
+    expect(painter).toContain('"GameHanFont 14px"');
+    expect(painter).toContain('"GameHanFont 16px"');
     // 声明与「加载完清缓存」必须在同一处，避免改一个忘一个
     expect(painter).toContain("ensurePixelFont()");
     expect(painter).toContain("cache.clear()");

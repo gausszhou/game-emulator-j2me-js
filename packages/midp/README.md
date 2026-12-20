@@ -95,7 +95,7 @@ pnpm dev              # 浏览器宿主 http://localhost:1648
 ## 已知限制
 
 - `Graphics` 没有通用仿射矩阵/任意旋转缩放（MIDP 2.0 本身也没有），但 `drawRegion` 支持规范定义的 8 种 90° 变换/镜像，`Sprite` 与 `TiledLayer` 基于它实现；
-- 核心不内置字形数据：宿主需调用 `Font.setTextPainter()` 注入绘制器（Web 端默认使用 Ark Pixel 点阵字体，可切换浏览器字体）；未注入时只保留占位度量且不绘制文字；
+- 核心不内置字形数据：宿主需调用 `Font.setTextPainter()` 注入绘制器（Web 端默认使用 GameHanFont 点阵字体，可切换浏览器字体）；未注入时只保留占位度量且不绘制文字；
 - RMS 容量上限 1MB；`RecordStore` 按同步 API 语义实现，监听器同步回调；
 - `Connector`（网络）已实现 MIDP 2.0 GCF 接口、HTTP/HTTPS 状态机与整包缓冲流，
   经 PAL `HostServices.network` 注入；未注入后端时 `open` 仍立即失败。浏览器宿主已默认

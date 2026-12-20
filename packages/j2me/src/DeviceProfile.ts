@@ -84,7 +84,7 @@ const STANDARD_SOFTKEYS: DeviceSoftkeys = {
 };
 
 const STANDARD_FONTSET: DeviceFontSet = {
-  id: "ark-pixel",
+  id: "gamehanfont",
   small: 12,
   medium: 14,
   large: 16,

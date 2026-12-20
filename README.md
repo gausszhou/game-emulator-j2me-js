@@ -148,10 +148,10 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 
 ## 点阵字体
 
-Web 宿主默认的「点阵字体」渲染模式与 Symbian 外壳字体使用 Ark Pixel Font（方舟像素字体）的
-10 / 12 / 16px 中文字体，分别对应 SMALL / MEDIUM / LARGE，许可为 SIL Open Font License 1.1（OFL-1.1）。
-字体文件、来源与授权全文见 [NOTICE](./NOTICE) 及
-[`apps/web/public/fonts/ark-pixel-12px-OFL.txt`](./apps/web/public/fonts/ark-pixel-12px-OFL.txt)。
+Web 宿主默认的「点阵字体」渲染模式与 Symbian 外壳字体使用 GameHanFont（复古游戏汉化中文点阵字库）的
+10 / 12 / 14 / 16px 中文字体，覆盖外壳紧凑档与应用 12 / 14 / 16px 档位，许可为 SIL Open Font License 1.1（OFL-1.1）。
+字体文件、来源、上游版权与授权全文见 [NOTICE](./NOTICE) 及
+[`apps/web/public/fonts/gamehanfont-OFL.txt`](./apps/web/public/fonts/gamehanfont-OFL.txt)。
 
 ## License
 

@@ -1,12 +1,20 @@
-Ark Pixel Font
-https://github.com/TakWolf/ark-pixel-font
+Copyright (c) 2026, kx (GameHanFont)
 
-Copyright (c) 2021, TakWolf (https://takwolf.com).
+Portions of this Font Software are derived from:
+  Fusion Pixel Font - Copyright (c) 2022, TakWolf (https://takwolf.com),
+      with Reserved Font Name 'Fusion Pixel'. SIL Open Font License 1.1.
+  ChillBitmap - Copyright (c) 2020-2022 warren2060. SIL Open Font License 1.1.
+  Vonwaon Bitmap - by Haoyu Qiu, dedicated to the public domain under CC0 1.0.
+  GNU Unifont - Copyright (c) 1998-2022 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller,
+      Johnnie Weaver, David Corbett, Nils Moskopp, Rebecca Bettencourt, et al.
+      SIL Open Font License 1.1 (dual-licensed with GPLv2+ / font embedding exception). 16px half-width, 8x16 symbols.
+  Noto Sans CJK SC (Source Han Sans design) - Copyright 2014-2021 Adobe (http://www.adobe.com/),
+      with Reserved Font Name 'Source'. SIL Open Font License 1.1. 14px / 16px hei and 24x15, rendered to pixels.
+See LICENSES/upstream/ for the upstream notices, which must be kept with any redistribution.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://openfontlicense.org
-
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

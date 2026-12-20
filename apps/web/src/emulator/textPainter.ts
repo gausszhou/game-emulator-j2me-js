@@ -6,15 +6,15 @@ import { DEFAULT_FONT_SIZE, type FontSize } from "./fontSize.ts";
 /**
  * Web 端字形渲染：提供「浏览器字体」与「点阵字体」两种模式。
  *
- * - 点阵字体（默认）：随包分发 Ark Pixel（OFL-1.1，见
- *   public/fonts/ark-pixel-12px-OFL.txt），按 J2ME 设备的整数网格步进并做
+ * - 点阵字体（默认）：随包分发 GameHanFont（OFL-1.1，见
+ *   public/fonts/gamehanfont-OFL.txt），按 J2ME 设备的整数网格步进并做
  *   二值化，字形更接近功能机/ KEmulator 的像素感；
  * - 浏览器字体（备选）：使用 Canvas2D 与浏览器系统字体栈，保留浏览器自身的
  *   抗锯齿与粗体/斜体合成，中文与拉丁字形自然、通用。
  *
  * 应用字号由设置页统一控制为 12 / 14 / 16px 三个挡位（浏览器字体与点阵字体共用）：
  * 挡位值是默认（MEDIUM）字号，SMALL / LARGE 以它为中心各收/放 2px；默认 14px
- * 时三档正好是 12 / 14 / 16px。点阵模式随包分发 10 / 12 / 16px 三套原生点阵字体，
+ * 时三档正好是 12 / 14 / 16px。点阵模式随包分发 10 / 12 / 14 / 16px 四套原生点阵字体，
  * 优先按同字号匹配原生字体，没有对应原生字号的挡位沿用最近的原生字体。
  * 系统外壳的紧凑档仍用 10 / 12 / 16px，避免状态栏/软键栏的固定行高被撑破。
  * 每套字体的 ASCII 步进都是字号的一半，中文步进等于字号，才能与逐字绘制和行高假设对齐。
@@ -45,26 +45,32 @@ const BROWSER_MONO_STACK =
   'monospace, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC"';
 
 /**
- * 随包分发的点阵字体（OFL-1.1，见 public/fonts/ark-pixel-12px-OFL.txt）。
+ * 随包分发的点阵字体（OFL-1.1，见 public/fonts/gamehanfont-OFL.txt）。
  *
- * 10px 取自 Ark Pixel 2026.11.10，16px 取自 2026.09.01（之后的发行版不再带 16px）；
- * 三套都是简体中文 monospaced 版本。字体没加载好时回落到系统字体，并清掉字形缓存。
+ * 由 GameHanFont v0.2.10 的 10 / 12 / 14 / 16px TTF 转为 WOFF2；覆盖 GB2312 全量汉字、
+ * 符号与 ASCII，全角步进等于字号、半角步进等于字号的一半，符合逐字网格假设。
+ * 字体没加载好时回落到系统字体，并清掉字形缓存。
  */
 const PIXEL_FONTS: readonly PixelFont[] = [
   {
     size: SMALL_SIZE,
-    family: '"Ark Pixel 10px"',
-    url: publicUrl("fonts/ark-pixel-10px.woff2"),
+    family: '"GameHanFont 10px"',
+    url: publicUrl("fonts/gamehanfont-10px.woff2"),
   },
   {
     size: CJK_SIZE,
-    family: '"Ark Pixel 12px"',
-    url: publicUrl("fonts/ark-pixel-12px.woff2"),
+    family: '"GameHanFont 12px"',
+    url: publicUrl("fonts/gamehanfont-12px.woff2"),
+  },
+  {
+    size: 14,
+    family: '"GameHanFont 14px"',
+    url: publicUrl("fonts/gamehanfont-14px.woff2"),
   },
   {
     size: LARGE_SIZE,
-    family: '"Ark Pixel 16px"',
-    url: publicUrl("fonts/ark-pixel-16px.woff2"),
+    family: '"GameHanFont 16px"',
+    url: publicUrl("fonts/gamehanfont-16px.woff2"),
   },
 ];
 /** 二值化阈值：低于它的是抗锯齿灰边，不能留。 */
@@ -75,7 +81,7 @@ const ITALIC_SLANT = 0.2;
 function pixelFontFor(size: number): PixelFont {
   const exact = PIXEL_FONTS.find((font) => font.size === size);
   if (exact) return exact;
-  // 放大档（如 20px）没有对应原生字体时，使用不大于目标字号的最大原生字体。
+  // 放大档（如 18px）没有对应原生字体时，使用不大于目标字号的最大原生字体。
   const smaller = [...PIXEL_FONTS].reverse().find((font) => font.size < size);
   return smaller ?? PIXEL_FONTS.find((font) => font.size === CJK_SIZE)!;
 }
@@ -88,9 +94,9 @@ function pixelFontFor(size: number): PixelFont {
  */
 export function ensurePixelFont(): void {
   if (typeof document === "undefined") return;
-  if (document.getElementById("ark-pixel-font")) return;
+  if (document.getElementById("gamehanfont")) return;
   const style = document.createElement("style");
-  style.id = "ark-pixel-font";
+  style.id = "gamehanfont";
   style.textContent = PIXEL_FONTS.map(
     ({ family, url }) =>
       `@font-face{font-family:${family};src:url("${url}") format("woff2");font-display:block;font-weight:normal;font-style:normal;}`,
@@ -99,7 +105,7 @@ export function ensurePixelFont(): void {
 }
 
 /**
- * 预加载三套字号。必须先注入 `@font-face` 再调 `fonts.load`，否则找不到 family
+ * 预加载四套字号。必须先注入 `@font-face` 再调 `fonts.load`，否则找不到 family
  * 会立刻 resolve，静态画面的首帧仍会用回落字体且不会自动重绘。
  */
 export async function preloadPixelFonts(): Promise<void> {
@@ -346,7 +352,7 @@ export function createCanvasTextPainter(
   /**
    * 把 MIDP 的 face/style 映射成 CSS 字体串。
    *
-   * 点阵模式的 face 不分流到系统字体：Ark Pixel Mono 本身是等宽拉丁 + 方块中文，
+   * 点阵模式的 face 不分流到系统字体：GameHanFont 本身是等宽拉丁 + 方块中文，
    * 优先使用同字号原生点阵。粗体/斜体也不写进 CSS，而是交给
    * `sharpenGlyphs` / `slantGlyphs` 在点阵上处理。
    *

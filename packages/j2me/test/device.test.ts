@@ -29,7 +29,7 @@ describe("设备档案（M6）", () => {
     });
     expect(DEFAULT_DEVICE_PROFILE.softkeys).toEqual({ left: -6, right: -7 });
     expect(DEFAULT_DEVICE_PROFILE.fontSet).toEqual({
-      id: "ark-pixel",
+      id: "gamehanfont",
       small: 12,
       medium: 14,
       large: 16,
@@ -79,7 +79,7 @@ describe("设备档案（M6）", () => {
     expect(runtime.systemProperty("j2me.key.key5")).toBe("53");
     expect(runtime.systemProperty("j2me.softkey.left")).toBe("-6");
     expect(runtime.systemProperty("j2me.softkey.right")).toBe("-7");
-    expect(runtime.systemProperty("j2me.font.set")).toBe("ark-pixel");
+    expect(runtime.systemProperty("j2me.font.set")).toBe("gamehanfont");
     expect(runtime.systemProperty("j2me.font.small")).toBe("12");
     expect(runtime.systemProperty("j2me.font.medium")).toBe("14");
     expect(runtime.systemProperty("j2me.font.large")).toBe("16");

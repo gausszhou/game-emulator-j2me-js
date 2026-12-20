@@ -50,7 +50,7 @@ pnpm typecheck    # vue-tsc
 | `src/emulator/browserServices.ts` | 浏览器默认 `HostServices` 适配器：DeviceMotion/DeviceOrientation 传感器、`getUserMedia` 摄像头采集、Web Bluetooth 已授权设备；不伪造硬件，权限按需/用户手势触发，消息网关需显式注入 |
 | `src/emulator/network/` | 浏览器网络：代理配置（`?netProxy=` > `VITE_NETWORK_PROXY`）、默认放行所有应用的联网检查（协议/回环私网/代理校验）、`fetch` 适配器（`credentials: omit`、`cache: no-store`、`redirect: manual`、禁止头过滤、大小/并发/超时与取消）和共享运行时；每个会话按套件身份创建绑定后端，由 `DisplayHost` 销毁时关闭（ADR-0049、ADR-0053、ADR-0056、[docs/network-proxy.md](../../docs/network-proxy.md)） |
 | `src/emulator/rms.ts` | 普通模式的存档后端：`localStorage` |
-| `src/emulator/textPainter.ts` | 文字渲染：默认 Ark Pixel 点阵字体、备选浏览器系统字体；应用字号由设置统一为 12/14/16px 三档（外壳紧凑档 10/12/16px），支持粗体/斜体/下划线/裁剪；字形与着色 canvas 缓存按条目数与像素预算 LRU 淘汰，避免动态文本无限增长 |
+| `src/emulator/textPainter.ts` | 文字渲染：默认 GameHanFont 点阵字体（原生 10/12/14/16px）、备选浏览器系统字体；应用字号由设置统一为 12/14/16px 三档（外壳紧凑档 10/12/16px），支持粗体/斜体/下划线/裁剪；字形与着色 canvas 缓存按条目数与像素预算 LRU 淘汰，避免动态文本无限增长 |
 | `src/emulator/fontRender.ts` | 字体渲染模式选择：pixel（默认）/ browser，持久化到 `localStorage` 的 `j2me:font-render`；点阵字体在 OS 外壳/应用首帧渲染前预加载就绪，避免先出现浏览器回落字体再跳变 |
 | `src/emulator/emulatorMode.ts` | 运行模式：OS 模式（默认）/ 直接模式，持久化到 `localStorage` 的 `j2me:mode`；点击当前模式也保存为默认，切换时清除 URL `os`/`jar` 覆盖并替换历史记录后重载；URL `?os=1`/`?os=0` 优先，`?jar=` 快速试玩直达直接模式 |
 | `src/emulator/renderFilter.ts` | 屏幕滤镜：无滤镜 / LCD 2×2 亮度网格；直接模式作用于整屏，OS 模式只作用于应用帧 |

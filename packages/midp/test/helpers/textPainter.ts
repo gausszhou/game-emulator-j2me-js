@@ -6,7 +6,7 @@ const TEST_HEIGHT = 8;
 /**
  * 测试用的确定性文字绘制器：每个字符画一个等宽矩形块。
  *
- * 核心不再内置字形，生产路径由宿主注入 Ark Pixel / 系统字体绘制器；
+ * 核心不再内置字形，生产路径由宿主注入 GameHanFont / 系统字体绘制器；
  * Node 单测需要可复现的像素时使用这套 6×8 度量的占位符。
  */
 export const TEST_TEXT_PAINTER: TextPainter = {

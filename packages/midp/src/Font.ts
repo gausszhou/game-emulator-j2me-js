@@ -47,7 +47,7 @@ const FALLBACK_CHAR_WIDTH = 6;
 /**
  * LCDUI 的 `Font`：字形与度量由宿主的 `TextPainter` 提供。
  *
- * Web 宿主注入 Ark Pixel / 浏览器字体绘制器；未注入时只保留确定性的占位度量，
+ * Web 宿主注入 GameHanFont / 浏览器字体绘制器；未注入时只保留确定性的占位度量，
  * 文字绘制为空操作。face/style/size 参数暂时忽略，统一按默认字体处理；
  * 真机字体的差异在 COMPATIBILITY 里登记为已知偏差。
  */
@@ -71,7 +71,7 @@ export class Font {
   private static readonly DEFAULT = new Font();
   private static painter: TextPainter | null = null;
 
-  /** 宿主注入字形渲染器（Web 用 Canvas2D + Ark Pixel / 系统字体，支持中文）。 */
+  /** 宿主注入字形渲染器（Web 用 Canvas2D + GameHanFont / 系统字体，支持中文）。 */
   static setTextPainter(painter: TextPainter | null): void {
     Font.painter = painter;
   }

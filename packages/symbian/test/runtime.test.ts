@@ -555,7 +555,7 @@ describe("RuntimeSession：设备档案与扩展分辨率", () => {
     expect(runtime.systemProperty("j2me.key.fire")).toBe("-5");
     expect(runtime.systemProperty("j2me.softkey.left")).toBe("-6");
     expect(runtime.systemProperty("j2me.softkey.right")).toBe("-7");
-    expect(runtime.systemProperty("j2me.font.set")).toBe("ark-pixel");
+    expect(runtime.systemProperty("j2me.font.set")).toBe("gamehanfont");
     expect(runtime.systemProperty("j2me.font.small")).toBe("12");
     expect(runtime.systemProperty("j2me.font.medium")).toBe("14");
     expect(runtime.systemProperty("j2me.font.large")).toBe("16");

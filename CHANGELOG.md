@@ -43,6 +43,10 @@
 
 ### Changed 变更
 
+- **点阵字体由 Ark Pixel 切换为 GameHanFont（ADR-0057）**：随包字体改为 GameHanFont v0.2.10 的
+  10 / 12 / 14 / 16px WOFF2（由上游 TTF 转换），覆盖 GB2312 全部汉字、符号与 ASCII；
+  14px 应用档改用原生 14px 黑体，不再由 12px 字体缩放二值化；Symbian 外壳字体栈、
+  设备字体集标识（`j2me.font.set` → `gamehanfont`）与授权文件同步更新。
 - **「显示 FPS」迁入「调试设置」分组**：设置面板「显示 FPS」开关及说明从「画面设置」移到「调试设置」分组，
   与 vConsole 调试面板并列。
 - **默认允许所有应用联网（ADR-0056）**：移除按套件/按 origin 授权弹窗、
@@ -140,7 +144,7 @@
   子元素补齐 `user-select` / `-webkit-touch-callout`，导航键取消 `touch-action` pan 手势
 - **字体**：移除 `packages/midp` 内置的 5×7 点阵字形数据（`classic5x7.ts`、`Font.glyph`/`glyphHeight`
   与 `Graphics` 点阵降级路径），核心不再内置字形；Web 端统一由宿主 `TextPainter` 提供
-  Ark Pixel / 系统字体字形。未注入绘制器时保留占位度量，文字绘制为空操作；单测与 goldens 使用
+  GameHanFont / 系统字体字形。未注入绘制器时保留占位度量，文字绘制为空操作；单测与 goldens 使用
   6×8 占位块绘制器。
 
 ### Added 新增

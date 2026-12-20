@@ -21,9 +21,9 @@ export const BROWSER_SANS_STACK =
   'Arial, Helvetica, "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif';
 
 const PIXEL_FAMILIES: Readonly<Record<OsFontRole, string>> = {
-  small: '"Ark Pixel 10px"',
-  normal: '"Ark Pixel 12px"',
-  large: '"Ark Pixel 16px"',
+  small: '"GameHanFont 10px"',
+  normal: '"GameHanFont 12px"',
+  large: '"GameHanFont 16px"',
 };
 
 /** 0xRRGGBB → CSS 颜色。 */

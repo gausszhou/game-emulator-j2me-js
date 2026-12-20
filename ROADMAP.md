@@ -43,7 +43,7 @@ CLDC 1.1 相对 1.0 增补了浮点与弱引用（JSR 139），实现按 1.1 的
 - 联机与多设备；
 - JVM 堆快照式「即时存档」（存档走 RMS，见阶段 5）；
 - 厂商原生 API 的**完整**覆盖：只做命中率最高的 Nokia UI 子集（见阶段 9）；
-- 设备真机级字体差异（用宿主注入的 Ark Pixel/系统字体，差异记录在 COMPATIBILITY）。
+- 设备真机级字体差异（用宿主注入的 GameHanFont/系统字体，差异记录在 COMPATIBILITY）。
 
 ### 首批测试目标（`.tmp/roms`，不进仓库）
 
@@ -241,7 +241,7 @@ jvm   ──▶ （零依赖）
 - [x] `Image`：`createImage(byte[], int, int)` 与 `createImage(width, height)`；PNG baseline（颜色类型 0/2/3/4/6、8 位、非隔行），
       并作为超集支持 GIF87a/89a 与 JPEG 基线（《浴火银河》等真实资源），
       `Graphics.drawImage` 支持整数位移、裁剪与 alpha 混合；`getGraphics()` 离屏绘制
-- [x] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`、`charWidth()`；字形由宿主 `TextPainter` 注入（Web 默认 Ark Pixel）
+- [x] `Font`：`getDefaultFont()`、`getHeight()`、`stringWidth()`、`charWidth()`；字形由宿主 `TextPainter` 注入（Web 默认 GameHanFont）
 - [x] 宿主：拖放 `.jar` / 点击选择 / `?jar=`、Canvas 渲染、键盘 → 键码、状态栏、错误信息（多个 MIDlet 暂取第一个）
 
 **验收**：`hello-canvas` 能出帧（纯色背景 + 居中文字 + 按键换色），左软键退出；

@@ -38,7 +38,7 @@ describe("设备档案设置", () => {
     expect(DEFAULT_DEVICE_PROFILE_ID).toBe("sony-ericsson-s700");
     expect(DEFAULT_DEVICE_PROFILE.platform).toBe("SonyEricssonS700");
     expect(DEFAULT_DEVICE_PROFILE.softkeys).toEqual({ left: -6, right: -7 });
-    expect(DEFAULT_DEVICE_PROFILE.fontSet.id).toBe("ark-pixel");
+    expect(DEFAULT_DEVICE_PROFILE.fontSet.id).toBe("gamehanfont");
     expect(DEFAULT_DEVICE_PROFILE.fontSet.medium).toBe(14);
     expect(deviceProfileFontSize(DEFAULT_DEVICE_PROFILE)).toBe(14);
     expect(deviceProfileFontSize(resolveDeviceProfile("nokia-6600"))).toBe(14);
