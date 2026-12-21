@@ -43,6 +43,6 @@ vm.invokeVirtual(g3d, "releaseTarget", "()V");
 const image = runtime.hostAt(target);
 if (!(image instanceof Image)) throw new Error("渲染目标不是 Image");
 const png = encodePng(WIDTH, HEIGHT, image.pixels);
-const path = join(process.cwd(), "test", "goldens", "m3g-static.png");
+const path = join(process.cwd(), "tests", "goldens", "m3g-static.png");
 writeFileSync(path, png);
 console.log(`已写入 ${path}（${png.length} 字节）`);

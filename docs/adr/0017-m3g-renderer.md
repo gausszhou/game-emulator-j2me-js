@@ -74,7 +74,7 @@ packages/midp/src/m3g/
 **实现快照（M3G-2 / M3G-3 进行中）**
 
 - 静态场景 golden：`node scripts/m3g-golden.mjs` 生成
-  `test/goldens/m3g-static.png`，由 `packages/midp/test/m3g-golden.test.ts`
+  `tests/goldens/m3g-static.png`，由 `packages/midp/test/m3g-golden.test.ts`
   逐像素比对；覆盖 Loader → 场景图 → 相机 → z-buffer → 纹理/混合整条链路。
 - 性能门禁：`pnpm bench:m3g` 渲染 576 个纹理四边形（1152 三角形，240×320），
   低于 20 FPS 时以非零码退出。

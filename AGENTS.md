@@ -98,7 +98,7 @@ pnpm vitest run packages/midp/test/font.test.ts
 - 规范用例放在 `packages/cldc/test/spec/` 与 `packages/midp/test/spec/`：是对规范要求的改写而非引用原文，只断言规范明确要求的行为，不断言实现自由项（随机分布、GC 时机、线程调度顺序等）。
 - 修复缺陷时补回归测试，尽量覆盖边界值与异常类型。
 - `.tmp/roms/` 下的商业 JAR 只用于本地冒烟，已 gitignore；`packages/j2me/test/real-jars.test.ts` 在本地存在对应 JAR 时会启用，在 CI 中自动跳过。不要依赖这些本地 JAR 让测试通过，也不要提交任何商业 JAR。
-- 涉及渲染基准时用 `pnpm goldens` 生成并检查 `test/goldens/` 的差异；不要在 CI 中联网抓取资源。
+- 涉及渲染基准时用 `pnpm goldens` 生成并检查 `tests/goldens/` 的差异；不要在 CI 中联网抓取资源。
 
 ## 文档与提交
 

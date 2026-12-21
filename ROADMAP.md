@@ -131,7 +131,7 @@ jvm   ──▶ （零依赖）
 - [x] 骨架类：`Jar` / `ClassFile` / `Interpreter` / `Scheduler` / `Runtime` 与 `Display` / `Canvas` / `Surface` 空实现
 - [x] `CONTEXT.md` 术语表：MIDlet / MIDlet 套件（suite）/ JAD / JAR / Displayable / Canvas / GameCanvas / RMS / 设备档案 / 宿主
 - [x] `README.md`、`CHANGELOG.md`、`COMPATIBILITY.md`、`docs/ClassFile.md`、`docs/MIDP.md` 骨架
-- [x] `scripts/build-test-jars.mjs`：用 `javac --release 8` 编译 `test/java/**`（对 `javax.microedition` 编译桩），产物进 `test/fixtures/jars/`
+- [x] `scripts/build-test-jars.mjs`：用 `javac --release 8` 编译 `tests/java/**`（对 `javax.microedition` 编译桩），产物进 `tests/fixtures/jars/`
 - [x] CI：typecheck + test + build（沿用 gb-js 的 workflow 结构）
 
 **验收**：`pnpm typecheck` / `pnpm test` / `pnpm build` 全绿；两个库都能在 Node 中 `import` 并实例化；
@@ -313,7 +313,7 @@ jvm   ──▶ （零依赖）
 - [x] `scripts/bench.mjs`：算术循环、方法调用、数组、字符串拼接、异常路径五类基准
 - [x] 首次测量并写入 README：≈ 7.0×10⁶ 轮整数循环/秒（Node 24、单线程），已超过 5×10⁶ 目标
 
-**验收**：`test/java` 下的语义套件全部通过（每个用例是一个编译好的小类，覆盖指令、异常、线程、字符串、集合）；
+**验收**：`tests/java` 下的语义套件全部通过（每个用例是一个编译好的小类，覆盖指令、异常、线程、字符串、集合）；
 benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 ---
@@ -873,7 +873,7 @@ J2ME 没有 blargg 那样的公开「硬件行为测试包」，所以验收资�
 | `packages/j2me/test/` | 套件装配、设备档案、真实 JAR 冒烟、黄金图、**纯 Node 宿主** | 完整 JAR |
 
 - 字节码构造 helper 统一在 `packages/jvm/test/helpers/`（最底层），其余包相对引用；
-- `scripts/build-test-jars.mjs` 编译 `test/java/**`，产物进 `test/fixtures/jars/` 并生成 `sha256` 清单；
+- `scripts/build-test-jars.mjs` 编译 `tests/java/**`，产物进 `tests/fixtures/jars/` 并生成 `sha256` 清单；
 - 覆盖率用 `@vitest/coverage-v8` 度量（`pnpm vitest run --coverage`），核心三包为 `jvm`/`cldc`/`midp`。
 
 ### 2. Acid 套件（逐像素 / 逐事件）
@@ -891,7 +891,7 @@ J2ME 没有 blargg 那样的公开「硬件行为测试包」，所以验收资�
 | `rms-acid` | 记录语义断言（非像素） |
 | `tone-acid` | 音序 → 事件流断言 |
 
-goldens 的来源与版本写进 `test/goldens/README.md`：由固定版本的参考实现（FreeJ2ME，Docker 固定镜像）渲染生成，
+goldens 的来源与版本写进 `tests/goldens/README.md`：由固定版本的参考实现（FreeJ2ME，Docker 固定镜像）渲染生成，
 脚本 `scripts/render-goldens.mjs` 可重跑；goldens 提交进仓库，CI 只比对、不联网。
 
 ### 3. 真实 JAR 冒烟

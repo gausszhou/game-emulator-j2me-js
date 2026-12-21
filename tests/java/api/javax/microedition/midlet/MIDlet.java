@@ -1,6 +1,6 @@
 package javax.microedition.midlet;
 
-/** 编译桩：MIDP MIDlet 基类（仅用于 test/java 下的 MIDlet 编译）。 */
+/** 编译桩：MIDP MIDlet 基类（仅用于 tests/java 下的 MIDlet 编译）。 */
 public abstract class MIDlet {
     protected MIDlet() {}
 

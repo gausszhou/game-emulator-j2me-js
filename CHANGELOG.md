@@ -425,7 +425,7 @@
 - **M1.5（Command）** `Command` / `CommandListener` 核心类与 `Displayable.addCommand` /
   `setCommandListener`；左软键触发首个 Command，右软键 `destroyApp(true)` + 退出
 - **M1.5（golden）** `encodePng`（deflate stored 块，无 zlib 依赖）与 `pnpm goldens`；
-  `test/goldens/hello-canvas{,-key}.png` 逐像素比对
+  `tests/goldens/hello-canvas{,-key}.png` 逐像素比对
 - **M1.5（宿主）** F1/F2 软键、`?jar=`、多 MIDlet 下拉选择；每个 MIDlet 独立 Runtime
 - **M1.4（异常/Class）** `Throwable` 家族（Exception / RuntimeException / NPE / AIOOBE / CCE /
   IAE / ISE / Arithmetic…）、`getMessage` / `toString`；`Object.getClass` + `Class.getName`

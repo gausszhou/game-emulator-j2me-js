@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TEST_TEXT_PAINTER } from "../../midp/test/helpers/textPainter.ts";
 
 const jarPath = join(process.cwd(), "apps/web/public/hello-canvas.jar");
-const goldens = join(process.cwd(), "test/goldens");
+const goldens = join(process.cwd(), "tests/goldens");
 
 let previousPainter: TextPainter | null = null;
 

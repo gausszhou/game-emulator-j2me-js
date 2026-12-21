@@ -7,7 +7,7 @@ import { DisplayHost, Image, decodePng, installLcdui } from "../src/index.ts";
 import { buildStaticSceneM3g } from "./helpers/m3gFixture.ts";
 
 const P = "javax/microedition/m3g";
-const goldenPath = join(process.cwd(), "test", "goldens", "m3g-static.png");
+const goldenPath = join(process.cwd(), "tests", "goldens", "m3g-static.png");
 const WIDTH = 240;
 const HEIGHT = 320;
 

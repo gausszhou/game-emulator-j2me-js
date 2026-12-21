@@ -1,8 +1,8 @@
 /**
- * 从 `test/java/HelloCanvas.java` 编译生成内置演示套件
+ * 从 `tests/java/HelloCanvas.java` 编译生成内置演示套件
  * `apps/web/public/hello-canvas.jar`。
  *
- * 使用 JDK 的 javac 编译测试源码（MIDP 依赖来自 `test/java/api` 编译桩），
+ * 使用 JDK 的 javac 编译测试源码（MIDP 依赖来自 `tests/java/api` 编译桩），
  * 主版本号降为 48 以兼容旧设备/KEmulator，再打包成确定性 ZIP。
  * 运行：pnpm build:demo
  */
@@ -14,8 +14,8 @@ import { fileURLToPath } from "node:url";
 import { buildZip, textBytes } from "../packages/j2me/test/helpers/zip.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const source = join(root, "test", "java", "HelloCanvas.java");
-const apiRoot = join(root, "test", "java", "api");
+const source = join(root, "tests", "java", "HelloCanvas.java");
+const apiRoot = join(root, "tests", "java", "api");
 const target = join(root, "apps", "web", "public", "hello-canvas.jar");
 
 function collectJavaFiles(dir) {
@@ -74,7 +74,7 @@ try {
     process.exit(stubResult.status ?? 1);
   }
 
-  // 从 test/java 源码编译演示 MIDlet。
+  // 从 tests/java 源码编译演示 MIDlet。
   const compileResult = spawnSync(
     javac,
     ["--release", "7", "-encoding", "UTF-8", "-nowarn", "-cp", stubs, "-d", classes, source],
@@ -85,7 +85,7 @@ try {
     process.exit(compileResult.status ?? 1);
   }
 
-  // 与 test/java/build.sh 一致：主版本号降为 48（Java 4）。
+  // 与 tests/java/build.sh 一致：主版本号降为 48（Java 4）。
   const classFiles = collectFiles(classes, ".class").sort();
   for (const file of classFiles) {
     const bytes = readFileSync(file);
@@ -114,7 +114,7 @@ try {
   const jar = buildZip(entries);
   if (!existsSync(dirname(target))) mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, jar);
-  console.log(`写入 ${target}（${jar.length} 字节；源码 test/java/HelloCanvas.java）`);
+  console.log(`写入 ${target}（${jar.length} 字节；源码 tests/java/HelloCanvas.java）`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

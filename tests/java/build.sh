@@ -1,9 +1,9 @@
 #!/bin/sh
 # 构建 text-acid / key-test / benchmark_2d / benchmark_3d（J2ME MIDlet 测试包）。
-# 用法：test/java/build.sh [输出目录，默认 .tmp/roms]
+# 用法：tests/java/build.sh [输出目录，默认 .tmp/roms]
 # 环境变量：JAVA_HOME（JDK 17，可选）
 #
-# 编译使用 test/java/api 下的 MIDP 编译桩（与 scripts/build-test-jars.mjs 共用），
+# 编译使用 tests/java/api 下的 MIDP 编译桩（与 scripts/build-test-jars.mjs 共用），
 # 不需要 KEmulator；桩只作编译期 classpath，不会打进 JAR。
 #
 # 注意：KEmulator 的 CustomClassAdapter 拒绝主版本号 >= 49 的 class（见其 visit 检查），
