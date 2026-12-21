@@ -249,7 +249,7 @@ FlappyPlane 用 JDK 17 + 自写 MIDP 签名桩编译，并对源码打了三处�
 | 彩虹城堡 2 | ✅ 标题画面 | 纹理背景 + "RAINBOW CASTLE" + logo；游戏线程已启动，缺 `config`/`member` 存档时 NPE 被游戏自己捕获，线程正常结束 |
 | 彩虹城堡 3 | ✅ 首帧 | 黑色过场 + 小字；180 个调度切片无异常 |
 
-截图只写入 `.tmp/shots/`（含商业素材，不入库）。已修掉的问题：MIDlet 包名、
+截图只写入 `.tmp/screenshots/`（含商业素材，不入库）。已修掉的问题：MIDlet 包名、
 `ifnull` / `ifnonnull`、`String.getBytes()`、`Image.getGraphics()`、内存版 RMS、
 `Class.getResourceAsStream`、`long` 双槽与 `System.currentTimeMillis`、
 `DataInputStream.read([B)` / `readUTF`、`Image.createImage(String)`。
