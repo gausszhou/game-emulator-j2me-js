@@ -409,20 +409,27 @@ const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
       return originalFetch(input, init);
     };
   })()`);
-  // 在页面内按固定间隔记录阶段，CDP 截图期间也不丢中间状态。
+  // 直接包裹 Shell 的安装阶段方法记录阶段与进度，避免短暂的 starting 阶段
+  // 被定时采样漏掉；CDP 截图期间也不会丢中间状态。
   await evaluate(`(() => {
     window.__storePhases = [];
     window.__storeProgress = [];
-    window.__storePhaseTimer = setInterval(() => {
-      const install = window.__os?.shell.currentInstall;
-      if (!install) return;
-      if (window.__storePhases[window.__storePhases.length - 1] !== install.phase) {
-        window.__storePhases.push(install.phase);
-      }
-      if (install.phase === "downloading" && typeof install.progress === "number") {
-        window.__storeProgress.push(install.progress);
-      }
-    }, 8);
+    const shell = window.__os?.shell;
+    if (!shell) return;
+    for (const method of ["startInstall", "downloadInstall", "installProgress", "finishInstall", "showInstallError"]) {
+      const original = shell[method];
+      if (typeof original !== "function") continue;
+      shell[method] = (...args) => {
+        original.apply(shell, args);
+        const phase = shell.currentInstall?.phase;
+        if (phase && window.__storePhases[window.__storePhases.length - 1] !== phase) {
+          window.__storePhases.push(phase);
+        }
+        if (method === "downloadInstall" && typeof args[1] === "number") {
+          window.__storeProgress.push(args[1]);
+        }
+      };
+    }
   })()`);
   await evaluate("window.__os.shell.handleKey(-5)");
   let shotStart = false;
@@ -446,7 +453,6 @@ const SECOND_JAR_BASE64 = Buffer.from(SECOND_JAR).toString("base64");
     if (phaseState.phase === "done" || phaseState.phase === "error") break;
   }
   const phaseReport = await evaluate(`(() => {
-    clearInterval(window.__storePhaseTimer);
     const phases = [...(window.__storePhases ?? [])];
     const current = window.__os?.shell.currentInstall?.phase;
     if (current && phases[phases.length - 1] !== current) phases.push(current);
