@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { Interpreter, Jar, Suite, createRuntime } from "../../packages/j2me/src/index.ts";
-import { DisplayHost, installLcdui } from "../../packages/midp/src/index.ts";
+import { Interpreter, Jar, Suite, createRuntime } from "../../../packages/j2me/src/index.ts";
+import { DisplayHost, installLcdui } from "../../../packages/midp/src/index.ts";
 
 /** Node 侧无头 MIDlet 会话：复用真实的 VM/DisplayHost 与事件泵。 */
 export class HeadlessMidlet {

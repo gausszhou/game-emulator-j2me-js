@@ -29,7 +29,7 @@ function parseArgs(argv) {
     else if (arg === "--verbose" || arg === "-v") options.verbose = true;
     else if (arg === "--list") options.list = true;
     else if (arg === "--help" || arg === "-h") {
-      console.log(`用法：node e2e/cli.mjs [选项]
+      console.log(`用法：node tests/e2e/cli.mjs [选项]
 
 选项：
   --group <all|no-rom|rom|diagnostics>  选择套件分组（默认 all）

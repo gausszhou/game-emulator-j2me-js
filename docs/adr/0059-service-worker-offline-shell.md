@@ -41,7 +41,7 @@ accepted（2026-12-20）
   `publicUrl("sw.js")` 解析，`updateViaCache: "none"` 确保更新检查不被 HTTP 缓存拖慢。
   `?sw=0` 注销全部注册、清理外壳缓存且本次不再注册；如果页面仍被旧 controller 控制，
   在 sessionStorage 保护下刷新一次以脱离。
-- **验证**：`e2e/suites/no-rom/offline-shell.mjs` 等待 Service Worker 激活并接管页面，
+- **验证**：`tests/e2e/suites/no-rom/offline-shell.mjs` 等待 Service Worker 激活并接管页面，
   检查预缓存清单包含外壳/字体/商店资源且不含 `.map` 和 `sw.js`，在 OS 模式安装
   `hello-canvas.jar` 后用 CDP 断网刷新，断言外壳打开、已安装游戏启动且虚拟时钟推进；
   最后验证 `?sw=0` 注销与清缓存。更新提示的 waiting 条件由单元测试覆盖。

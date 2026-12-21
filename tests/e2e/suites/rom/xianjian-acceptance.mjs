@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { encodePng } from "../../../packages/midp/src/index.ts";
+import { encodePng } from "../../../../packages/midp/src/index.ts";
 import { HeadlessMidlet } from "../../lib/vmHarness.mjs";
 import { romPath } from "../../lib/roms.mjs";
 

@@ -80,7 +80,7 @@ MIDlet 列表、类版本、StackMap 覆盖率与资源构成——它只解析�
 没有接进 CI；要当守卫用，把 `pnpm api:spec-gap` 加进流水线即可
 （退出码：0 无缺口、1 有缺口、2 文档没抓到）。
 
-端到端验收统一由 `e2e/` 下的 CLI 驱动：
+端到端验收统一由 `tests/e2e/` 下的 CLI 驱动：
 `pnpm e2e:no-rom` 跑不依赖商业 ROM 的部分（受控 MIDlet 存档/读档、OS 外壳、直接模式与 Service Worker 离线外壳浏览器验收），
 会自动构建 Web 产物、启动本地服务与无头 Chrome，CI 里跑这一组；
 `pnpm e2e:rom` 跑需要 `.tmp/roms/` 的真实 ROM 套件（缺 ROM 默认跳过，`--strict` 视为失败）；

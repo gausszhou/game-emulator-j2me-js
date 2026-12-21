@@ -312,7 +312,7 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 | **S0** ✅ | 存储与迁移：`packages/symbian` 的 `types/store/memory/migrate/uid`；`library.ts` 改适配层，旧数据自动导入 | 已达成：18 个单测（SHA-1 向量、删除级联、存档隔离、迁移幂等/失败重试） |
 | **S1** ✅ | 安装链路：`ams.ts` 的 `install/uninstall/listInstalled` + 版本比较 | 已达成：四个真实 JAR 均装出 1 套件 + 1 菜单项 + 图标；重复安装返回 unchanged；降级被拒；31 个单测 |
 | **S2** ✅ | 屏幕与视图：`screen.ts` 合成 + 状态栏/软键栏/九宫格/单列列表 + 待机/菜单/选项视图 | 菜单列出已装应用；方向键+确认键可导航；选项页支持卸载与保留存档 |
-| **S3** ✅ | 接入运行时：启动应用、`240×272` 应用区、应用帧合成、全屏切换 | 已完成：`RuntimeSession` + `Shell` app 视图 + `DisplayHost` 可变尺寸；浏览器实测「安装 → 启动 → 应用区合成 → 挂断切后台」全链路（`e2e/suites/no-rom/os-shell.mjs`） |
+| **S3** ✅ | 接入运行时：启动应用、`240×272` 应用区、应用帧合成、全屏切换 | 已完成：`RuntimeSession` + `Shell` app 视图 + `DisplayHost` 可变尺寸；浏览器实测「安装 → 启动 → 应用区合成 → 挂断切后台」全链路（`tests/e2e/suites/no-rom/os-shell.mjs`） |
 | **S4** ✅ | 安装 UI：拖放→确认→开始→下载进度→安装中→完成/失败提示 | 已完成：`inspectJar` 预览 → S60 确认页 → 安装开始页 → 流式下载进度条 → 安装中进度页 → 成功/失败结果页；应用商店条目带图标（清单/已安装回退）；损坏文件显示可读原因且不写入存储；取消安装无残留 |
 | **S5** ✅ | 多应用与生命周期：切后台 `pauseApp`、任务列表、内存上限 | 已完成：任务列表（手机底部导航「任务列表」键，OK 切换、左软键清空全部）与前后台切换，后台 `runSlice` 停止推进，最多保留 2 个 Runtime 并按 LRU 销毁；`pause`/`resume` 支持主线程挂起帧 |
 | **S6** ✅ | 卸载 / 升级 / 每应用存档隔离 + 设置页 | 已完成：默认卸载连 RMS 清除、选项页可「卸载并保留存档」、升级失败回滚旧版本、RMS 在会话启动前同步预取、设置页可切换并持久化菜单布局（`custom:menuLayout`） |
@@ -357,7 +357,7 @@ apps/web/src/layouts/symbian.css  可选机身主题（非启用条件）
 | S0 存储与迁移 | 完成 | `packages/symbian/src/{types,uid,store,memory,migrate}.ts`、`apps/web/src/os/idb.ts`、`apps/web/src/library.ts` |
 | S1 安装链路 | 完成 | `packages/symbian/src/ams.ts`（`inspectJar` / `install` / `uninstall` / 升级回滚） |
 | S2 屏幕与视图 | 完成 | `packages/symbian/src/{screen,theme,input,shell}.ts`、`ui/*`、`views/{standby,menu,options}.ts` |
-| S3 运行时接入 | 完成 | `packages/symbian/src/runtime.ts`、`apps/web/src/os/host.ts`、`e2e/suites/no-rom/os-shell.mjs` |
+| S3 运行时接入 | 完成 | `packages/symbian/src/runtime.ts`、`apps/web/src/os/host.ts`、`tests/e2e/suites/no-rom/os-shell.mjs` |
 | S4 安装 UI | 完成 | `packages/symbian/src/views/install.ts`、`apps/web/src/os/host.ts`、`apps/web/src/App.vue` |
 | S5 任务与生命周期 | 完成 | `packages/symbian/src/views/tasks.ts`、`shell.ts`、`runtime.ts`、`apps/web/src/os/host.ts` |
 | S6 卸载/升级/存档/设置 | 完成 | `views/{options,settings}.ts`、`ams.ts`、`store.ts`、`memory.ts`、`apps/web/src/os/idb.ts`、`host.ts` |

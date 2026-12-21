@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { diagnostics } from "../../../packages/j2me/src/index.ts";
+import { diagnostics } from "../../../../packages/j2me/src/index.ts";
 import { delay, runCommand } from "../../lib/util.mjs";
 import { HeadlessMidlet } from "../../lib/vmHarness.mjs";
 

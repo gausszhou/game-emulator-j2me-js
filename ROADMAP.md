@@ -624,12 +624,12 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 
 > 状态：✅ 已完成（2026-12-16）。动画/光照/蒙皮/精灵/拾取有确定性单测
 > （`m3g-animation` / `m3g-lighting` / `m3g-mesh` / `m3g-sprite` / `m3g-picking` 等）；
-> 两款真实样本纳入 `e2e/suites/rom/samples.mjs`，当前 15/15 通过。
+> 两款真实样本纳入 `tests/e2e/suites/rom/samples.mjs`，当前 15/15 通过。
 > 已知近似：SPLINE 用 Catmull-Rom，SQUAD 暂以 SLERP 近似（见 ADR-0017）。
 
 > **M3D（Mascot Capsule Micro3D v3）独立验收线**：不与 M3G 混用。
 > 已以独立模块 `packages/midp/src/m3d/` 接入（定点数数学、布局、纹理与绘制入口）；
-> **《浴火银河.jar》**（`com.mascotcapsule.micro3d.v3.*`）已纳入 `e2e/suites/rom/samples.mjs` 并通过；
+> **《浴火银河.jar》**（`com.mascotcapsule.micro3d.v3.*`）已纳入 `tests/e2e/suites/rom/samples.mjs` 并通过；
 > 已补 `packages/midp/test/m3d.test.ts` 覆盖数学/布局/纹理/绘制；并已实现 MBAC 模型 /
 > MTRA 动作表解析（骨骼链与关键帧插值）、Figure 软件光栅化与 drawCommandList 命令列表图元渲染，
 > 支持光照/卡通着色、材质 colorkey/blend、sphere map 近似、`COMMAND_CLIP` 裁剪、
@@ -677,7 +677,7 @@ benchmark 有数字且进 CI 记录；两个库仍无 DOM 引用。
 - 后台任务保留内存状态与独立音频，不执行 `runSlice`；切回前台 `startApp` 并恢复音频。
 
 **验收**：浏览器实测「待机 → 菜单 → 安装（含图标/下载进度）→ 启动 → 应用区合成 →
-挂断切后台 → 多任务切换」全链路，控制台零错误（`e2e/suites/no-rom/os-shell.mjs`）。
+挂断切后台 → 多任务切换」全链路，控制台零错误（`tests/e2e/suites/no-rom/os-shell.mjs`）。
 
 ---
 

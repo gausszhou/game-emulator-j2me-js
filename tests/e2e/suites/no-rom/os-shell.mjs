@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Jar } from "../../../packages/j2me/src/index.ts";
-import { buildZip, textBytes } from "../../../packages/j2me/test/helpers/zip.ts";
+import { Jar } from "../../../../packages/j2me/src/index.ts";
+import { buildZip, textBytes } from "../../../../packages/j2me/test/helpers/zip.ts";
 import { delay } from "../../lib/util.mjs";
 
 export default {

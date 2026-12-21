@@ -138,7 +138,7 @@ pnpm --filter @gausszhou/j2me-symbian build
 pnpm vitest run packages/symbian
 ```
 
-浏览器里的验收脚本是 `e2e/suites/no-rom/os-shell.mjs`（全链路：安装 → 菜单 → 启动 → 按键；
+浏览器里的验收脚本是 `tests/e2e/suites/no-rom/os-shell.mjs`（全链路：安装 → 菜单 → 启动 → 按键；
 并覆盖 zrender 画布点击与商店“选项”流程）。
 
 ## 已知限制

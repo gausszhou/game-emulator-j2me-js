@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { diagnostics } from "../../../packages/j2me/src/index.ts";
-import { encodePng } from "../../../packages/midp/src/index.ts";
+import { diagnostics } from "../../../../packages/j2me/src/index.ts";
+import { encodePng } from "../../../../packages/midp/src/index.ts";
 import { delay } from "../../lib/util.mjs";
 import { HeadlessMidlet } from "../../lib/vmHarness.mjs";
 import { STORE_SAMPLES, ensureSampleJar, missingSampleRoms } from "../../lib/roms.mjs";
