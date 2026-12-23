@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@gausszhou/j2me-symbian": "workspace:*",
-    "zrender": "^6.1.0"
+    "zrender": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

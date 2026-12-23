@@ -30,7 +30,7 @@
     "bench:m3g": "node scripts/bench-m3g.mjs"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^5.1.2",
+    "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

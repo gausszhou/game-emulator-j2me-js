@@ -12,6 +12,9 @@ catalogs:
     '@vitejs/plugin-vue':
       specifier: ^6.0.1
       version: 6.1.1
+    '@vitest/coverage-v8':
+      specifier: ^5.1.2
+      version: 5.1.2
     typescript:
       specifier: ~5.9.3
       version: 5.9.3
@@ -30,13 +33,16 @@ catalogs:
     vue-tsc:
       specifier: ^3.1.1
       version: 3.4.1
+    zrender:
+      specifier: ^6.1.0
+      version: 6.1.0
 
 importers:
 
   .:
     devDependencies:
       '@vitest/coverage-v8':
-        specifier: ^5.1.2
+        specifier: 'catalog:'
         version: 5.1.2(vitest@5.1.2)
       typescript:
         specifier: 'catalog:'
@@ -176,7 +182,7 @@ importers:
         specifier: workspace:*
         version: link:../symbian
       zrender:
-        specifier: ^6.1.0
+        specifier: 'catalog:'
         version: 6.1.0
     devDependencies:
       '@types/node':
